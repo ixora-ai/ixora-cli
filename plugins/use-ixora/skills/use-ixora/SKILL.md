@@ -67,17 +67,16 @@ Every `ixora <runtime>` invocation needs a target. The order:
 
 Full rules: [`docs/global-options.md`](docs/global-options.md) (see "AgentOS targeting flags") and [`docs/runtime/README.md`](docs/runtime/README.md) (see "Targeting a system").
 
-## The three "profile" concepts (deconflict before reading further)
+## The two "profile" concepts (deconflict before reading further)
 
-`ixora` uses the word "profile" for three different things. The distinction matters:
+`ixora` uses the word "profile" for two different things. The distinction matters:
 
 | Concept | Controls | Set by | Values |
 |---|---|---|---|
 | **Stack profile** | Which *containers* run | `--profile` flag, `IXORA_PROFILE` in `.env` | `full` / `mcp` / `cli` |
-| **Agent profile** | Which *agents* a system loads inside its API container | Install prompt; `profile:` field in `ixora-systems.yaml` | `full` / `sql-services` / `security` / `knowledge` |
-| **Deployment mode** | Whether a system uses the agent profile or hand-picked components | `ixora stack config edit <id>`, `--mode` at install | `full` / `custom` |
+| **Deployment mode** | Which *components* (agents / teams / workflows) a system loads inside its API container | `--mode` at install; `ixora stack config edit <id>`; `ixora stack agents <id>` | `full` / `custom` |
 
-When the user says "set the profile to security," they probably mean **agent profile** (which agents load). When they say "switch to CLI profile," they mean **stack profile** (which containers run). Treat ambiguous mentions as agent profile by default and confirm.
+When the user says "switch to CLI profile" / "drop the UI," they mean **stack profile** (which containers run). When they say "pick which agents are enabled" / "switch to custom," they mean **deployment mode** (which components load). (Older versions had a third "agent profile" with named values like `security`; it was removed — component selection is now the deployment mode.)
 
 See [`references/profiles.md`](references/profiles.md) and [`docs/stack/profiles.md`](docs/stack/profiles.md) for the full breakdown.
 
@@ -119,7 +118,7 @@ For exact flags on any of these, read the matching page in `docs/runtime/` or `d
 |---|---|
 | Install, start/stop, restart, logs, upgrade, uninstall | [`references/stack-lifecycle.md`](references/stack-lifecycle.md) |
 | Multi-system: add/remove/start/stop, managed vs external, env var naming | [`references/systems.md`](references/systems.md) |
-| Disambiguate stack profile / agent profile / deployment mode, switch between them | [`references/profiles.md`](references/profiles.md) |
+| Disambiguate stack profile vs deployment mode, switch between them | [`references/profiles.md`](references/profiles.md) |
 | Agents / teams / workflows: `run`, `continue` (HITL), `resume` (SSE), `cancel`, `--confirm` cache | [`references/agents-teams-workflows.md`](references/agents-teams-workflows.md) |
 | Debug a failed run: traces, sessions, span trees, sessions-vs-traces decision table | [`references/traces-sessions.md`](references/traces-sessions.md) |
 | Upload, search, multi-KB rules, the `--from-url` vs `--url` trap | [`references/knowledge.md`](references/knowledge.md) |
