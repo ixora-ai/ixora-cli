@@ -60,6 +60,7 @@ import {
   cmdSystemRestart,
 } from "./commands/system.js";
 import { cmdModelsShow, cmdModelsSet } from "./commands/models.js";
+import { buildInfraCommand } from "./commands/infra/index.js";
 import { isStackHintName, registerStackHints } from "./lib/stack-hints.js";
 
 /**
@@ -266,6 +267,9 @@ export function createProgram(): Command {
   // their own targeting (positional system IDs, etc).
   program.hook("preAction", async (thisCmd, actionCmd) => {
     if (isUnderStack(actionCmd)) return;
+    // `ixora infra` manages workspaces via Docker directly; it has no AgentOS
+    // target, so skip resolution (like stack).
+    if (isUnderInfra(actionCmd)) return;
     // The hint shims (e.g. `ixora restart` → "use ixora stack restart") are
     // mounted as direct children of the root program. Only short-circuit
     // when the action command IS one of those top-level hints; matching by
@@ -594,6 +598,10 @@ export function createProgram(): Command {
       await cmdModelsSet(provider);
     });
 
+  // `ixora infra <cmd>` — create/manage AgentOS infrastructure workspaces.
+  // Listed after stack (both are local-management surfaces).
+  program.addCommand(buildInfraCommand());
+
   // Friendly hints for users who type `ixora restart` / `start` / etc. without
   // the `stack` prefix (those commands moved under `ixora stack` in v0.2.0).
   // Registered before the agno tree so shim names don't shadow real commands —
@@ -663,6 +671,19 @@ function isUnderStack(cmd: Command): boolean {
   let c: Command | null = cmd;
   while (c) {
     if (c.name() === "stack") return true;
+    c = c.parent;
+  }
+  return false;
+}
+
+/**
+ * Walk a command's parent chain looking for the `infra` group. Used by the
+ * preAction hook to skip AgentOS resolution for infra-workspace commands.
+ */
+function isUnderInfra(cmd: Command): boolean {
+  let c: Command | null = cmd;
+  while (c) {
+    if (c.name() === "infra") return true;
     c = c.parent;
   }
   return false;
