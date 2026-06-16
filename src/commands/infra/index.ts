@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 
 import { Command } from "commander";
 
-import { die } from "../../lib/ui.js";
+import { die, error } from "../../lib/ui.js";
 import { IxoraInfraConfig } from "../../infra/cli-config.js";
 import type { InfraConfig } from "../../infra/config.js";
 import {
@@ -118,6 +118,7 @@ async function handleComposeFiles(
   if (composeFiles.length === 0) return false; // fall through to resource groups
 
   logger.info(`Found Docker Compose files: ${composeFiles.map((f) => f).join(", ")}`);
+  let failureCode = 0;
   for (const composeFile of composeFiles) {
     if (flags.dryRun) {
       printInfo(
@@ -131,8 +132,16 @@ async function handleComposeFiles(
       const ok = await confirmYesNo(`Run docker compose ${kind} for ${composeFile}?`);
       if (!ok) continue;
     }
-    if (kind === "up") await runDockerComposeUp(composeFile, { build: true, detached: true });
-    else await runDockerComposeDown(composeFile, { removeVolumes: false });
+    const code =
+      kind === "up"
+        ? await runDockerComposeUp(composeFile, { build: true, detached: true })
+        : await runDockerComposeDown(composeFile, { removeVolumes: false });
+    if (code !== 0) failureCode = code;
+  }
+  // Never report success on an errored op: surface the failure and exit non-zero.
+  if (failureCode !== 0) {
+    error(`docker compose ${kind} failed (exit code ${failureCode})`);
+    process.exitCode = failureCode;
   }
   return true;
 }
@@ -172,9 +181,17 @@ async function runLifecycle(
 
   if (infra == null) return;
   const targets = await deriveTargets(infra, resourceFilter, flags);
-  if (kind === "up") await startInfra(infra, targets);
-  else if (kind === "down") await stopInfra(infra, targets);
-  else await updateInfra(infra, targets);
+  const ok =
+    kind === "up"
+      ? await startInfra(infra, targets)
+      : kind === "down"
+        ? await stopInfra(infra, targets)
+        : await updateInfra(infra, targets);
+  // Some resources failed to create/delete/update — exit non-zero.
+  if (!ok) {
+    error(`infra ${kind} did not complete: some resources failed (see logs)`);
+    process.exitCode = 1;
+  }
 }
 
 function addLifecycleOptions(cmd: Command): Command {

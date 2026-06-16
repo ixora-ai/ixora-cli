@@ -194,10 +194,11 @@ export interface InfraActionTargets {
   pull?: boolean | null;
 }
 
+/** Returns true if every targeted resource was created (or there was nothing to do / dry-run). */
 export async function startInfra(
   infraConfig: InfraConfig,
   t: InfraActionTargets = {},
-): Promise<void> {
+): Promise<boolean> {
   printHeading(`Starting AgentOS codebase infrastructure: ${basename(infraConfig.infraRootPath)}`);
   await infraConfig.setLocalEnv();
 
@@ -211,7 +212,7 @@ export async function startInfra(
   let numResourcesToCreate = 0;
   if (groups.length === 0) {
     printInfo("No resources to create");
-    return;
+    return true;
   }
   for (const rg of groups) {
     const [created, total] = await rg.createResources({
@@ -227,17 +228,20 @@ export async function startInfra(
     numResourcesCreated += created;
     numResourcesToCreate += total;
   }
-  if (t.dryRun || numResourcesCreated === 0) return;
-  printHeading(`\n--**-- ResourceGroups deployed: ${numRgsCreated}/${groups.length}\n`);
-  if (numResourcesCreated !== numResourcesToCreate) {
-    logger.error("Some resources failed to create, please check logs");
+  if (t.dryRun) return true;
+  const success = numResourcesCreated === numResourcesToCreate;
+  if (numResourcesCreated > 0) {
+    printHeading(`\n--**-- ResourceGroups deployed: ${numRgsCreated}/${groups.length}\n`);
   }
+  if (!success) logger.error("Some resources failed to create, please check logs");
+  return success;
 }
 
+/** Returns true if every targeted resource was deleted (or there was nothing to do / dry-run). */
 export async function stopInfra(
   infraConfig: InfraConfig,
   t: InfraActionTargets = {},
-): Promise<void> {
+): Promise<boolean> {
   printHeading(`Stopping infra: ${basename(infraConfig.infraRootPath)}`);
   await infraConfig.setLocalEnv();
 
@@ -247,7 +251,7 @@ export async function stopInfra(
   let numResourcesToDelete = 0;
   if (groups.length === 0) {
     printInfo("No resources to delete");
-    return;
+    return true;
   }
   for (const rg of groups) {
     const [deleted, total] = await rg.deleteResources({
@@ -262,17 +266,20 @@ export async function stopInfra(
     numResourcesDeleted += deleted;
     numResourcesToDelete += total;
   }
-  if (t.dryRun || numResourcesDeleted === 0) return;
-  printHeading(`\n--**-- ResourceGroups deleted: ${numRgsDeleted}/${groups.length}\n`);
-  if (numResourcesDeleted !== numResourcesToDelete) {
-    logger.error("Some resources failed to delete, please check logs");
+  if (t.dryRun) return true;
+  const success = numResourcesDeleted === numResourcesToDelete;
+  if (numResourcesDeleted > 0) {
+    printHeading(`\n--**-- ResourceGroups deleted: ${numRgsDeleted}/${groups.length}\n`);
   }
+  if (!success) logger.error("Some resources failed to delete, please check logs");
+  return success;
 }
 
+/** Returns true if every targeted resource was updated (or there was nothing to do / dry-run). */
 export async function updateInfra(
   infraConfig: InfraConfig,
   t: InfraActionTargets = {},
-): Promise<void> {
+): Promise<boolean> {
   printHeading(`Updating infra: ${basename(infraConfig.infraRootPath)}`);
   await infraConfig.setLocalEnv();
 
@@ -282,7 +289,7 @@ export async function updateInfra(
   let numResourcesToUpdate = 0;
   if (groups.length === 0) {
     printInfo("No resources to update");
-    return;
+    return true;
   }
   for (const rg of groups) {
     const [updated, total] = await rg.updateResources({
@@ -298,11 +305,13 @@ export async function updateInfra(
     numResourcesUpdated += updated;
     numResourcesToUpdate += total;
   }
-  if (t.dryRun || numResourcesUpdated === 0) return;
-  printHeading(`\n--**-- ResourceGroups updated: ${numRgsUpdated}/${groups.length}\n`);
-  if (numResourcesUpdated !== numResourcesToUpdate) {
-    logger.error("Some resources failed to update, please check logs");
+  if (t.dryRun) return true;
+  const success = numResourcesUpdated === numResourcesToUpdate;
+  if (numResourcesUpdated > 0) {
+    printHeading(`\n--**-- ResourceGroups updated: ${numRgsUpdated}/${groups.length}\n`);
   }
+  if (!success) logger.error("Some resources failed to update, please check logs");
+  return success;
 }
 
 export function deleteInfra(

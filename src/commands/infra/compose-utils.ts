@@ -21,10 +21,16 @@ export function findComposeFiles(directory: string): string[] {
   return COMPOSE_NAMES.map((n) => join(directory, n)).filter((p) => existsSync(p));
 }
 
+/** Exit code from a compose invocation: 0 on success, the compose exit code (or 1) on failure. */
+function exitCodeOf(e: unknown): number {
+  const code = (e as { exitCode?: unknown }).exitCode;
+  return typeof code === "number" && code !== 0 ? code : 1;
+}
+
 export async function runDockerComposeUp(
   composeFile: string,
   opts: { build?: boolean; detached?: boolean; pull?: boolean } = {},
-): Promise<boolean> {
+): Promise<number> {
   const { build = true, detached = true, pull = false } = opts;
   const args = ["compose", "-f", composeFile, "up"];
   if (detached) args.push("-d");
@@ -33,17 +39,18 @@ export async function runDockerComposeUp(
   try {
     logger.info(`Running: docker ${args.join(" ")}`);
     await execa("docker", args, { cwd: dirname(composeFile), stdio: "inherit" });
-    return true;
+    return 0;
   } catch (e) {
-    logger.error(`Failed to start Docker Compose from ${composeFile}: ${String(e)}`);
-    return false;
+    // The failure detail is already on the inherited stderr; the caller surfaces
+    // a single user-facing error and propagates the exit code.
+    return exitCodeOf(e);
   }
 }
 
 export async function runDockerComposeDown(
   composeFile: string,
   opts: { removeVolumes?: boolean; removeImages?: boolean } = {},
-): Promise<boolean> {
+): Promise<number> {
   const { removeVolumes = false, removeImages = false } = opts;
   const args = ["compose", "-f", composeFile, "down"];
   if (removeVolumes) args.push("--volumes");
@@ -51,9 +58,8 @@ export async function runDockerComposeDown(
   try {
     logger.info(`Running: docker ${args.join(" ")}`);
     await execa("docker", args, { cwd: dirname(composeFile), stdio: "inherit" });
-    return true;
+    return 0;
   } catch (e) {
-    logger.error(`Failed to stop Docker Compose from ${composeFile}: ${String(e)}`);
-    return false;
+    return exitCodeOf(e);
   }
 }
