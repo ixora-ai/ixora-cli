@@ -617,7 +617,12 @@ export class ChatController {
         ordered.map((s) => ({
           value: s.id,
           label: s.id === defaultId ? `${s.id} (default)` : s.id,
-          description: s.kind === "external" ? `external · ${s.url}` : "managed",
+          description:
+            s.kind === "external"
+              ? `external · ${s.url}`
+              : s.kind === "template"
+                ? `template · ${s.workspace}`
+                : "managed",
         })),
       );
       if (!item) return;

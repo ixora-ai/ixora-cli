@@ -533,8 +533,8 @@ export function createProgram(): Command {
   systemCmd
     .command("list", { isDefault: true })
     .description("List configured systems")
-    .action(() => {
-      cmdSystemList();
+    .action(async () => {
+      await cmdSystemList();
     });
 
   systemCmd

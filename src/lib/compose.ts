@@ -1,9 +1,14 @@
 import { execa, type Options as ExecaOptions } from "execa";
 import { existsSync, mkdirSync } from "node:fs";
 import { writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { COMPOSE_FILE, ENV_FILE, IXORA_DIR } from "./constants.js";
 import type { StackProfile } from "./constants.js";
-import { type ComposeCmd, getComposeParts } from "./platform.js";
+import {
+  type ComposeCmd,
+  detectComposeCmd,
+  getComposeParts,
+} from "./platform.js";
 import { generateMultiCompose } from "./templates/multi-compose.js";
 import { error, bold } from "./ui.js";
 
@@ -112,10 +117,27 @@ export function resolveService(input: string): string {
  * in Labels["com.docker.compose.service"] and the container name in the
  * `Names` array. parseComposePs normalizes both dialects to this shape.
  */
+export interface ComposePsPublisher {
+  URL?: string;
+  /** The container-side (target) port. */
+  TargetPort?: number;
+  /** The host-side (published) port. */
+  PublishedPort?: number;
+  Protocol?: string;
+}
+
 export interface ComposePsEntry {
   Service?: string;
   State?: string;
   Name?: string;
+  /** Normalized published-port mappings (docker `Publishers` + podman dialects). */
+  Publishers?: ComposePsPublisher[];
+}
+
+interface RawPodmanPort {
+  host_port?: number;
+  container_port?: number;
+  protocol?: string;
 }
 
 interface RawPsEntry {
@@ -124,6 +146,10 @@ interface RawPsEntry {
   Name?: string;
   Names?: string[] | string;
   Labels?: Record<string, string> | string;
+  /** docker compose v2 shape. */
+  Publishers?: ComposePsPublisher[];
+  /** podman dialects: an array of {host_port,container_port} OR a docker-style string. */
+  Ports?: RawPodmanPort[] | string;
 }
 
 const SERVICE_LABEL = "com.docker.compose.service";
@@ -134,7 +160,51 @@ export function parseComposePs(output: string): ComposePsEntry[] {
     State: entry.State,
     Name:
       entry.Name ?? (Array.isArray(entry.Names) ? entry.Names[0] : entry.Names),
+    Publishers: publishersFromRaw(entry),
   }));
+}
+
+/**
+ * Normalize published ports across runtimes into `ComposePsPublisher[]`:
+ *   - docker compose v2 → `Publishers: [{TargetPort, PublishedPort, ...}]`
+ *   - podman array      → `Ports: [{host_port, container_port}]`
+ *   - podman/string     → `Ports: "0.0.0.0:8000->8000/tcp, :::8000->8000/tcp"`
+ * so callers only ever read `entry.Publishers`.
+ */
+function publishersFromRaw(entry: RawPsEntry): ComposePsPublisher[] {
+  if (Array.isArray(entry.Publishers) && entry.Publishers.length > 0) {
+    return entry.Publishers;
+  }
+  if (Array.isArray(entry.Ports)) {
+    return entry.Ports.filter((p) => p.host_port).map((p) => ({
+      TargetPort: p.container_port,
+      PublishedPort: p.host_port,
+      Protocol: p.protocol,
+    }));
+  }
+  if (typeof entry.Ports === "string" && entry.Ports.trim()) {
+    return parsePortsString(entry.Ports);
+  }
+  return [];
+}
+
+/** Parse a docker-style ports string ("0.0.0.0:8000->8000/tcp, :::8000->8000/tcp"). */
+function parsePortsString(ports: string): ComposePsPublisher[] {
+  const out: ComposePsPublisher[] = [];
+  for (const part of ports.split(",")) {
+    // [host-ip:]<published>-><target>/<proto> — only published mappings carry "->".
+    const m = part
+      .trim()
+      .match(/(?:[\d.:[\]]+:)?(\d+)->(\d+)(?:\/(\w+))?/);
+    if (m) {
+      out.push({
+        PublishedPort: Number(m[1]),
+        TargetPort: Number(m[2]),
+        Protocol: m[3],
+      });
+    }
+  }
+  return out;
 }
 
 function serviceFromLabels(
@@ -165,6 +235,86 @@ export interface ComposeImage {
 
 export function parseComposeImages(output: string): ComposeImage[] {
   return parseJsonEntries<ComposeImage>(output);
+}
+
+/** Canonical compose file names, in lookup order. */
+const WORKSPACE_COMPOSE_NAMES = [
+  "compose.yaml",
+  "compose.yml",
+  "docker-compose.yaml",
+  "docker-compose.yml",
+];
+
+/** First compose file present in `workspaceDir`, or null. */
+export function findWorkspaceComposeFile(workspaceDir: string): string | null {
+  for (const name of WORKSPACE_COMPOSE_NAMES) {
+    const p = join(workspaceDir, name);
+    if (existsSync(p)) return p;
+  }
+  return null;
+}
+
+export interface TemplateEndpoint {
+  /** http://localhost:<published host port>. */
+  baseUrl: string;
+  publishedPort: number;
+}
+
+/**
+ * Derive a running template workspace's AgentOS endpoint, name-independently:
+ * run `<composeCmd> -f <file> ps --format json` in the workspace and return the
+ * first running container whose published mapping targets `containerPort`.
+ *
+ * Returns null when the workspace has no compose file, the ps call fails, or no
+ * running container publishes that container port — i.e. "not running". The URL
+ * is read from whatever host port the compose actually published (so a template
+ * that remaps the port still resolves). `opts.runPs` is injected for tests.
+ */
+export async function discoverTemplateEndpoint(
+  workspaceDir: string,
+  containerPort = 8000,
+  opts: { runPs?: (composeFile: string) => Promise<string> } = {},
+): Promise<TemplateEndpoint | null> {
+  const composeFile = findWorkspaceComposeFile(workspaceDir);
+  if (!composeFile) return null;
+
+  let psJson: string;
+  try {
+    psJson = opts.runPs
+      ? await opts.runPs(composeFile)
+      : await runWorkspaceComposePs(composeFile);
+  } catch {
+    return null;
+  }
+
+  for (const entry of parseComposePs(psJson)) {
+    if (entry.State !== "running") continue;
+    for (const pub of entry.Publishers ?? []) {
+      if (
+        pub.TargetPort === containerPort &&
+        pub.PublishedPort != null &&
+        pub.PublishedPort > 0
+      ) {
+        return {
+          baseUrl: `http://localhost:${pub.PublishedPort}`,
+          publishedPort: pub.PublishedPort,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+/** `ps --format json` for a workspace's own compose (no `-p ixora`/COMPOSE_FILE). */
+async function runWorkspaceComposePs(composeFile: string): Promise<string> {
+  const composeCmd = await detectComposeCmd();
+  const [bin, subArgs] = getComposeParts(composeCmd);
+  const result = await execa(
+    bin,
+    [...subArgs, "-f", composeFile, "ps", "--format", "json"],
+    { cwd: dirname(composeFile), stdio: "pipe" },
+  );
+  return result.stdout;
 }
 
 /** Parse a JSON array, single JSON object, or NDJSON lines. */

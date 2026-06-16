@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { basename } from "node:path";
 import { input, password, select, confirm } from "@inquirer/prompts";
 import chalk from "chalk";
 import {
@@ -8,8 +10,10 @@ import {
   removeSystem,
   getManagedSystems,
   indexAmongManaged,
+  DEFAULT_TEMPLATE_PORT,
   type SystemConfig,
 } from "../lib/systems.js";
+import { discoverTemplateEndpoint } from "../lib/compose.js";
 import { envGet, getApiPortBase, updateEnvKey } from "../lib/env.js";
 import {
   requireInstalled,
@@ -308,6 +312,10 @@ export function cmdSystemRemove(id: string): void {
     warn(
       "Compose file regenerated. Run `ixora stack restart` to apply port changes to any running systems.",
     );
+  } else if (removed?.kind === "template") {
+    console.log(
+      `  ${dim(`Workspace files and the infra record remain. Remove the workspace too with: ${bold("ixora infra delete")}`)}`,
+    );
   } else {
     console.log(`  Restart to apply: ${bold("ixora stack restart")}`);
   }
@@ -487,7 +495,7 @@ function urlForSystem(sys: SystemConfig, systems: SystemConfig[]): string {
   return `http://localhost:${getApiPortBase() + idx}`;
 }
 
-export function cmdSystemList(): void {
+export async function cmdSystemList(): Promise<void> {
   const systems = readSystems();
   const defaultId = (envGet("IXORA_DEFAULT_SYSTEM") ?? "").trim();
 
@@ -503,19 +511,46 @@ export function cmdSystemList(): void {
     return;
   }
 
+  // Probe each template workspace once (live URL + running-state). Stays empty
+  // when no template systems are registered.
+  const templateUrls = new Map<string, string | null>();
+  for (const sys of systems) {
+    if (sys.kind !== "template") continue;
+    const ep = existsSync(sys.workspace)
+      ? await discoverTemplateEndpoint(
+          sys.workspace,
+          sys.port ?? DEFAULT_TEMPLATE_PORT,
+        )
+      : null;
+    templateUrls.set(sys.id, ep?.baseUrl ?? null);
+  }
+
   // Header
   console.log(
     `     ${dim("ID".padEnd(14))}${dim("URL".padEnd(40))}${dim("KIND".padEnd(12))}${dim("NOTE")}`,
   );
 
+  let hasTemplate = false;
   for (const sys of systems) {
-    const url = urlForSystem(sys, systems);
+    let url: string;
+    let kindLabel: string;
+    let note: string;
+    if (sys.kind === "template") {
+      hasTemplate = true;
+      url = templateUrls.get(sys.id) ?? dim("(stopped)");
+      kindLabel = chalk.yellow("template");
+      note = dim(basename(sys.workspace));
+    } else {
+      url = urlForSystem(sys, systems);
+      kindLabel =
+        sys.kind === "external"
+          ? chalk.magenta("external")
+          : chalk.cyan("managed");
+      note = sys.kind === "external" ? dim("-") : dim(sys.mode);
+    }
     const isDefault =
       defaultId.length > 0 ? sys.id === defaultId : sys.id === "default";
     const marker = isDefault ? cyan("*") : cyan(" ");
-    const kindLabel =
-      sys.kind === "external" ? chalk.magenta("external") : chalk.cyan("managed");
-    const note = sys.kind === "external" ? dim("-") : dim(sys.mode);
     console.log(
       `  ${marker}  ${sys.id.padEnd(14)}${url.padEnd(40)}${kindLabel.padEnd(20)}${note}`,
     );
@@ -527,6 +562,11 @@ export function cmdSystemList(): void {
   if (managed.length > 1) {
     console.log(
       `  ${dim("Managed systems run on incremental ports (18000, 18001, ...)")}`,
+    );
+  }
+  if (hasTemplate) {
+    console.log(
+      `  ${dim("Template systems track a cloned workspace — start with `cd <workspace> && ixora infra up`")}`,
     );
   }
   console.log(

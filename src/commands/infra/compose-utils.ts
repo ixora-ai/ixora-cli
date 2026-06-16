@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { execa } from "execa";
 
 import { logger } from "../../infra/logging.js";
+import { detectComposeCmd, getComposeParts } from "../../lib/platform.js";
 
 const COMPOSE_NAMES = [
   "docker-compose.yml",
@@ -32,13 +33,14 @@ export async function runDockerComposeUp(
   opts: { build?: boolean; detached?: boolean; pull?: boolean } = {},
 ): Promise<number> {
   const { build = true, detached = true, pull = false } = opts;
-  const args = ["compose", "-f", composeFile, "up"];
+  const [bin, sub] = getComposeParts(await detectComposeCmd());
+  const args = [...sub, "-f", composeFile, "up"];
   if (detached) args.push("-d");
   if (build) args.push("--build");
   if (pull) args.push("--pull", "always");
   try {
-    logger.info(`Running: docker ${args.join(" ")}`);
-    await execa("docker", args, { cwd: dirname(composeFile), stdio: "inherit" });
+    logger.info(`Running: ${bin} ${args.join(" ")}`);
+    await execa(bin, args, { cwd: dirname(composeFile), stdio: "inherit" });
     return 0;
   } catch (e) {
     // The failure detail is already on the inherited stderr; the caller surfaces
@@ -52,12 +54,13 @@ export async function runDockerComposeDown(
   opts: { removeVolumes?: boolean; removeImages?: boolean } = {},
 ): Promise<number> {
   const { removeVolumes = false, removeImages = false } = opts;
-  const args = ["compose", "-f", composeFile, "down"];
+  const [bin, sub] = getComposeParts(await detectComposeCmd());
+  const args = [...sub, "-f", composeFile, "down"];
   if (removeVolumes) args.push("--volumes");
   if (removeImages) args.push("--rmi", "all");
   try {
-    logger.info(`Running: docker ${args.join(" ")}`);
-    await execa("docker", args, { cwd: dirname(composeFile), stdio: "inherit" });
+    logger.info(`Running: ${bin} ${args.join(" ")}`);
+    await execa(bin, args, { cwd: dirname(composeFile), stdio: "inherit" });
     return 0;
   } catch (e) {
     return exitCodeOf(e);
