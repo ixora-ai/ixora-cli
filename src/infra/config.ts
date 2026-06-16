@@ -10,7 +10,7 @@ import {
 import { getInfraDirPath } from "./helpers.js";
 import { loadEnv } from "./load-env.js";
 import { logger } from "./logging.js";
-import { loadWorkspaceModules } from "./module-loader.js";
+import { importWorkspaceModule, loadWorkspaceModules } from "./module-loader.js";
 import { InfraResources, isInfraResources } from "./base/resources.js";
 import { InfraSettings, isInfraSettings } from "./settings.js";
 
@@ -82,13 +82,20 @@ export class InfraConfig {
     }
 
     logger.debug(`Loading infra settings from ${settingsFile}`);
-    const modules = await loadWorkspaceModules(dir);
-    for (const mod of modules) {
-      if (mod.file !== settingsFile) continue;
-      for (const obj of Object.values(mod.exports)) {
-        if (isInfraSettings(obj) && this.validateInfraSettings(obj)) {
-          this.internalInfraSettings = obj;
-        }
+    // Import ONLY the settings file (like agno's infra_settings, which loads
+    // settings.py alone). Loading the whole workspace here would couple a
+    // settings-only command (e.g. `ixora infra config`) to the health of every
+    // unrelated resource module, and execute them as a side effect.
+    let exports: Record<string, unknown>;
+    try {
+      exports = await importWorkspaceModule(settingsFile);
+    } catch (e) {
+      logger.warning(`Error in ${settingsFile}`);
+      throw e;
+    }
+    for (const obj of Object.values(exports)) {
+      if (isInfraSettings(obj) && this.validateInfraSettings(obj)) {
+        this.internalInfraSettings = obj;
       }
     }
     return this.internalInfraSettings;

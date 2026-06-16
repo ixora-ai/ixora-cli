@@ -88,7 +88,9 @@ export class DockerImage extends DockerResource {
     } else if (this.platform != null) {
       args.push("--platform", this.platform);
     }
-    if (this.pull === true || this.force === true) args.push("--pull");
+    // agno's buildx gates --pull on `pull` only (it does not force a base-image
+    // re-pull on --force); keep parity.
+    if (this.pull === true) args.push("--pull");
     args.push(this.pushImage ? "--push" : "--load");
     args.push(this.path ?? ".");
 
@@ -117,6 +119,8 @@ export class DockerImage extends DockerResource {
           pull: this.pull === true || this.force === true || undefined,
           buildargs: this.buildargs ?? undefined,
           target: this.target ?? undefined,
+          labels: (this.labels ?? undefined) as Record<string, string> | undefined,
+          networkmode: this.networkMode ?? undefined,
         },
       );
       await new Promise<void>((resolve, reject) => {

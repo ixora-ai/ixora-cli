@@ -66,3 +66,29 @@ describe("InfraConfig.getResources", () => {
     rmSync(wsRoot, { recursive: true, force: true });
   });
 });
+
+describe("InfraConfig.ensureInfraSettings", () => {
+  it("loads settings without executing or crashing on sibling resource modules", async () => {
+    // Regression: ensureInfraSettings must import ONLY the settings file (like
+    // agno's infra_settings), so a broken sibling module can't take down a
+    // settings-only command such as `ixora infra config`.
+    const wsRoot = mkdtempSync(join(tmpdir(), "ixora-infra-settings-"));
+    const ws = join(wsRoot, "infra");
+    mkdirSync(ws, { recursive: true });
+    // Embed the exact workspace root the InfraConfig is given (avoids macOS
+    // /var -> /private/var symlink resolution that ESM applies to import.meta.url).
+    writeFileSync(
+      join(ws, "settings.mjs"),
+      `export const settings = { __infraKind: 'settings', infraName: 't', infraRoot: ${JSON.stringify(wsRoot)} };\n`,
+    );
+    // Importing this module throws — it must NOT be loaded by ensureInfraSettings.
+    writeFileSync(join(ws, "broken.mjs"), "throw new Error('boom on import');\n");
+
+    const cfg = new InfraConfig({ infraRootPath: wsRoot });
+    const settings = await cfg.ensureInfraSettings();
+    expect(settings).not.toBeNull();
+    expect(settings?.infraName).toBe("t");
+
+    rmSync(wsRoot, { recursive: true, force: true });
+  });
+});
