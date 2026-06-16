@@ -18,7 +18,7 @@ ixora --system prod status -o json | jq '.knowledge.knowledge_instances'
 
 Use this **first** when wiring an external tool, debugging "why isn't my agent loading," or cross-checking with `ixora stack components list` (the image's manifest).
 
-Compared to `ixora stack status`: stack-status is *containers*, runtime-status is *what the API thinks is loaded*. They can disagree (e.g. compose says api-default is Up but the agent profile was misconfigured and zero agents loaded).
+Compared to `ixora stack status`: stack-status is *containers*, runtime-status is *what the API thinks is loaded*. They can disagree (e.g. compose says api-default is Up but its components were misconfigured and zero agents loaded).
 
 Source: [`../docs/runtime/status.md`](../docs/runtime/status.md).
 

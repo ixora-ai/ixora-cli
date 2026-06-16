@@ -20,9 +20,8 @@ Interactive. Prompt sequence:
 2. **Model provider** — `anthropic` | `openai` | `google` | `ollama` | `openai-compatible` | `custom`. Sets the appropriate env vars and prompts for an API key (skipped for local Ollama).
 3. **IBM i connection** — host, user, password, port (default `8076`). Written as `SYSTEM_DEFAULT_*` in `~/.ixora/.env`. A `default` managed system gets registered in `ixora-systems.yaml`.
 4. **Display name** — free-text label for this system (shown in `ixora agentos` and the UI).
-5. **Agent profile** — `full` / `sql-services` / `security` / `knowledge`. Which agents the API loads. Pre-select with `--agent-profile <name>` to skip. See [`profiles.md`](profiles.md).
+5. **Deployment mode** — `full` (every component the image declares) or `custom` (interactive picker writes `~/.ixora/profiles/<id>.yaml`). Pre-select with `--mode full|custom`.
 6. **Image version** — registry tag list. Defaults to the latest semver; override with `--image-version v0.1.2`. Falls back to `latest` if the registry is unreachable.
-7. **Deployment mode** (only when the image supports it) — `full` (every component the agent profile declares) or `custom` (interactive picker writes `~/.ixora/profiles/<id>.yaml`). Pre-select with `--mode full|custom`.
 
 Re-running `install` against an existing `~/.ixora/.env` offers **Reconfigure** (re-walk with current values as defaults) or **Cancel**.
 

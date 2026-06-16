@@ -1,16 +1,17 @@
-# Profiles — three things named "profile"
+# Profiles — two things named "profile"
 
 > Canonical reference: [`../docs/stack/profiles.md`](../docs/stack/profiles.md). This page covers the **disambiguation** and the common mix-ups — load it whenever the user says "profile" without qualification.
 
-`ixora` overloads the word "profile" three ways. Most user confusion (and Claude's mistakes) come from picking the wrong one.
+`ixora` overloads the word "profile" two ways. Most user confusion comes from picking the wrong one.
 
 | Concept | Controls | Where it lives | Valid values | Set / changed by |
 |---|---|---|---|---|
 | **Stack profile** | Which *containers* run on the host | `IXORA_PROFILE` in `~/.ixora/.env` | `full` / `mcp` / `cli` | `--profile <name>` on `stack start\|stop\|restart\|status\|logs\|upgrade` |
-| **Agent profile** | Which *agents* (and teams/workflows) a system's API container loads | `profile:` field in `~/.ixora/ixora-systems.yaml` (per system) | `full` / `sql-services` / `security` / `knowledge` | Install prompt; `--agent-profile <name>`; edit yaml + `ixora stack restart` |
-| **Deployment mode** | Whether the agent profile applies as-is or a hand-picked subset overrides it | `mode:` field in `~/.ixora/ixora-systems.yaml` (per system) + `~/.ixora/profiles/<id>.yaml` | `full` / `custom` | `--mode <name>` at install; `ixora stack config edit <id>`; `ixora stack agents <id>` |
+| **Deployment mode** | Which *components* (agents / teams / workflows / knowledge) a system's API container loads | `mode:` field in `~/.ixora/ixora-systems.yaml` (per system) + `~/.ixora/profiles/<id>.yaml` | `full` / `custom` | `--mode <name>` at install; `ixora stack config edit <id>`; `ixora stack agents <id>` |
 
-`full` means three different things across the three columns. Read carefully.
+`full` is a value in **both** columns and means different things: a `full` stack profile is a container set; `full` deployment mode means "load every component." Read carefully.
+
+> **Named agent profiles are gone.** Older versions had a third "agent profile" (`sql-services` / `security` / `knowledge`) selected with `--agent-profile`. That concept was removed — per-system component selection is now the `full` / `custom` **deployment mode**. A stale `IXORA_PROFILE=sql-services|security|knowledge` in `.env` is coerced to the default stack profile `full`.
 
 ---
 
@@ -22,11 +23,11 @@ Match against the user's verbs and adjacent terms:
 |---|---|
 | "switch to CLI profile", "no UI", "no MCP container" | **Stack profile** = `cli` |
 | "headless", "API + MCP only", "drop the UI" | **Stack profile** = `mcp` |
-| "set the profile to security", "load only the SQL agent", "lightest profile" | **Agent profile** |
-| "use custom components", "pick which agents are enabled", "switch to Full" (after talking about per-system components) | **Deployment mode** |
-| "what profile is this system on?" | Ambiguous — show both `IXORA_PROFILE` and the per-system `profile:` / `mode:` |
+| "pick which agents are enabled", "load only some components", "switch to Custom" | **Deployment mode** = `custom` |
+| "load every agent", "the full set" | **Deployment mode** = `full` |
+| "what profile is this system on?" | Ambiguous — show both `IXORA_PROFILE` and the per-system `mode:` |
 
-If unsure, run `ixora stack config show` — it prints `IXORA_PROFILE` under Deployment and each system's agent profile under Systems.
+If unsure, run `ixora stack config show` — it prints `IXORA_PROFILE` under Deployment and each system's deployment mode under Systems.
 
 ---
 
@@ -61,54 +62,24 @@ Source: [`../docs/stack/profiles.md`](../docs/stack/profiles.md) (see "CLI mode"
 
 ---
 
-## Agent profile — which agents load on a system
+## Deployment mode — `full` vs `custom` (per system)
 
-Selected at install (`ixora stack install` / `stack system add`) and stored per-system in `~/.ixora/ixora-systems.yaml`:
+Selected at install (`ixora stack install` / `ixora stack system add`) and stored per-system as `mode:` in `~/.ixora/ixora-systems.yaml`:
 
 ```yaml
 systems:
   - id: default
     name: 'Development'
-    profile: full           # ← agent profile
-    agents: []              # empty = use the profile default
-  - id: prod
-    name: 'Production'
-    profile: security       # ← agent profile
-    agents: []
+    kind: managed
+    mode: full           # ← deployment mode (full | custom)
 ```
-
-| Agent profile | What it enables |
-|---|---|
-| `full` | Every agent / team / workflow the image declares (3 + 2 + 1 by default) |
-| `sql-services` | SQL Services agent — Db2 for i querying, performance monitoring |
-| `security` | Security agent + multi-system security team + assessment workflow |
-| `knowledge` | Knowledge retrieval agent only — lightest footprint, fastest startup |
-
-### Switching a system's agent profile
-
-The simplest path (small change):
-
-```bash
-# Edit the profile: line for the system, save, then:
-ixora stack restart
-```
-
-The yaml is the source of truth — `restart` regenerates compose from it and the API picks up the new component set.
-
-To pick **individual** components instead of using a named profile, switch the system to **custom** deployment mode (see below).
-
-Source: [`../docs/stack/profiles.md`](../docs/stack/profiles.md) (see "Agent profile").
-
----
-
-## Deployment mode — `full` vs `custom` (per system)
 
 | Mode | Effect |
 |---|---|
-| `full` (default) | The system enables every component declared by its **agent profile**. |
-| `custom` | A hand-picked subset of components from `~/.ixora/profiles/<id>.yaml` overrides the profile. |
+| `full` (default) | The system enables every component the image declares. |
+| `custom` | A hand-picked subset of components from `~/.ixora/profiles/<id>.yaml`. |
 
-Custom mode is for "I want most of the `full` profile but without the Knowledge agent" — pick components a la carte.
+Custom mode is for "I want most of `full` but without the Knowledge agent" — pick components a la carte.
 
 ### Switching modes
 
@@ -130,24 +101,16 @@ Source: [`../docs/stack/config.md`](../docs/stack/config.md) (see "`config edit 
 ## Putting it together — example combinations
 
 ```bash
-# Default local dev: stack=full, agent profile per system, default mode=full
+# Default local dev: stack=full, deployment mode=full
 ixora stack install
 
-# Headless service: only DB + API + MCP, every agent loads
+# Headless service: only DB + API + MCP
 ixora stack start --profile mcp
 
-# Smallest footprint: stack=cli (no MCP, no UI), agent profile=knowledge
-ixora stack install --profile cli --agent-profile knowledge
+# Smallest footprint: stack=cli (no MCP, no UI)
+ixora stack install --profile cli
 
-# Per-system override: prod runs security agent profile, dev runs full
-# (edit ~/.ixora/ixora-systems.yaml)
-systems:
-  - id: dev
-    profile: full
-  - id: prod
-    profile: security
-
-# Custom subset on prod: keep security profile but drop the workflow
+# Per-system custom subset: pick components on prod
 ixora stack agents prod                      # interactive picker; mode flips to custom
 ixora stack system restart prod
 ```
@@ -156,17 +119,16 @@ ixora stack system restart prod
 
 ## Gotchas
 
-- **`stack profile != agent profile`.** Setting `IXORA_PROFILE=security` is not valid — security is an agent profile, not a stack profile. Older versions of ixora accepted it; newer versions error and point at `--agent-profile`.
+- **`stack profile != deployment mode`.** `IXORA_PROFILE` is the container set (`full` / `mcp` / `cli`); `mode:` is the per-system component set (`full` / `custom`). Setting `IXORA_PROFILE=security` is not valid — `security` was an old agent profile, now removed; newer versions coerce it to `full`.
 - **Editing `ixora-systems.yaml` requires a restart.** The API container reads its component list at startup; in-flight runs are unaffected, new runs use the new set after `ixora stack restart` (or `ixora stack system restart <id>`).
-- **`agents: []` means "use the profile default."** Not "load no agents." To actually load no agents, switch to `mode: custom` with an empty `profiles/<id>.yaml`.
-- **Custom mode persists across profile changes.** Switching a system from `profile: full` → `profile: security` while in `mode: custom` does not reset the picked components. Run `ixora stack config reset <system>` to drop the custom YAML and revert to the profile's defaults.
+- **Custom mode persists across restarts.** Switching a system's `mode:` back and forth does not auto-reset the picked components. Run `ixora stack config reset <system>` to drop the custom YAML and revert to Full.
 - **The deployment mode / NOTE column lives on `ixora agentos`, not `stack system list`.** `stack system list` is managed-only (ID, URL, MODE columns); the cross-kind directory `ixora agentos` shows every system (managed/external/template) with a NOTE column where externals show `—`.
 
 ---
 
 ## See also
 
-- [`../docs/stack/profiles.md`](../docs/stack/profiles.md) — full reference for both notions of profile
+- [`../docs/stack/profiles.md`](../docs/stack/profiles.md) — full reference for stack profile + deployment mode
 - [`../docs/stack/config.md`](../docs/stack/config.md) — `config edit`, `config reset`, `config show-system`, `stack agents`
 - [`stack-lifecycle.md`](stack-lifecycle.md) — `--profile` on lifecycle commands
 - [`systems.md`](systems.md) — the per-system yaml structure
