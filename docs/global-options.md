@@ -55,7 +55,7 @@ Resolution order when running `ixora agents list`:
 
 1. `--url` set → use it directly (system lookup skipped).
 2. `--system <name>` set → resolve that system from `~/.ixora/ixora-systems.yaml`.
-3. Configured default (`ixora stack system default <id>`) is set **and** in the running set → use it.
+3. Configured default (`ixora agentos default <id>`) is set **and** in the running set → use it.
 4. Exactly one available system → use it.
 5. Otherwise → error asking for `--system` or `IXORA_DEFAULT_SYSTEM`.
 
@@ -102,7 +102,7 @@ ixora --url http://localhost:8081 --timeout 120 --json id,name agents list
 
 | Variable | Effect |
 |---|---|
-| `IXORA_DEFAULT_SYSTEM` | Acts like a persistent `--system <id>` when set. `ixora stack system default <id>` is the canonical way to set this. |
+| `IXORA_DEFAULT_SYSTEM` | Acts like a persistent `--system <id>` when set. `ixora agentos default <id>` is the canonical way to set this. |
 | `NO_COLOR` | Honored alongside `--no-color`. |
 
-System-scoped variables in `~/.ixora/.env` (e.g. `SYSTEM_PROD_HOST`, `SYSTEM_PROD_AGENTOS_KEY`) are managed by `ixora stack system add` and `ixora stack config`, not set by hand. See [`configuration.md`](configuration.md).
+System-scoped variables in `~/.ixora/.env` (e.g. `SYSTEM_PROD_HOST`, `SYSTEM_PROD_AGENTOS_KEY`) are managed by the relevant command — external AgentOS keys come from `ixora agentos add`, managed-stack creds from `ixora stack system add` and `ixora stack config` — not set by hand. See [`configuration.md`](configuration.md).

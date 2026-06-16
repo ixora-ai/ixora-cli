@@ -46,7 +46,7 @@ Before any non-trivial action, verify the environment:
 command -v ixora                                  # CLI installed?
 ixora --cli-version                               # CLI version
 ixora stack status                                # is a stack actually running?
-ixora stack system list                           # what systems are registered?
+ixora agentos                                     # what systems are registered (all kinds)?
 ```
 
 If the CLI is missing, install with `npm install -g @ibm/ixora` (Node ≥ 22 required). If `stack status` shows no services running, the runtime commands have no AgentOS to talk to — run `ixora stack install` (first time) or `ixora stack start` (existing install). See [`docs/stack/install.md`](docs/stack/install.md) and [`docs/troubleshooting.md`](docs/troubleshooting.md).
@@ -60,10 +60,10 @@ Every `ixora <runtime>` invocation needs a target. The order:
 | `--url <url>` supplied | Skip resolution entirely; hit that URL. |
 | `--system <id>` supplied | Always wins over the default. |
 | 1 system available | Implicit pick — no flag needed. |
-| 2+ available, default set | Use the default (`ixora stack system default <id>`). |
+| 2+ available, default set | Use the default (`ixora agentos default <id>`). |
 | 2+ available, no default | **Error** — `--system <id>` (or `IXORA_DEFAULT_SYSTEM`) required. |
 
-"Available" = managed systems with running containers **plus all external systems** (externals are always considered available — no docker check). `ixora stack system list` shows the set; the default is marked `*`.
+"Available" = managed systems with running containers, **all external systems** (always considered available — no docker check), **plus template systems whose workspace is running**. `ixora agentos` shows the set across all kinds; the default is marked `*`.
 
 Full rules: [`docs/global-options.md`](docs/global-options.md) (see "AgentOS targeting flags") and [`docs/runtime/README.md`](docs/runtime/README.md) (see "Targeting a system").
 
@@ -91,7 +91,7 @@ ixora stack status                                # services + profile + image
 ixora stack start                                 # honor persisted profile
 ixora stack restart                               # after config changes
 ixora stack logs api-default                      # tail one service
-ixora stack system list                           # show systems (default marked *)
+ixora agentos                                     # show systems, all kinds (default marked *)
 ixora stack config show                           # active config table
 ixora stack config set <KEY> <VALUE>              # then ixora stack restart
 
@@ -157,7 +157,7 @@ Full container architecture matrix: [`docs/configuration.md`](docs/configuration
 └── user_tools/                  # custom tool definitions mounted into api-<id>
 ```
 
-Edit `.env` via `ixora stack config set <key> <value>` or `ixora stack config edit`. Edit `ixora-systems.yaml` via `ixora stack system add|remove|default`. Both files survive `uninstall`; `uninstall --purge` only wipes the Postgres volume.
+Edit `.env` via `ixora stack config set <key> <value>` or `ixora stack config edit`. Edit `ixora-systems.yaml` via `ixora agentos` (add/remove/default) and `ixora stack system add` (managed). Both files survive `uninstall`; `uninstall --purge` only wipes the Postgres volume.
 
 See [`docs/configuration.md`](docs/configuration.md) for full file formats.
 

@@ -56,10 +56,21 @@ If only one system is available, those commands target it implicitly. With 2+ sy
 
 ```sh
 ixora --system prod agents list           # one-off override
-ixora stack system default prod           # set a persistent default
+ixora agentos default prod                # set a persistent default
 ixora agents list                         # now uses 'prod' implicitly
 ixora --system dev agents list            # flag still wins over the default
-ixora stack system default --clear        # back to "must specify --system"
+ixora agentos default --clear             # back to "must specify --system"
+```
+
+### The AgentOS directory (`ixora agentos`)
+
+`ixora agentos` is the one place to see and target every AgentOS, regardless of how it was created — **managed** local stacks, **external** URLs, and **template** workspaces:
+
+```sh
+ixora agentos                             # directory: ID + URL + KIND + running indicator
+ixora agentos list --json                 # scriptable (flat array)
+ixora agentos default prod                # set/clear the default target
+ixora agentos remove <id>                 # remove any system from the directory
 ```
 
 ### External AgentOS endpoints
@@ -67,16 +78,15 @@ ixora stack system default --clear        # back to "must specify --system"
 Beyond the IBM i stacks ixora provisions ("managed" systems), you can register **any AgentOS-compatible URL** as a target — typically another locally-running AgentOS instance you spun up from a different template, but the URL can be remote too. ixora doesn't lifecycle-manage these ("external" systems); it just routes runtime commands at them.
 
 ```sh
-ixora stack system add                                     # interactive — pick "External"
-ixora stack system add --kind external --id personal \
+ixora agentos add                                          # interactive
+ixora agentos add --id personal \
   --agentos-url http://localhost:8080 [--agentos-key sk-xxx] # non-interactive
 
-ixora stack system list                                    # shows KIND + URL columns
+ixora agentos                                              # directory: KIND + URL + running indicator
 ixora --system personal agents list                        # target the external by name
-ixora stack start personal                                 # ERRORS — externals have no local lifecycle
 ```
 
-Externals always count as "available" (no docker container check), so the implicit-pick rule extends naturally: 1 available → pick it; 2+ → require `--system` (or `IXORA_DEFAULT_SYSTEM`). The optional `--key` is stored as `SYSTEM_<ID>_AGENTOS_KEY` in `~/.ixora/.env`.
+Externals always count as "available" (no docker container check), so the implicit-pick rule extends naturally: 1 available → pick it; 2+ → require `--system` (or `IXORA_DEFAULT_SYSTEM`). The optional `--agentos-key` is stored as `SYSTEM_<ID>_AGENTOS_KEY` in `~/.ixora/.env`.
 
 ## Two command surfaces
 
@@ -87,7 +97,7 @@ The `ixora` binary exposes two trees:
 | `ixora stack ...` | Manage the local stack: install, start/stop, configure, add IBM i systems | `ixora stack install`, `ixora stack system add`, `ixora stack config set ...` |
 | `ixora <runtime> ...` | Talk to the running AgentOS (ported from the standalone `agno-cli`) | `ixora agents`, `ixora teams`, `ixora workflows`, `ixora traces`, `ixora sessions`, `ixora knowledge`, `ixora memories`, `ixora evals`, `ixora approvals`, `ixora schedules`, `ixora metrics`, `ixora databases`, `ixora registries`, `ixora components`, `ixora models`, `ixora status` |
 
-`ixora <runtime>` commands always pick a target system (the only running one by default; `--system <name>` to choose). `ixora stack` commands are unaffected by `--system` — they have their own targeting (`ixora stack system start <id>`, etc.).
+`ixora <runtime>` commands always pick a target system (the only running one by default; `--system <name>` to choose). `ixora stack` commands are unaffected by `--system` — they have their own targeting (`ixora stack system start <id>`, etc.). The third surface, **`ixora agentos`**, is the cross-kind directory: it lists and targets every AgentOS (managed, external, template) and registers external URLs.
 
 ### Deployment shapes (`--profile`)
 
@@ -129,14 +139,24 @@ By default each IBM i system gets its **own** `ai_<id>` Postgres database (and i
 | `stack config show` | Show current configuration |
 | `stack config set <key> <value>` | Update a config value |
 | `stack config edit` | Open config in your editor |
-| `stack system add` | Add a system: **managed** (provision a new ixora IBM i stack) or **external** (register an existing AgentOS URL — local or remote). Flags: `--kind managed\|external --id ... --name ... --agentos-url ... --agentos-key ...` |
-| `stack system remove <id>` | Remove a system (works for both kinds; cleans up env keys) |
-| `stack system list` | List configured systems with KIND + URL columns (default marked with `*`) |
+| `stack system add` | Provision a new **managed** (local) IBM i stack. Flags: `--id ... --name ...`. (External URLs → `ixora agentos add`.) |
+| `stack system remove <id>` | Remove a managed system (cleans up env keys; also available as `ixora agentos remove`) |
+| `stack system list` | List **managed** stacks with URL + MODE columns (see `ixora agentos` for all kinds) |
 | `stack system start\|stop\|restart <id>` | Manage one managed system's containers (errors with a hint if `<id>` is external) |
-| `stack system default [id] [--clear]` | Show, set, or clear the default system used when 2+ are available and `--system` is omitted |
 | `stack components list` | Inspect components in the deployed image |
 | `stack models show\|set` | View / switch model provider |
 | `stack agents [system]` | Edit which agents are enabled on a system (component picker) |
+
+## AgentOS directory (`ixora agentos`)
+
+The cross-kind registry of every AgentOS you can target — managed, external, and template.
+
+| Command | Description |
+|---------|-------------|
+| `agentos list` | List every system (managed/external/template) with a live running indicator. `--json [fields]` for a scriptable array. Default subcommand — `ixora agentos` alone runs it. |
+| `agentos add` | Register an external AgentOS URL. Flags: `--id ... --name ... --agentos-url ... --agentos-key ...` |
+| `agentos remove <id>` | Remove any system from the directory (managed/external/template; cleans up env keys) |
+| `agentos default [id] [--clear]` | Show, set, or clear the default target used when 2+ are available and `--system` is omitted |
 
 ## AgentOS runtime commands
 
@@ -174,7 +194,7 @@ By default each IBM i system gets its **own** `ai_<id>` Postgres database (and i
 
 # AgentOS targeting (consumed by ixora <runtime> ... commands)
 -s, --system <name>    Target a specific configured system. Implicit when only one is
-                       running, or when the configured default (ixora stack system default)
+                       running, or when the configured default (ixora agentos default)
                        is in the running set. Always wins when supplied.
 --url <url>            Override AgentOS endpoint entirely (skips system resolution)
 --key <key>            Override AgentOS API key for this invocation

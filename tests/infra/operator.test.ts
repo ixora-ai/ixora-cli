@@ -73,6 +73,27 @@ describe("operator — template system lifecycle", () => {
       ]);
     });
 
+    it("persists a non-default port when provided", () => {
+      const ws = join(tmpDir, "porty");
+      mkdirSync(ws);
+      registerTemplateSystem(ws, 8080);
+      const sys = readSystems(configFile).find((s) => s.id === "porty");
+      expect(sys).toMatchObject({
+        kind: "template",
+        workspace: ws,
+        port: 8080,
+      });
+    });
+
+    it("omits the port for the default 8000 (clean entry)", () => {
+      const ws = join(tmpDir, "defporty");
+      mkdirSync(ws);
+      registerTemplateSystem(ws, 8000);
+      const sys = readSystems(configFile).find((s) => s.id === "defporty");
+      expect(sys).toMatchObject({ kind: "template", workspace: ws });
+      expect((sys as { port?: number }).port).toBeUndefined();
+    });
+
     it("is idempotent for the same workspace (no duplicate)", () => {
       const ws = join(tmpDir, "cool-agent");
       mkdirSync(ws);

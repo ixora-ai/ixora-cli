@@ -86,9 +86,9 @@ passed through. The table tells the fixer what to put in each.
 | `ixora evals get`                    | `eval_run_id`         | `ixora evals list`                                     |
 | `ixora knowledge get` (content)      | content id            | `ixora knowledge list --db-id <db>`                    |
 | `ixora metrics get --db-id <x>`      | `--db-id`             | (no list command — surface this honestly)              |
-| `ixora stack system <start/stop/restart/remove/default> <id>` | positional id | `ixora stack system list`                              |
-| `ixora stack config <show-system/reset/edit> <id>`            | positional id | `ixora stack system list`                              |
-| `ixora stack agents <id>`            | positional id         | `ixora stack system list`                              |
+| `ixora stack system <start/stop/restart/remove> <id>` | positional id | `ixora agentos`                              |
+| `ixora stack config <show-system/reset/edit> <id>`            | positional id | `ixora agentos`                              |
+| `ixora stack agents <id>`            | positional id         | `ixora agentos`                              |
 
 ---
 
@@ -110,7 +110,7 @@ passed through. The table tells the fixer what to put in each.
 | S12 | `ixora stack start/stop/restart/logs <bad-service>`      | `no such service: X` then `Error: Command failed: docker compose up -d X` + `Check ixora logs for details.` | Validate the service name against the compose file's service list pre-emptively; emit `Error: Unknown service 'X'. Valid: …. List with: ixora stack status.`                                                |
 | S13 | Stack-hint shim (`ixora install`, `ixora restart`, …)    | `Hint: stack commands live under ixora stack.` then exits 1                      | Change `Hint:` → `Error:` (it *is* an error), pass the user's original argv through so the suggested command is paste-ready.                                                                                  |
 | S14 | "Restart to apply" footers                                | Several commands print `ixora restart` (the deprecated bare form)               | Change to `ixora stack restart`; same for `ixora system restart` → `ixora stack system restart`.                                                                                                                |
-| S15 | `--profile`/`--runtime`/`--kind` error wording           | Three styles: `Invalid --profile: X (choose: …)`, `Unknown runtime: X (choose: …)`, `Invalid --kind 'X'. Use 'a' or 'b'.` | Pick one house style — recommend `Error: Invalid --<flag>: <value> (choose: …)`.                                                                                                                              |
+| S15 | `--profile`/`--runtime` error wording           | Two styles: `Invalid --profile: X (choose: …)`, `Unknown runtime: X (choose: …)` | Pick one house style — recommend `Error: Invalid --<flag>: <value> (choose: …)`.                                                                                                                              |
 
 ---
 

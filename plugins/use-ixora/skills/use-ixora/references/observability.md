@@ -183,7 +183,7 @@ ixora status -o json | jq '.agents | length'        # agents loaded?
 ### Find unhealthy systems across a multi-system deployment
 
 ```bash
-ixora stack system list --json | jq -r '.[].id' | while read id; do
+ixora agentos list --json | jq -r '.[].id' | while read id; do
   ixora --system "$id" health --json | jq --arg id "$id" '{system:$id, ok, latency_ms}'
 done
 ```
@@ -191,7 +191,7 @@ done
 ### Pending approvals across all systems
 
 ```bash
-for id in $(ixora stack system list --json | jq -r '.[].id'); do
+for id in $(ixora agentos list --json | jq -r '.[].id'); do
   ixora --system "$id" approvals list --status pending --json \
     | jq --arg id "$id" '.data[] | {system:$id, id, type, created_at}'
 done

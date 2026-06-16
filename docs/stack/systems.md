@@ -1,102 +1,125 @@
 # Systems
 
-ixora can manage multiple IBM i targets, plus register external AgentOS endpoints. The system list lives in `~/.ixora/ixora-systems.yaml`; credentials live in `~/.ixora/.env`.
+ixora targets three kinds of AgentOS through one registry (`~/.ixora/ixora-systems.yaml`; credentials in `~/.ixora/.env`):
+
+- **`managed`** — a local stack ixora provisions and runs (`ixora stack install` / `ixora stack system add`).
+- **`external`** — any AgentOS URL running elsewhere (`ixora agentos add`).
+- **`template`** — a cloned AgentOS codebase you develop and run (`ixora infra create`).
+
+Two command surfaces work over that registry:
+
+- **`ixora agentos`** — the cross-kind **directory**: list every AgentOS (with a live running indicator), register external URLs, remove any entry, and choose the default target.
+- **`ixora stack system`** — provision and lifecycle the **managed** stacks only.
 
 ```bash
-ixora stack system add
+# Directory — all kinds
+ixora agentos                       # = ixora agentos list
+ixora agentos list                  # every system + live running indicator
+ixora agentos add                   # register an external AgentOS URL
+ixora agentos remove <id>           # remove any system (managed/external/template)
+ixora agentos default [id] [--clear]
+
+# Managed local stacks
+ixora stack system add              # provision a new managed stack
 ixora stack system remove <id>
-ixora stack system list
-ixora stack system default [id] [--clear]
+ixora stack system list             # managed stacks only
 ixora stack system start|stop|restart <id>
 ```
 
 ---
 
-## Two kinds of systems
+## Three kinds of systems
 
-| Kind | Lifecycled by ixora? | Container set | Use case |
-|---|---|---|---|
-| `managed` | Yes — full `api-<id>`/`mcp-<id>`/per-system DB | yes | An IBM i system ixora provisions and runs locally |
-| `external` | No — ixora only routes runtime calls | none | Any AgentOS-compatible URL (another local AgentOS instance, a teammate's lab, a cloud endpoint) |
+| Kind | Provisioned by | Lifecycled by | Container set | Use case |
+|---|---|---|---|---|
+| `managed` | `ixora stack install` / `ixora stack system add` | `ixora stack system start\|stop\|restart` | `api-<id>`/`mcp-<id>` + per-system DB | An IBM i system ixora provisions and runs locally |
+| `external` | `ixora agentos add` | — (runs elsewhere) | none | Any AgentOS URL (another local instance, a teammate's lab, a cloud endpoint) |
+| `template` | `ixora infra create` | `ixora infra up\|down` (inside the workspace) | the workspace's own compose | A cloned AgentOS codebase you hack on and run |
 
-External systems always count as "available" (no container check), so they participate naturally in the implicit-target rules.
-
----
-
-## `stack system add`
-
-Interactive by default; pre-fill anything you already know.
-
-```bash
-ixora stack system add                                     # interactive
-ixora stack system add --kind managed --id prod --name "Production"
-ixora stack system add --kind external --id personal \
-  --agentos-url http://localhost:8080 [--agentos-key sk-xxx]
-```
-
-Options:
-
-| Flag | Applies to | Meaning |
-|---|---|---|
-| `--kind managed\|external` | both | Skip the kind prompt. |
-| `--id <id>` | both | System ID — lowercase, alphanumeric + hyphens. Used in container names. |
-| `--name <name>` | both | Human-readable display name. |
-| `--agentos-url <url>` | external only | AgentOS endpoint URL. |
-| `--agentos-key <key>` | external only | AgentOS API key. Stored as `SYSTEM_<ID>_AGENTOS_KEY` in `.env`. |
-
-For **managed** systems, the installer additionally prompts for IBM i hostname, username, password, port, and a deployment mode (Full | Custom — Custom opens the component picker).
-
-When adding a 2nd system to an existing per-system-DB deployment, the next `ixora stack restart` adds a one-shot `db-init` container that creates the new `ai_<id>` database and enables pgvector.
+External systems always count as "available" (no container check). Template systems are available only while their workspace is running (`ixora infra up`); the directory shows a live URL, or `(stopped)` when it isn't running. All three participate in the implicit-target rules once available.
 
 ---
 
-## `stack system remove <id>`
+## `ixora agentos list` — the directory
 
-Removes the system from `ixora-systems.yaml` and cleans up `SYSTEM_<ID>_*` keys in `.env`. Works for both kinds.
-
-```bash
-ixora stack system remove prod
-```
-
-The containers for that system stop on the next `ixora stack restart` (because the regenerated compose no longer includes them). Volumes are preserved.
-
----
-
-## `stack system list`
+`ixora agentos` (or `ixora agentos list`) shows every configured system across all kinds:
 
 ```
-$ ixora stack system list
+$ ixora agentos
 
-  Systems
+  AgentOS systems
 
      ID            URL                                     KIND        NOTE
   *  default       http://localhost:18000                  managed     full
      prod          http://localhost:18001                  managed     custom
      personal      http://localhost:8080                   external    -
+     myagent       http://localhost:8000                   template    myagent
+     staging       (stopped)                               template    staging
 ```
 
 - `*` marks the configured default.
-- `NOTE` shows the deployment mode for managed systems (`-` for external).
-- Managed systems' URLs are derived from their assigned API port.
-- External systems show the URL you provided.
+- `URL` is the computed local port (managed), the URL you registered (external), or the live workspace port (template). A stopped template shows `(stopped)`.
+- `NOTE` is the deployment mode (managed), `-` (external), or the workspace folder (template).
 
-The list is also available as JSON:
+Scriptable as JSON:
 
 ```bash
-ixora stack system list --json
-ixora stack system list --json id,kind,url
+ixora agentos list --json                # flat array of every system
+ixora agentos list --json id,kind,url    # project fields
+```
+
+```json
+[
+  { "id": "default", "name": "myibmi", "kind": "managed", "url": "http://localhost:18000", "mode": "full" },
+  { "id": "personal", "name": "Personal", "kind": "external", "url": "http://localhost:8080" },
+  { "id": "staging", "name": "staging", "kind": "template", "url": null, "workspace": "/Users/me/staging" }
+]
 ```
 
 ---
 
-## `stack system default [id] [--clear]`
+## `ixora agentos add` — register an external AgentOS
+
+Interactive by default; pre-fill anything you already know.
+
+```bash
+ixora agentos add                                   # interactive
+ixora agentos add --id personal --name "Personal" \
+  --agentos-url http://localhost:8080 [--agentos-key sk-xxx]
+```
+
+| Flag | Meaning |
+|---|---|
+| `--id <id>` | System ID — lowercase, alphanumeric + hyphens. |
+| `--name <name>` | Human-readable display name. |
+| `--agentos-url <url>` | AgentOS endpoint URL. |
+| `--agentos-key <key>` | Optional API key. Stored as `SYSTEM_<ID>_AGENTOS_KEY` in `.env`. |
+
+> `--agentos-url`/`--agentos-key` carry the `agentos-` prefix because `--url`/`--key` are program-global flags for one-off endpoint overrides.
+
+---
+
+## `ixora agentos remove <id>`
+
+Removes any kind from the registry and cleans up its `SYSTEM_<ID>_*` keys in `.env`.
+
+```bash
+ixora agentos remove personal
+```
+
+- **managed** — the compose file is regenerated; the system's containers stop on the next `ixora stack restart`. Volumes are preserved.
+- **template** — only the registry entry is removed; the cloned workspace files and the infra record remain. Remove those too with `ixora infra delete`.
+
+---
+
+## `ixora agentos default [id] [--clear]`
 
 The default kicks in when 2+ systems are available and no `--system` flag is passed.
 
 ```bash
-ixora stack system default                # show current default
-ixora stack system default prod           # set
-ixora stack system default --clear        # unset — require --system again
+ixora agentos default                # show current default
+ixora agentos default prod           # set
+ixora agentos default --clear        # unset — require --system again
 ```
 
 Equivalent env-var form: `IXORA_DEFAULT_SYSTEM=prod`.
@@ -105,13 +128,49 @@ Targeting resolution (full rules in [`../global-options.md`](../global-options.m
 
 1. Explicit `--system <id>` wins.
 2. `--url` wins over both (skips system lookup).
-3. Configured default + in the running set → use it.
+3. Configured default + currently available → use it.
 4. Exactly one available → use it.
 5. Otherwise → error.
 
 ---
 
-## `stack system start | stop | restart <id>`
+## `ixora stack system add` — provision a managed stack
+
+`ixora stack system add` provisions a **new managed (local) stack**. (External URLs are registered with `ixora agentos add`.)
+
+```bash
+ixora stack system add                              # interactive
+ixora stack system add --id prod --name "Production"
+```
+
+| Flag | Meaning |
+|---|---|
+| `--id <id>` | System ID — lowercase, alphanumeric + hyphens. Used in container names. |
+| `--name <name>` | Human-readable display name. |
+
+The installer additionally prompts for IBM i hostname, username, password, port, and a deployment mode (Full | Custom — Custom opens the component picker).
+
+When adding a 2nd system to an existing per-system-DB deployment, the next `ixora stack restart` adds a one-shot `db-init` container that creates the new `ai_<id>` database and enables pgvector.
+
+---
+
+## `ixora stack system list` — managed stacks only
+
+```
+$ ixora stack system list
+
+  Managed stacks
+
+     ID            URL                                     MODE
+  *  default       http://localhost:18000                  full
+     prod          http://localhost:18001                  custom
+```
+
+`MODE` is the deployment mode; URLs are derived from each system's assigned API port. For the full cross-kind view (external and template too), use `ixora agentos`.
+
+---
+
+## `ixora stack system start | stop | restart <id>`
 
 Per-system lifecycle. Only valid for **managed** systems.
 
@@ -123,13 +182,15 @@ ixora stack system restart prod
 
 Starts/stops just the containers for that one system (`api-<id>`, `mcp-<id>` if not in CLI mode, and the shared `agentos-db` if it isn't already up).
 
-Calling on an external errors with a clear message:
+Calling it on an external errors with a hint:
 
 ```
 $ ixora stack system start personal
-Error: personal is an external system — ixora does not lifecycle-manage external endpoints.
-       Start it on the external side instead.
+Error: 'personal' is an external AgentOS endpoint.
+ixora does not lifecycle-manage external entries.
 ```
+
+(Template workspaces are started inside the workspace with `ixora infra up`, not here.)
 
 ---
 
@@ -184,17 +245,30 @@ See [`../configuration.md#per-system-database-isolation-default`](../configurati
 ixora stack system add                       # interactive — adds 'prod'
 ixora stack restart                          # creates api-prod, mcp-prod, ai_prod DB
 ixora --system prod agents list              # one-off
-ixora stack system default prod              # persistent default
+ixora agentos default prod                   # persistent default
 ixora agents list                            # now uses prod
 ```
 
 ### Register a teammate's AgentOS
 
 ```bash
-ixora stack system add --kind external --id alice \
+ixora agentos add --id alice \
   --agentos-url http://10.0.0.42:18000 --agentos-key sk-team-xxx
 ixora --system alice agents list
 ```
+
+### Develop a template workspace, then target it
+
+```bash
+ixora infra create -t agentos-docker -n myagent    # clones + registers a template system
+cd myagent && ixora infra up                        # start it (docker or podman)
+ixora agentos                                        # 'myagent' now shows a live URL
+ixora --system myagent agents list
+```
+
+If your AgentOS listens on a container port other than `8000`, set it at create
+time with `ixora infra create --port <n>` (stored as `port:` on the template
+entry) so `ixora agentos` discovers the right host URL.
 
 ### Quickly point at a brand-new ad-hoc URL
 
@@ -208,4 +282,5 @@ ixora --url http://localhost:18099 agents list      # skips system resolution en
 
 - [`profiles.md`](profiles.md) — stack shapes (`full` / `mcp` / `cli`) and deployment modes (full / custom)
 - [`config.md`](config.md) — switch a system between full and custom modes
+- [`../infra.md`](../infra.md) — create and run template workspaces
 - [`../runtime/README.md`](../runtime/README.md) — how runtime commands choose a target

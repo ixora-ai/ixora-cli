@@ -46,6 +46,18 @@ describe("CLI program", () => {
     expect(subNames).toContain("edit");
   });
 
+  it("exposes the agentos group at top level with its subcommands", () => {
+    const program = createProgram();
+    const topNames = program.commands.map((c) => c.name());
+    expect(topNames).toContain("agentos");
+    const agentosCmd = program.commands.find((c) => c.name() === "agentos")!;
+    const subNames = agentosCmd.commands.map((c) => c.name());
+    expect(subNames).toContain("list");
+    expect(subNames).toContain("add");
+    expect(subNames).toContain("remove");
+    expect(subNames).toContain("default");
+  });
+
   it("stack system has subcommands", () => {
     const program = createProgram();
     const stackCmd = program.commands.find((c) => c.name() === "stack");

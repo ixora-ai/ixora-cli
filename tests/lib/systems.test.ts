@@ -289,6 +289,76 @@ describe("systems", () => {
     });
   });
 
+  describe("config file newline integrity (regression)", () => {
+    it("does not concatenate a new entry onto a file with no trailing newline", () => {
+      writeFileSync(envFile, "");
+      // Simulate a file left without a trailing newline (hand-edit, or a prior
+      // remove that dropped it).
+      writeFileSync(
+        configFile,
+        `systems:\n  - id: a\n    name: 'A'\n    kind: external\n    url: 'http://localhost:8001'`,
+      );
+
+      addSystem(
+        { id: "b", name: "B", kind: "template", workspace: "/tmp/ws-b" },
+        envFile,
+        configFile,
+      );
+
+      const systems = readSystems(configFile);
+      expect(systems.map((s) => s.id).sort()).toEqual(["a", "b"]);
+      expect(systems.find((s) => s.id === "a")).toMatchObject({
+        kind: "external",
+        url: "http://localhost:8001",
+      });
+      expect(systems.find((s) => s.id === "b")).toMatchObject({
+        kind: "template",
+        workspace: "/tmp/ws-b",
+      });
+    });
+
+    it("remove-last-then-add round-trips cleanly (no mangled YAML)", () => {
+      writeFileSync(envFile, "");
+      addSystem(
+        {
+          id: "keep",
+          name: "Keep",
+          mode: "full",
+          host: "h",
+          port: "8076",
+          user: "u",
+          pass: "p",
+        },
+        envFile,
+        configFile,
+      );
+      addSystem(
+        { id: "temp", name: "Temp", kind: "external", url: "http://localhost:8001" },
+        envFile,
+        configFile,
+      );
+
+      // Removing the LAST entry used to drop the trailing newline...
+      removeSystem("temp", envFile, configFile);
+      // ...so this append used to concatenate onto 'keep'.
+      addSystem(
+        { id: "added", name: "Added", kind: "external", url: "http://localhost:8002" },
+        envFile,
+        configFile,
+      );
+
+      const systems = readSystems(configFile);
+      expect(systems.map((s) => s.id).sort()).toEqual(["added", "keep"]);
+      expect(systems.find((s) => s.id === "added")).toMatchObject({
+        kind: "external",
+        url: "http://localhost:8002",
+      });
+      expect(systems.find((s) => s.id === "keep")).toMatchObject({
+        kind: "managed",
+      });
+    });
+  });
+
   describe("addSystem (external)", () => {
     it("writes kind: external + url, no IBM i creds", () => {
       writeFileSync(envFile, "");

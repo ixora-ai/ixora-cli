@@ -1,0 +1,256 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import {
+  mkdtempSync,
+  writeFileSync,
+  readFileSync,
+  existsSync,
+  unlinkSync,
+} from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+
+vi.mock("../../src/lib/constants.js", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../src/lib/constants.js")
+  >("../../src/lib/constants.js");
+  const tmpDir = mkdtempSync(join(tmpdir(), "ixora-agentos-cmd-"));
+  return {
+    ...actual,
+    IXORA_DIR: tmpDir,
+    ENV_FILE: join(tmpDir, ".env"),
+    COMPOSE_FILE: join(tmpDir, "docker-compose.yml"),
+    SYSTEMS_CONFIG: join(tmpDir, "ixora-systems.yaml"),
+  };
+});
+
+const writeComposeFileMock = vi.fn();
+vi.mock("../../src/lib/compose.js", async () => {
+  const actual = await vi.importActual<typeof import("../../src/lib/compose.js")>(
+    "../../src/lib/compose.js",
+  );
+  return {
+    ...actual,
+    writeComposeFile: writeComposeFileMock,
+  };
+});
+
+// Every interactive prompt throws — the non-interactive paths rely on this to
+// prove flag parsing never falls back to a prompt.
+vi.mock("@inquirer/prompts", () => {
+  const fail = (name: string) => () => {
+    throw new Error(`unexpected interactive prompt: ${name}`);
+  };
+  return {
+    input: fail("input"),
+    password: fail("password"),
+    select: fail("select"),
+    confirm: fail("confirm"),
+  };
+});
+
+describe("agentos commands", () => {
+  let consoleSpy: ReturnType<typeof vi.spyOn>;
+  let ENV_FILE: string;
+  let SYSTEMS_CONFIG: string;
+
+  beforeEach(async () => {
+    const constants = await import("../../src/lib/constants.js");
+    ENV_FILE = constants.ENV_FILE;
+    SYSTEMS_CONFIG = constants.SYSTEMS_CONFIG;
+    consoleSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    consoleSpy.mockRestore();
+  });
+
+  describe("cmdAgentosList (unified directory)", () => {
+    it("shows managed, external, and template kinds together", async () => {
+      writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
+      writeFileSync(
+        SYSTEMS_CONFIG,
+        `systems:
+  - id: local
+    name: 'Local'
+    mode: full
+  - id: cloud
+    name: 'Cloud'
+    kind: external
+    url: 'https://agentos.example.com'
+  - id: myagent
+    name: 'myagent'
+    kind: template
+    workspace: '/tmp/ixora-nonexistent-workspace-xyz'
+`,
+      );
+
+      const { cmdAgentosList } = await import("../../src/commands/agentos.js");
+      await cmdAgentosList();
+
+      const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
+      expect(output).toContain("AgentOS systems");
+      // managed → computed local URL
+      expect(output).toContain("local");
+      expect(output).toContain("http://localhost:18000");
+      // external → verbatim URL
+      expect(output).toContain("cloud");
+      expect(output).toContain("https://agentos.example.com");
+      expect(output).toContain("external");
+      // template → workspace gone, so shows stopped
+      expect(output).toContain("myagent");
+      expect(output).toContain("template");
+      expect(output).toContain("(stopped)");
+    });
+
+    it("emits a flat JSON array when --json is passed", async () => {
+      writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
+      writeFileSync(
+        SYSTEMS_CONFIG,
+        `systems:
+  - id: local
+    name: 'Local'
+    mode: full
+  - id: cloud
+    name: 'Cloud'
+    kind: external
+    url: 'https://agentos.example.com'
+`,
+      );
+
+      const stdoutSpy = vi
+        .spyOn(process.stdout, "write")
+        .mockImplementation(() => true);
+
+      const { createProgram } = await import("../../src/cli.js");
+      await createProgram().parseAsync([
+        "node",
+        "ixora",
+        "agentos",
+        "list",
+        "--json",
+      ]);
+
+      const out = stdoutSpy.mock.calls.map((c) => String(c[0])).join("");
+      stdoutSpy.mockRestore();
+      const parsed = JSON.parse(out);
+      expect(parsed).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: "local",
+            kind: "managed",
+            url: "http://localhost:18000",
+          }),
+          expect.objectContaining({
+            id: "cloud",
+            kind: "external",
+            url: "https://agentos.example.com",
+          }),
+        ]),
+      );
+    });
+
+    it("shows the empty message when nothing is configured", async () => {
+      writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
+      if (existsSync(SYSTEMS_CONFIG)) unlinkSync(SYSTEMS_CONFIG);
+
+      const { cmdAgentosList } = await import("../../src/commands/agentos.js");
+      await cmdAgentosList();
+
+      const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
+      expect(output).toContain("No AgentOS configured");
+    });
+  });
+
+  describe("cmdAgentosAdd (external registration)", () => {
+    it("registers an external endpoint from flags without prompting", async () => {
+      if (existsSync(SYSTEMS_CONFIG)) unlinkSync(SYSTEMS_CONFIG);
+      writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
+
+      // The inquirer mock throws on any prompt, so this resolving at all proves
+      // --agentos-url/--agentos-key reached the command (no interactive
+      // fallback). Guards the program-global collision --url/--key would hit.
+      const { createProgram } = await import("../../src/cli.js");
+      await createProgram().parseAsync([
+        "node",
+        "ixora",
+        "agentos",
+        "add",
+        "--id",
+        "cloud",
+        "--name",
+        "Cloud AgentOS",
+        "--agentos-url",
+        "https://ixora.up.railway.app/full",
+        "--agentos-key",
+        "ixr_test-key-123",
+      ]);
+
+      const { readSystems } = await import("../../src/lib/systems.js");
+      const cloud = readSystems().find((s) => s.id === "cloud");
+      expect(cloud).toMatchObject({
+        id: "cloud",
+        kind: "external",
+        url: "https://ixora.up.railway.app/full",
+      });
+
+      // The API key is persisted to .env, not the systems YAML.
+      const env = readFileSync(ENV_FILE, "utf-8");
+      expect(env).toContain("SYSTEM_CLOUD_AGENTOS_KEY");
+      expect(env).toContain("ixr_test-key-123");
+    });
+  });
+
+  describe("cmdAgentosDefault", () => {
+    it("sets and clears the default system", async () => {
+      writeFileSync(
+        SYSTEMS_CONFIG,
+        `systems:
+  - id: dev
+    name: 'Dev'
+    mode: full
+`,
+      );
+      writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
+
+      const { cmdAgentosDefault } = await import(
+        "../../src/commands/agentos.js"
+      );
+      cmdAgentosDefault("dev", {});
+      expect(readFileSync(ENV_FILE, "utf-8")).toMatch(
+        /IXORA_DEFAULT_SYSTEM=['"]?dev/,
+      );
+
+      cmdAgentosDefault(undefined, { clear: true });
+      expect(readFileSync(ENV_FILE, "utf-8")).not.toMatch(
+        /IXORA_DEFAULT_SYSTEM=['"]?dev/,
+      );
+    });
+  });
+
+  describe("agentos remove (any kind)", () => {
+    it("prunes an external entry from the directory", async () => {
+      writeFileSync(ENV_FILE, "SYSTEM_CLOUD_AGENTOS_KEY='k'\n");
+      writeFileSync(
+        SYSTEMS_CONFIG,
+        `systems:
+  - id: cloud
+    name: 'Cloud'
+    kind: external
+    url: 'https://agentos.example.com'
+`,
+      );
+
+      const { createProgram } = await import("../../src/cli.js");
+      await createProgram().parseAsync([
+        "node",
+        "ixora",
+        "agentos",
+        "remove",
+        "cloud",
+      ]);
+
+      const { readSystems } = await import("../../src/lib/systems.js");
+      expect(readSystems().find((s) => s.id === "cloud")).toBeUndefined();
+    });
+  });
+});

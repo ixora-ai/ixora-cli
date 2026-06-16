@@ -74,7 +74,7 @@ export function cmdConfigShow(): void {
   const systems = readSystems();
   if (systems.length === 0) {
     console.log(
-      `  ${dim("(no systems configured — run `ixora stack system add`)")}`,
+      `  ${dim("(no systems configured — run `ixora stack install` or `ixora agentos add`)")}`,
     );
   } else {
     for (const sys of systems) {

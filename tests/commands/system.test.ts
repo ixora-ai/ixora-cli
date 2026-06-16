@@ -2,8 +2,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   mkdtempSync,
   writeFileSync,
-  readFileSync,
-  rmSync,
   existsSync,
   unlinkSync,
 } from "node:fs";
@@ -70,23 +68,22 @@ describe("system commands", () => {
     consoleSpy.mockRestore();
   });
 
-  describe("cmdSystemList", () => {
-    it("shows systems from YAML", async () => {
+  describe("cmdSystemList (managed-only)", () => {
+    it("lists managed stacks with their computed local URL", async () => {
       writeFileSync(ENV_FILE, SAMPLE_ENV);
       writeFileSync(SYSTEMS_CONFIG, SAMPLE_SYSTEMS_YAML_SINGLE);
       const { cmdSystemList } = await import("../../src/commands/system.js");
       cmdSystemList();
 
       const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
-      expect(output).toContain("Systems");
+      expect(output).toContain("Managed stacks");
       expect(output).toContain("default");
-      // Heading row plus a managed row with computed local URL.
-      expect(output).toContain("KIND");
-      expect(output).toContain("managed");
       expect(output).toContain("http://localhost:18000");
+      // Points users at the cross-kind directory.
+      expect(output).toContain("ixora agentos");
     });
 
-    it("shows external entries with their URL and kind", async () => {
+    it("omits external entries (they live under `ixora agentos`)", async () => {
       writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
       writeFileSync(
         SYSTEMS_CONFIG,
@@ -102,12 +99,12 @@ describe("system commands", () => {
       cmdSystemList();
 
       const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
-      expect(output).toContain("cloud");
-      expect(output).toContain("external");
-      expect(output).toContain("https://agentos.example.com");
+      expect(output).not.toContain("https://agentos.example.com");
+      expect(output).toContain("No managed stacks");
+      expect(output).toContain("ixora agentos");
     });
 
-    it("shows multiple systems", async () => {
+    it("shows multiple managed systems", async () => {
       writeFileSync(ENV_FILE, SAMPLE_ENV);
       writeFileSync(SYSTEMS_CONFIG, SAMPLE_SYSTEMS_YAML);
 
@@ -120,7 +117,7 @@ describe("system commands", () => {
       expect(output).toContain("prod");
     });
 
-    it("shows empty message when no systems", async () => {
+    it("shows empty message when no managed stacks", async () => {
       writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
       if (existsSync(SYSTEMS_CONFIG)) unlinkSync(SYSTEMS_CONFIG);
 
@@ -128,7 +125,7 @@ describe("system commands", () => {
       cmdSystemList();
 
       const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
-      expect(output).toContain("No systems configured");
+      expect(output).toContain("No managed stacks");
     });
   });
 
@@ -173,48 +170,107 @@ describe("system commands", () => {
 
       expect(writeComposeFileMock).not.toHaveBeenCalled();
     });
+
+    it("does NOT regenerate compose and prints the infra-delete hint for a template", async () => {
+      writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
+      writeFileSync(
+        SYSTEMS_CONFIG,
+        `systems:
+  - id: myagent
+    name: 'myagent'
+    kind: template
+    workspace: '/tmp/ixora-myagent'
+`,
+      );
+      writeComposeFileMock.mockClear();
+
+      const { cmdSystemRemove } = await import("../../src/commands/system.js");
+      cmdSystemRemove("myagent");
+
+      // Template removal must NOT shift managed port indices...
+      expect(writeComposeFileMock).not.toHaveBeenCalled();
+      // ...and must point the user at the workspace cleanup command.
+      const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
+      expect(output).toContain("ixora infra delete");
+    });
   });
 
-  describe("cmdSystemAdd — non-interactive external", () => {
-    it("registers an external endpoint from flags without prompting", async () => {
+  describe("cmdSystemAdd — external flags redirect to agentos", () => {
+    it("rejects `--kind external` / `--agentos-url` with a redirect, writing nothing", async () => {
       if (existsSync(SYSTEMS_CONFIG)) unlinkSync(SYSTEMS_CONFIG);
       writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
 
-      // The inquirer mock throws on any prompt, so this resolving at all
-      // proves --agentos-url/--agentos-key reached the command and no
-      // interactive fallback ran. Guards the program-global flag collision
-      // that --url/--key would have hit.
+      const errSpy = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => undefined);
+      let thrownCode: number | undefined;
+      const exitSpy = vi
+        .spyOn(process, "exit")
+        .mockImplementation(((code?: number) => {
+          thrownCode = code;
+          throw new Error("__exit__");
+        }) as never);
+
       const { createProgram } = await import("../../src/cli.js");
-      await createProgram().parseAsync([
-        "node",
-        "ixora",
-        "stack",
-        "system",
-        "add",
-        "--kind",
-        "external",
-        "--id",
-        "cloud",
-        "--name",
-        "Cloud AgentOS",
-        "--agentos-url",
-        "https://ixora.up.railway.app/full",
-        "--agentos-key",
-        "ixr_test-key-123",
-      ]);
+      await expect(
+        createProgram().parseAsync([
+          "node",
+          "ixora",
+          "stack",
+          "system",
+          "add",
+          "--kind",
+          "external",
+          "--agentos-url",
+          "https://agentos.example.com",
+        ]),
+      ).rejects.toThrow("__exit__");
 
+      const errMsg = errSpy.mock.calls.map((c) => c.join(" ")).join("\n");
+      expect(errMsg).toMatch(/ixora agentos add/);
+      // User/input error → exit 1.
+      expect(thrownCode).toBe(1);
+
+      // Nothing was provisioned.
       const { readSystems } = await import("../../src/lib/systems.js");
-      const cloud = readSystems().find((s) => s.id === "cloud");
-      expect(cloud).toMatchObject({
-        id: "cloud",
-        kind: "external",
-        url: "https://ixora.up.railway.app/full",
-      });
+      expect(readSystems()).toEqual([]);
 
-      // The API key is persisted to .env, not the systems YAML.
-      const env = readFileSync(ENV_FILE, "utf-8");
-      expect(env).toContain("SYSTEM_CLOUD_AGENTOS_KEY");
-      expect(env).toContain("ixr_test-key-123");
+      errSpy.mockRestore();
+      exitSpy.mockRestore();
+    });
+
+    it("`stack system default` redirects to `ixora agentos default` and exits 1", async () => {
+      writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
+
+      const errSpy = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => undefined);
+      let thrownCode: number | undefined;
+      const exitSpy = vi
+        .spyOn(process, "exit")
+        .mockImplementation(((code?: number) => {
+          thrownCode = code;
+          throw new Error("__exit__");
+        }) as never);
+
+      const { createProgram } = await import("../../src/cli.js");
+      await expect(
+        createProgram().parseAsync([
+          "node",
+          "ixora",
+          "stack",
+          "system",
+          "default",
+          "prod",
+        ]),
+      ).rejects.toThrow("__exit__");
+
+      const errMsg = errSpy.mock.calls.map((c) => c.join(" ")).join("\n");
+      expect(errMsg).toMatch(/ixora agentos default/);
+      expect(thrownCode).toBe(1);
+
+      errSpy.mockRestore();
+      exitSpy.mockRestore();
     });
   });
 

@@ -83,7 +83,7 @@ You have 2+ systems and no default set. Pick one of:
 
 ```bash
 ixora --system <id> agents list             # one-off
-ixora stack system default <id>             # persistent
+ixora agentos default <id>                  # persistent
 export IXORA_DEFAULT_SYSTEM=<id>            # via env var
 ```
 
@@ -94,7 +94,7 @@ See [`global-options.md`](global-options.md) for the full resolution rules.
 Either no systems are running, or no systems are configured.
 
 ```bash
-ixora stack system list           # is the system registered?
+ixora agentos                     # is the system registered?
 ixora stack status                # are the containers up?
 ixora stack start                 # start them
 ```
@@ -151,8 +151,8 @@ ixora stack restart
 ### Lost track of which system is the default
 
 ```bash
-ixora stack system default        # prints the current default (or "no default set")
-ixora stack system list           # default marked with *
+ixora agentos default             # prints the current default (or "no default set")
+ixora agentos                     # default marked with *
 ```
 
 ### `Invalid JSON for --payload` / `--filter` / `--state`
