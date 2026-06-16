@@ -44,7 +44,12 @@ async function promptSystemPick(
     return await select<string>({
       message: "Multiple systems are available — pick one to chat against",
       choices: ordered.map((s) => ({
-        name: s.kind === "external" ? `${s.id} (external · ${s.url})` : s.id,
+        name:
+          s.kind === "external"
+            ? `${s.id} (external · ${s.url})`
+            : s.kind === "template"
+              ? `${s.id} (template)`
+              : s.id,
         value: s.id,
       })),
     });

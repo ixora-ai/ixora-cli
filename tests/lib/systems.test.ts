@@ -11,6 +11,8 @@ import {
   removeSystem,
   getManagedSystems,
   indexAmongManaged,
+  getTemplateSystems,
+  findTemplateByWorkspace,
 } from "../../src/lib/systems.js";
 import {
   SAMPLE_SYSTEMS_YAML,
@@ -399,6 +401,172 @@ describe("systems", () => {
       expect(() => removeSystem("nonexistent", envFile, configFile)).toThrow(
         "System 'nonexistent' not found",
       );
+    });
+  });
+
+  describe("template systems", () => {
+    it("parses a kind:template entry with workspace and port", () => {
+      writeFileSync(
+        configFile,
+        `systems:
+  - id: cool-agent
+    name: 'Cool Agent'
+    kind: template
+    workspace: '/Users/me/work/cool-agent'
+    port: 9001
+`,
+      );
+      const [sys] = readSystems(configFile);
+      expect(sys).toEqual({
+        id: "cool-agent",
+        name: "Cool Agent",
+        kind: "template",
+        workspace: "/Users/me/work/cool-agent",
+        port: 9001,
+      });
+    });
+
+    it("parses a template entry without port (port undefined)", () => {
+      writeFileSync(
+        configFile,
+        `systems:
+  - id: t1
+    name: 't1'
+    kind: template
+    workspace: '/ws/t1'
+`,
+      );
+      const [sys] = readSystems(configFile);
+      expect(sys).toMatchObject({ kind: "template", workspace: "/ws/t1" });
+      expect((sys as { port?: number }).port).toBeUndefined();
+    });
+
+    it("skips a malformed template entry with no workspace", () => {
+      writeFileSync(
+        configFile,
+        `systems:
+  - id: broken
+    name: 'broken'
+    kind: template
+  - id: ok
+    name: 'ok'
+    kind: external
+    url: 'http://localhost:8080'
+`,
+      );
+      const systems = readSystems(configFile);
+      expect(systems.map((s) => s.id)).toEqual(["ok"]);
+    });
+
+    it("addSystem writes the exact template YAML (port omitted at default)", () => {
+      addSystem(
+        {
+          id: "cool-agent",
+          name: "Cool Agent",
+          kind: "template",
+          workspace: "/Users/me/work/cool-agent",
+        },
+        envFile,
+        configFile,
+      );
+      const yaml = readFileSync(configFile, "utf-8");
+      expect(yaml).toContain("  - id: cool-agent");
+      expect(yaml).toContain("    kind: template");
+      expect(yaml).toContain("    workspace: '/Users/me/work/cool-agent'");
+      expect(yaml).not.toContain("    port:");
+    });
+
+    it("addSystem emits port line only when non-default", () => {
+      addSystem(
+        { id: "t", name: "t", kind: "template", workspace: "/ws/t", port: 9100 },
+        envFile,
+        configFile,
+      );
+      expect(readFileSync(configFile, "utf-8")).toContain("    port: 9100");
+    });
+
+    it("round-trips through addSystem → readSystems", () => {
+      addSystem(
+        { id: "t", name: "T", kind: "template", workspace: "/ws/t", port: 9100 },
+        envFile,
+        configFile,
+      );
+      expect(readSystems(configFile)).toEqual([
+        { id: "t", name: "T", kind: "template", workspace: "/ws/t", port: 9100 },
+      ]);
+    });
+
+    it("removeSystem drops a template block and its AGENTOS key", () => {
+      addSystem(
+        {
+          id: "t",
+          name: "T",
+          kind: "template",
+          workspace: "/ws/t",
+          key: "secret",
+        },
+        envFile,
+        configFile,
+      );
+      expect(readFileSync(envFile, "utf-8")).toContain("SYSTEM_T_AGENTOS_KEY");
+      removeSystem("t", envFile, configFile);
+      expect(readSystems(configFile)).toEqual([]);
+      expect(readFileSync(envFile, "utf-8")).not.toContain(
+        "SYSTEM_T_AGENTOS_KEY",
+      );
+    });
+
+    it("getTemplateSystems filters to template kind only", () => {
+      writeFileSync(
+        configFile,
+        `systems:
+  - id: m
+    name: 'm'
+    kind: managed
+    mode: full
+  - id: t
+    name: 't'
+    kind: template
+    workspace: '/ws/t'
+`,
+      );
+      expect(getTemplateSystems(readSystems(configFile)).map((s) => s.id)).toEqual(
+        ["t"],
+      );
+    });
+
+    it("findTemplateByWorkspace matches on resolved path (trailing slash)", () => {
+      addSystem(
+        { id: "t", name: "T", kind: "template", workspace: "/ws/t" },
+        envFile,
+        configFile,
+      );
+      expect(findTemplateByWorkspace("/ws/t/", configFile)?.id).toBe("t");
+      expect(findTemplateByWorkspace("/ws/other", configFile)).toBeUndefined();
+    });
+
+    it("does not shift managed port indices (template excluded from managed subset)", () => {
+      writeFileSync(
+        configFile,
+        `systems:
+  - id: a
+    name: 'a'
+    kind: managed
+    mode: full
+  - id: tpl
+    name: 'tpl'
+    kind: template
+    workspace: '/ws/tpl'
+  - id: b
+    name: 'b'
+    kind: managed
+    mode: full
+`,
+      );
+      const systems = readSystems(configFile);
+      const b = systems.find((s) => s.id === "b")!;
+      // a=0, b=1 — the interleaved template must not consume a slot.
+      expect(indexAmongManaged(systems, b)).toBe(1);
     });
   });
 });

@@ -20,6 +20,12 @@ import {
 } from "./enums.js";
 import { getInfraDirPath, isDockerOnlyProject } from "./helpers.js";
 import { logger, logWarning } from "./logging.js";
+import {
+  addSystem,
+  findTemplateByWorkspace,
+  removeSystem,
+  systemIdExists,
+} from "../lib/systems.js";
 import type { InfraResources } from "./base/resources.js";
 
 const TEMPLATE_TO_NAME_MAP: Record<InfraStarterTemplate, string> = {
@@ -38,6 +44,38 @@ export interface CreateInfraOptions {
   name?: string | null;
   template?: string | null;
   url?: string | null;
+}
+
+/**
+ * Register a cloned workspace as a `template` system so runtime commands can
+ * target it (`ixora --system <id> agents list`). Idempotent: if a template
+ * entry already points at this workspace, returns its id without duplicating.
+ * Best-effort — never throws (a registry hiccup must not strand a clone).
+ * Returns the system id, or null if registration was skipped/failed.
+ */
+export function registerTemplateSystem(infraRootPath: string): string | null {
+  try {
+    const existing = findTemplateByWorkspace(infraRootPath);
+    if (existing != null) return existing.id;
+    // YAML single-quoted scalars can't safely carry a quote; such paths are
+    // exceedingly rare for dev workspaces — skip rather than corrupt the file.
+    if (infraRootPath.includes("'")) {
+      logWarning(
+        "Workspace path contains a quote; skipping system registration.",
+      );
+      return null;
+    }
+    const name = basename(infraRootPath);
+    const base = name.toLowerCase().replace(/[^a-z0-9-]/g, "") || "agentos";
+    let id = base;
+    let n = 2;
+    while (systemIdExists(id)) id = `${base}-${n++}`;
+    addSystem({ id, name, kind: "template", workspace: infraRootPath });
+    return id;
+  } catch (e) {
+    logWarning(`Could not register workspace as a system: ${String(e)}`);
+    return null;
+  }
 }
 
 /** Clone a starter template into the current directory and register it. */
@@ -146,12 +184,19 @@ export async function createInfraFromTemplate(
 
   const infraConfig = config.createOrUpdateInfraConfig(infraRootPath, true);
   if (infraConfig != null) {
+    const systemId = registerTemplateSystem(infraRootPath);
     const rel = relative(currentDir, infraRootPath);
     printInfo("\n--------------------------------");
     printInfo(`Done! Your new AgentOS codebase is available at: ./${rel}\n`);
     printInfo(`Please run \`cd ./${rel}\` and:\n`);
     printInfo("1. Start your AgentOS -> `ixora infra up`");
     printInfo("2. Stop your AgentOS  -> `ixora infra down`");
+    if (systemId != null) {
+      printInfo(
+        `\nRegistered as system '${systemId}'. Once started, target it with:`,
+      );
+      printInfo(`   ixora --system ${systemId} agents list`);
+    }
     printInfo("--------------------------------");
     return infraConfig;
   }
@@ -322,5 +367,19 @@ export function deleteInfra(
     printHeading("No infra to delete");
     return;
   }
-  for (const infraRoot of infraToDelete) config.deleteInfra(infraRoot);
+  for (const infraRoot of infraToDelete) {
+    // Drop the matching template system first (scan by workspace path —
+    // collision/rename-proof). Best-effort: a registry hiccup must not block
+    // deleting the workspace record.
+    try {
+      const sys = findTemplateByWorkspace(infraRoot);
+      if (sys != null) {
+        removeSystem(sys.id);
+        printInfo(`Removed system '${sys.id}'`);
+      }
+    } catch (e) {
+      logWarning(`Could not remove system for ${infraRoot}: ${String(e)}`);
+    }
+    config.deleteInfra(infraRoot);
+  }
 }

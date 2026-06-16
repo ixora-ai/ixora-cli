@@ -3,6 +3,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
+  discoverTemplateEndpoint,
   parseComposeImages,
   parseComposePs,
   resolveService,
@@ -314,6 +315,129 @@ describe("compose", () => {
           throwOnError: true,
         }),
       ).rejects.toThrow("up -d --remove-orphans");
+    });
+  });
+
+  describe("parseComposePs — published ports", () => {
+    it("passes docker v2 Publishers through (real v2.37 shape)", () => {
+      // Verified verbatim from `docker compose ps --format json` (v2.37.1).
+      const json = JSON.stringify({
+        Service: "web",
+        State: "running",
+        Publishers: [
+          { URL: "", TargetPort: 8000, PublishedPort: 18099, Protocol: "tcp" },
+        ],
+      });
+      expect(parseComposePs(json)[0]?.Publishers).toEqual([
+        { URL: "", TargetPort: 8000, PublishedPort: 18099, Protocol: "tcp" },
+      ]);
+    });
+
+    it("normalizes a podman Ports array to Publishers", () => {
+      const json = JSON.stringify([
+        {
+          Names: ["agentos-api-x"],
+          State: "running",
+          Ports: [{ host_port: 8000, container_port: 8000, protocol: "tcp" }],
+        },
+      ]);
+      expect(parseComposePs(json)[0]?.Publishers).toEqual([
+        { TargetPort: 8000, PublishedPort: 8000, Protocol: "tcp" },
+      ]);
+    });
+
+    it("normalizes a docker-style Ports string to Publishers", () => {
+      const json = JSON.stringify({
+        Service: "web",
+        State: "running",
+        Ports: "0.0.0.0:8000->8000/tcp, :::8000->8000/tcp",
+      });
+      const pubs = parseComposePs(json)[0]?.Publishers ?? [];
+      expect(pubs[0]).toEqual({
+        PublishedPort: 8000,
+        TargetPort: 8000,
+        Protocol: "tcp",
+      });
+    });
+  });
+
+  describe("discoverTemplateEndpoint", () => {
+    let wsDir: string;
+    beforeEach(() => {
+      wsDir = mkdtempSync(join(tmpdir(), "ixora-tpl-"));
+      writeFileSync(join(wsDir, "compose.yaml"), "services: {}\n");
+    });
+    afterEach(() => rmSync(wsDir, { recursive: true, force: true }));
+
+    const psWith = (json: string) => () => Promise.resolve(json);
+
+    it("derives the host port from the container-8000 mapping (name-independent)", async () => {
+      const json = JSON.stringify([
+        {
+          Name: "agentos-api-coolness", // project-suffixed; must NOT be matched by name
+          Service: "agentos-api",
+          State: "running",
+          Publishers: [{ TargetPort: 8000, PublishedPort: 18099 }],
+        },
+      ]);
+      const ep = await discoverTemplateEndpoint(wsDir, 8000, {
+        runPs: psWith(json),
+      });
+      expect(ep).toEqual({ baseUrl: "http://localhost:18099", publishedPort: 18099 });
+    });
+
+    it("returns null when running but nothing maps the container port", async () => {
+      const json = JSON.stringify([
+        {
+          Service: "db",
+          State: "running",
+          Publishers: [{ TargetPort: 5432, PublishedPort: 5432 }],
+        },
+      ]);
+      expect(await discoverTemplateEndpoint(wsDir, 8000, { runPs: psWith(json) })).toBeNull();
+    });
+
+    it("returns null when the container mapping exists but is not running", async () => {
+      const json = JSON.stringify([
+        {
+          Service: "agentos-api",
+          State: "exited",
+          Publishers: [{ TargetPort: 8000, PublishedPort: 8000 }],
+        },
+      ]);
+      expect(await discoverTemplateEndpoint(wsDir, 8000, { runPs: psWith(json) })).toBeNull();
+    });
+
+    it("honors a non-default container port", async () => {
+      const json = JSON.stringify([
+        {
+          Service: "agentos-api",
+          State: "running",
+          Publishers: [{ TargetPort: 9001, PublishedPort: 7000 }],
+        },
+      ]);
+      const ep = await discoverTemplateEndpoint(wsDir, 9001, { runPs: psWith(json) });
+      expect(ep?.baseUrl).toBe("http://localhost:7000");
+    });
+
+    it("returns null when the workspace has no compose file", async () => {
+      const empty = mkdtempSync(join(tmpdir(), "ixora-empty-"));
+      try {
+        expect(await discoverTemplateEndpoint(empty, 8000)).toBeNull();
+      } finally {
+        rmSync(empty, { recursive: true, force: true });
+      }
+    });
+
+    it("returns null when the ps call throws", async () => {
+      const ep = await discoverTemplateEndpoint(wsDir, 8000, {
+        runPs: () => Promise.reject(new Error("boom")),
+      });
+      expect(ep).toBeNull();
+    });
+
+    it("returns null on empty/garbage ps output", async () => {
+      expect(await discoverTemplateEndpoint(wsDir, 8000, { runPs: psWith("") })).toBeNull();
     });
   });
 });

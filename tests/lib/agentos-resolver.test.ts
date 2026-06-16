@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -369,5 +369,140 @@ describe("resolveAgentOSTarget", () => {
       expect(ctx.systemId).toBe("personal");
       expect(ctx.baseUrl).toBe("http://localhost:8080");
     });
+  });
+});
+
+describe("resolveAgentOSTarget — template systems", () => {
+  let wsDir: string;
+
+  beforeEach(() => {
+    tmpDir = mkdtempSync(join(tmpdir(), "ixora-tpl-resolve-"));
+    configFile = join(tmpDir, "ixora-systems.yaml");
+    envFile = join(tmpDir, ".env");
+    wsDir = join(tmpDir, "cool-agent");
+    mkdirSync(wsDir, { recursive: true });
+  });
+
+  afterEach(() => {
+    rmSync(tmpDir, { recursive: true, force: true });
+    vi.clearAllMocks();
+  });
+
+  const writeTemplate = (workspace: string = wsDir): void => {
+    writeFileSync(
+      configFile,
+      `systems:
+  - id: cool-agent
+    name: 'Cool Agent'
+    kind: template
+    workspace: '${workspace}'
+`,
+    );
+  };
+
+  const endpointOf =
+    (baseUrl: string | null) =>
+    async (): Promise<{ baseUrl: string; publishedPort: number } | null> =>
+      baseUrl
+        ? { baseUrl, publishedPort: Number(baseUrl.split(":").pop()) }
+        : null;
+
+  it("picks a running template implicitly and uses its discovered URL", async () => {
+    writeTemplate();
+    const ctx = await resolveAgentOSTarget(
+      {},
+      {
+        discoverRunning: runningOf(),
+        discoverTemplate: endpointOf("http://localhost:18099"),
+      },
+    );
+    expect(ctx.systemId).toBe("cool-agent");
+    expect(ctx.baseUrl).toBe("http://localhost:18099");
+  });
+
+  it("excludes a stopped template from the available set", async () => {
+    writeFileSync(
+      configFile,
+      `systems:
+  - id: prod1
+    name: 'P'
+    kind: managed
+    mode: full
+  - id: cool-agent
+    name: 'Cool Agent'
+    kind: template
+    workspace: '${wsDir}'
+`,
+    );
+    const ctx = await resolveAgentOSTarget(
+      {},
+      {
+        discoverRunning: runningOf("prod1"),
+        discoverTemplate: endpointOf(null), // template stopped
+      },
+    );
+    expect(ctx.systemId).toBe("prod1");
+  });
+
+  it("--system on a stopped template fails with template-not-running + infra up hint", async () => {
+    writeTemplate();
+    const err = await resolveAgentOSTarget(
+      { system: "cool-agent" },
+      { discoverRunning: runningOf(), discoverTemplate: endpointOf(null) },
+    ).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ResolverError);
+    expect((err as InstanceType<typeof ResolverError>).reason).toBe(
+      "template-not-running",
+    );
+    expect((err as Error).message).toContain("ixora infra up");
+  });
+
+  it("--system on a template whose workspace is gone says to remove it (no probe)", async () => {
+    writeTemplate(join(tmpDir, "deleted-workspace"));
+    const probe = vi.fn(endpointOf("http://localhost:18099"));
+    const err = await resolveAgentOSTarget(
+      { system: "cool-agent" },
+      { discoverRunning: runningOf(), discoverTemplate: probe },
+    ).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ResolverError);
+    expect((err as Error).message).toContain("no longer exists");
+    expect(probe).not.toHaveBeenCalled();
+  });
+
+  it("labels templates as (template) in the ambiguity error", async () => {
+    writeFileSync(
+      configFile,
+      `systems:
+  - id: prod1
+    name: 'P'
+    kind: managed
+    mode: full
+  - id: cool-agent
+    name: 'Cool Agent'
+    kind: template
+    workspace: '${wsDir}'
+`,
+    );
+    const err = await resolveAgentOSTarget(
+      {},
+      {
+        discoverRunning: runningOf("prod1"),
+        discoverTemplate: endpointOf("http://localhost:18099"),
+      },
+    ).catch((e: unknown) => e);
+    expect((err as InstanceType<typeof ResolverError>).reason).toBe("ambiguous");
+    expect((err as Error).message).toContain("cool-agent (template)");
+  });
+
+  it("none-available lists a stopped template with its start hint", async () => {
+    writeTemplate();
+    const err = await resolveAgentOSTarget(
+      {},
+      { discoverRunning: runningOf(), discoverTemplate: endpointOf(null) },
+    ).catch((e: unknown) => e);
+    expect((err as InstanceType<typeof ResolverError>).reason).toBe(
+      "none-available",
+    );
+    expect((err as Error).message).toContain("ixora infra up");
   });
 });
