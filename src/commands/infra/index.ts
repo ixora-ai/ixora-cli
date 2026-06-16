@@ -226,14 +226,23 @@ export function buildInfraCommand(): Command {
     )
     .option("-d, --debug", "Print debug logs")
     .action(
-      async (opts: {
-        name?: string;
-        template?: string;
-        url?: string;
-        port?: string;
-        debug?: boolean;
-      }) => {
+      async (
+        opts: {
+          name?: string;
+          template?: string;
+          url?: string;
+          port?: string;
+          debug?: boolean;
+        },
+        cmd: Command,
+      ) => {
         if (opts.debug) setLogLevelToDebug();
+        // `--url` collides with the program-global `--url` (AgentOS targeting),
+        // which Commander parses first — so a `--url` value lands in globals,
+        // not in `opts`. `infra` skips AgentOS resolution, so reusing it as the
+        // clone URL is safe. (`-u` has no global equivalent and stays local.)
+        const url =
+          opts.url ?? (cmd.optsWithGlobals().url as string | undefined);
         let port: number | null = null;
         if (opts.port != null) {
           port = Number(opts.port);
@@ -245,7 +254,7 @@ export function buildInfraCommand(): Command {
           await createInfraFromTemplate({
             name: opts.name ?? null,
             template: opts.template ?? null,
-            url: opts.url ?? null,
+            url: url ?? null,
             port,
           });
         } catch (e) {
