@@ -6,6 +6,12 @@
   "bin": {
     "ixora": "./dist/index.js"
   },
+  "exports": {
+    "./infra": {
+      "types": "./dist/infra.d.ts",
+      "import": "./dist/infra.js"
+    }
+  },
   "files": [
     "dist",
     "plugins",
@@ -41,11 +47,14 @@
     "chalk": "^5.4.0",
     "cli-table3": "^0.6.5",
     "commander": "^14.0.3",
+    "dockerode": "^5.0.0",
     "execa": "^9.0.0",
+    "jiti": "^2.7.0",
     "ora": "^8.0.0",
     "yaml": "^2.7.0"
   },
   "devDependencies": {
+    "@types/dockerode": "^4.0.1",
     "@types/node": "^22.0.0",
     "tsup": "^8.0.0",
     "tsx": "^4.0.0",
