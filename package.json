@@ -1,6 +1,6 @@
 {
   "name": "@ibm/ixora",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "CLI for managing ixora AI agent deployments on IBM i",
   "type": "module",
   "bin": {
