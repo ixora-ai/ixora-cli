@@ -263,12 +263,17 @@ export interface TemplateEndpoint {
 /**
  * Derive a running template workspace's AgentOS endpoint, name-independently:
  * run `<composeCmd> -f <file> ps --format json` in the workspace and return the
- * first running container whose published mapping targets `containerPort`.
+ * host port mapped to the AgentOS's container port (`containerPort`, the port
+ * the app listens on inside the container — e.g. uvicorn `--port 8000`).
+ *
+ * Matches the CONTAINER side of the mapping (`TargetPort`), so `<hostPort>:8000`
+ * resolves to `http://localhost:<hostPort>`. A mapping that does NOT publish the
+ * container port (e.g. `8000:8123` when the app is on 8000) is correctly treated
+ * as unreachable → null, so we never report a host port that nothing serves.
  *
  * Returns null when the workspace has no compose file, the ps call fails, or no
- * running container publishes that container port — i.e. "not running". The URL
- * is read from whatever host port the compose actually published (so a template
- * that remaps the port still resolves). `opts.runPs` is injected for tests.
+ * running container publishes that container port — i.e. "not running".
+ * `opts.runPs` is injected for tests.
  */
 export async function discoverTemplateEndpoint(
   workspaceDir: string,

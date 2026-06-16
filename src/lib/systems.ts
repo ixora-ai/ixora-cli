@@ -309,14 +309,18 @@ export function addSystem(
   if (!existsSync(configFile) || systemCount(configFile) === 0) {
     const content = `# yaml-language-server: $schema=
 # Ixora Systems Configuration
-# Manage with: ixora stack system add|remove|list
+# Manage with: ixora agentos (list/add/remove/default) · ixora stack system add (managed) · ixora infra (templates)
 # Credentials stored in .env (SYSTEM_<ID>_USER, SYSTEM_<ID>_PASS, SYSTEM_<ID>_AGENTOS_KEY)
 systems:
 ${entry}`;
     writeFileSync(configFile, content, "utf-8");
   } else {
     const existing = readFileSync(configFile, "utf-8");
-    writeFileSync(configFile, `${existing}${entry}`, "utf-8");
+    // Ensure the existing content ends with a newline before appending — a
+    // file left without a trailing newline (hand-edit, or a remove that
+    // dropped it) would otherwise concatenate the new entry onto the last line.
+    const sep = existing.length === 0 || existing.endsWith("\n") ? "" : "\n";
+    writeFileSync(configFile, `${existing}${sep}${entry}`, "utf-8");
   }
 
   chmodSync(configFile, 0o600);
@@ -353,7 +357,15 @@ export function removeSystem(
     }
   }
 
-  writeFileSync(configFile, output.join("\n"), "utf-8");
+  // Preserve a single trailing newline. Removing the LAST entry skips the
+  // split's trailing "" element, so join() would leave the file without a
+  // terminating newline and the next append would concatenate onto it.
+  const rebuilt = output.join("\n");
+  writeFileSync(
+    configFile,
+    rebuilt.endsWith("\n") ? rebuilt : `${rebuilt}\n`,
+    "utf-8",
+  );
   chmodSync(configFile, 0o600);
 
   // Remove credentials from .env (works for both managed and external —

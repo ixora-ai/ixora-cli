@@ -158,7 +158,7 @@ export function describeError(err: unknown, ctx?: ErrorContext): DescribedError 
   if (err instanceof AuthenticationError) {
     return {
       message:
-        "Authentication failed. Set the system's AgentOS key with `ixora stack system add` (or unset SYSTEM_<ID>_AGENTOS_KEY in ~/.ixora/.env for local unauth).",
+        "Authentication failed. Set or clear the system's AgentOS key (SYSTEM_<ID>_AGENTOS_KEY in ~/.ixora/.env; leave unset for local unauth).",
       exitCode: 1,
     };
   }

@@ -8,7 +8,7 @@
 
 - [Install](install.md) — `ixora stack install` walkthrough
 - [Lifecycle](lifecycle.md) — `start`, `stop`, `restart`, `status`, `logs`, `upgrade`, `uninstall`, `version`
-- [Systems](systems.md) — `stack system add | remove | list | default | start | stop | restart`
+- [Systems](systems.md) — `ixora agentos` (list/add/remove/default — all kinds) · `stack system add | remove | list | start | stop | restart` (managed)
 - [Profiles & deployment shapes](profiles.md) — `--profile full|mcp|cli`, deployment modes (full/custom), CLI mode, DB isolation
 - [Configuration](config.md) — `stack config show | set | edit | reset | show-system`, `stack agents`, `stack components`
 - [Model provider](models.md) — `stack models show | set`
@@ -29,7 +29,8 @@
 | `ixora stack uninstall` | Stop services, remove images (add `--purge` to wipe volumes) |
 | `ixora stack version` | CLI version + image version |
 | `ixora stack config show \| set \| edit \| reset` | View / mutate `~/.ixora/.env` and per-system profiles |
-| `ixora stack system add \| remove \| list \| default` | Manage IBM i system targets |
+| `ixora agentos list \| add \| remove \| default` | Directory of every AgentOS (managed/external/template) |
+| `ixora stack system add \| remove \| list` | Manage managed (local) IBM i stacks |
 | `ixora stack system start \| stop \| restart <id>` | Per-system lifecycle |
 | `ixora stack agents [system]` | Edit which agents are enabled on a system |
 | `ixora stack components list` | Discover agents/teams/workflows in the deployed image |
@@ -57,7 +58,7 @@ See [`../global-options.md`](../global-options.md) for the complete list.
 ```
 ~/.ixora/
   .env                   ← edit with: ixora stack config edit / set
-  ixora-systems.yaml     ← managed by: ixora stack system add | remove
+  ixora-systems.yaml     ← managed by: ixora agentos (list/add/remove/default) · ixora stack system add (managed) · ixora infra (templates)
   docker-compose.yml     ← auto-generated on every start; do not edit
   profiles/<id>.yaml     ← custom component picks per system
   user_tools/            ← custom tool definitions mounted into api-<id>

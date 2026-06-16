@@ -17,7 +17,7 @@ Every runtime command picks one AgentOS endpoint to talk to. Resolution order:
 
 1. `--url <url>` → use it directly (skip all system lookup).
 2. `--system <id>` → resolve that system from `~/.ixora/ixora-systems.yaml`.
-3. Configured default (`ixora stack system default <id>`) — if it's in the available set.
+3. Configured default (`ixora agentos default <id>`) — if it's in the available set.
 4. Exactly one available system → use it.
 5. Otherwise → error asking for `--system`.
 
@@ -26,7 +26,7 @@ Externals always count as "available" (no container check).
 ```bash
 ixora agents list                              # implicit — uses the only available, or the default
 ixora --system prod agents list                # one-off override
-ixora stack system default prod                # persistent default
+ixora agentos default prod                     # persistent default
 ixora --url http://localhost:18099 agents list # ad-hoc endpoint
 ixora --key sk-xxx --url http://… agents list  # ad-hoc endpoint with key
 ```

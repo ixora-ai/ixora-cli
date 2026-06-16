@@ -44,16 +44,23 @@ export interface CreateInfraOptions {
   name?: string | null;
   template?: string | null;
   url?: string | null;
+  /** Container port the AgentOS listens on (for endpoint discovery). */
+  port?: number | null;
 }
 
 /**
  * Register a cloned workspace as a `template` system so runtime commands can
  * target it (`ixora --system <id> agents list`). Idempotent: if a template
  * entry already points at this workspace, returns its id without duplicating.
- * Best-effort — never throws (a registry hiccup must not strand a clone).
- * Returns the system id, or null if registration was skipped/failed.
+ * `port` is the container port the workspace's AgentOS listens on (default
+ * 8000), used to discover the published host URL. Best-effort — never throws
+ * (a registry hiccup must not strand a clone). Returns the system id, or null
+ * if registration was skipped/failed.
  */
-export function registerTemplateSystem(infraRootPath: string): string | null {
+export function registerTemplateSystem(
+  infraRootPath: string,
+  port?: number,
+): string | null {
   try {
     const existing = findTemplateByWorkspace(infraRootPath);
     if (existing != null) return existing.id;
@@ -70,7 +77,7 @@ export function registerTemplateSystem(infraRootPath: string): string | null {
     let id = base;
     let n = 2;
     while (systemIdExists(id)) id = `${base}-${n++}`;
-    addSystem({ id, name, kind: "template", workspace: infraRootPath });
+    addSystem({ id, name, kind: "template", workspace: infraRootPath, port });
     return id;
   } catch (e) {
     logWarning(`Could not register workspace as a system: ${String(e)}`);
@@ -184,7 +191,10 @@ export async function createInfraFromTemplate(
 
   const infraConfig = config.createOrUpdateInfraConfig(infraRootPath, true);
   if (infraConfig != null) {
-    const systemId = registerTemplateSystem(infraRootPath);
+    const systemId = registerTemplateSystem(
+      infraRootPath,
+      opts.port ?? undefined,
+    );
     const rel = relative(currentDir, infraRootPath);
     printInfo("\n--------------------------------");
     printInfo(`Done! Your new AgentOS codebase is available at: ./${rel}\n`);

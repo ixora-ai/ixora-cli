@@ -48,7 +48,7 @@ And tests connectivity before continuing.
 
 ### 4. Display name
 
-Human-readable label for this system — shown in the UI and `ixora stack system list`. Defaults to the hostname.
+Human-readable label for this system — shown in the UI and `ixora agentos`. Defaults to the hostname.
 
 ### 5. Image version
 

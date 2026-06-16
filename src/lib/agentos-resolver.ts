@@ -182,7 +182,7 @@ export async function resolveAgentOSTarget(
   if (systems.length === 0) {
     fail(
       "no-systems",
-      "No systems configured. Add one with `ixora stack system add` (or `ixora stack install` for first-time setup).",
+      "No systems configured. Provision a managed stack with `ixora stack install`, or register an external AgentOS with `ixora agentos add`.",
     );
   }
 
@@ -226,7 +226,7 @@ export async function resolveAgentOSTarget(
       if (!existsSync(sys.workspace)) {
         fail(
           "template-not-running",
-          `Workspace ${sys.workspace} no longer exists. Remove this system with: ixora stack system remove ${sys.id}`,
+          `Workspace ${sys.workspace} no longer exists. Remove this system with: ixora agentos remove ${sys.id}`,
           { templateSystem: sys },
         );
       }
@@ -261,7 +261,7 @@ export async function resolveAgentOSTarget(
           : "";
       fail(
         "none-available",
-        `No systems are available. Start a managed system with \`ixora stack system start <id>\` or register an external one with \`ixora stack system add\`.\nConfigured: ${describeSystems(systems)}${tplHint}`,
+        `No systems are available. Start a managed system with \`ixora stack system start <id>\` or register an external one with \`ixora agentos add\`.\nConfigured: ${describeSystems(systems)}${tplHint}`,
       );
     } else if (available.length === 1) {
       target = available[0]!;
@@ -280,7 +280,7 @@ export async function resolveAgentOSTarget(
         const hint =
           defaultId && defaultId.length > 0
             ? `\nDefault system '${defaultId}' is configured but not currently available.`
-            : `\nTip: configure a default with \`ixora stack system default <id>\`.`;
+            : `\nTip: configure a default with \`ixora agentos default <id>\`.`;
         fail(
           "ambiguous",
           `Multiple systems are available. Specify --system <name>.${hint}\nAvailable: ${list}`,

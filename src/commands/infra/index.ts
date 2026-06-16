@@ -220,19 +220,39 @@ export function buildInfraCommand(): Command {
     .option("-n, --name <name>", "Name of the new codebase directory")
     .option("-t, --template <template>", "Starter template (agentos-docker, agentos-aws, agentos-railway)")
     .option("-u, --url <url>", "URL of a starter template to clone")
+    .option(
+      "--port <port>",
+      "Container port your AgentOS listens on, used for `ixora agentos` URL discovery [default: 8000]",
+    )
     .option("-d, --debug", "Print debug logs")
-    .action(async (opts: { name?: string; template?: string; url?: string; debug?: boolean }) => {
-      if (opts.debug) setLogLevelToDebug();
-      try {
-        await createInfraFromTemplate({
-          name: opts.name ?? null,
-          template: opts.template ?? null,
-          url: opts.url ?? null,
-        });
-      } catch (e) {
-        die((e as Error).message);
-      }
-    });
+    .action(
+      async (opts: {
+        name?: string;
+        template?: string;
+        url?: string;
+        port?: string;
+        debug?: boolean;
+      }) => {
+        if (opts.debug) setLogLevelToDebug();
+        let port: number | null = null;
+        if (opts.port != null) {
+          port = Number(opts.port);
+          if (!Number.isInteger(port) || port < 1 || port > 65535) {
+            die(`Invalid --port '${opts.port}'. Must be an integer 1-65535.`);
+          }
+        }
+        try {
+          await createInfraFromTemplate({
+            name: opts.name ?? null,
+            template: opts.template ?? null,
+            url: opts.url ?? null,
+            port,
+          });
+        } catch (e) {
+          die((e as Error).message);
+        }
+      },
+    );
 
   addLifecycleOptions(
     infra.command("up").description("Start (create) resources for the active AgentOS codebase"),

@@ -116,21 +116,20 @@ ixora can manage more than one IBM i system, and also register **external** Agen
 ixora stack system add
 
 # Register an external AgentOS endpoint
-ixora stack system add \
-  --kind external --id personal \
+ixora agentos add --id personal \
   --agentos-url http://localhost:8080 [--agentos-key sk-xxx]
 
-ixora stack system list           # shows KIND + URL columns; default marked with *
+ixora agentos list                # shows KIND + URL columns; default marked with *
 ```
 
 Target a specific system per-call, or set a persistent default:
 
 ```bash
 ixora --system prod agents list           # one-off override
-ixora stack system default prod           # persistent default
+ixora agentos default prod                # persistent default
 ixora agents list                         # now uses prod
 ixora --system dev agents list            # flag still wins
-ixora stack system default --clear        # require --system again
+ixora agentos default --clear             # require --system again
 ```
 
 See [`stack/systems.md`](stack/systems.md) and [`runtime/README.md`](runtime/README.md) for the full rules.

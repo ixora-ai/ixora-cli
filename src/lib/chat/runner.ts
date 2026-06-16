@@ -603,7 +603,9 @@ export class ChatController {
     if (!target) {
       const systems = readSystems();
       if (systems.length === 0) {
-        this.addError("no systems configured. Run `ixora stack system add`.");
+        this.addError(
+          "no systems configured. Run `ixora stack install` or `ixora agentos add`.",
+        );
         return;
       }
       const defaultId = envGet("IXORA_DEFAULT_SYSTEM");

@@ -386,6 +386,43 @@ describe("compose", () => {
       expect(ep).toEqual({ baseUrl: "http://localhost:18099", publishedPort: 18099 });
     });
 
+    it("resolves the host port from a `<hostPort>:8000` mapping", async () => {
+      // Correct mapping: host 8123 → container 8000 (where uvicorn listens).
+      const json = JSON.stringify([
+        {
+          Service: "agentos-db",
+          State: "running",
+          Publishers: [{ TargetPort: 5432, PublishedPort: 5432 }],
+        },
+        {
+          Name: "agentos-api-coolness",
+          Service: "agentos-api",
+          State: "running",
+          Publishers: [{ TargetPort: 8000, PublishedPort: 8123 }],
+        },
+      ]);
+      const ep = await discoverTemplateEndpoint(wsDir, 8000, {
+        runPs: psWith(json),
+      });
+      expect(ep).toEqual({ baseUrl: "http://localhost:8123", publishedPort: 8123 });
+    });
+
+    it("returns null when the AgentOS container port is not published (e.g. `8000:8123`)", async () => {
+      // host 8000 → container 8123, but the app listens on container 8000 →
+      // unreachable. Must NOT report a host port that nothing serves.
+      const json = JSON.stringify([
+        {
+          Name: "agentos-api-coolness",
+          Service: "agentos-api",
+          State: "running",
+          Publishers: [{ TargetPort: 8123, PublishedPort: 8000 }],
+        },
+      ]);
+      expect(
+        await discoverTemplateEndpoint(wsDir, 8000, { runPs: psWith(json) }),
+      ).toBeNull();
+    });
+
     it("returns null when running but nothing maps the container port", async () => {
       const json = JSON.stringify([
         {

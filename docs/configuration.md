@@ -46,7 +46,7 @@ IXORA_VERSION='v0.1.2'
 
 ### Per-system credentials
 
-For every system added with `ixora stack system add`, a block like the following is appended:
+For every managed system added with `ixora stack system add` (or external endpoint registered with `ixora agentos add`), a block like the following is appended:
 
 ```env
 SYSTEM_PROD_HOST='ibmi-prod.example.com'
@@ -73,11 +73,11 @@ ixora stack restart                      # regenerate the compose, apply changes
 
 ## `~/.ixora/ixora-systems.yaml`
 
-Declarative list of IBM i systems. Managed via `ixora stack system add|remove|list`; safe to read but normally not edited by hand.
+Declarative list of IBM i systems. Browse the cross-kind directory with `ixora agentos`; managed stacks are added/removed via `ixora stack system`. Safe to read but normally not edited by hand.
 
 ```yaml
 # Ixora Systems Configuration
-# Manage with: ixora stack system add|remove|list
+# Manage with: ixora agentos (list/add/remove/default) · ixora stack system add (managed) · ixora infra (templates)
 systems:
   - id: default
     name: 'Development'
@@ -93,7 +93,7 @@ systems:
 |---|---|---|
 | `id` | string | Lowercase + hyphenated identifier. Used in container names (`api-<id>`, `mcp-<id>`) and credential env keys (`SYSTEM_<ID>_*`). |
 | `name` | string | Human-readable display name shown in lists and UI. |
-| `kind` | string | `managed` (default — ixora lifecycles it) or `external` (AgentOS URL ixora only routes to). |
+| `kind` | string | `managed` (default — ixora lifecycles it), `external` (AgentOS URL ixora only routes to), or `template` (workspace created via `ixora infra`). |
 | `mode` | string | Managed systems only: `full` (every component the image declares) or `custom` (the picked component IDs are read from `~/.ixora/profiles/<id>.yaml`). |
 | `url` | string | External systems only — AgentOS endpoint URL. |
 

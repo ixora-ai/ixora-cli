@@ -160,7 +160,7 @@ ixora stack system restart prod
 - **Editing `ixora-systems.yaml` requires a restart.** The API container reads its component list at startup; in-flight runs are unaffected, new runs use the new set after `ixora stack restart` (or `ixora stack system restart <id>`).
 - **`agents: []` means "use the profile default."** Not "load no agents." To actually load no agents, switch to `mode: custom` with an empty `profiles/<id>.yaml`.
 - **Custom mode persists across profile changes.** Switching a system from `profile: full` → `profile: security` while in `mode: custom` does not reset the picked components. Run `ixora stack config reset <system>` to drop the custom YAML and revert to the profile's defaults.
-- **The deployment mode column on `stack system list` is shown only for managed systems.** Externals always show `—`.
+- **The deployment mode / NOTE column lives on `ixora agentos`, not `stack system list`.** `stack system list` is managed-only (ID, URL, MODE columns); the cross-kind directory `ixora agentos` shows every system (managed/external/template) with a NOTE column where externals show `—`.
 
 ---
 
