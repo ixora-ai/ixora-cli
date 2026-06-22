@@ -31,14 +31,9 @@ SYSTEM_DEFAULT_PORT='8076'
 SYSTEM_DEFAULT_USER='MYUSER'
 SYSTEM_DEFAULT_PASS='mypassword'
 
-# Stack deployment shape — full | mcp | cli
+# Stack deployment shape — full | mcp
 IXORA_PROFILE='full'
 IXORA_VERSION='v0.1.2'
-
-# Optional: route agents through the bundled ibmi CLI inside the API
-# container instead of the per-system MCP server. --profile cli implies
-# this. Set manually to keep the UI (--profile full) but skip MCP.
-# IXORA_CLI_MODE='true'
 
 # Optional: shared single-database layout (default is per-system DB)
 # IXORA_DB_ISOLATION='shared'
@@ -65,7 +60,7 @@ SYSTEM_PERSONAL_AGENTOS_KEY='sk-xxx'
 ```bash
 ixora stack config show                  # render the full config table
 ixora stack config edit                  # open .env in $EDITOR
-ixora stack config set IXORA_CLI_MODE true
+ixora stack config set IXORA_DB_ISOLATION shared
 ixora stack restart                      # regenerate the compose, apply changes
 ```
 
@@ -125,31 +120,6 @@ docker compose -p ixora -f ~/.ixora/docker-compose.yml --env-file ~/.ixora/.env 
 
 ---
 
-## CLI mode (skip the MCP server)
-
-Set `IXORA_CLI_MODE=true` to have agents call the bundled `ibmi` CLI inside the `api-<id>` container instead of the per-system MCP server. Two ways to enable:
-
-```bash
-# Stack profile — also drops the UI (DB + API only):
-ixora stack start --profile cli
-
-# Override while keeping the UI on (e.g., --profile full):
-ixora stack config set IXORA_CLI_MODE true
-ixora stack restart
-```
-
-In CLI mode:
-
-- The `mcp-<id>` container(s) are not started.
-- Each `api-<id>` connects to its system using the stored `SYSTEM_<ID>_*` credentials, surfaced as `IBMI_HOST/USER/PASS/PORT` inside the container.
-- PASE shell execution is not available.
-- `ixora stack status` / the running banner show `Backend: ibmi CLI` and no MCP endpoints.
-
-To revert: `ixora stack start --profile mcp` (or `--profile full`), or set `IXORA_CLI_MODE=false` and `ixora stack restart`.
-
-See [`stack/profiles.md`](stack/profiles.md) for a deeper comparison of `full` / `mcp` / `cli`.
-
----
 
 ## Container architecture
 

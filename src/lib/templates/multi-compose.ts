@@ -12,20 +12,6 @@ export function generateMultiCompose(
   // managed port assignments.
   const systems = getManagedSystems(readSystems(configFile));
 
-  // CLI mode: agents in the api container talk to the local `ibmi` binary
-  // (IBMiCLITools) instead of an ibmi-mcp-server. The MCP container(s) are
-  // not spun up at all, and the api gets IBM i creds as IBMI_* env vars.
-  // Enabled by the `cli` stack profile, or by setting IXORA_CLI_MODE
-  // explicitly (an override usable with the `full`/`mcp` profiles too).
-  // Truthy parsing mirrors src/lib/banner.ts.
-  const profile = (envGet("IXORA_PROFILE", envFile) || "full").trim();
-  const cliModeRaw = envGet("IXORA_CLI_MODE", envFile).toLowerCase();
-  const cliMode =
-    profile === "cli" ||
-    cliModeRaw === "true" ||
-    cliModeRaw === "1" ||
-    cliModeRaw === "yes";
-
   // Per-system DB isolation (the default): each api-<id> gets its own
   // `ai_<id>` database inside the shared agentos-db container, so sessions,
   // memory, knowledge, and learning are isolated per system. Only the literal
@@ -116,8 +102,7 @@ ${extensionLines}
   for (const sys of systems) {
     const idUpper = sys.id.toUpperCase().replace(/-/g, "_");
 
-    if (!cliMode) {
-      content += `  mcp-${sys.id}:
+    content += `  mcp-${sys.id}:
     image: ghcr.io/ibmi-agi/ixora-mcp-server:\${IXORA_VERSION:-latest}
     restart: unless-stopped
     environment:
@@ -143,20 +128,10 @@ ${extensionLines}
       start_period: 3s
 
 `;
-    }
 
-    // In CLI mode the api reaches IBM i directly via the `ibmi` binary using
-    // each system's stored creds; otherwise it points at the per-system MCP.
-    const apiBackendEnv = cliMode
-      ? `      IXORA_CLI_MODE: "true"
-      IBMI_HOST: \${SYSTEM_${idUpper}_HOST}
-      IBMI_USER: \${SYSTEM_${idUpper}_USER}
-      IBMI_PASS: \${SYSTEM_${idUpper}_PASS}
-      IBMI_PORT: \${SYSTEM_${idUpper}_PORT:-8076}`
-      : `      MCP_URL: http://mcp-${sys.id}:3010/mcp`;
-    const apiMcpDep = cliMode
-      ? ""
-      : `
+    // The api reaches IBM i through its per-system MCP server.
+    const apiBackendEnv = `      MCP_URL: http://mcp-${sys.id}:3010/mcp`;
+    const apiMcpDep = `
       mcp-${sys.id}:
         condition: service_healthy`;
 
@@ -252,7 +227,7 @@ ${apiBackendEnv}
   }
 
   // UI points to first system. `profiles: ["full"]` gates the UI behind the
-  // `full` stack profile — the `mcp` and `cli` profiles skip it.
+  // `full` stack profile — the `mcp` profile skips it.
   content += `  ui:
     image: ghcr.io/ibmi-agi/ixora-ui:\${IXORA_VERSION:-latest}
     profiles: ["full"]

@@ -113,15 +113,6 @@ export function cmdConfigShow(): void {
   const stackProfile = envGet("IXORA_PROFILE") || "full";
   const version = envGet("IXORA_VERSION") || "latest";
   const apiPort = getApiPortBase();
-  const cliModeRaw = envGet("IXORA_CLI_MODE").toLowerCase();
-  const cliModeEnv =
-    cliModeRaw === "true" || cliModeRaw === "1" || cliModeRaw === "yes";
-  const cliMode = stackProfile === "cli" || cliModeEnv;
-  const cliModeNote = !cliMode
-    ? "false"
-    : cliModeEnv
-      ? `true  ${dim("# ibmi CLI direct — MCP server not started")}`
-      : `true  ${dim("# implied by --profile cli")}`;
   const dbIsolationMode =
     envGet("IXORA_DB_ISOLATION").trim().toLowerCase() || DEFAULT_DB_ISOLATION;
   const dbIsolationNote =
@@ -130,11 +121,10 @@ export function cmdConfigShow(): void {
       : `per-system  ${dim("# each IBM i system gets its own Postgres database")}`;
 
   console.log(
-    `  ${cyan("IXORA_PROFILE")}        ${stackProfile}  ${dim("# stack shape (full|mcp|cli)")}`,
+    `  ${cyan("IXORA_PROFILE")}        ${stackProfile}  ${dim("# stack shape (full|mcp)")}`,
   );
   console.log(`  ${cyan("IXORA_VERSION")}        ${version}`);
   console.log(`  ${cyan("IXORA_API_PORT")}       ${apiPort}`);
-  console.log(`  ${cyan("IXORA_CLI_MODE")}       ${cliModeNote}`);
   console.log(`  ${cyan("IXORA_DB_ISOLATION")}   ${dbIsolationNote}`);
   console.log();
 
@@ -156,7 +146,6 @@ export function cmdConfigShow(): void {
     "IXORA_AGENT_MODEL",
     "IXORA_TEAM_MODEL",
     "IXORA_API_PORT",
-    "IXORA_CLI_MODE",
     "IXORA_DB_ISOLATION",
   ]);
 

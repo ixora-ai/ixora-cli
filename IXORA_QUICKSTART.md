@@ -13,7 +13,7 @@ Deploy AI agents for IBM i in minutes. This guide walks you through installing t
 - [5. Open the local UI](#5-open-the-local-ui)
 - [6. Connect to the Agno Control Plane (optional)](#6-connect-to-the-agno-control-plane-optional)
 - [7. Common commands](#7-common-commands)
-- [8. Stack profiles (`--profile full|mcp|cli`)](#8-stack-profiles---profile-fullmcpcli)
+- [8. Stack profiles (`--profile full|mcp`)](#8-stack-profiles---profile-fullmcp)
 - [9. Troubleshooting](#9-troubleshooting)
 
 ---
@@ -113,7 +113,7 @@ Enter a human-readable name for this system. Defaults to the hostname you entere
 
 Start with `full` for everything, or pick `custom` to trim the footprint to just the components you need.
 
-> **Deployment mode vs stack profile.** This prompt selects the **deployment mode** (`full` or `custom`) — which *components* the API loads. It is separate from the **stack profile** (`--profile full|mcp|cli`), which controls _which containers_ run. See [section 8](#8-stack-profiles---profile-fullmcpcli) for the stack profile. You can skip this prompt by passing `--mode full` or `--mode custom` to `ixora stack install`.
+> **Deployment mode vs stack profile.** This prompt selects the **deployment mode** (`full` or `custom`) — which *components* the API loads. It is separate from the **stack profile** (`--profile full|mcp`), which controls _which containers_ run. See [section 8](#8-stack-profiles---profile-fullmcp) for the stack profile. You can skip this prompt by passing `--mode full` or `--mode custom` to `ixora stack install`.
 
 ### 3.7 Select an image version
 
@@ -144,7 +144,7 @@ On success, you see:
   Config dir:  ~/.ixora
 ```
 
-`Stack` is the deployment shape (`full` includes the UI; `mcp` is backend-only; `cli` drops the MCP container — see [section 8](#8-stack-profiles---profile-fullmcpcli)). `Mode` is the per-system deployment mode (`full` or `custom`) from `~/.ixora/ixora-systems.yaml`.
+`Stack` is the deployment shape (`full` includes the UI; `mcp` is backend-only — see [section 8](#8-stack-profiles---profile-fullmcp)). `Mode` is the per-system deployment mode (`full` or `custom`) from `~/.ixora/ixora-systems.yaml`.
 
 ---
 
@@ -176,8 +176,7 @@ DB2i_PASS='mypassword'
 DB2_PORT='8076'
 
 # Deployment
-# Stack shape — full (DB+API+MCP+UI), mcp (DB+API+MCP, no UI), or
-# cli (DB+API only; agents use the bundled ibmi CLI, no MCP container).
+# Stack shape — full (DB+API+MCP+UI) or mcp (DB+API+MCP, no UI).
 # Usually set via `--profile`; persisted here.
 IXORA_PROFILE='full'
 IXORA_VERSION='v0.1.2'
@@ -187,11 +186,6 @@ SYSTEM_DEFAULT_HOST='myibmi.example.com'
 SYSTEM_DEFAULT_PORT='8076'
 SYSTEM_DEFAULT_USER='MYUSER'
 SYSTEM_DEFAULT_PASS='mypassword'
-
-# Optional override: route agents through the local `ibmi` CLI instead of
-# the MCP server while keeping the current profile (e.g. `full`, so the UI
-# stays). `--profile cli` implies this. When on, mcp-<system-id> isn't started.
-# IXORA_CLI_MODE='true'
 
 # Database layout. Default (unset): per-system — each IBM i system gets its
 # own ai_<id> database and /data volume. Set to 'shared' to put everything in
@@ -259,8 +253,6 @@ The CLI deploys these container services:
 | `api-<system-id>` | `ghcr.io/ibmi-agi/ixora-api` | 18000+ | FastAPI backend serving agent endpoints | all |
 | `ui` | `ghcr.io/ibmi-agi/ixora-ui` | 13000 | Next.js web interface | `full` |
 
-Under `--profile cli` the `mcp-<system-id>` services are omitted entirely (agents use the bundled `ibmi` CLI inside the `api-<system-id>` container).
-
 For multi-system deployments, API ports increment automatically:
 
 ```
@@ -270,35 +262,6 @@ api-staging  → localhost:18002
 ```
 
 The UI connects to the first system (port 18000) only. Use the individual API ports for other systems.
-
-</details>
-
-<details>
-<summary><strong>Advanced: CLI mode (skip the MCP server)</strong></summary>
-
-By default, agents in the `api-<system-id>` container reach IBM i through the per-system `mcp-<system-id>` server. CLI mode instead has agents call the local `ibmi` CLI (bundled in the API image) directly — no MCP server in the path.
-
-**Two ways to enable it:**
-
-```bash
-# 1. As a stack profile — also drops the UI (DB + API only):
-ixora stack start --profile cli          # or: ixora stack restart --profile cli
-
-# 2. As an override, keeping whatever stack profile you're on
-#    (e.g. `full`, so the UI stays):
-ixora stack config set IXORA_CLI_MODE true
-ixora stack restart                      # regenerates the compose file
-```
-
-In CLI mode:
-
-- The `mcp-<system-id>` container(s) are **not started** — fewer moving parts.
-- Each `api-<system-id>` connects to its system using the same stored credentials (`SYSTEM_<ID>_HOST/PORT/USER/PASS`), surfaced to the CLI as `IBMI_HOST`/`IBMI_USER`/`IBMI_PASS`/`IBMI_PORT`.
-- PASE shell execution is not available (it stays opt-in and has no CLI-mode equivalent).
-- `ixora stack config` shows `IXORA_CLI_MODE  true` under **Deployment** (and notes whether it came from `--profile cli` or the env var).
-- The running banner / `ixora stack status` show `Backend: ibmi CLI` and no MCP endpoints.
-
-To go back: `ixora stack start --profile mcp` (or `--profile full`), or set `IXORA_CLI_MODE=false` / remove the line, then `ixora stack restart`.
 
 </details>
 
@@ -374,8 +337,7 @@ Consult the [Agno documentation](https://docs.agno.com) for detailed setup instr
 | `ixora stack logs [service]` | Tail service logs (e.g., `ixora stack logs api-default`) |
 | `ixora stack stop` | Stop all services |
 | `ixora stack start` | Start all services |
-| `ixora stack start --profile mcp` | Start backend only — no Carbon UI (see [section 8](#8-stack-profiles---profile-fullmcpcli)) |
-| `ixora stack start --profile cli` | CLI-mode backend — no MCP container (see [section 8](#8-stack-profiles---profile-fullmcpcli)) |
+| `ixora stack start --profile mcp` | Start backend only — no Carbon UI (see [section 8](#8-stack-profiles---profile-fullmcp)) |
 | `ixora stack restart [service]` | Restart all or a specific service |
 | `ixora stack upgrade [version]` | Pull latest images and restart |
 | `ixora stack config show` | Show current configuration |
@@ -404,7 +366,7 @@ Consult the [Agno documentation](https://docs.agno.com) for detailed setup instr
 
 ---
 
-## 8. Stack profiles (`--profile full|mcp|cli`)
+## 8. Stack profiles (`--profile full|mcp`)
 
 The `--profile` flag controls _which containers_ start. It applies to every lifecycle command — `start`, `stop`, `restart`, `status`, `logs`, `upgrade`.
 
@@ -412,24 +374,20 @@ The `--profile` flag controls _which containers_ start. It applies to every life
 |---|---|---|
 | `full` (default) | DB + API + MCP + Carbon UI | Local development; you want the bundled web UI on `localhost:13000` |
 | `mcp` | DB + API + MCP | Backend-only — you bring your own UI, embed Ixora as a service, or run headlessly |
-| `cli` | DB + API (no MCP container) | Agents talk to the bundled `ibmi` CLI inside the API container — no MCP server in the path. Sets `IXORA_CLI_MODE=true` on the API. |
 
 ```bash
 ixora stack start --profile full     # All containers including UI (default)
 ixora stack start --profile mcp      # DB + api-<sys> + mcp-<sys> (no UI)
-ixora stack start --profile cli      # DB + api-<sys> only — CLI mode, no mcp-<sys>
 ixora stack status --profile mcp     # Reports on the mcp scope only
-ixora stack logs --profile cli       # Tails db/api; there is no mcp container
+ixora stack logs --profile mcp       # Tails db/api/mcp
 ```
-
-`--profile cli` makes the generated compose omit every `mcp-<sys>` container and set `IXORA_CLI_MODE=true` + `IBMI_HOST/USER/PASS/PORT` (from the system's `SYSTEM_<ID>_*` creds) on each `api-<sys>`. To run CLI mode *with* the UI, use `--profile full` plus `IXORA_CLI_MODE=true` in `~/.ixora/.env` — see §4 "Advanced: CLI mode".
 
 **Persistence.** The active stack profile is written to `~/.ixora/.env` as `IXORA_PROFILE`. Subsequent commands without `--profile` reuse it:
 
 ```bash
-ixora stack start --profile cli      # writes IXORA_PROFILE=cli
-ixora stack restart                  # honors the persisted profile (cli) — regenerates the compose
-ixora stack stop                     # also honors cli scope
+ixora stack start --profile mcp      # writes IXORA_PROFILE=mcp
+ixora stack restart                  # honors the persisted profile (mcp) — regenerates the compose
+ixora stack stop                     # also honors mcp scope
 ```
 
 **Mixed-state safety.** Switching profiles mid-session is non-destructive. A `stop --profile mcp` while the UI is running (because you started with `--profile full`) leaves the UI alone:
@@ -440,19 +398,16 @@ ixora stack stop --profile mcp       # stops db/api/mcp; UI keeps running
 ixora stack status --profile full    # shows only ui as remaining
 ```
 
-Switching to `--profile cli` regenerates the compose without the `mcp-<sys>` services; a subsequent `ixora stack start` removes the now-orphaned MCP containers (`--remove-orphans`). Switching back to `full`/`mcp` brings them back.
-
 **Logs guard.** Asking for a container that isn't in the active scope errors out instead of silently doing nothing:
 
 ```bash
 ixora stack logs ui --profile mcp
 # Error: ui is not in the active stack profile (mcp); only 'full' includes the UI. Use --profile full or omit --profile.
-ixora stack logs mcp-default --profile cli
-# Error: mcp-default is not started in the 'cli' stack profile (agents use the bundled ibmi CLI). Use --profile mcp or --profile full.
 ```
 
 **Migration.**
 - `--profile api` was renamed to `--profile mcp` — the old value still works (one-line warning) and a stored `IXORA_PROFILE=api` is treated as `mcp`.
+- `--profile cli` (the old CLI-mode profile) has been **removed** — agents now always reach IBM i through the MCP server. `--profile cli` and a stored `IXORA_PROFILE=cli` are coerced to `mcp` (its closest survivor: backend-only, no UI) with a one-line warning. The `IXORA_CLI_MODE` env var no longer does anything; remove it from `~/.ixora/.env`.
 - Older versions also accepted `--profile sql-services|security|knowledge` for a named *agent* profile. Named agent profiles have been removed entirely — component selection is now the `--mode full|custom` deployment mode (install-only). A stale `IXORA_PROFILE=sql-services|security|knowledge` left in `.env` is coerced to the default stack profile `full` (with a one-line warning unless it already equals `full`).
 
 ---

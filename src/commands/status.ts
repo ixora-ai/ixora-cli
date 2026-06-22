@@ -54,7 +54,7 @@ export async function cmdStatus(opts: StatusOptions): Promise<void> {
   }
 
   // Only the `full` profile includes the UI — never report on it under
-  // `mcp`/`cli` even if a stale UI container from a prior `--profile full`
+  // `mcp` even if a stale UI container from a prior `--profile full`
   // run is still up.
   const uiInProfile = profile === "full";
   if (!uiInProfile) {

@@ -180,7 +180,7 @@ ixora stack system stop prod
 ixora stack system restart prod
 ```
 
-Starts/stops just the containers for that one system (`api-<id>`, `mcp-<id>` if not in CLI mode, and the shared `agentos-db` if it isn't already up).
+Starts/stops just the containers for that one system (`api-<id>`, `mcp-<id>`, and the shared `agentos-db` if it isn't already up).
 
 Calling it on an external errors with a hint:
 
