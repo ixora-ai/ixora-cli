@@ -138,7 +138,7 @@ For anything else, `ixora <group> --help` and `ixora <group> <verb> --help` are 
   - `agentos-db` — shared Postgres (per-system DBs live inside this single container)
   - `db-init` — one-shot DB provisioner; only present with 2+ per-system isolated DBs
   - `api-<system_id>` — AgentOS API per managed system (e.g. `api-default`, `api-prod`)
-  - `mcp-<system_id>` — MCP server per managed system (omitted under `--profile cli`)
+  - `mcp-<system_id>` — MCP server per managed system
   - `ui` — Carbon UI (only under `--profile full`)
 - Run `ixora stack status` for the live list. The `SERVICE` column is canonical; the CLI also accepts compose container names (`ixora-api-default-1`) but prefer the SERVICE form in scripts.
 - **Runtime override:** auto-detection tries `docker compose` then `podman compose` then legacy `docker-compose`. Force one with `--runtime docker` / `--runtime podman` on any `stack` command.
@@ -164,7 +164,6 @@ See [`docs/configuration.md`](docs/configuration.md) for full file formats.
 
 - **`ixora stack start <external-id>` errors out.** Externals have no local lifecycle — they're URLs that runtime commands route to. Only managed systems respond to `system start|stop|restart`.
 - **System ID → env var name**: hyphens become underscores, all uppercased. `my-system` → `SYSTEM_MY_SYSTEM_HOST`, `SYSTEM_MY_SYSTEM_AGENTOS_KEY`. Always write via `ixora stack config set <key> <value>` (never hand-edit `.env`).
-- **`--profile cli` skips the MCP container.** Sets `IXORA_CLI_MODE=true`; agents reach IBM i via the bundled `ibmi` CLI in `api-<id>` using stored `SYSTEM_<ID>_*` creds. PASE is unavailable.
 - **Stack profile is sticky.** Once set by `stack start --profile <name>`, subsequent `stop|status|logs|restart|upgrade` calls without `--profile` keep the same shape. Pass `--profile` again to switch.
 - **Per-system DB isolation is the default.** Each system gets its own `ai_<id>` Postgres database inside the shared `agentos-db` container. Consolidate with `ixora stack config set IXORA_DB_ISOLATION shared && ixora stack restart`. Switching modes does not move existing data.
 - **Custom component profiles only apply when `mode: custom`.** They live in `~/.ixora/profiles/<id>.yaml`. Flip Full ↔ Custom with `ixora stack config edit <id>`, or use `ixora stack agents <id>` for an agent-only picker.

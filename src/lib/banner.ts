@@ -17,12 +17,6 @@ function isA2AEnabled(): boolean {
   return raw === "true" || raw === "1" || raw === "yes";
 }
 
-function isCliMode(profile: StackProfile): boolean {
-  if (profile === "cli") return true;
-  const raw = envGet("IXORA_CLI_MODE").toLowerCase();
-  return raw === "true" || raw === "1" || raw === "yes";
-}
-
 function readStackProfile(): StackProfile {
   const stored = envGet("IXORA_PROFILE") || "full";
   return VALID_STACK_PROFILES.includes(stored as StackProfile)
@@ -52,9 +46,6 @@ export function printRunningBanner(opts: BannerOptions = {}): void {
   // stale UI container is in the running set.
   const uiInProfile = stackProfile === "full";
   const uiRunning = uiInProfile && (!filter || filter.has("ui"));
-  // In CLI mode there is no MCP container — agents use the bundled `ibmi`
-  // binary inside the API container, so don't advertise MCP endpoints.
-  const cliMode = isCliMode(stackProfile);
   const firstSystemPort = systemsWithPort[0]?.port ?? apiPortBase;
 
   console.log();
@@ -68,9 +59,6 @@ export function printRunningBanner(opts: BannerOptions = {}): void {
   }
 
   console.log(`  ${bold("Stack:")}   ${stackProfile}`);
-  if (cliMode) {
-    console.log(`  ${bold("Backend:")} ibmi CLI (in-container — no MCP server)`);
-  }
 
   if (uiRunning) {
     console.log(`  ${bold("UI:")}      http://localhost:13000`);
@@ -85,13 +73,9 @@ export function printRunningBanner(opts: BannerOptions = {}): void {
       console.log(`    ${dim(`:${port} → ${sys.id} (${sysHost})`)}`);
     }
 
-    if (!cliMode) {
-      console.log(`  ${bold("MCP:")}`);
-      for (const { sys, port } of systemsWithPort) {
-        console.log(
-          `    ${dim(`http://localhost:${port}/mcp → ${sys.id}`)}`,
-        );
-      }
+    console.log(`  ${bold("MCP:")}`);
+    for (const { sys, port } of systemsWithPort) {
+      console.log(`    ${dim(`http://localhost:${port}/mcp → ${sys.id}`)}`);
     }
 
     if (a2aEnabled) {
@@ -111,11 +95,7 @@ export function printRunningBanner(opts: BannerOptions = {}): void {
   } else {
     const sole = systemsWithPort[0];
     if (sole) {
-      if (!cliMode) {
-        console.log(
-          `  ${bold("MCP:")}     http://localhost:${sole.port}/mcp`,
-        );
-      }
+      console.log(`  ${bold("MCP:")}     http://localhost:${sole.port}/mcp`);
       if (a2aEnabled) {
         console.log(
           `  ${bold("A2A:")}     http://localhost:${sole.port}/a2a`,
@@ -123,11 +103,7 @@ export function printRunningBanner(opts: BannerOptions = {}): void {
       }
       console.log(`  ${bold("Mode:")}    ${sole.sys.mode}`);
     } else {
-      if (!cliMode) {
-        console.log(
-          `  ${bold("MCP:")}     http://localhost:${apiPortBase}/mcp`,
-        );
-      }
+      console.log(`  ${bold("MCP:")}     http://localhost:${apiPortBase}/mcp`);
       if (a2aEnabled) {
         console.log(`  ${bold("A2A:")}     http://localhost:${apiPortBase}/a2a`);
       }

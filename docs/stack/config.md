@@ -32,7 +32,6 @@ $ ixora stack config show
   Deployment
     IXORA_PROFILE               full
     IXORA_VERSION               v0.1.2
-    IXORA_CLI_MODE              false
     IXORA_DB_ISOLATION          per-system
 
   Systems
@@ -54,7 +53,6 @@ Write a key into `~/.ixora/.env`.
 
 ```bash
 ixora stack config set ANTHROPIC_API_KEY 'sk-ant-xxx'
-ixora stack config set IXORA_CLI_MODE true
 ixora stack config set IXORA_DB_ISOLATION shared
 ixora stack config set SYSTEM_PROD_PASS 'new-password'
 ixora stack restart
@@ -176,9 +174,8 @@ Output groups by type (AGENTS / TEAMS / WORKFLOWS / KNOWLEDGE) and lists the IDs
 |---|---|
 | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GOOGLE_API_KEY` | Model provider credentials |
 | `IXORA_AGENT_MODEL` / `IXORA_TEAM_MODEL` | `provider:model` strings |
-| `IXORA_PROFILE` | Stack shape (`full` / `mcp` / `cli`) — usually set via `--profile` |
+| `IXORA_PROFILE` | Stack shape (`full` / `mcp`) — usually set via `--profile` |
 | `IXORA_VERSION` | Image tag — usually set via `stack upgrade <version>` |
-| `IXORA_CLI_MODE` | `true` to bypass MCP regardless of `IXORA_PROFILE` |
 | `IXORA_DB_ISOLATION` | `shared` for one big DB; unset for per-system DBs |
 | `IXORA_API_PORT` / `DB_PORT` | Override default host ports (`18000` / `15432`) |
 | `OLLAMA_URL` / `OLLAMA_MODEL` | Ollama endpoint and model |

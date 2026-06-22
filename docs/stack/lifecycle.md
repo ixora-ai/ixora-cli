@@ -25,7 +25,6 @@ Start the stack, or a single service.
 ixora stack start                  # everything in the active profile
 ixora stack start api-default      # one container
 ixora stack start --profile mcp    # change shape, persist IXORA_PROFILE=mcp
-ixora stack start --profile cli    # CLI mode — no MCP container, sets IXORA_CLI_MODE
 ixora stack start --no-pull        # don't refresh images first
 ```
 
@@ -70,7 +69,6 @@ $ ixora stack status
 
   Stack:    full
   Profile:  IXORA_PROFILE=full
-  Backend:  MCP   (set IXORA_CLI_MODE=true for CLI mode)
   Runtime:  docker compose
   Image:    ghcr.io/ibmi-agi/ixora-api:v0.1.2
 
@@ -87,7 +85,6 @@ Scope output to a specific profile:
 
 ```bash
 ixora stack status --profile mcp     # only DB + API + MCP rows
-ixora stack status --profile cli     # only DB + API rows (no MCP container)
 ```
 
 ---

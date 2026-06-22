@@ -16,6 +16,9 @@ export interface StackProfileOpts {
  * Migration safety:
  *  - `--profile api` / a stored `IXORA_PROFILE=api` is the old name for the
  *    `mcp` profile — coerced to `mcp` with a one-line warning.
+ *  - `--profile cli` / a stored `IXORA_PROFILE=cli` is the removed CLI-mode
+ *    profile (agents now always reach IBM i through MCP) — coerced to `mcp`,
+ *    its closest survivor (backend-only, no UI), with a one-line warning.
  *  - pre-existing `.env` files may carry an agent-profile value
  *    (sql-services|security|knowledge) under the same `IXORA_PROFILE` key.
  *    We coerce those to the default with a one-line warning instead of
@@ -32,6 +35,13 @@ export function resolveStackProfile(opts: StackProfileOpts): StackProfile {
       warn("--profile api has been renamed to --profile mcp; using 'mcp'.");
       return "mcp";
     }
+    if (explicit === "cli") {
+      warn(
+        "--profile cli has been removed (agents now always reach IBM i " +
+          "through MCP); using 'mcp'.",
+      );
+      return "mcp";
+    }
     die(
       `Invalid --profile: ${explicit} (choose: ${VALID_STACK_PROFILES.join(", ")})`,
     );
@@ -46,6 +56,14 @@ export function resolveStackProfile(opts: StackProfileOpts): StackProfile {
     warn(
       "IXORA_PROFILE='api' has been renamed to 'mcp'; using 'mcp'. " +
         "Run any command with --profile mcp to update .env.",
+    );
+    return "mcp";
+  }
+  if (stored === "cli") {
+    warn(
+      "IXORA_PROFILE='cli' has been removed (agents now always reach IBM i " +
+        "through MCP); using 'mcp'. Run any command with --profile mcp to " +
+        "update .env.",
     );
     return "mcp";
   }

@@ -31,34 +31,23 @@ If unsure, run `ixora stack config show` — it prints `IXORA_PROFILE` under Dep
 
 ---
 
-## Stack profile — `--profile full | mcp | cli`
+## Stack profile — `--profile full | mcp`
 
 | Profile | Containers | When to use |
 |---|---|---|
 | `full` (default) | `agentos-db`, `api-<id>`, `mcp-<id>`, `ui` | Local dev with the bundled UI |
 | `mcp` | `agentos-db`, `api-<id>`, `mcp-<id>` | Backend-only (no UI). `--profile api` is accepted as a deprecated alias. |
-| `cli` | `agentos-db`, `api-<id>` (no MCP container) | API runs in CLI mode (`IXORA_CLI_MODE=true`). Agents reach IBM i via the bundled `ibmi` CLI directly. PASE unavailable. |
 
 ```bash
 ixora stack start --profile mcp                 # no UI; API on :18000
-ixora stack start --profile cli                 # no MCP container; CLI mode
 ixora stack config show | grep IXORA_PROFILE    # what's currently persisted
 ```
 
 Stack profile is **sticky**: once written to `IXORA_PROFILE`, subsequent `stop|status|logs|restart|upgrade` calls without `--profile` keep the same shape. Pass `--profile` again to switch.
 
-### CLI mode without changing stack profile
+The removed `--profile cli` (old CLI mode) is coerced to `mcp` with a one-line warning — agents now always reach IBM i through the MCP server. A leftover `IXORA_CLI_MODE` in `~/.ixora/.env` no longer does anything; remove it.
 
-To run CLI mode under `full` (CLI mode but keep the UI):
-
-```bash
-ixora stack config set IXORA_CLI_MODE true
-ixora stack restart
-```
-
-`IXORA_CLI_MODE=true` overrides the stack profile's MCP behavior — the API still runs in CLI mode even though `IXORA_PROFILE=full`.
-
-Source: [`../docs/stack/profiles.md`](../docs/stack/profiles.md) (see "CLI mode").
+Source: [`../docs/stack/profiles.md`](../docs/stack/profiles.md).
 
 ---
 
@@ -106,9 +95,6 @@ ixora stack install
 
 # Headless service: only DB + API + MCP
 ixora stack start --profile mcp
-
-# Smallest footprint: stack=cli (no MCP, no UI)
-ixora stack install --profile cli
 
 # Per-system custom subset: pick components on prod
 ixora stack agents prod                      # interactive picker; mode flips to custom

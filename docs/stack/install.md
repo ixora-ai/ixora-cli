@@ -65,7 +65,7 @@ Which components the API loads:
 
 Skip the prompt with `--mode full` or `--mode custom`.
 
-> **Deployment mode ≠ stack profile.** This selects which *components* the API loads. `--profile full|mcp|cli` selects which *containers* run. See [`profiles.md`](profiles.md).
+> **Deployment mode ≠ stack profile.** This selects which *components* the API loads. `--profile full|mcp` selects which *containers* run. See [`profiles.md`](profiles.md).
 
 ---
 

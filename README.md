@@ -105,19 +105,15 @@ The `ixora` binary exposes two trees:
 |---|---|---|
 | `full` (default) | DB + API + MCP + Carbon UI | Local development, the bundled web UI |
 | `mcp`            | DB + API + MCP             | Backend-only — bring your own UI, or run as a service |
-| `cli`            | DB + API (no MCP container) | Agents use the bundled `ibmi` CLI directly — no MCP server in the path |
 
 ```sh
 ixora stack start --profile full  # All four services (default)
 ixora stack start --profile mcp   # No Carbon UI; API on :18000, DB on :15432
-ixora stack start --profile cli   # No MCP container; API runs in CLI mode
 ```
 
 The chosen profile is persisted to `~/.ixora/.env`, so subsequent `stop`/`status`/`logs`/`restart`/`upgrade` calls without `--profile` keep the same shape. Switching mid-session is safe: `ixora stack stop --profile mcp` while in `full` leaves the UI container untouched.
 
-The old `--profile api` is accepted as an alias for `--profile mcp` (with a one-line warning).
-
-`--profile cli` sets `IXORA_CLI_MODE=true` on the API container — each API reaches its IBM i system using the stored `SYSTEM_<ID>_*` credentials. You can also set `IXORA_CLI_MODE=true` manually (`ixora stack config set IXORA_CLI_MODE true && ixora stack restart`) to run CLI mode under the `full` profile (keeping the UI). See [IXORA_QUICKSTART.md](IXORA_QUICKSTART.md) → §4 "Advanced: CLI mode" / §8 "Stack profiles". PASE stays unavailable in CLI mode.
+The old `--profile api` is accepted as an alias for `--profile mcp` (with a one-line warning). The removed `--profile cli` is likewise coerced to `mcp` — agents now always reach IBM i through the MCP server. See [IXORA_QUICKSTART.md](IXORA_QUICKSTART.md) → §8 "Stack profiles".
 
 ### Per-system database isolation
 
@@ -200,7 +196,7 @@ Scaffold, run, and tear down standalone AgentOS workspaces (cloned starter templ
 
 ```
 # Stack shape & install-time
---profile <name>       Stack shape: full / mcp / cli  [default: full]
+--profile <name>       Stack shape: full / mcp  [default: full]
 --mode <name>          Per-system mode: full / custom (install-time)
 --image-version <tag>  Pin image version (e.g., v1.2.0)
 --no-pull              Skip pulling images

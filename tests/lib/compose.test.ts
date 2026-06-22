@@ -195,13 +195,13 @@ describe("compose", () => {
     });
   });
 
-  describe("generateMultiCompose (CLI mode)", () => {
+  describe("generateMultiCompose (MCP backend)", () => {
     let tmpDir: string;
     let envFile: string;
     let configFile: string;
 
     beforeEach(() => {
-      tmpDir = mkdtempSync(join(tmpdir(), "ixora-compose-cli-"));
+      tmpDir = mkdtempSync(join(tmpdir(), "ixora-compose-mcp-"));
       envFile = join(tmpDir, ".env");
       configFile = join(tmpDir, "ixora-systems.yaml");
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML_SINGLE);
@@ -211,53 +211,32 @@ describe("compose", () => {
       rmSync(tmpDir, { recursive: true, force: true });
     });
 
-    function assertCliCompose(content: string): void {
-      // no MCP container
-      expect(content).not.toContain("mcp-default:");
-      expect(content).not.toContain("ghcr.io/ibmi-agi/ixora-mcp-server");
-      expect(content).not.toContain("http://mcp-default:3010/mcp");
-      // api runs in CLI mode with the system's creds
-      expect(content).toContain('IXORA_CLI_MODE: "true"');
-      expect(content).toContain("IBMI_HOST: ${SYSTEM_DEFAULT_HOST}");
-      expect(content).toContain("IBMI_USER: ${SYSTEM_DEFAULT_USER}");
-      expect(content).toContain("IBMI_PASS: ${SYSTEM_DEFAULT_PASS}");
-      expect(content).toContain("IBMI_PORT: ${SYSTEM_DEFAULT_PORT:-8076}");
-      // api no longer depends on the MCP service
+    function assertMcpCompose(content: string): void {
+      // Agents always reach IBM i through a per-system MCP container.
+      expect(content).toContain("mcp-default:");
+      expect(content).toContain("ghcr.io/ibmi-agi/ixora-mcp-server");
+      expect(content).toContain("http://mcp-default:3010/mcp");
+      // The removed CLI-mode wiring never appears.
+      expect(content).not.toContain('IXORA_CLI_MODE: "true"');
+      expect(content).not.toContain("IBMI_HOST:");
+      // api waits on its MCP service.
       const apiBlock = content.slice(content.indexOf("api-default:"));
       const dependsOn = apiBlock.slice(
         apiBlock.indexOf("depends_on:"),
         apiBlock.indexOf("healthcheck:"),
       );
       expect(dependsOn).toContain("agentos-db:");
-      expect(dependsOn).not.toContain("mcp-default");
-      // db, api, ui blocks still present (ui is gated by profiles:["full"])
-      expect(content).toContain("agentos-db:");
-      expect(content).toContain("api-default:");
-      expect(content).toContain("ui:");
+      expect(dependsOn).toContain("mcp-default");
     }
 
-    it("triggers on the `cli` stack profile (IXORA_PROFILE=cli)", () => {
-      writeFileSync(
-        envFile,
-        SAMPLE_ENV_WITH_SYSTEM.replace(
-          "IXORA_PROFILE='full'",
-          "IXORA_PROFILE='cli'",
-        ),
-      );
-      assertCliCompose(generateMultiCompose(envFile, configFile));
-    });
-
-    it("triggers on the IXORA_CLI_MODE override (any profile)", () => {
-      writeFileSync(envFile, `${SAMPLE_ENV_WITH_SYSTEM}IXORA_CLI_MODE=true\n`);
-      assertCliCompose(generateMultiCompose(envFile, configFile));
-    });
-
-    it("leaves the MCP path intact for the default profile", () => {
+    it("generates the MCP backend for the default profile", () => {
       writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
-      const content = generateMultiCompose(envFile, configFile);
-      expect(content).toContain("mcp-default:");
-      expect(content).toContain("http://mcp-default:3010/mcp");
-      expect(content).not.toContain('IXORA_CLI_MODE: "true"');
+      assertMcpCompose(generateMultiCompose(envFile, configFile));
+    });
+
+    it("ignores a stale IXORA_CLI_MODE env var (MCP stays)", () => {
+      writeFileSync(envFile, `${SAMPLE_ENV_WITH_SYSTEM}IXORA_CLI_MODE=true\n`);
+      assertMcpCompose(generateMultiCompose(envFile, configFile));
     });
   });
 

@@ -45,12 +45,6 @@ export async function cmdLogs(
           "Use --profile full or omit --profile.",
       );
     }
-    if (svc.startsWith("mcp-") && profile === "cli") {
-      die(
-        `${svc} is not started in the 'cli' stack profile (agents use the bundled ibmi CLI). ` +
-          "Use --profile mcp or --profile full.",
-      );
-    }
     await runCompose(composeCmd, ["logs", "-f", svc], { profile });
   } else {
     await runCompose(composeCmd, ["logs", "-f"], { profile });

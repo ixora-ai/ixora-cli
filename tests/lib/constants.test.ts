@@ -46,8 +46,8 @@ describe("constants", () => {
     expect(DEPLOYMENT_MODES).toEqual(["full", "custom"]);
   });
 
-  it("defines stack profiles full, mcp and cli", () => {
-    expect(VALID_STACK_PROFILES).toEqual(["full", "mcp", "cli"]);
+  it("defines stack profiles full and mcp", () => {
+    expect(VALID_STACK_PROFILES).toEqual(["full", "mcp"]);
     for (const p of VALID_STACK_PROFILES) {
       expect(STACK_PROFILES[p]).toBeDefined();
       expect(STACK_PROFILES[p].name).toBe(p);

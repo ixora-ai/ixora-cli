@@ -384,7 +384,7 @@ export function createProgram(): Command {
     .configureHelp(commandsFirstHelp)
     .option(
       "--profile <name>",
-      "Stack shape: full (DB + API + MCP + UI), mcp (DB + API + MCP, no UI), or cli (DB + API only, no MCP container) [default: full]",
+      "Stack shape: full (DB + API + MCP + UI) or mcp (DB + API + MCP, no UI) [default: full]",
     )
     .option(
       "--mode <name>",
