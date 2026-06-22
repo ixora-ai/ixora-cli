@@ -304,6 +304,75 @@ export function createProgram(): Command {
     setAgentOSContext(ctx);
   });
 
+  // ── `ixora agentos` — the unified AgentOS directory ───────────────────────
+  // Listed first: it's the cross-kind view (managed / external / template) plus
+  // external registration and default-target selection. Provisioning stays in
+  // `stack` (managed) and `infra` (template); this command never lifecycles
+  // anything.
+  const agentosCmd = program
+    .command("agentos")
+    .description(
+      "List, register, and target AgentOS systems (managed, external, template)",
+    )
+    .configureHelp(commandsFirstHelp);
+
+  agentosCmd
+    .command("list", { isDefault: true })
+    .description("List every configured AgentOS with a live running indicator")
+    .action(async (_opts: unknown, command: Command) => {
+      await cmdAgentosList(command);
+    });
+
+  agentosCmd
+    .command("add")
+    .description("Register an external AgentOS URL")
+    .option("--id <id>", "Pre-fill the system ID")
+    .option("--name <name>", "Pre-fill the display name")
+    // `--url`/`--key` are program-level globals (Commander parses them from
+    // anywhere in argv), so the registration flags use the `agentos-` prefix.
+    .option(
+      "--agentos-url <url>",
+      "Pre-fill the AgentOS URL (e.g. http://localhost:8080)",
+    )
+    .option("--agentos-key <key>", "Pre-fill the AgentOS API key (optional)")
+    .action(
+      async (opts: {
+        id?: string;
+        name?: string;
+        agentosUrl?: string;
+        agentosKey?: string;
+      }) => {
+        await cmdAgentosAdd({
+          id: opts.id,
+          name: opts.name,
+          url: opts.agentosUrl,
+          key: opts.agentosKey,
+        });
+      },
+    );
+
+  agentosCmd
+    .command("remove")
+    .argument("<id>", "System ID to remove (any kind)")
+    .description("Remove a system from the directory (managed, external, or template)")
+    .action((id: string) => {
+      cmdSystemRemove(id);
+    });
+
+  agentosCmd
+    .command("default")
+    .argument(
+      "[id]",
+      "System ID to set as the default; omit to show the current default",
+    )
+    .option("--clear", "Unset the default system")
+    .description(
+      "Set, show, or clear the default system used when 2+ are available and --system is omitted",
+    )
+    .action((id: string | undefined, opts: { clear?: boolean }) => {
+      cmdAgentosDefault(id, opts);
+    });
+
   // All stack-management commands live under `ixora stack <cmd>`.
   // The top-level command surface is reserved for AgentOS runtime commands
   // (agents, teams, traces, sessions, ...) ported from agno-cli.
@@ -592,74 +661,6 @@ export function createProgram(): Command {
   // `ixora infra <cmd>` — create/manage AgentOS infrastructure workspaces.
   // Listed after stack (both are local-management surfaces).
   program.addCommand(buildInfraCommand());
-
-  // ── `ixora agentos` — the unified AgentOS directory ───────────────────────
-  // The single cross-kind view (managed / external / template) plus external
-  // registration and default-target selection. Provisioning stays in `stack`
-  // (managed) and `infra` (template); this command never lifecycles anything.
-  const agentosCmd = program
-    .command("agentos")
-    .description(
-      "List, register, and target AgentOS systems (managed, external, template)",
-    )
-    .configureHelp(commandsFirstHelp);
-
-  agentosCmd
-    .command("list", { isDefault: true })
-    .description("List every configured AgentOS with a live running indicator")
-    .action(async (_opts: unknown, command: Command) => {
-      await cmdAgentosList(command);
-    });
-
-  agentosCmd
-    .command("add")
-    .description("Register an external AgentOS URL")
-    .option("--id <id>", "Pre-fill the system ID")
-    .option("--name <name>", "Pre-fill the display name")
-    // `--url`/`--key` are program-level globals (Commander parses them from
-    // anywhere in argv), so the registration flags use the `agentos-` prefix.
-    .option(
-      "--agentos-url <url>",
-      "Pre-fill the AgentOS URL (e.g. http://localhost:8080)",
-    )
-    .option("--agentos-key <key>", "Pre-fill the AgentOS API key (optional)")
-    .action(
-      async (opts: {
-        id?: string;
-        name?: string;
-        agentosUrl?: string;
-        agentosKey?: string;
-      }) => {
-        await cmdAgentosAdd({
-          id: opts.id,
-          name: opts.name,
-          url: opts.agentosUrl,
-          key: opts.agentosKey,
-        });
-      },
-    );
-
-  agentosCmd
-    .command("remove")
-    .argument("<id>", "System ID to remove (any kind)")
-    .description("Remove a system from the directory (managed, external, or template)")
-    .action((id: string) => {
-      cmdSystemRemove(id);
-    });
-
-  agentosCmd
-    .command("default")
-    .argument(
-      "[id]",
-      "System ID to set as the default; omit to show the current default",
-    )
-    .option("--clear", "Unset the default system")
-    .description(
-      "Set, show, or clear the default system used when 2+ are available and --system is omitted",
-    )
-    .action((id: string | undefined, opts: { clear?: boolean }) => {
-      cmdAgentosDefault(id, opts);
-    });
 
   // Friendly hints for users who type `ixora restart` / `start` / etc. without
   // the `stack` prefix (those commands moved under `ixora stack` in v0.2.0).
