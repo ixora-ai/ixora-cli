@@ -117,6 +117,11 @@ describe("templates", () => {
       // RAG tools unless the user sets RAG_API_URL in ~/.ixora/.env
       expect(content).toContain("RAG_API_URL: ${RAG_API_URL:-}");
       expect(content).toContain("RAG_API_TIMEOUT: ${RAG_API_TIMEOUT:-120}");
+      // Per-call MCP tool timeout passthrough — default 30s, raised via
+      // `ixora stack config set MCP_TOOL_TIMEOUT_SECONDS 60 && ixora stack restart`
+      expect(content).toContain(
+        "MCP_TOOL_TIMEOUT_SECONDS: ${MCP_TOOL_TIMEOUT_SECONDS:-30}",
+      );
       // Embedding model/provider passthrough — empty defaults let the API fall
       // back to text-embedding-3-small/openai unless the user overrides via
       // `ixora stack config set IXORA_EMBEDDING_MODEL <id> && ixora stack restart`
