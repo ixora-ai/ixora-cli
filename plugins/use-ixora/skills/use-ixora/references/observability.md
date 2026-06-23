@@ -68,6 +68,8 @@ Source: [`../docs/runtime/metrics.md`](../docs/runtime/metrics.md).
 
 ## `ixora approvals` — out-of-band approval workflow
 
+> **Gated command (off by default).** `approvals` is hidden and errors out until enabled: `ixora features enable approvals` (persists) or `IXORA_FEATURE_APPROVALS=1` for one invocation. Check state with `ixora features list`.
+
 Distinct from the inline `agents continue --confirm` pause flow. Approvals exist as first-class objects when a component (typically a workflow) emits one programmatically.
 
 ```bash

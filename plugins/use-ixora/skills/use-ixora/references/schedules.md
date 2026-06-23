@@ -1,5 +1,7 @@
 # Schedules — `ixora schedules`
 
+> **Gated command (off by default).** `schedules` is hidden and errors out until enabled: `ixora features enable schedules` (persists) or `IXORA_FEATURE_SCHEDULES=1` for one invocation. Check state with `ixora features list`.
+
 > Canonical flag reference: [`../docs/runtime/schedules.md`](../docs/runtime/schedules.md). This page covers the path-vs-URL trap, the `trigger` vs cron-tick distinction, and the ID confusion between schedule-run IDs and agent run IDs.
 
 Schedules are cron jobs the AgentOS server fires against its own HTTP endpoints (typically kicking off an agent / team / workflow run on a recurring cadence). Each fire is recorded as a **schedule run** with status, attempt count, and the resulting agent `run_id` / `session_id`.

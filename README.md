@@ -175,14 +175,14 @@ Scaffold, run, and tear down standalone AgentOS workspaces (cloned starter templ
 | `chat [--agent\|--team\|--workflow <id>]` | Interactive chat TUI: streamed runs, tool rendering, inline confirmations (TTY only) |
 | `agents list\|get\|run\|continue\|cancel\|create\|apply\|update\|delete` | Manage agents (including the agent definition itself) |
 | `teams list\|get\|run\|continue\|cancel` | Manage teams |
-| `workflows list\|get\|run\|continue\|cancel` | Manage workflows |
+| `workflows list\|get\|run\|continue\|cancel` | Manage workflows **(gated — off by default)** |
 | `traces list\|get\|stats\|search` | Inspect traces |
 | `sessions list\|get\|create\|update\|delete\|delete-all\|runs` | Manage sessions |
 | `memories list\|get\|create\|update\|delete\|delete-all\|topics\|stats\|optimize` | Manage memories |
 | `knowledge bases\|upload\|list\|get\|search\|status\|delete\|delete-all\|config` | Manage knowledge bases (`bases` lists them; upload/search/etc. target one) |
-| `evals list\|get\|delete` | Manage eval runs |
-| `approvals list\|get\|resolve` | Manage approvals |
-| `schedules list\|get\|create\|update\|delete\|pause\|resume\|runs` | Manage schedules |
+| `evals list\|get\|delete` | Manage eval runs **(gated — off by default)** |
+| `approvals list\|get\|resolve` | Manage approvals **(gated — off by default)** |
+| `schedules list\|get\|create\|update\|delete\|pause\|resume\|runs` | Manage schedules **(gated — off by default)** |
 | `metrics get\|refresh` | View / refresh metrics |
 | `databases migrate <db_id>` | Run database migrations |
 | `registries list` | List registry items |
@@ -191,6 +191,27 @@ Scaffold, run, and tear down standalone AgentOS workspaces (cloned starter templ
 | `status` | Show AgentOS server status and resource overview |
 | `health` | Ping `/health` on the resolved system; reports status + uptime + latency (exits non-zero when unhealthy) |
 | `docs` | Inspect the AgentOS server's raw HTTP API via `/openapi.json` |
+
+### Gated commands (`ixora features`)
+
+`workflows`, `evals`, `approvals`, and `schedules` are **off by default** — hidden
+from `--help` and not runnable. Each is enabled independently:
+
+```bash
+ixora features list                 # show every gated feature and its state
+ixora features enable workflows     # turn one on (persists to ~/.ixora/config.yaml)
+ixora features enable evals schedules
+ixora features disable workflows
+```
+
+Running a disabled command prints how to enable it and exits non-zero. For
+CI/one-off use, an environment override skips the config file:
+
+```bash
+IXORA_FEATURE_WORKFLOWS=1 ixora workflows list   # this invocation only
+```
+
+Precedence: `IXORA_FEATURE_<NAME>` (env) → `~/.ixora/config.yaml` → off.
 
 ## Global options
 

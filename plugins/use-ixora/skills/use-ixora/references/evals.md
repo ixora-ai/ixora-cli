@@ -1,5 +1,7 @@
 # Evals — `ixora evals`
 
+> **Gated command (off by default).** `evals` is hidden and errors out until enabled: `ixora features enable evals` (persists) or `IXORA_FEATURE_EVALS=1` for one invocation. Check state with `ixora features list`.
+
 > Canonical flag reference: [`../docs/runtime/evals.md`](../docs/runtime/evals.md). This page covers the type-conditional flag matrix, the synchronous-blocking behavior, and where to find per-iteration scores in the response.
 
 `ixora evals` creates and inspects eval runs against agents or teams. Verbs: `list`, `get`, `run`, `delete`. Each targets the resolved system (`--url <url>` bypasses resolution; `--system <id>` picks one).
