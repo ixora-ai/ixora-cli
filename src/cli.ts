@@ -429,7 +429,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   const stackCmd = program
     .command("stack")
     .description(
-      "Manage the local Ixora stack (install, start/stop, config, systems, models)",
+      "Manage the local Ixora stack",
     )
     .configureHelp(commandsFirstHelp)
     .option(
