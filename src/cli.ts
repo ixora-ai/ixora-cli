@@ -423,39 +423,6 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       cmdAgentosDefault(id, opts);
     });
 
-  // ── `ixora features` — toggle gated command groups (client-side flags) ────
-  // Never gated itself; manages ~/.ixora/config.yaml. No AgentOS target (the
-  // preAction hook skips it via isUnderFeatures).
-  const featuresCmd = program
-    .command("features")
-    .description(
-      "Enable or disable gated command groups (workflows, evals, approvals, schedules)",
-    )
-    .configureHelp(commandsFirstHelp);
-
-  featuresCmd
-    .command("list", { isDefault: true })
-    .description("List gated features and whether each is enabled")
-    .action((_opts: unknown, command: Command) => {
-      cmdFeaturesList(command, featureConfigPath);
-    });
-
-  featuresCmd
-    .command("enable")
-    .argument("[name...]", "Feature(s) to enable (workflows, evals, approvals, schedules)")
-    .description("Enable one or more gated command groups")
-    .action((names: string[]) => {
-      cmdFeaturesEnable(names, featureConfigPath);
-    });
-
-  featuresCmd
-    .command("disable")
-    .argument("[name...]", "Feature(s) to disable")
-    .description("Disable one or more gated command groups")
-    .action((names: string[]) => {
-      cmdFeaturesDisable(names, featureConfigPath);
-    });
-
   // All stack-management commands live under `ixora stack <cmd>`.
   // The top-level command surface is reserved for AgentOS runtime commands
   // (agents, teams, traces, sessions, ...) ported from agno-cli.
@@ -772,6 +739,38 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   program.addCommand(agnoStatusCommand);
   program.addCommand(healthCommand);
   program.addCommand(docsCommand);
+
+  // ── `ixora features` — toggle gated command groups (client-side flags) ────
+  // Listed last (right above `help`): it's a meta/management surface, not a
+  // runtime command. Never gated itself; manages ~/.ixora/config.yaml and has
+  // no AgentOS target (the preAction hook skips it via isUnderFeatures).
+  const featuresCmd = program
+    .command("features")
+    .description("Enable or disable gated command groups")
+    .configureHelp(commandsFirstHelp);
+
+  featuresCmd
+    .command("list", { isDefault: true })
+    .description("List gated features and whether each is enabled")
+    .action((_opts: unknown, command: Command) => {
+      cmdFeaturesList(command, featureConfigPath);
+    });
+
+  featuresCmd
+    .command("enable")
+    .argument("[name...]", "Feature(s) to enable")
+    .description("Enable one or more gated command groups")
+    .action((names: string[]) => {
+      cmdFeaturesEnable(names, featureConfigPath);
+    });
+
+  featuresCmd
+    .command("disable")
+    .argument("[name...]", "Feature(s) to disable")
+    .description("Disable one or more gated command groups")
+    .action((names: string[]) => {
+      cmdFeaturesDisable(names, featureConfigPath);
+    });
 
   // Custom `help [command]` that supports `--json` for agent introspection.
   // Registered after every other command so the JSON tree captures them all.
