@@ -211,7 +211,9 @@ function addLifecycleOptions(cmd: Command): Command {
 
 export function buildWorkspaceCommand(): Command {
   // `infra` kept as a deprecated alias so existing `ixora infra …` invocations
-  // (and scripts) keep working after the rename to `workspace`.
+  // (and scripts) keep working after the rename to `workspace`. The alias is
+  // hidden from `--help` (see the subcommandTerm override in cli.ts) so the
+  // top-level listing reads just `workspace`.
   const workspace = new Command("workspace")
     .alias("infra")
     .description(

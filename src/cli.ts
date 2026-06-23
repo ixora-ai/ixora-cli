@@ -1,7 +1,7 @@
 import {
   Argument,
   Command,
-  type Help,
+  Help,
   type HelpConfiguration,
   Option,
 } from "commander";
@@ -76,6 +76,19 @@ import { die } from "./lib/ui.js";
  */
 const commandsFirstHelp: HelpConfiguration = {
   showGlobalOptions: true,
+  // Hide the deprecated `infra` alias from the `workspace` entry in help
+  // listings and from its own `Usage:` line (it still works as an alias).
+  // Other aliases (e.g. `show-sys`) render normally.
+  subcommandTerm(cmd) {
+    const term = Help.prototype.subcommandTerm.call(this as Help, cmd);
+    return cmd.name() === "workspace" ? term.replace("|infra", "") : term;
+  },
+  commandUsage(cmd) {
+    const usage = Help.prototype.commandUsage.call(this as Help, cmd);
+    return cmd.name() === "workspace"
+      ? usage.replace("workspace|infra", "workspace")
+      : usage;
+  },
   formatHelp(cmd, helper) {
     const termWidth = helper.padWidth(cmd, helper);
     const helpWidth = helper.helpWidth ?? 80;
