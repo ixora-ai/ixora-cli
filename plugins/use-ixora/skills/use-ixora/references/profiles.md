@@ -122,7 +122,7 @@ ixora stack system restart prod
 - **`stack profile != deployment mode`.** `IXORA_PROFILE` is the container set (`full` / `mcp` / `cli`); `mode:` is the per-system component set (`full` / `custom`). Setting `IXORA_PROFILE=security` is not valid — `security` was an old agent profile, now removed; newer versions coerce it to `full`.
 - **Editing `ixora-systems.yaml` requires a restart.** The API container reads its component list at startup; in-flight runs are unaffected, new runs use the new set after `ixora stack restart` (or `ixora stack system restart <id>`).
 - **Custom mode persists across restarts.** Switching a system's `mode:` back and forth does not auto-reset the picked components. Run `ixora stack config reset <system>` to drop the custom YAML and revert to Full.
-- **The deployment mode / NOTE column lives on `ixora agentos`, not `stack system list`.** `stack system list` is managed-only (ID, URL, MODE columns); the cross-kind directory `ixora agentos` shows every system (managed/external/template) with a NOTE column where externals show `—`.
+- **The deployment mode / NOTE column lives on `ixora agentos`, not `stack system list`.** `stack system list` is managed-only (ID, URL, MODE columns); the cross-kind directory `ixora agentos` shows every system (managed/external/workspace) with a NOTE column where externals show `—`.
 
 ---
 

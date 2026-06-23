@@ -8,9 +8,9 @@ import {
   systemCount,
   systemIdExists,
   addSystem,
-  DEFAULT_TEMPLATE_PORT,
+  DEFAULT_WORKSPACE_PORT,
 } from "../lib/systems.js";
-import { discoverTemplateEndpoint } from "../lib/compose.js";
+import { discoverWorkspaceEndpoint } from "../lib/compose.js";
 import { envGet, updateEnvKey } from "../lib/env.js";
 import {
   getOutputFormat,
@@ -133,7 +133,7 @@ function validateUrlStrict(value: string): boolean {
 
 /**
  * The unified AgentOS directory: every configured system across all three
- * kinds (managed / external / template) with a live running indicator and the
+ * kinds (managed / external / workspace) with a live running indicator and the
  * resolved URL. This is the canonical cross-kind view; `ixora stack system
  * list` shows only the managed stacks.
  */
@@ -141,29 +141,29 @@ export async function cmdAgentosList(cmd?: Command): Promise<void> {
   const systems = readSystems();
   const defaultId = (envGet("IXORA_DEFAULT_SYSTEM") ?? "").trim();
 
-  // Probe each template workspace once (live URL + running-state). Stays empty
-  // when no template systems are registered. A null URL means "stopped".
+  // Probe each workspace once (live URL + running-state). Stays empty
+  // when no workspace systems are registered. A null URL means "stopped".
   const templateUrls = new Map<string, string | null>();
   for (const sys of systems) {
-    if (sys.kind !== "template") continue;
+    if (sys.kind !== "workspace") continue;
     const ep = existsSync(sys.workspace)
-      ? await discoverTemplateEndpoint(
+      ? await discoverWorkspaceEndpoint(
           sys.workspace,
-          sys.port ?? DEFAULT_TEMPLATE_PORT,
+          sys.port ?? DEFAULT_WORKSPACE_PORT,
         )
       : null;
     templateUrls.set(sys.id, ep?.baseUrl ?? null);
   }
 
   // JSON output: a flat array of the directory (scriptable). A stopped
-  // template has `url: null`. `--json id,url` projects fields.
+  // workspace has `url: null`. `--json id,url` projects fields.
   if (cmd && getOutputFormat(cmd) === "json") {
     const rows: Record<string, unknown>[] = systems.map((sys) => {
-      if (sys.kind === "template") {
+      if (sys.kind === "workspace") {
         return {
           id: sys.id,
           name: sys.name,
-          kind: "template",
+          kind: "workspace",
           url: templateUrls.get(sys.id) ?? null,
           workspace: sys.workspace,
         };
@@ -191,7 +191,7 @@ export async function cmdAgentosList(cmd?: Command): Promise<void> {
   if (systems.length === 0) {
     console.log(`  ${dim("No AgentOS configured.")}`);
     console.log(
-      `  ${dim(`Provision managed: ${bold("ixora stack install")}  |  New template: ${bold("ixora workspace create")}`)}`,
+      `  ${dim(`Provision managed: ${bold("ixora stack install")}  |  New workspace: ${bold("ixora workspace create")}`)}`,
     );
     console.log(
       `  ${dim(`Register external: ${bold("ixora agentos add")}`)}`,
@@ -213,12 +213,12 @@ export async function cmdAgentosList(cmd?: Command): Promise<void> {
     let urlCell: string;
     let kindCell: string;
     let note: string;
-    if (sys.kind === "template") {
+    if (sys.kind === "workspace") {
       const live = templateUrls.get(sys.id) ?? null;
       if (live === null) hasStoppedTemplate = true;
       urlCell =
         live !== null ? live.padEnd(40) : dim("(stopped)".padEnd(40));
-      kindCell = chalk.yellow("template".padEnd(12));
+      kindCell = chalk.yellow("workspace".padEnd(12));
       note = dim(basename(sys.workspace));
     } else {
       urlCell = urlForSystem(sys, systems).padEnd(40);
@@ -241,7 +241,7 @@ export async function cmdAgentosList(cmd?: Command): Promise<void> {
     console.log(`  ${dim(label.padEnd(9))}${dim(body)}`);
   row(
     "Add",
-    "ixora agentos add (external) · ixora stack system add (managed) · ixora workspace create (template)",
+    "ixora agentos add (external) · ixora stack system add (managed) · ixora workspace create (workspace)",
   );
   row(
     "Use",
@@ -249,7 +249,7 @@ export async function cmdAgentosList(cmd?: Command): Promise<void> {
   );
   row("Remove", "ixora agentos remove <id>");
   if (hasStoppedTemplate) {
-    row("", "A stopped template comes online with `ixora workspace up` in its workspace.");
+    row("", "A stopped workspace comes online with `ixora workspace up` in its workspace.");
   }
   console.log();
 }

@@ -178,7 +178,7 @@ describe("system commands", () => {
         `systems:
   - id: myagent
     name: 'myagent'
-    kind: template
+    kind: workspace
     workspace: '/tmp/ixora-myagent'
 `,
       );

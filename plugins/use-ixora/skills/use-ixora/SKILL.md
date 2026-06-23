@@ -63,7 +63,7 @@ Every `ixora <runtime>` invocation needs a target. The order:
 | 2+ available, default set | Use the default (`ixora agentos default <id>`). |
 | 2+ available, no default | **Error** — `--system <id>` (or `IXORA_DEFAULT_SYSTEM`) required. |
 
-"Available" = managed systems with running containers, **all external systems** (always considered available — no docker check), **plus template systems whose workspace is running**. `ixora agentos` shows the set across all kinds; the default is marked `*`.
+"Available" = managed systems with running containers, **all external systems** (always considered available — no docker check), **plus workspace systems whose workspace is running**. `ixora agentos` shows the set across all kinds; the default is marked `*`.
 
 Full rules: [`docs/global-options.md`](docs/global-options.md) (see "AgentOS targeting flags") and [`docs/runtime/README.md`](docs/runtime/README.md) (see "Targeting a system").
 

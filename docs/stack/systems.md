@@ -4,7 +4,7 @@ ixora targets three kinds of AgentOS through one registry (`~/.ixora/ixora-syste
 
 - **`managed`** — a local stack ixora provisions and runs (`ixora stack install` / `ixora stack system add`).
 - **`external`** — any AgentOS URL running elsewhere (`ixora agentos add`).
-- **`template`** — a cloned AgentOS codebase you develop and run (`ixora workspace create`).
+- **`workspace`** — a cloned AgentOS codebase you develop and run (`ixora workspace create`).
 
 Two command surfaces work over that registry:
 
@@ -16,7 +16,7 @@ Two command surfaces work over that registry:
 ixora agentos                       # = ixora agentos list
 ixora agentos list                  # every system + live running indicator
 ixora agentos add                   # register an external AgentOS URL
-ixora agentos remove <id>           # remove any system (managed/external/template)
+ixora agentos remove <id>           # remove any system (managed/external/workspace)
 ixora agentos default [id] [--clear]
 
 # Managed local stacks
@@ -34,9 +34,9 @@ ixora stack system start|stop|restart <id>
 |---|---|---|---|---|
 | `managed` | `ixora stack install` / `ixora stack system add` | `ixora stack system start\|stop\|restart` | `api-<id>`/`mcp-<id>` + per-system DB | An IBM i system ixora provisions and runs locally |
 | `external` | `ixora agentos add` | — (runs elsewhere) | none | Any AgentOS URL (another local instance, a teammate's lab, a cloud endpoint) |
-| `template` | `ixora workspace create` | `ixora workspace up\|down` (inside the workspace) | the workspace's own compose | A cloned AgentOS codebase you hack on and run |
+| `workspace` | `ixora workspace create` | `ixora workspace up\|down` (inside the workspace) | the workspace's own compose | A cloned AgentOS codebase you hack on and run |
 
-External systems always count as "available" (no container check). Template systems are available only while their workspace is running (`ixora workspace up`); the directory shows a live URL, or `(stopped)` when it isn't running. All three participate in the implicit-target rules once available.
+External systems always count as "available" (no container check). Workspace systems are available only while their workspace is running (`ixora workspace up`); the directory shows a live URL, or `(stopped)` when it isn't running. All three participate in the implicit-target rules once available.
 
 ---
 
@@ -53,13 +53,13 @@ $ ixora agentos
   *  default       http://localhost:18000                  managed     full
      prod          http://localhost:18001                  managed     custom
      personal      http://localhost:8080                   external    -
-     myagent       http://localhost:8000                   template    myagent
-     staging       (stopped)                               template    staging
+     myagent       http://localhost:8000                   workspace   myagent
+     staging       (stopped)                               workspace   staging
 ```
 
 - `*` marks the configured default.
-- `URL` is the computed local port (managed), the URL you registered (external), or the live workspace port (template). A stopped template shows `(stopped)`.
-- `NOTE` is the deployment mode (managed), `-` (external), or the workspace folder (template).
+- `URL` is the computed local port (managed), the URL you registered (external), or the live workspace port (workspace). A stopped workspace shows `(stopped)`.
+- `NOTE` is the deployment mode (managed), `-` (external), or the workspace folder (workspace).
 
 Scriptable as JSON:
 
@@ -72,7 +72,7 @@ ixora agentos list --json id,kind,url    # project fields
 [
   { "id": "default", "name": "myibmi", "kind": "managed", "url": "http://localhost:18000", "mode": "full" },
   { "id": "personal", "name": "Personal", "kind": "external", "url": "http://localhost:8080" },
-  { "id": "staging", "name": "staging", "kind": "template", "url": null, "workspace": "/Users/me/staging" }
+  { "id": "staging", "name": "staging", "kind": "workspace", "url": null, "workspace": "/Users/me/staging" }
 ]
 ```
 
@@ -108,7 +108,7 @@ ixora agentos remove personal
 ```
 
 - **managed** — the compose file is regenerated; the system's containers stop on the next `ixora stack restart`. Volumes are preserved.
-- **template** — only the registry entry is removed; the cloned workspace files and the infra record remain. Remove those too with `ixora workspace delete`.
+- **workspace** — only the registry entry is removed; the cloned workspace files and the infra record remain. Remove those too with `ixora workspace delete`.
 
 ---
 
@@ -166,7 +166,7 @@ $ ixora stack system list
      prod          http://localhost:18001                  custom
 ```
 
-`MODE` is the deployment mode; URLs are derived from each system's assigned API port. For the full cross-kind view (external and template too), use `ixora agentos`.
+`MODE` is the deployment mode; URLs are derived from each system's assigned API port. For the full cross-kind view (external and workspace too), use `ixora agentos`.
 
 ---
 
@@ -190,7 +190,7 @@ Error: 'personal' is an external AgentOS endpoint.
 ixora does not lifecycle-manage external entries.
 ```
 
-(Template workspaces are started inside the workspace with `ixora workspace up`, not here.)
+(Workspaces are started inside the workspace with `ixora workspace up`, not here.)
 
 ---
 
@@ -257,17 +257,17 @@ ixora agentos add --id alice \
 ixora --system alice agents list
 ```
 
-### Develop a template workspace, then target it
+### Develop a workspace, then target it
 
 ```bash
-ixora workspace create -t agentos-docker -n myagent    # clones + registers a template system
+ixora workspace create -t agentos-docker -n myagent    # clones + registers a workspace system
 cd myagent && ixora workspace up                        # start it (docker or podman)
 ixora agentos                                        # 'myagent' now shows a live URL
 ixora --system myagent agents list
 ```
 
 If your AgentOS listens on a container port other than `8000`, set it at create
-time with `ixora workspace create --port <n>` (stored as `port:` on the template
+time with `ixora workspace create --port <n>` (stored as `port:` on the workspace
 entry) so `ixora agentos` discovers the right host URL.
 
 ### Quickly point at a brand-new ad-hoc URL
@@ -282,5 +282,5 @@ ixora --url http://localhost:18099 agents list      # skips system resolution en
 
 - [`profiles.md`](profiles.md) — stack shapes (`full` / `mcp` / `cli`) and deployment modes (full / custom)
 - [`config.md`](config.md) — switch a system between full and custom modes
-- [`../workspace.md`](../workspace.md) — create and run template workspaces
+- [`../workspace.md`](../workspace.md) — create and run workspaces
 - [`../runtime/README.md`](../runtime/README.md) — how runtime commands choose a target

@@ -85,10 +85,10 @@ export function cmdConfigShow(): void {
         console.log(`    ${cyan("kind")}      external`);
         console.log(`    ${cyan("url")}       ${sys.url}`);
         console.log(`    ${cyan("key")}       ${maskValue(key)}`);
-      } else if (sys.kind === "template") {
+      } else if (sys.kind === "workspace") {
         const idUpper = sys.id.toUpperCase().replace(/-/g, "_");
         const key = envGet(`SYSTEM_${idUpper}_AGENTOS_KEY`);
-        console.log(`    ${cyan("kind")}      template`);
+        console.log(`    ${cyan("kind")}      workspace`);
         console.log(`    ${cyan("workspace")} ${sys.workspace}`);
         if (key) console.log(`    ${cyan("key")}       ${maskValue(key)}`);
       } else {

@@ -22,7 +22,7 @@ import { getInfraDirPath, isDockerOnlyProject } from "./helpers.js";
 import { logger, logWarning } from "./logging.js";
 import {
   addSystem,
-  findTemplateByWorkspace,
+  findWorkspaceSystem,
   removeSystem,
   systemIdExists,
 } from "../lib/systems.js";
@@ -49,20 +49,20 @@ export interface CreateInfraOptions {
 }
 
 /**
- * Register a cloned workspace as a `template` system so runtime commands can
- * target it (`ixora --system <id> agents list`). Idempotent: if a template
+ * Register a cloned workspace as a `workspace` system so runtime commands can
+ * target it (`ixora --system <id> agents list`). Idempotent: if a workspace
  * entry already points at this workspace, returns its id without duplicating.
  * `port` is the container port the workspace's AgentOS listens on (default
  * 8000), used to discover the published host URL. Best-effort — never throws
  * (a registry hiccup must not strand a clone). Returns the system id, or null
  * if registration was skipped/failed.
  */
-export function registerTemplateSystem(
+export function registerWorkspaceSystem(
   infraRootPath: string,
   port?: number,
 ): string | null {
   try {
-    const existing = findTemplateByWorkspace(infraRootPath);
+    const existing = findWorkspaceSystem(infraRootPath);
     if (existing != null) return existing.id;
     // YAML single-quoted scalars can't safely carry a quote; such paths are
     // exceedingly rare for dev workspaces — skip rather than corrupt the file.
@@ -77,7 +77,7 @@ export function registerTemplateSystem(
     let id = base;
     let n = 2;
     while (systemIdExists(id)) id = `${base}-${n++}`;
-    addSystem({ id, name, kind: "template", workspace: infraRootPath, port });
+    addSystem({ id, name, kind: "workspace", workspace: infraRootPath, port });
     return id;
   } catch (e) {
     logWarning(`Could not register workspace as a system: ${String(e)}`);
@@ -191,7 +191,7 @@ export async function createInfraFromTemplate(
 
   const infraConfig = config.createOrUpdateInfraConfig(infraRootPath, true);
   if (infraConfig != null) {
-    const systemId = registerTemplateSystem(
+    const systemId = registerWorkspaceSystem(
       infraRootPath,
       opts.port ?? undefined,
     );
@@ -378,11 +378,11 @@ export function deleteInfra(
     return;
   }
   for (const infraRoot of infraToDelete) {
-    // Drop the matching template system first (scan by workspace path —
+    // Drop the matching workspace system first (scan by workspace path —
     // collision/rename-proof). Best-effort: a registry hiccup must not block
     // deleting the workspace record.
     try {
-      const sys = findTemplateByWorkspace(infraRoot);
+      const sys = findWorkspaceSystem(infraRoot);
       if (sys != null) {
         removeSystem(sys.id);
         printInfo(`Removed system '${sys.id}'`);

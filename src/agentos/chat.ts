@@ -47,8 +47,8 @@ async function promptSystemPick(
         name:
           s.kind === "external"
             ? `${s.id} (external · ${s.url})`
-            : s.kind === "template"
-              ? `${s.id} (template)`
+            : s.kind === "workspace"
+              ? `${s.id} (workspace)`
               : s.id,
         value: s.id,
       })),

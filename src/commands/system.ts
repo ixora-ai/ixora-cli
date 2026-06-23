@@ -209,9 +209,9 @@ export function cmdSystemRemove(id: string): void {
     warn(
       "Compose file regenerated. Run `ixora stack restart` to apply port changes to any running systems.",
     );
-  } else if (removed?.kind === "template") {
+  } else if (removed?.kind === "workspace") {
     console.log(
-      `  ${dim(`Workspace files and the infra record remain. Remove the workspace too with: ${bold("ixora workspace delete")}`)}`,
+      `  ${dim(`Workspace files and the workspace record remain. Remove the workspace too with: ${bold("ixora workspace delete")}`)}`,
     );
   } else {
     console.log(`  Restart to apply: ${bold("ixora stack restart")}`);
@@ -347,7 +347,7 @@ export function urlForSystem(
 
 /**
  * List the managed (local) stacks only. The cross-kind directory (external and
- * template targets too) lives at `ixora agentos`.
+ * workspace targets too) lives at `ixora agentos`.
  */
 export function cmdSystemList(): void {
   const systems = readSystems();
@@ -364,7 +364,7 @@ export function cmdSystemList(): void {
     );
     console.log();
     console.log(
-      `  ${dim(`See all AgentOS targets (external/template too): ${bold("ixora agentos")}`)}`,
+      `  ${dim(`See all AgentOS targets (external/workspace too): ${bold("ixora agentos")}`)}`,
     );
     console.log();
     return;
@@ -396,7 +396,7 @@ export function cmdSystemList(): void {
     `  ${dim("Add: ixora stack system add  |  Remove: ixora stack system remove <id>")}`,
   );
   console.log(
-    `  ${dim(`See all AgentOS targets (external/template too): ${bold("ixora agentos")}`)}`,
+    `  ${dim(`See all AgentOS targets (external/workspace too): ${bold("ixora agentos")}`)}`,
   );
   console.log();
 }

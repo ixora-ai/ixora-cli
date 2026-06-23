@@ -14,7 +14,7 @@ import {
 } from "../../infra/console.js";
 import { initializeCli } from "../../infra/cli-operator.js";
 import { getInfraDirPath } from "../../infra/helpers.js";
-import { findTemplateByWorkspace } from "../../lib/systems.js";
+import { findWorkspaceSystem } from "../../lib/systems.js";
 import { loadEnv } from "../../infra/load-env.js";
 import { logger, setLogLevelToDebug } from "../../infra/logging.js";
 import {
@@ -323,7 +323,7 @@ export function buildWorkspaceCommand(): Command {
       }
       loadEnv(undefined, active.infraRootPath);
       const settings = await active.ensureInfraSettings();
-      const sys = findTemplateByWorkspace(active.infraRootPath);
+      const sys = findWorkspaceSystem(active.infraRootPath);
       printInfo(
         JSON.stringify(
           {

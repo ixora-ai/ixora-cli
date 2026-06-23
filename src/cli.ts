@@ -305,14 +305,14 @@ export function createProgram(): Command {
   });
 
   // ── `ixora agentos` — the unified AgentOS directory ───────────────────────
-  // Listed first: it's the cross-kind view (managed / external / template) plus
+  // Listed first: it's the cross-kind view (managed / external / workspace) plus
   // external registration and default-target selection. Provisioning stays in
-  // `stack` (managed) and `workspace` (template); this command never lifecycles
-  // anything.
+  // `stack` (managed) and `workspace` (workspace systems); this command never
+  // lifecycles anything.
   const agentosCmd = program
     .command("agentos")
     .description(
-      "List, register, and target AgentOS systems (managed, external, template)",
+      "List, register, and target AgentOS systems (managed, external, workspace)",
     )
     .configureHelp(commandsFirstHelp);
 
@@ -354,7 +354,7 @@ export function createProgram(): Command {
   agentosCmd
     .command("remove")
     .argument("<id>", "System ID to remove (any kind)")
-    .description("Remove a system from the directory (managed, external, or template)")
+    .description("Remove a system from the directory (managed, external, or workspace)")
     .action((id: string) => {
       cmdSystemRemove(id);
     });

@@ -128,7 +128,7 @@ Templates: `agentos-docker` (default), `agentos-aws`, `agentos-railway`. Pass
 `compose.yaml`/`Dockerfile` is treated as a **Docker-only** workspace — `up`/`down`
 drive its Compose file directly instead of loading resource modules.
 
-`create` also registers the workspace as a `template` system, so once it's running
+`create` also registers the workspace as a `workspace` system, so once it's running
 it shows up in `ixora agentos` and you can target it with `ixora --system <id> …`.
 Use `--port <n>` to set the container port your AgentOS listens on (default `8000`);
 ixora uses it to discover the published host URL. For example, a workspace whose

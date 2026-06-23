@@ -254,7 +254,7 @@ export function findWorkspaceComposeFile(workspaceDir: string): string | null {
   return null;
 }
 
-export interface TemplateEndpoint {
+export interface WorkspaceEndpoint {
   /** http://localhost:<published host port>. */
   baseUrl: string;
   publishedPort: number;
@@ -275,11 +275,11 @@ export interface TemplateEndpoint {
  * running container publishes that container port — i.e. "not running".
  * `opts.runPs` is injected for tests.
  */
-export async function discoverTemplateEndpoint(
+export async function discoverWorkspaceEndpoint(
   workspaceDir: string,
   containerPort = 8000,
   opts: { runPs?: (composeFile: string) => Promise<string> } = {},
-): Promise<TemplateEndpoint | null> {
+): Promise<WorkspaceEndpoint | null> {
   const composeFile = findWorkspaceComposeFile(workspaceDir);
   if (!composeFile) return null;
 

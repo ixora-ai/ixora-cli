@@ -622,8 +622,8 @@ export class ChatController {
           description:
             s.kind === "external"
               ? `external · ${s.url}`
-              : s.kind === "template"
-                ? `template · ${s.workspace}`
+              : s.kind === "workspace"
+                ? `workspace · ${s.workspace}`
                 : "managed",
         })),
       );

@@ -77,7 +77,7 @@ Declarative list of IBM i systems. Browse the cross-kind directory with `ixora a
 
 ```yaml
 # Ixora Systems Configuration
-# Manage with: ixora agentos (list/add/remove/default) · ixora stack system add (managed) · ixora workspace (templates)
+# Manage with: ixora agentos (list/add/remove/default) · ixora stack system add (managed) · ixora workspace (workspaces)
 systems:
   - id: default
     name: 'Development'
@@ -93,7 +93,7 @@ systems:
 |---|---|---|
 | `id` | string | Lowercase + hyphenated identifier. Used in container names (`api-<id>`, `mcp-<id>`) and credential env keys (`SYSTEM_<ID>_*`). |
 | `name` | string | Human-readable display name shown in lists and UI. |
-| `kind` | string | `managed` (default — ixora lifecycles it), `external` (AgentOS URL ixora only routes to), or `template` (workspace created via `ixora workspace`). |
+| `kind` | string | `managed` (default — ixora lifecycles it), `external` (AgentOS URL ixora only routes to), or `workspace` (created via `ixora workspace`). |
 | `mode` | string | Managed systems only: `full` (every component the image declares) or `custom` (the picked component IDs are read from `~/.ixora/profiles/<id>.yaml`). |
 | `url` | string | External systems only — AgentOS endpoint URL. |
 
