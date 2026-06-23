@@ -71,7 +71,7 @@ describe("InfraConfig.ensureInfraSettings", () => {
   it("loads settings without executing or crashing on sibling resource modules", async () => {
     // Regression: ensureInfraSettings must import ONLY the settings file (like
     // agno's infra_settings), so a broken sibling module can't take down a
-    // settings-only command such as `ixora infra config`.
+    // settings-only command such as `ixora workspace config`.
     const wsRoot = mkdtempSync(join(tmpdir(), "ixora-infra-settings-"));
     const ws = join(wsRoot, "infra");
     mkdirSync(ws, { recursive: true });

@@ -3,42 +3,42 @@
 // Systems come in three kinds (see lib/systems.ts):
 //   - managed:  an ixora-provisioned docker compose stack on localhost
 //   - external: any AgentOS-compatible URL ixora does NOT lifecycle-manage
-//   - template: a cloned workspace (`ixora infra`) whose URL + running-state
+//   - workspace: a cloned workspace (`ixora workspace`) whose URL + running-state
 //               are derived live from the workspace's own compose
 //
-// Available set = (running managed) ∪ (all external) ∪ (running templates).
+// Available set = (running managed) ∪ (all external) ∪ (running workspaces).
 //
 // Flow:
 //   1. --url override → bypass system resolution entirely (escape hatch)
 //   2. Read configured systems from ixora-systems.yaml
 //   3. Discover running api-<id> containers via `docker compose ps`; probe each
-//      template workspace's compose for a running AgentOS container
+//      workspace's compose for a running AgentOS container
 //   4. Compute the available set; apply --system, IXORA_DEFAULT_SYSTEM, or
 //      implicit single-pick against it
 //   5. Compute baseUrl:
 //        - managed:  http://localhost:<IXORA_API_PORT base + indexAmongManaged>
 //        - external: sys.url verbatim
-//        - template: http://localhost:<host port discovered from the compose>
+//        - workspace: http://localhost:<host port discovered from the compose>
 //   6. Read SYSTEM_<ID>_AGENTOS_KEY from .env (works for every kind)
 
 import chalk from "chalk";
 import { existsSync } from "node:fs";
 import {
-  discoverTemplateEndpoint,
+  discoverWorkspaceEndpoint,
   parseComposePs,
   runComposeCapture,
-  type TemplateEndpoint,
+  type WorkspaceEndpoint,
 } from "./compose.js";
 import { COMPOSE_FILE } from "./constants.js";
 import { envGet, getApiPortBase } from "./env.js";
 import { detectComposeCmd } from "./platform.js";
 import {
-  DEFAULT_TEMPLATE_PORT,
-  getTemplateSystems,
+  DEFAULT_WORKSPACE_PORT,
+  getWorkspaceSystems,
   indexAmongManaged,
   readSystems,
   type SystemConfig,
-  type TemplateSystemConfig,
+  type WorkspaceSystemConfig,
 } from "./systems.js";
 import type { ResolvedAgentOSContext } from "./agentos-context.js";
 
@@ -60,7 +60,7 @@ export type ResolverFailReason =
   | "no-systems"
   | "unknown-system"
   | "not-running"
-  | "template-not-running"
+  | "workspace-not-running"
   | "none-available"
   | "ambiguous"
   | "internal";
@@ -82,8 +82,8 @@ export class ResolverError extends Error {
    * should honor the same default-first ordering the resolver does.
    */
   readonly defaultSystemId?: string;
-  /** For "template-not-running": the stopped/missing template workspace. */
-  readonly templateSystem?: TemplateSystemConfig;
+  /** For "workspace-not-running": the stopped/missing workspace. */
+  readonly workspaceSystem?: WorkspaceSystemConfig;
 
   constructor(
     reason: ResolverFailReason,
@@ -91,7 +91,7 @@ export class ResolverError extends Error {
     extras: {
       available?: SystemConfig[];
       defaultSystemId?: string;
-      templateSystem?: TemplateSystemConfig;
+      workspaceSystem?: WorkspaceSystemConfig;
     } = {},
   ) {
     super(message);
@@ -99,7 +99,7 @@ export class ResolverError extends Error {
     this.reason = reason;
     this.available = extras.available;
     this.defaultSystemId = extras.defaultSystemId;
-    this.templateSystem = extras.templateSystem;
+    this.workspaceSystem = extras.workspaceSystem;
   }
 }
 
@@ -159,10 +159,10 @@ export async function resolveAgentOSTarget(
   flags: ResolverFlags,
   opts: {
     discoverRunning?: () => Promise<Set<string>>;
-    discoverTemplate?: (
+    discoverWorkspace?: (
       workspaceDir: string,
       containerPort: number,
-    ) => Promise<TemplateEndpoint | null>;
+    ) => Promise<WorkspaceEndpoint | null>;
   } = {},
 ): Promise<ResolvedAgentOSContext> {
   const timeout = flags.timeout ?? DEFAULT_TIMEOUT_SECONDS;
@@ -191,18 +191,18 @@ export async function resolveAgentOSTarget(
   // we never probe the same workspace twice in one resolution.
   const discover = opts.discoverRunning ?? discoverRunningSystems;
   const running = await discover();
-  const discoverTpl = opts.discoverTemplate ?? discoverTemplateEndpoint;
-  const tplEndpoints = new Map<string, TemplateEndpoint | null>();
-  const templateEndpoint = async (
-    t: TemplateSystemConfig,
-  ): Promise<TemplateEndpoint | null> => {
-    if (tplEndpoints.has(t.id)) return tplEndpoints.get(t.id) ?? null;
+  const discoverWs = opts.discoverWorkspace ?? discoverWorkspaceEndpoint;
+  const wsEndpoints = new Map<string, WorkspaceEndpoint | null>();
+  const workspaceEndpoint = async (
+    t: WorkspaceSystemConfig,
+  ): Promise<WorkspaceEndpoint | null> => {
+    if (wsEndpoints.has(t.id)) return wsEndpoints.get(t.id) ?? null;
     // A missing workspace dir is never "running"; the --system path turns this
     // into a distinct "remove the stale entry" error below.
     const ep = existsSync(t.workspace)
-      ? await discoverTpl(t.workspace, t.port ?? DEFAULT_TEMPLATE_PORT)
+      ? await discoverWs(t.workspace, t.port ?? DEFAULT_WORKSPACE_PORT)
       : null;
-    tplEndpoints.set(t.id, ep);
+    wsEndpoints.set(t.id, ep);
     return ep;
   };
 
@@ -222,41 +222,41 @@ export async function resolveAgentOSTarget(
         `System '${sys.id}' is not running. Start it with: ixora stack system start ${sys.id}`,
       );
     }
-    if (sys.kind === "template") {
+    if (sys.kind === "workspace") {
       if (!existsSync(sys.workspace)) {
         fail(
-          "template-not-running",
+          "workspace-not-running",
           `Workspace ${sys.workspace} no longer exists. Remove this system with: ixora agentos remove ${sys.id}`,
-          { templateSystem: sys },
+          { workspaceSystem: sys },
         );
       }
-      if (!(await templateEndpoint(sys))) {
+      if (!(await workspaceEndpoint(sys))) {
         fail(
-          "template-not-running",
-          `System '${sys.id}' is not running. Start it with: cd ${sys.workspace} && ixora infra up`,
-          { templateSystem: sys },
+          "workspace-not-running",
+          `System '${sys.id}' is not running. Start it with: cd ${sys.workspace} && ixora workspace up`,
+          { workspaceSystem: sys },
         );
       }
     }
     target = sys;
   } else {
-    // Probe template workspaces concurrently (one `ps` each), then filter
-    // synchronously. Only runs when template systems are registered.
-    const templates = getTemplateSystems(systems);
+    // Probe workspaces concurrently (one `ps` each), then filter
+    // synchronously. Only runs when workspace systems are registered.
+    const templates = getWorkspaceSystems(systems);
     if (templates.length > 0) {
-      await Promise.all(templates.map((t) => templateEndpoint(t)));
+      await Promise.all(templates.map((t) => workspaceEndpoint(t)));
     }
     const available = systems.filter((s) =>
-      s.kind === "template"
-        ? tplEndpoints.get(s.id) != null
+      s.kind === "workspace"
+        ? wsEndpoints.get(s.id) != null
         : isAvailable(s, running),
     );
     if (available.length === 0) {
-      const stopped = templates.filter((t) => tplEndpoints.get(t.id) == null);
+      const stopped = templates.filter((t) => wsEndpoints.get(t.id) == null);
       const tplHint =
         stopped.length > 0
-          ? `\nStopped template workspaces: ${stopped
-              .map((t) => `${t.id} (cd ${t.workspace} && ixora infra up)`)
+          ? `\nStopped workspaces: ${stopped
+              .map((t) => `${t.id} (cd ${t.workspace} && ixora workspace up)`)
               .join("; ")}`
           : "";
       fail(
@@ -298,14 +298,14 @@ export async function resolveAgentOSTarget(
   let baseUrl: string;
   if (target.kind === "external") {
     baseUrl = target.url;
-  } else if (target.kind === "template") {
+  } else if (target.kind === "workspace") {
     // The endpoint was discovered (and cached) above when we marked this
-    // template available / running.
-    const ep = tplEndpoints.get(target.id);
+    // workspace available / running.
+    const ep = wsEndpoints.get(target.id);
     if (!ep) {
       fail(
         "internal",
-        `Internal error: template system '${target.id}' resolved without a live endpoint.`,
+        `Internal error: workspace system '${target.id}' resolved without a live endpoint.`,
       );
     }
     baseUrl = ep.baseUrl;
@@ -339,10 +339,10 @@ export async function resolveAgentOSTarget(
   };
 }
 
-/** "<id>", "<id> (external)", or "<id> (template)" for messages. */
+/** "<id>", "<id> (external)", or "<id> (workspace)" for messages. */
 function labelSystem(s: SystemConfig): string {
   if (s.kind === "external") return `${s.id} (external)`;
-  if (s.kind === "template") return `${s.id} (template)`;
+  if (s.kind === "workspace") return `${s.id} (workspace)`;
   return s.id;
 }
 
@@ -356,7 +356,7 @@ function fail(
   extras?: {
     available?: SystemConfig[];
     defaultSystemId?: string;
-    templateSystem?: TemplateSystemConfig;
+    workspaceSystem?: WorkspaceSystemConfig;
   },
 ): never {
   throw new ResolverError(reason, msg, extras);
@@ -371,10 +371,10 @@ export async function resolveAgentOSTargetOrExit(
   flags: ResolverFlags,
   opts: {
     discoverRunning?: () => Promise<Set<string>>;
-    discoverTemplate?: (
+    discoverWorkspace?: (
       workspaceDir: string,
       containerPort: number,
-    ) => Promise<TemplateEndpoint | null>;
+    ) => Promise<WorkspaceEndpoint | null>;
   } = {},
 ): Promise<ResolvedAgentOSContext> {
   try {

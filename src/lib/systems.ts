@@ -10,10 +10,10 @@ import { SYSTEMS_CONFIG, type DeploymentMode } from "./constants.js";
 import { updateEnvKey } from "./env.js";
 import { ENV_FILE } from "./constants.js";
 
-export type SystemKind = "managed" | "external" | "template";
+export type SystemKind = "managed" | "external" | "workspace";
 
-/** The container port the AgentOS API binds inside a template workspace. */
-export const DEFAULT_TEMPLATE_PORT = 8000;
+/** The container port the AgentOS API binds inside a workspace. */
+export const DEFAULT_WORKSPACE_PORT = 8000;
 
 /**
  * A `managed` system is an ixora-provisioned docker compose stack — the
@@ -41,17 +41,17 @@ export interface ExternalSystemConfig {
 }
 
 /**
- * A `template` system is a cloned AgentOS workspace (`ixora infra create`) that
+ * A `workspace` system is a cloned AgentOS workspace (`ixora workspace create`) that
  * ixora lifecycle-manages via the workspace's own docker compose. Unlike
  * `external` it stores a workspace path, not a URL: the URL and running-state
  * are derived live from the workspace compose (name-independently), so a
  * stopped workspace is correctly reported as "not running".
  */
-export interface TemplateSystemConfig {
+export interface WorkspaceSystemConfig {
   id: string;
   name: string;
-  kind: "template";
-  /** Absolute path to the cloned template workspace root. */
+  kind: "workspace";
+  /** Absolute path to the cloned workspace root. */
   workspace: string;
   /** AgentOS container port to match when discovering the host port. */
   port?: number;
@@ -60,7 +60,7 @@ export interface TemplateSystemConfig {
 export type SystemConfig =
   | ManagedSystemConfig
   | ExternalSystemConfig
-  | TemplateSystemConfig;
+  | WorkspaceSystemConfig;
 
 export function readSystems(
   configFile: string = SYSTEMS_CONFIG,
@@ -91,13 +91,13 @@ export function readSystems(
         kind: "external",
         url: current.url,
       });
-    } else if (kind === "template") {
-      // Skip malformed template entries (no workspace) rather than crashing.
+    } else if (kind === "workspace") {
+      // Skip malformed workspace entries (no workspace) rather than crashing.
       if (!current.workspace) return;
       systems.push({
         id: current.id,
         name: current.name ?? current.id,
-        kind: "template",
+        kind: "workspace",
         workspace: current.workspace,
         ...(current.port != null ? { port: current.port } : {}),
       });
@@ -127,9 +127,16 @@ export function readSystems(
       continue;
     }
 
-    const kindMatch = line.match(/^ {4}kind: *'?(managed|external|template)'?/);
+    // `template` is the legacy on-disk alias for `workspace`; accept it on read
+    // so existing ixora-systems.yaml files keep loading, normalizing to
+    // `workspace`.
+    const kindMatch = line.match(
+      /^ {4}kind: *'?(managed|external|template|workspace)'?/,
+    );
     if (kindMatch) {
-      current.kind = kindMatch[1] as SystemKind;
+      current.kind = (kindMatch[1] === "template"
+        ? "workspace"
+        : kindMatch[1]) as SystemKind;
       continue;
     }
 
@@ -208,26 +215,26 @@ export function indexAmongManaged(
   return getManagedSystems(systems).findIndex((s) => s.id === target.id);
 }
 
-/** Filter to template (cloned-workspace) entries only. */
-export function getTemplateSystems(
+/** Filter to workspace (cloned-workspace) entries only. */
+export function getWorkspaceSystems(
   systems: SystemConfig[],
-): TemplateSystemConfig[] {
+): WorkspaceSystemConfig[] {
   return systems.filter(
-    (s): s is TemplateSystemConfig => s.kind === "template",
+    (s): s is WorkspaceSystemConfig => s.kind === "workspace",
   );
 }
 
 /**
- * Find the template system whose workspace path matches `workspace` (compared
+ * Find the workspace system whose workspace path matches `workspace` (compared
  * after `resolve()` on both sides, so trailing slashes / relative inputs match).
- * Used by `infra delete` to drop the right entry without a stored back-reference.
+ * Used by `workspace delete` to drop the right entry without a stored back-reference.
  */
-export function findTemplateByWorkspace(
+export function findWorkspaceSystem(
   workspace: string,
   configFile: string = SYSTEMS_CONFIG,
-): TemplateSystemConfig | undefined {
+): WorkspaceSystemConfig | undefined {
   const target = resolve(workspace);
-  return getTemplateSystems(readSystems(configFile)).find(
+  return getWorkspaceSystems(readSystems(configFile)).find(
     (s) => resolve(s.workspace) === target,
   );
 }
@@ -251,10 +258,10 @@ export type AddExternalSystemInput = {
   key?: string;
 };
 
-export type AddTemplateSystemInput = {
+export type AddWorkspaceSystemInput = {
   id: string;
   name: string;
-  kind: "template";
+  kind: "workspace";
   workspace: string;
   port?: number;
   key?: string;
@@ -263,7 +270,7 @@ export type AddTemplateSystemInput = {
 export type AddSystemInput =
   | AddManagedSystemInput
   | AddExternalSystemInput
-  | AddTemplateSystemInput;
+  | AddWorkspaceSystemInput;
 
 export function addSystem(
   system: AddSystemInput,
@@ -279,17 +286,17 @@ export function addSystem(
     if (system.key && system.key.length > 0) {
       updateEnvKey(`SYSTEM_${idUpper}_AGENTOS_KEY`, system.key, envFile);
     }
-  } else if (system.kind === "template") {
+  } else if (system.kind === "workspace") {
     // Anchored to a workspace path (single-quoted YAML scalar; internal
     // quotes doubled per YAML — registration rejects quoted paths anyway).
     // The `port:` line is emitted only when it differs from the default so
     // the common entry stays clean.
     const escapedWs = system.workspace.replace(/'/g, "''");
     const portLine =
-      system.port != null && system.port !== DEFAULT_TEMPLATE_PORT
+      system.port != null && system.port !== DEFAULT_WORKSPACE_PORT
         ? `    port: ${system.port}\n`
         : "";
-    entry = `  - id: ${system.id}\n    name: '${escapedName}'\n    kind: template\n    workspace: '${escapedWs}'\n${portLine}`;
+    entry = `  - id: ${system.id}\n    name: '${escapedName}'\n    kind: workspace\n    workspace: '${escapedWs}'\n${portLine}`;
     if (system.key && system.key.length > 0) {
       updateEnvKey(`SYSTEM_${idUpper}_AGENTOS_KEY`, system.key, envFile);
     }
@@ -309,7 +316,7 @@ export function addSystem(
   if (!existsSync(configFile) || systemCount(configFile) === 0) {
     const content = `# yaml-language-server: $schema=
 # Ixora Systems Configuration
-# Manage with: ixora agentos (list/add/remove/default) · ixora stack system add (managed) · ixora infra (templates)
+# Manage with: ixora agentos (list/add/remove/default) · ixora stack system add (managed) · ixora workspace (templates)
 # Credentials stored in .env (SYSTEM_<ID>_USER, SYSTEM_<ID>_PASS, SYSTEM_<ID>_AGENTOS_KEY)
 systems:
 ${entry}`;

@@ -14,7 +14,7 @@ vi.mock("../../src/lib/platform.js", async (importOriginal) => {
 const { execa } = await import("execa");
 const { detectComposeCmd } = await import("../../src/lib/platform.js");
 const { runDockerComposeUp, runDockerComposeDown } = await import(
-  "../../src/commands/infra/compose-utils.js"
+  "../../src/commands/workspace/compose-utils.js"
 );
 
 const mockedExeca = vi.mocked(execa);

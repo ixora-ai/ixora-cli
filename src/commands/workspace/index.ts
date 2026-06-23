@@ -14,7 +14,7 @@ import {
 } from "../../infra/console.js";
 import { initializeCli } from "../../infra/cli-operator.js";
 import { getInfraDirPath } from "../../infra/helpers.js";
-import { findTemplateByWorkspace } from "../../lib/systems.js";
+import { findWorkspaceSystem } from "../../lib/systems.js";
 import { loadEnv } from "../../infra/load-env.js";
 import { logger, setLogLevelToDebug } from "../../infra/logging.js";
 import {
@@ -190,7 +190,7 @@ async function runLifecycle(
         : await updateInfra(infra, targets);
   // Some resources failed to create/delete/update — exit non-zero.
   if (!ok) {
-    error(`infra ${kind} did not complete: some resources failed (see logs)`);
+    error(`workspace ${kind} did not complete: some resources failed (see logs)`);
     process.exitCode = 1;
   }
 }
@@ -209,12 +209,18 @@ function addLifecycleOptions(cmd: Command): Command {
     .option("-d, --debug", "Print debug logs");
 }
 
-export function buildInfraCommand(): Command {
-  const infra = new Command("infra").description(
-    "Create and manage AgentOS infrastructure workspaces (create/up/down/patch/restart/config/delete)",
-  );
+export function buildWorkspaceCommand(): Command {
+  // `infra` kept as a deprecated alias so existing `ixora infra …` invocations
+  // (and scripts) keep working after the rename to `workspace`. The alias is
+  // hidden from `--help` (see the subcommandTerm override in cli.ts) so the
+  // top-level listing reads just `workspace`.
+  const workspace = new Command("workspace")
+    .alias("infra")
+    .description(
+      "Create and manage AgentOS workspaces (create/up/down/patch/restart/config/delete)",
+    );
 
-  infra
+  workspace
     .command("create")
     .description("Create a new AgentOS codebase from a starter template")
     .option("-n, --name <name>", "Name of the new codebase directory")
@@ -239,8 +245,8 @@ export function buildInfraCommand(): Command {
         if (opts.debug) setLogLevelToDebug();
         // `--url` collides with the program-global `--url` (AgentOS targeting),
         // which Commander parses first — so a `--url` value lands in globals,
-        // not in `opts`. `infra` skips AgentOS resolution, so reusing it as the
-        // clone URL is safe. (`-u` has no global equivalent and stays local.)
+        // not in `opts`. `workspace` skips AgentOS resolution, so reusing it as
+        // the clone URL is safe. (`-u` has no global equivalent and stays local.)
         const url =
           opts.url ?? (cmd.optsWithGlobals().url as string | undefined);
         let port: number | null = null;
@@ -264,7 +270,7 @@ export function buildInfraCommand(): Command {
     );
 
   addLifecycleOptions(
-    infra.command("up").description("Start (create) resources for the active AgentOS codebase"),
+    workspace.command("up").description("Start (create) resources for the active AgentOS codebase"),
   )
     .option("-p, --pull", "Pull images where applicable")
     .action(async (resourceFilter: string | undefined, opts: LifecycleFlags) => {
@@ -272,13 +278,13 @@ export function buildInfraCommand(): Command {
     });
 
   addLifecycleOptions(
-    infra.command("down").description("Delete resources for the active AgentOS codebase"),
+    workspace.command("down").description("Delete resources for the active AgentOS codebase"),
   ).action(async (resourceFilter: string | undefined, opts: LifecycleFlags) => {
     await runLifecycle("down", resourceFilter, opts);
   });
 
   addLifecycleOptions(
-    infra.command("patch").description("Update resources for the active AgentOS codebase"),
+    workspace.command("patch").description("Update resources for the active AgentOS codebase"),
   )
     .option("-p, --pull", "Pull images where applicable")
     .action(async (resourceFilter: string | undefined, opts: LifecycleFlags) => {
@@ -286,7 +292,7 @@ export function buildInfraCommand(): Command {
     });
 
   addLifecycleOptions(
-    infra
+    workspace
       .command("restart")
       .description("Restart resources: runs `down` then `up`"),
   )
@@ -298,7 +304,7 @@ export function buildInfraCommand(): Command {
       await runLifecycle("up", resourceFilter, opts);
     });
 
-  infra
+  workspace
     .command("config")
     .description("Print the active AgentOS codebase config")
     .option("-d, --debug", "Print debug logs")
@@ -319,12 +325,12 @@ export function buildInfraCommand(): Command {
       }
       loadEnv(undefined, active.infraRootPath);
       const settings = await active.ensureInfraSettings();
-      const sys = findTemplateByWorkspace(active.infraRootPath);
+      const sys = findWorkspaceSystem(active.infraRootPath);
       printInfo(
         JSON.stringify(
           {
-            infra_name: settings?.infraName ?? null,
-            infra_root_path: active.infraRootPath,
+            workspace_name: settings?.infraName ?? null,
+            workspace_root_path: active.infraRootPath,
             system_id: sys?.id ?? null,
           },
           null,
@@ -333,12 +339,12 @@ export function buildInfraCommand(): Command {
       );
     });
 
-  infra
+  workspace
     .command("delete")
     .description("Delete an AgentOS codebase record (does not delete files)")
-    .option("--infra <name>", "Name of the AgentOS codebase to delete")
+    .option("--name <name>", "Name of the AgentOS codebase to delete")
     .option("-d, --debug", "Print debug logs")
-    .action(async (opts: { infra?: string; debug?: boolean }) => {
+    .action(async (opts: { name?: string; debug?: boolean }) => {
       if (opts.debug) setLogLevelToDebug();
       const config = loadConfigOrInit();
       if (config == null) {
@@ -346,10 +352,10 @@ export function buildInfraCommand(): Command {
         return;
       }
       const toDelete: string[] = [];
-      if (opts.infra != null) {
-        const found = config.getInfraConfigByDirName(opts.infra);
+      if (opts.name != null) {
+        const found = config.getInfraConfigByDirName(opts.name);
         if (found == null) {
-          logger.error(`AgentOS codebase ${opts.infra} not found`);
+          logger.error(`AgentOS codebase ${opts.name} not found`);
           return;
         }
         toDelete.push(found.infraRootPath);
@@ -359,5 +365,5 @@ export function buildInfraCommand(): Command {
       deleteInfra(config, toDelete);
     });
 
-  return infra;
+  return workspace;
 }

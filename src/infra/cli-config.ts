@@ -75,18 +75,18 @@ export class IxoraInfraConfig {
   }
 
   deleteInfra(infraRootPath: string): void {
-    printHeading(`Deleting record for infra: ${infraRootPath}`);
+    printHeading(`Deleting record for workspace: ${infraRootPath}`);
     if (!this.infraConfigMap.has(infraRootPath)) {
       logger.warning(`No record of infra at ${infraRootPath}`);
       return;
     }
     this.infraConfigMap.delete(infraRootPath);
     if (this._activeInfraDir === infraRootPath) {
-      printInfo(`Removing ${infraRootPath} as the active infra`);
+      printInfo(`Removing ${infraRootPath} as the active workspace`);
       this._activeInfraDir = null;
     }
     this.saveConfig();
-    printInfo("Infra record deleted");
+    printInfo("Workspace record deleted");
   }
 
   getInfraConfigByDirName(infraDirName: string): InfraConfig | null {
@@ -147,15 +147,15 @@ export class IxoraInfraConfig {
 
   printToCli(showAll = false): void {
     if (this._activeInfraDir) {
-      printHeading(`Active infra directory: ${this._activeInfraDir}\n`);
+      printHeading(`Active workspace directory: ${this._activeInfraDir}\n`);
     } else {
-      printInfo("No active infra found.");
+      printInfo("No active workspace found.");
       printInfo(
-        "Please create an infra using `ixora infra create` or run from an infra directory",
+        "Please create a workspace using `ixora workspace create` or run from an infra directory",
       );
     }
     if (showAll && this.infraConfigMap.size > 0) {
-      printHeading("Available infra:\n");
+      printHeading("Available workspaces:\n");
       let c = 1;
       for (const key of this.infraConfigMap.keys()) {
         printInfo(`  ${c}. Path: ${key}`);

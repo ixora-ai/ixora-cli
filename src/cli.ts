@@ -1,7 +1,7 @@
 import {
   Argument,
   Command,
-  type Help,
+  Help,
   type HelpConfiguration,
   Option,
 } from "commander";
@@ -64,7 +64,7 @@ import {
   cmdAgentosDefault,
 } from "./commands/agentos.js";
 import { cmdModelsShow, cmdModelsSet } from "./commands/models.js";
-import { buildInfraCommand } from "./commands/infra/index.js";
+import { buildWorkspaceCommand } from "./commands/workspace/index.js";
 import { isStackHintName, registerStackHints } from "./lib/stack-hints.js";
 import { die } from "./lib/ui.js";
 
@@ -76,6 +76,19 @@ import { die } from "./lib/ui.js";
  */
 const commandsFirstHelp: HelpConfiguration = {
   showGlobalOptions: true,
+  // Hide the deprecated `infra` alias from the `workspace` entry in help
+  // listings and from its own `Usage:` line (it still works as an alias).
+  // Other aliases (e.g. `show-sys`) render normally.
+  subcommandTerm(cmd) {
+    const term = Help.prototype.subcommandTerm.call(this as Help, cmd);
+    return cmd.name() === "workspace" ? term.replace("|infra", "") : term;
+  },
+  commandUsage(cmd) {
+    const usage = Help.prototype.commandUsage.call(this as Help, cmd);
+    return cmd.name() === "workspace"
+      ? usage.replace("workspace|infra", "workspace")
+      : usage;
+  },
   formatHelp(cmd, helper) {
     const termWidth = helper.padWidth(cmd, helper);
     const helpWidth = helper.helpWidth ?? 80;
@@ -272,11 +285,11 @@ export function createProgram(): Command {
   // their own targeting (positional system IDs, etc).
   program.hook("preAction", async (thisCmd, actionCmd) => {
     if (isUnderStack(actionCmd)) return;
-    // `ixora infra` manages workspaces via Docker directly; it has no AgentOS
+    // `ixora workspace` manages workspaces via Docker directly; it has no AgentOS
     // target, so skip resolution (like stack).
-    if (isUnderInfra(actionCmd)) return;
+    if (isUnderWorkspace(actionCmd)) return;
     // `ixora agentos` manages the systems registry (list/add/remove/default);
-    // it talks to no running AgentOS, so skip resolution (like stack/infra).
+    // it talks to no running AgentOS, so skip resolution (like stack/workspace).
     if (isUnderAgentos(actionCmd)) return;
     // The hint shims (e.g. `ixora restart` → "use ixora stack restart") are
     // mounted as direct children of the root program. Only short-circuit
@@ -305,14 +318,14 @@ export function createProgram(): Command {
   });
 
   // ── `ixora agentos` — the unified AgentOS directory ───────────────────────
-  // Listed first: it's the cross-kind view (managed / external / template) plus
+  // Listed first: it's the cross-kind view (managed / external / workspace) plus
   // external registration and default-target selection. Provisioning stays in
-  // `stack` (managed) and `infra` (template); this command never lifecycles
-  // anything.
+  // `stack` (managed) and `workspace` (workspace systems); this command never
+  // lifecycles anything.
   const agentosCmd = program
     .command("agentos")
     .description(
-      "List, register, and target AgentOS systems (managed, external, template)",
+      "List, register, and target AgentOS systems (managed, external, workspace)",
     )
     .configureHelp(commandsFirstHelp);
 
@@ -354,7 +367,7 @@ export function createProgram(): Command {
   agentosCmd
     .command("remove")
     .argument("<id>", "System ID to remove (any kind)")
-    .description("Remove a system from the directory (managed, external, or template)")
+    .description("Remove a system from the directory (managed, external, or workspace)")
     .action((id: string) => {
       cmdSystemRemove(id);
     });
@@ -658,9 +671,9 @@ export function createProgram(): Command {
       await cmdModelsSet(provider);
     });
 
-  // `ixora infra <cmd>` — create/manage AgentOS infrastructure workspaces.
+  // `ixora workspace <cmd>` — create/manage AgentOS workspaces (alias: `infra`).
   // Listed after stack (both are local-management surfaces).
-  program.addCommand(buildInfraCommand());
+  program.addCommand(buildWorkspaceCommand());
 
   // Friendly hints for users who type `ixora restart` / `start` / etc. without
   // the `stack` prefix (those commands moved under `ixora stack` in v0.2.0).
@@ -737,13 +750,15 @@ function isUnderStack(cmd: Command): boolean {
 }
 
 /**
- * Walk a command's parent chain looking for the `infra` group. Used by the
- * preAction hook to skip AgentOS resolution for infra-workspace commands.
+ * Walk a command's parent chain looking for the `workspace` group. Used by the
+ * preAction hook to skip AgentOS resolution for workspace commands. Commander
+ * reports the canonical `.name()` ("workspace") even when invoked via the
+ * `infra` alias, so this matches both invocation paths.
  */
-function isUnderInfra(cmd: Command): boolean {
+function isUnderWorkspace(cmd: Command): boolean {
   let c: Command | null = cmd;
   while (c) {
-    if (c.name() === "infra") return true;
+    if (c.name() === "workspace") return true;
     c = c.parent;
   }
   return false;

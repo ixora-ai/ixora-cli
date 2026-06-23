@@ -11,8 +11,8 @@ import {
   removeSystem,
   getManagedSystems,
   indexAmongManaged,
-  getTemplateSystems,
-  findTemplateByWorkspace,
+  getWorkspaceSystems,
+  findWorkspaceSystem,
 } from "../../src/lib/systems.js";
 import {
   SAMPLE_SYSTEMS_YAML,
@@ -300,7 +300,7 @@ describe("systems", () => {
       );
 
       addSystem(
-        { id: "b", name: "B", kind: "template", workspace: "/tmp/ws-b" },
+        { id: "b", name: "B", kind: "workspace", workspace: "/tmp/ws-b" },
         envFile,
         configFile,
       );
@@ -312,7 +312,7 @@ describe("systems", () => {
         url: "http://localhost:8001",
       });
       expect(systems.find((s) => s.id === "b")).toMatchObject({
-        kind: "template",
+        kind: "workspace",
         workspace: "/tmp/ws-b",
       });
     });
@@ -474,14 +474,14 @@ describe("systems", () => {
     });
   });
 
-  describe("template systems", () => {
-    it("parses a kind:template entry with workspace and port", () => {
+  describe("workspace systems", () => {
+    it("parses a kind:workspace entry with workspace and port", () => {
       writeFileSync(
         configFile,
         `systems:
   - id: cool-agent
     name: 'Cool Agent'
-    kind: template
+    kind: workspace
     workspace: '/Users/me/work/cool-agent'
     port: 9001
 `,
@@ -490,34 +490,55 @@ describe("systems", () => {
       expect(sys).toEqual({
         id: "cool-agent",
         name: "Cool Agent",
-        kind: "template",
+        kind: "workspace",
         workspace: "/Users/me/work/cool-agent",
         port: 9001,
       });
     });
 
-    it("parses a template entry without port (port undefined)", () => {
+    it("normalizes a legacy kind:template entry to kind:workspace (back-compat)", () => {
+      writeFileSync(
+        configFile,
+        `systems:
+  - id: legacy-agent
+    name: 'Legacy Agent'
+    kind: template
+    workspace: '/Users/me/work/legacy-agent'
+    port: 9002
+`,
+      );
+      const [sys] = readSystems(configFile);
+      expect(sys).toEqual({
+        id: "legacy-agent",
+        name: "Legacy Agent",
+        kind: "workspace",
+        workspace: "/Users/me/work/legacy-agent",
+        port: 9002,
+      });
+    });
+
+    it("parses a workspace entry without port (port undefined)", () => {
       writeFileSync(
         configFile,
         `systems:
   - id: t1
     name: 't1'
-    kind: template
+    kind: workspace
     workspace: '/ws/t1'
 `,
       );
       const [sys] = readSystems(configFile);
-      expect(sys).toMatchObject({ kind: "template", workspace: "/ws/t1" });
+      expect(sys).toMatchObject({ kind: "workspace", workspace: "/ws/t1" });
       expect((sys as { port?: number }).port).toBeUndefined();
     });
 
-    it("skips a malformed template entry with no workspace", () => {
+    it("skips a malformed workspace entry with no workspace", () => {
       writeFileSync(
         configFile,
         `systems:
   - id: broken
     name: 'broken'
-    kind: template
+    kind: workspace
   - id: ok
     name: 'ok'
     kind: external
@@ -528,12 +549,12 @@ describe("systems", () => {
       expect(systems.map((s) => s.id)).toEqual(["ok"]);
     });
 
-    it("addSystem writes the exact template YAML (port omitted at default)", () => {
+    it("addSystem writes the exact workspace YAML (port omitted at default)", () => {
       addSystem(
         {
           id: "cool-agent",
           name: "Cool Agent",
-          kind: "template",
+          kind: "workspace",
           workspace: "/Users/me/work/cool-agent",
         },
         envFile,
@@ -541,14 +562,14 @@ describe("systems", () => {
       );
       const yaml = readFileSync(configFile, "utf-8");
       expect(yaml).toContain("  - id: cool-agent");
-      expect(yaml).toContain("    kind: template");
+      expect(yaml).toContain("    kind: workspace");
       expect(yaml).toContain("    workspace: '/Users/me/work/cool-agent'");
       expect(yaml).not.toContain("    port:");
     });
 
     it("addSystem emits port line only when non-default", () => {
       addSystem(
-        { id: "t", name: "t", kind: "template", workspace: "/ws/t", port: 9100 },
+        { id: "t", name: "t", kind: "workspace", workspace: "/ws/t", port: 9100 },
         envFile,
         configFile,
       );
@@ -557,21 +578,21 @@ describe("systems", () => {
 
     it("round-trips through addSystem → readSystems", () => {
       addSystem(
-        { id: "t", name: "T", kind: "template", workspace: "/ws/t", port: 9100 },
+        { id: "t", name: "T", kind: "workspace", workspace: "/ws/t", port: 9100 },
         envFile,
         configFile,
       );
       expect(readSystems(configFile)).toEqual([
-        { id: "t", name: "T", kind: "template", workspace: "/ws/t", port: 9100 },
+        { id: "t", name: "T", kind: "workspace", workspace: "/ws/t", port: 9100 },
       ]);
     });
 
-    it("removeSystem drops a template block and its AGENTOS key", () => {
+    it("removeSystem drops a workspace block and its AGENTOS key", () => {
       addSystem(
         {
           id: "t",
           name: "T",
-          kind: "template",
+          kind: "workspace",
           workspace: "/ws/t",
           key: "secret",
         },
@@ -586,7 +607,7 @@ describe("systems", () => {
       );
     });
 
-    it("getTemplateSystems filters to template kind only", () => {
+    it("getWorkspaceSystems filters to workspace kind only", () => {
       writeFileSync(
         configFile,
         `systems:
@@ -596,26 +617,26 @@ describe("systems", () => {
     mode: full
   - id: t
     name: 't'
-    kind: template
+    kind: workspace
     workspace: '/ws/t'
 `,
       );
-      expect(getTemplateSystems(readSystems(configFile)).map((s) => s.id)).toEqual(
+      expect(getWorkspaceSystems(readSystems(configFile)).map((s) => s.id)).toEqual(
         ["t"],
       );
     });
 
-    it("findTemplateByWorkspace matches on resolved path (trailing slash)", () => {
+    it("findWorkspaceSystem matches on resolved path (trailing slash)", () => {
       addSystem(
-        { id: "t", name: "T", kind: "template", workspace: "/ws/t" },
+        { id: "t", name: "T", kind: "workspace", workspace: "/ws/t" },
         envFile,
         configFile,
       );
-      expect(findTemplateByWorkspace("/ws/t/", configFile)?.id).toBe("t");
-      expect(findTemplateByWorkspace("/ws/other", configFile)).toBeUndefined();
+      expect(findWorkspaceSystem("/ws/t/", configFile)?.id).toBe("t");
+      expect(findWorkspaceSystem("/ws/other", configFile)).toBeUndefined();
     });
 
-    it("does not shift managed port indices (template excluded from managed subset)", () => {
+    it("does not shift managed port indices (workspace excluded from managed subset)", () => {
       writeFileSync(
         configFile,
         `systems:
@@ -625,7 +646,7 @@ describe("systems", () => {
     mode: full
   - id: tpl
     name: 'tpl'
-    kind: template
+    kind: workspace
     workspace: '/ws/tpl'
   - id: b
     name: 'b'
@@ -635,7 +656,7 @@ describe("systems", () => {
       );
       const systems = readSystems(configFile);
       const b = systems.find((s) => s.id === "b")!;
-      // a=0, b=1 — the interleaved template must not consume a slot.
+      // a=0, b=1 — the interleaved workspace must not consume a slot.
       expect(indexAmongManaged(systems, b)).toBe(1);
     });
   });

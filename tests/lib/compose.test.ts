@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
-  discoverTemplateEndpoint,
+  discoverWorkspaceEndpoint,
   parseComposeImages,
   parseComposePs,
   resolveService,
@@ -340,7 +340,7 @@ describe("compose", () => {
     });
   });
 
-  describe("discoverTemplateEndpoint", () => {
+  describe("discoverWorkspaceEndpoint", () => {
     let wsDir: string;
     beforeEach(() => {
       wsDir = mkdtempSync(join(tmpdir(), "ixora-tpl-"));
@@ -359,7 +359,7 @@ describe("compose", () => {
           Publishers: [{ TargetPort: 8000, PublishedPort: 18099 }],
         },
       ]);
-      const ep = await discoverTemplateEndpoint(wsDir, 8000, {
+      const ep = await discoverWorkspaceEndpoint(wsDir, 8000, {
         runPs: psWith(json),
       });
       expect(ep).toEqual({ baseUrl: "http://localhost:18099", publishedPort: 18099 });
@@ -380,7 +380,7 @@ describe("compose", () => {
           Publishers: [{ TargetPort: 8000, PublishedPort: 8123 }],
         },
       ]);
-      const ep = await discoverTemplateEndpoint(wsDir, 8000, {
+      const ep = await discoverWorkspaceEndpoint(wsDir, 8000, {
         runPs: psWith(json),
       });
       expect(ep).toEqual({ baseUrl: "http://localhost:8123", publishedPort: 8123 });
@@ -398,7 +398,7 @@ describe("compose", () => {
         },
       ]);
       expect(
-        await discoverTemplateEndpoint(wsDir, 8000, { runPs: psWith(json) }),
+        await discoverWorkspaceEndpoint(wsDir, 8000, { runPs: psWith(json) }),
       ).toBeNull();
     });
 
@@ -410,7 +410,7 @@ describe("compose", () => {
           Publishers: [{ TargetPort: 5432, PublishedPort: 5432 }],
         },
       ]);
-      expect(await discoverTemplateEndpoint(wsDir, 8000, { runPs: psWith(json) })).toBeNull();
+      expect(await discoverWorkspaceEndpoint(wsDir, 8000, { runPs: psWith(json) })).toBeNull();
     });
 
     it("returns null when the container mapping exists but is not running", async () => {
@@ -421,7 +421,7 @@ describe("compose", () => {
           Publishers: [{ TargetPort: 8000, PublishedPort: 8000 }],
         },
       ]);
-      expect(await discoverTemplateEndpoint(wsDir, 8000, { runPs: psWith(json) })).toBeNull();
+      expect(await discoverWorkspaceEndpoint(wsDir, 8000, { runPs: psWith(json) })).toBeNull();
     });
 
     it("honors a non-default container port", async () => {
@@ -432,28 +432,28 @@ describe("compose", () => {
           Publishers: [{ TargetPort: 9001, PublishedPort: 7000 }],
         },
       ]);
-      const ep = await discoverTemplateEndpoint(wsDir, 9001, { runPs: psWith(json) });
+      const ep = await discoverWorkspaceEndpoint(wsDir, 9001, { runPs: psWith(json) });
       expect(ep?.baseUrl).toBe("http://localhost:7000");
     });
 
     it("returns null when the workspace has no compose file", async () => {
       const empty = mkdtempSync(join(tmpdir(), "ixora-empty-"));
       try {
-        expect(await discoverTemplateEndpoint(empty, 8000)).toBeNull();
+        expect(await discoverWorkspaceEndpoint(empty, 8000)).toBeNull();
       } finally {
         rmSync(empty, { recursive: true, force: true });
       }
     });
 
     it("returns null when the ps call throws", async () => {
-      const ep = await discoverTemplateEndpoint(wsDir, 8000, {
+      const ep = await discoverWorkspaceEndpoint(wsDir, 8000, {
         runPs: () => Promise.reject(new Error("boom")),
       });
       expect(ep).toBeNull();
     });
 
     it("returns null on empty/garbage ps output", async () => {
-      expect(await discoverTemplateEndpoint(wsDir, 8000, { runPs: psWith("") })).toBeNull();
+      expect(await discoverWorkspaceEndpoint(wsDir, 8000, { runPs: psWith("") })).toBeNull();
     });
   });
 });

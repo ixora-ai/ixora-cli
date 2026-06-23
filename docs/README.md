@@ -8,7 +8,7 @@ The CLI exposes two distinct command trees:
 |---|---|---|
 | **Stack** | `ixora stack <cmd>` | Manage the local ixora deployment — install, start/stop containers, configure systems, switch models |
 | **Runtime** | `ixora <cmd>` (top-level groups) | Talk to a running AgentOS — list/run agents, browse traces, query the knowledge base, manage schedules |
-| **Infra** | `ixora infra <cmd>` | Create and manage infrastructure workspaces — declare Docker resources in TypeScript and bring them up/down |
+| **Workspace** | `ixora workspace <cmd>` | Create and manage infrastructure workspaces — declare Docker resources in TypeScript and bring them up/down |
 
 ---
 
@@ -36,11 +36,11 @@ Local-machine operations: provisioning, lifecycle, configuration.
 
 ---
 
-## Infra commands — `ixora infra ...`
+## Workspace commands — `ixora workspace ...`
 
 Author and manage infrastructure workspaces that declare Docker resources in code.
 
-- [Infra overview](infra.md) — `create`, `up`, `down`, `patch`, `restart`, `config`, `delete`; defining workspaces, resource types, filtering
+- [Workspace overview](workspace.md) — `create`, `up`, `down`, `patch`, `restart`, `config`, `delete`; defining workspaces, resource types, filtering
 
 ---
 

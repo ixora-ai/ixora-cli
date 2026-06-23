@@ -22,7 +22,7 @@ import { getInfraDirPath, isDockerOnlyProject } from "./helpers.js";
 import { logger, logWarning } from "./logging.js";
 import {
   addSystem,
-  findTemplateByWorkspace,
+  findWorkspaceSystem,
   removeSystem,
   systemIdExists,
 } from "../lib/systems.js";
@@ -49,20 +49,20 @@ export interface CreateInfraOptions {
 }
 
 /**
- * Register a cloned workspace as a `template` system so runtime commands can
- * target it (`ixora --system <id> agents list`). Idempotent: if a template
+ * Register a cloned workspace as a `workspace` system so runtime commands can
+ * target it (`ixora --system <id> agents list`). Idempotent: if a workspace
  * entry already points at this workspace, returns its id without duplicating.
  * `port` is the container port the workspace's AgentOS listens on (default
  * 8000), used to discover the published host URL. Best-effort — never throws
  * (a registry hiccup must not strand a clone). Returns the system id, or null
  * if registration was skipped/failed.
  */
-export function registerTemplateSystem(
+export function registerWorkspaceSystem(
   infraRootPath: string,
   port?: number,
 ): string | null {
   try {
-    const existing = findTemplateByWorkspace(infraRootPath);
+    const existing = findWorkspaceSystem(infraRootPath);
     if (existing != null) return existing.id;
     // YAML single-quoted scalars can't safely carry a quote; such paths are
     // exceedingly rare for dev workspaces — skip rather than corrupt the file.
@@ -77,7 +77,7 @@ export function registerTemplateSystem(
     let id = base;
     let n = 2;
     while (systemIdExists(id)) id = `${base}-${n++}`;
-    addSystem({ id, name, kind: "template", workspace: infraRootPath, port });
+    addSystem({ id, name, kind: "workspace", workspace: infraRootPath, port });
     return id;
   } catch (e) {
     logWarning(`Could not register workspace as a system: ${String(e)}`);
@@ -125,10 +125,10 @@ export async function createInfraFromTemplate(
   }
 
   if (infraDirName == null) {
-    let defaultName = "ixora-infra-project";
+    let defaultName = "ixora-workspace-project";
     if (opts.url != null) defaultName = basename(opts.url).split(".")[0];
     else defaultName = TEMPLATE_TO_NAME_MAP[template] ?? "agentos-docker";
-    infraDirName = await input({ message: "Infra Project Directory", default: defaultName });
+    infraDirName = await input({ message: "Workspace Project Directory", default: defaultName });
   }
 
   if (repoToClone == null) {
@@ -191,7 +191,7 @@ export async function createInfraFromTemplate(
 
   const infraConfig = config.createOrUpdateInfraConfig(infraRootPath, true);
   if (infraConfig != null) {
-    const systemId = registerTemplateSystem(
+    const systemId = registerWorkspaceSystem(
       infraRootPath,
       opts.port ?? undefined,
     );
@@ -199,8 +199,8 @@ export async function createInfraFromTemplate(
     printInfo("\n--------------------------------");
     printInfo(`Done! Your new AgentOS codebase is available at: ./${rel}\n`);
     printInfo(`Please run \`cd ./${rel}\` and:\n`);
-    printInfo("1. Start your AgentOS -> `ixora infra up`");
-    printInfo("2. Stop your AgentOS  -> `ixora infra down`");
+    printInfo("1. Start your AgentOS -> `ixora workspace up`");
+    printInfo("2. Stop your AgentOS  -> `ixora workspace down`");
     if (systemId != null) {
       printInfo(
         `\nRegistered as system '${systemId}'. Once started, target it with:`,
@@ -254,7 +254,7 @@ export async function startInfra(
   infraConfig: InfraConfig,
   t: InfraActionTargets = {},
 ): Promise<boolean> {
-  printHeading(`Starting AgentOS codebase infrastructure: ${basename(infraConfig.infraRootPath)}`);
+  printHeading(`Starting AgentOS workspace: ${basename(infraConfig.infraRootPath)}`);
   await infraConfig.setLocalEnv();
 
   const groups: InfraResources[] = await infraConfig.getResources(
@@ -297,7 +297,7 @@ export async function stopInfra(
   infraConfig: InfraConfig,
   t: InfraActionTargets = {},
 ): Promise<boolean> {
-  printHeading(`Stopping infra: ${basename(infraConfig.infraRootPath)}`);
+  printHeading(`Stopping workspace: ${basename(infraConfig.infraRootPath)}`);
   await infraConfig.setLocalEnv();
 
   const groups = await infraConfig.getResources(t.targetEnv, t.targetInfra, "delete");
@@ -335,7 +335,7 @@ export async function updateInfra(
   infraConfig: InfraConfig,
   t: InfraActionTargets = {},
 ): Promise<boolean> {
-  printHeading(`Updating infra: ${basename(infraConfig.infraRootPath)}`);
+  printHeading(`Updating workspace: ${basename(infraConfig.infraRootPath)}`);
   await infraConfig.setLocalEnv();
 
   const groups = await infraConfig.getResources(t.targetEnv, t.targetInfra, "create");
@@ -374,15 +374,15 @@ export function deleteInfra(
   infraToDelete: string[] | null,
 ): void {
   if (infraToDelete == null || infraToDelete.length === 0) {
-    printHeading("No infra to delete");
+    printHeading("No workspace to delete");
     return;
   }
   for (const infraRoot of infraToDelete) {
-    // Drop the matching template system first (scan by workspace path —
+    // Drop the matching workspace system first (scan by workspace path —
     // collision/rename-proof). Best-effort: a registry hiccup must not block
     // deleting the workspace record.
     try {
-      const sys = findTemplateByWorkspace(infraRoot);
+      const sys = findWorkspaceSystem(infraRoot);
       if (sys != null) {
         removeSystem(sys.id);
         printInfo(`Removed system '${sys.id}'`);

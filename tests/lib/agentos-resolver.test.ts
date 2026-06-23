@@ -372,7 +372,7 @@ describe("resolveAgentOSTarget", () => {
   });
 });
 
-describe("resolveAgentOSTarget — template systems", () => {
+describe("resolveAgentOSTarget — workspace systems", () => {
   let wsDir: string;
 
   beforeEach(() => {
@@ -394,7 +394,7 @@ describe("resolveAgentOSTarget — template systems", () => {
       `systems:
   - id: cool-agent
     name: 'Cool Agent'
-    kind: template
+    kind: workspace
     workspace: '${workspace}'
 `,
     );
@@ -407,20 +407,20 @@ describe("resolveAgentOSTarget — template systems", () => {
         ? { baseUrl, publishedPort: Number(baseUrl.split(":").pop()) }
         : null;
 
-  it("picks a running template implicitly and uses its discovered URL", async () => {
+  it("picks a running workspace implicitly and uses its discovered URL", async () => {
     writeTemplate();
     const ctx = await resolveAgentOSTarget(
       {},
       {
         discoverRunning: runningOf(),
-        discoverTemplate: endpointOf("http://localhost:18099"),
+        discoverWorkspace: endpointOf("http://localhost:18099"),
       },
     );
     expect(ctx.systemId).toBe("cool-agent");
     expect(ctx.baseUrl).toBe("http://localhost:18099");
   });
 
-  it("excludes a stopped template from the available set", async () => {
+  it("excludes a stopped workspace from the available set", async () => {
     writeFileSync(
       configFile,
       `systems:
@@ -430,7 +430,7 @@ describe("resolveAgentOSTarget — template systems", () => {
     mode: full
   - id: cool-agent
     name: 'Cool Agent'
-    kind: template
+    kind: workspace
     workspace: '${wsDir}'
 `,
     );
@@ -438,38 +438,38 @@ describe("resolveAgentOSTarget — template systems", () => {
       {},
       {
         discoverRunning: runningOf("prod1"),
-        discoverTemplate: endpointOf(null), // template stopped
+        discoverWorkspace: endpointOf(null), // workspace stopped
       },
     );
     expect(ctx.systemId).toBe("prod1");
   });
 
-  it("--system on a stopped template fails with template-not-running + infra up hint", async () => {
+  it("--system on a stopped workspace fails with workspace-not-running + workspace up hint", async () => {
     writeTemplate();
     const err = await resolveAgentOSTarget(
       { system: "cool-agent" },
-      { discoverRunning: runningOf(), discoverTemplate: endpointOf(null) },
+      { discoverRunning: runningOf(), discoverWorkspace: endpointOf(null) },
     ).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ResolverError);
     expect((err as InstanceType<typeof ResolverError>).reason).toBe(
-      "template-not-running",
+      "workspace-not-running",
     );
-    expect((err as Error).message).toContain("ixora infra up");
+    expect((err as Error).message).toContain("ixora workspace up");
   });
 
-  it("--system on a template whose workspace is gone says to remove it (no probe)", async () => {
+  it("--system on a workspace whose workspace is gone says to remove it (no probe)", async () => {
     writeTemplate(join(tmpDir, "deleted-workspace"));
     const probe = vi.fn(endpointOf("http://localhost:18099"));
     const err = await resolveAgentOSTarget(
       { system: "cool-agent" },
-      { discoverRunning: runningOf(), discoverTemplate: probe },
+      { discoverRunning: runningOf(), discoverWorkspace: probe },
     ).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ResolverError);
     expect((err as Error).message).toContain("no longer exists");
     expect(probe).not.toHaveBeenCalled();
   });
 
-  it("labels templates as (template) in the ambiguity error", async () => {
+  it("labels workspaces as (workspace) in the ambiguity error", async () => {
     writeFileSync(
       configFile,
       `systems:
@@ -479,7 +479,7 @@ describe("resolveAgentOSTarget — template systems", () => {
     mode: full
   - id: cool-agent
     name: 'Cool Agent'
-    kind: template
+    kind: workspace
     workspace: '${wsDir}'
 `,
     );
@@ -487,22 +487,22 @@ describe("resolveAgentOSTarget — template systems", () => {
       {},
       {
         discoverRunning: runningOf("prod1"),
-        discoverTemplate: endpointOf("http://localhost:18099"),
+        discoverWorkspace: endpointOf("http://localhost:18099"),
       },
     ).catch((e: unknown) => e);
     expect((err as InstanceType<typeof ResolverError>).reason).toBe("ambiguous");
-    expect((err as Error).message).toContain("cool-agent (template)");
+    expect((err as Error).message).toContain("cool-agent (workspace)");
   });
 
-  it("none-available lists a stopped template with its start hint", async () => {
+  it("none-available lists a stopped workspace with its start hint", async () => {
     writeTemplate();
     const err = await resolveAgentOSTarget(
       {},
-      { discoverRunning: runningOf(), discoverTemplate: endpointOf(null) },
+      { discoverRunning: runningOf(), discoverWorkspace: endpointOf(null) },
     ).catch((e: unknown) => e);
     expect((err as InstanceType<typeof ResolverError>).reason).toBe(
       "none-available",
     );
-    expect((err as Error).message).toContain("ixora infra up");
+    expect((err as Error).message).toContain("ixora workspace up");
   });
 });

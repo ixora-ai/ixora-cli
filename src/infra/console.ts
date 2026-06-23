@@ -24,17 +24,17 @@ export function printInfo(message: string): void {
 }
 
 export function logConfigNotAvailableMsg(): void {
-  logger.error("Ixora infra config not found, please try again");
+  logger.error("Ixora workspace config not found, please try again");
 }
 
 export function logActiveInfraNotAvailable(): void {
   logger.error("Could not find an active AgentOS codebase. You can:");
-  logger.error("- Run `ixora infra create` to create a new AgentOS codebase");
+  logger.error("- Run `ixora workspace create` to create a new AgentOS codebase");
 }
 
 export function printAvailableInfra(availableInfraPaths: string[]): void {
   const names = availableInfraPaths.map((p) => basename(p));
-  printInfo(`Available infra:\n  - ${names.join("\n  - ")}`);
+  printInfo(`Available workspaces:\n  - ${names.join("\n  - ")}`);
 }
 
 /**

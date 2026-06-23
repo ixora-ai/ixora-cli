@@ -5,7 +5,7 @@ import chalk from "chalk";
  *
  * All log lines go to stderr so they never pollute stdout (which carries
  * user-facing/JSON output via `console.ts`). Debug is opt-in via the
- * `-d/--debug` flag on every `ixora infra` command.
+ * `-d/--debug` flag on every `ixora workspace` command.
  */
 
 let debugEnabled = false;

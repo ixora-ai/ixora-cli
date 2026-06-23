@@ -11,14 +11,14 @@ vi.mock("../../src/infra/operator.js", async (importOriginal) => {
 
 const { createProgram } = await import("../../src/cli.js");
 
-describe("infra create — --url vs the program-global --url", () => {
+describe("workspace create — --url vs the program-global --url", () => {
   beforeEach(() => createMock.mockClear());
 
   it("passes `--url` through (not swallowed by the global --url)", async () => {
     await createProgram().parseAsync([
       "node",
       "ixora",
-      "infra",
+      "workspace",
       "create",
       "--url",
       "https://github.com/ibmi-agi/ixora-template",
@@ -33,7 +33,7 @@ describe("infra create — --url vs the program-global --url", () => {
     await createProgram().parseAsync([
       "node",
       "ixora",
-      "infra",
+      "workspace",
       "create",
       "-u",
       "https://example.com/repo.git",
@@ -47,7 +47,7 @@ describe("infra create — --url vs the program-global --url", () => {
     await createProgram().parseAsync([
       "node",
       "ixora",
-      "infra",
+      "workspace",
       "create",
       "-t",
       "agentos-docker",
@@ -55,6 +55,21 @@ describe("infra create — --url vs the program-global --url", () => {
     expect(createMock.mock.calls[0]![0]).toMatchObject({
       url: null,
       template: "agentos-docker",
+    });
+  });
+
+  it("still accepts the deprecated `infra` alias", async () => {
+    await createProgram().parseAsync([
+      "node",
+      "ixora",
+      "infra",
+      "create",
+      "--url",
+      "https://github.com/ibmi-agi/ixora-template",
+    ]);
+    expect(createMock).toHaveBeenCalledTimes(1);
+    expect(createMock.mock.calls[0]![0]).toMatchObject({
+      url: "https://github.com/ibmi-agi/ixora-template",
     });
   });
 });

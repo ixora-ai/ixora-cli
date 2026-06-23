@@ -64,7 +64,7 @@ ixora agentos default --clear             # back to "must specify --system"
 
 ### The AgentOS directory (`ixora agentos`)
 
-`ixora agentos` is the one place to see and target every AgentOS, regardless of how it was created — **managed** local stacks, **external** URLs, and **template** workspaces:
+`ixora agentos` is the one place to see and target every AgentOS, regardless of how it was created — **managed** local stacks, **external** URLs, and **workspace** workspaces:
 
 ```sh
 ixora agentos                             # directory: ID + URL + KIND + running indicator
@@ -97,7 +97,7 @@ The `ixora` binary exposes two trees:
 | `ixora stack ...` | Manage the local stack: install, start/stop, configure, add IBM i systems | `ixora stack install`, `ixora stack system add`, `ixora stack config set ...` |
 | `ixora <runtime> ...` | Talk to the running AgentOS (ported from the standalone `agno-cli`) | `ixora agents`, `ixora teams`, `ixora workflows`, `ixora traces`, `ixora sessions`, `ixora knowledge`, `ixora memories`, `ixora evals`, `ixora approvals`, `ixora schedules`, `ixora metrics`, `ixora databases`, `ixora registries`, `ixora components`, `ixora models`, `ixora status` |
 
-`ixora <runtime>` commands always pick a target system (the only running one by default; `--system <name>` to choose). `ixora stack` commands are unaffected by `--system` — they have their own targeting (`ixora stack system start <id>`, etc.). The third surface, **`ixora agentos`**, is the cross-kind directory: it lists and targets every AgentOS (managed, external, template) and registers external URLs. A fourth, **`ixora infra`**, scaffolds and runs standalone AgentOS workspaces from starter templates via Docker — it talks to Docker directly and never consumes `--system`/`--url`.
+`ixora <runtime>` commands always pick a target system (the only running one by default; `--system <name>` to choose). `ixora stack` commands are unaffected by `--system` — they have their own targeting (`ixora stack system start <id>`, etc.). The third surface, **`ixora agentos`**, is the cross-kind directory: it lists and targets every AgentOS (managed, external, workspace) and registers external URLs. A fourth, **`ixora workspace`**, scaffolds and runs standalone AgentOS workspaces from starter templates via Docker — it talks to Docker directly and never consumes `--system`/`--url`.
 
 ### Deployment shapes (`--profile`)
 
@@ -145,28 +145,28 @@ By default each IBM i system gets its **own** `ai_<id>` Postgres database (and i
 
 ## AgentOS directory (`ixora agentos`)
 
-The cross-kind registry of every AgentOS you can target — managed, external, and template.
+The cross-kind registry of every AgentOS you can target — managed, external, and workspace.
 
 | Command | Description |
 |---------|-------------|
-| `agentos list` | List every system (managed/external/template) with a live running indicator. `--json [fields]` for a scriptable array. Default subcommand — `ixora agentos` alone runs it. |
+| `agentos list` | List every system (managed/external/workspace) with a live running indicator. `--json [fields]` for a scriptable array. Default subcommand — `ixora agentos` alone runs it. |
 | `agentos add` | Register an external AgentOS URL. Flags: `--id ... --name ... --agentos-url ... --agentos-key ...` |
-| `agentos remove <id>` | Remove any system from the directory (managed/external/template; cleans up env keys) |
+| `agentos remove <id>` | Remove any system from the directory (managed/external/workspace; cleans up env keys) |
 | `agentos default [id] [--clear]` | Show, set, or clear the default target used when 2+ are available and `--system` is omitted |
 
-## Infra workspaces (`ixora infra`)
+## Workspaces (`ixora workspace`)
 
-Scaffold, run, and tear down standalone AgentOS workspaces (cloned starter templates) with Docker. Infra commands talk to Docker directly and never consume `--system`/`--url`. See [docs/infra.md](docs/infra.md) for the full reference.
+Scaffold, run, and tear down standalone AgentOS workspaces (cloned starter templates) with Docker. Workspace commands talk to Docker directly and never consume `--system`/`--url`. See [docs/workspace.md](docs/workspace.md) for the full reference.
 
 | Command | Description |
 |---------|-------------|
-| `infra create` | Clone a starter template into a new directory and register it as a `template` system. Flags: `-t agentos-docker\|agentos-aws\|agentos-railway`, `-u <git-url>`, `-n <name>`, `--port <n>` (container port for `ixora agentos` URL discovery; default `8000`) |
-| `infra up [filter]` | Create the workspace's resources (or run its Compose file) |
-| `infra down [filter]` | Delete the workspace's resources |
-| `infra patch [filter]` | Update existing resources |
-| `infra restart [filter]` | `down` then `up` |
-| `infra config` | Print the active workspace's config |
-| `infra delete [--infra <name>]` | Remove a workspace record (does not delete files) |
+| `workspace create` | Clone a starter template into a new directory and register it as a `workspace` system. Flags: `-t agentos-docker\|agentos-aws\|agentos-railway`, `-u <git-url>`, `-n <name>`, `--port <n>` (container port for `ixora agentos` URL discovery; default `8000`) |
+| `workspace up [filter]` | Create the workspace's resources (or run its Compose file) |
+| `workspace down [filter]` | Delete the workspace's resources |
+| `workspace patch [filter]` | Update existing resources |
+| `workspace restart [filter]` | `down` then `up` |
+| `workspace config` | Print the active workspace's config |
+| `workspace delete [--name <name>]` | Remove a workspace record (does not delete files) |
 
 ## AgentOS runtime commands
 

@@ -1,4 +1,4 @@
-/** Starter templates for `ixora infra create`. Mirrors agno's InfraStarterTemplate. */
+/** Starter templates for `ixora workspace create`. Mirrors agno's InfraStarterTemplate. */
 export const InfraStarterTemplate = {
   agentos_docker: "agentos-docker",
   agentos_aws: "agentos-aws",

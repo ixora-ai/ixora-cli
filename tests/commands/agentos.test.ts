@@ -65,7 +65,7 @@ describe("agentos commands", () => {
   });
 
   describe("cmdAgentosList (unified directory)", () => {
-    it("shows managed, external, and template kinds together", async () => {
+    it("shows managed, external, and workspace kinds together", async () => {
       writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
       writeFileSync(
         SYSTEMS_CONFIG,
@@ -79,7 +79,7 @@ describe("agentos commands", () => {
     url: 'https://agentos.example.com'
   - id: myagent
     name: 'myagent'
-    kind: template
+    kind: workspace
     workspace: '/tmp/ixora-nonexistent-workspace-xyz'
 `,
       );
@@ -96,9 +96,9 @@ describe("agentos commands", () => {
       expect(output).toContain("cloud");
       expect(output).toContain("https://agentos.example.com");
       expect(output).toContain("external");
-      // template → workspace gone, so shows stopped
+      // workspace → workspace gone, so shows stopped
       expect(output).toContain("myagent");
-      expect(output).toContain("template");
+      expect(output).toContain("workspace");
       expect(output).toContain("(stopped)");
     });
 

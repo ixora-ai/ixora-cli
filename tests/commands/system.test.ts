@@ -178,7 +178,7 @@ describe("system commands", () => {
         `systems:
   - id: myagent
     name: 'myagent'
-    kind: template
+    kind: workspace
     workspace: '/tmp/ixora-myagent'
 `,
       );
@@ -191,7 +191,7 @@ describe("system commands", () => {
       expect(writeComposeFileMock).not.toHaveBeenCalled();
       // ...and must point the user at the workspace cleanup command.
       const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
-      expect(output).toContain("ixora infra delete");
+      expect(output).toContain("ixora workspace delete");
     });
   });
 
