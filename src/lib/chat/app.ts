@@ -102,9 +102,46 @@ class StatusBar implements Component {
   invalidate(): void {}
 }
 
+/** The `❯` prompt glyph drawn in the editor's left gutter. */
+const PROMPT_SYMBOL = "❯";
+/** Visible width of every gutter prefix ("❯ " or two spaces) — keep in sync. */
+const GUTTER_WIDTH = 2;
+
+/**
+ * Render decorator that draws a `❯` prompt in the editor's left gutter. The
+ * wrapped Editor stays the focus/input target (this is purely a render wrapper
+ * in the component tree): it lays out at `width - GUTTER_WIDTH` and each line is
+ * prefixed with a fixed-width gutter, so the CURSOR_MARKER the Editor emits
+ * shifts right by exactly the gutter width and the hardware cursor still lands
+ * correctly. Line 0 is the Editor's top border; line 1 is the first input line,
+ * which gets the glyph — every other line (content, borders, autocomplete) is
+ * gutter-aligned with blanks.
+ */
+class PromptEditor implements Component {
+  constructor(
+    private readonly editor: Editor,
+    private readonly theme: ChatTheme,
+  ) {}
+
+  render(width: number): string[] {
+    const inner = Math.max(1, width - GUTTER_WIDTH);
+    const prompt = this.theme.accent(PROMPT_SYMBOL) + " ";
+    const blank = " ".repeat(GUTTER_WIDTH);
+    return this.editor
+      .render(inner)
+      .map((line, i) => (i === 1 ? prompt : blank) + line);
+  }
+
+  invalidate(): void {
+    this.editor.invalidate();
+  }
+}
+
 export class ChatApp implements ChatShell {
   readonly tui: TUI;
   readonly editor: Editor;
+  /** Editor wrapped in its `❯` prompt gutter; mounts in the editor slot. */
+  private readonly promptEditor: PromptEditor;
   /** The scrolling transcript area; the controller appends turn views. */
   readonly transcript = new Container();
 
@@ -143,9 +180,10 @@ export class ChatApp implements ChatShell {
     this.editor = new Editor(this.tui, theme.editor);
     this.editor.setAutocompleteProvider(createSlashAutocompleteProvider());
     this.editor.onSubmit = (text) => this.handleSubmit(text);
+    this.promptEditor = new PromptEditor(this.editor, theme);
     this.footerLine = new StatusBar(theme);
 
-    this.editorSlot.addChild(this.editor);
+    this.editorSlot.addChild(this.promptEditor);
     this.tui.addChild(this.headerLine);
     this.tui.addChild(this.transcript);
     this.tui.addChild(this.statusSlot);
@@ -281,7 +319,7 @@ export class ChatApp implements ChatShell {
 
   dismissSelector(): void {
     this.editorSlot.clear();
-    this.editorSlot.addChild(this.editor);
+    this.editorSlot.addChild(this.promptEditor);
     this.selectorActive = false;
     this.tui.setFocus(this.editor);
     this.tui.requestRender();
