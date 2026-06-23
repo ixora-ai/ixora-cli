@@ -1,4 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+
+// `workflows` is feature-gated; enable it so the command is mounted.
 
 // Pins the default JSON contract for list verbs: bare `--json` / `-o json` /
 // piped output emits the rows EXACTLY as passed to outputList — the full API
@@ -84,11 +86,16 @@ describe("`-o json` on list verbs passes raw rows through (full payload)", () =>
   let stdoutSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
+    process.env.IXORA_FEATURE_WORKFLOWS = "1";
     resetClient();
     clearAgentOSContext();
     stdoutSpy = vi
       .spyOn(process.stdout, "write")
       .mockImplementation(() => true);
+  });
+
+  afterEach(() => {
+    delete process.env.IXORA_FEATURE_WORKFLOWS;
   });
 
   it.each(CASES)(

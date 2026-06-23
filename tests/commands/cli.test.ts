@@ -1,4 +1,7 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { createProgram } from "../../src/cli.js";
 
 describe("CLI program", () => {
@@ -151,5 +154,156 @@ describe("CLI program", () => {
       // Commander throws on --help with exitOverride
       expect(e.code).toBe("commander.helpDisplayed");
     }
+  });
+});
+
+describe("CLI feature gating", () => {
+  const GATED = ["workflows", "evals", "approvals", "schedules"];
+  const ENV_KEYS = [
+    "IXORA_FEATURE_WORKFLOWS",
+    "IXORA_FEATURE_EVALS",
+    "IXORA_FEATURE_APPROVALS",
+    "IXORA_FEATURE_SCHEDULES",
+  ];
+  let tmpDir: string;
+  let cfg: string;
+
+  beforeEach(() => {
+    tmpDir = mkdtempSync(join(tmpdir(), "ixora-gate-"));
+    cfg = join(tmpDir, "config.yaml");
+    for (const k of ENV_KEYS) delete process.env[k];
+  });
+  afterEach(() => {
+    rmSync(tmpDir, { recursive: true, force: true });
+    for (const k of ENV_KEYS) delete process.env[k];
+  });
+
+  function isHidden(cmd: unknown): boolean {
+    return (cmd as { _hidden: boolean })._hidden === true;
+  }
+
+  // Run the CLI with process.exit/console.error/stdout mocked. Mirrors the
+  // hint-shim harness above: the exit mock throws "__exit__" so the action
+  // aborts cleanly without killing vitest.
+  async function runCli(
+    argv: string[],
+    opts?: { featureConfigPath?: string },
+  ): Promise<{ exitCode?: number; stderr: string; stdout: string }> {
+    const program = createProgram({ featureConfigPath: cfg, ...opts });
+    const errLines: string[] = [];
+    const errSpy = vi.spyOn(console, "error").mockImplementation((...a) => {
+      errLines.push(a.join(" "));
+    });
+    const out: string[] = [];
+    const outSpy = vi
+      .spyOn(process.stdout, "write")
+      .mockImplementation(((s: unknown) => {
+        out.push(String(s));
+        return true;
+      }) as never);
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => {
+      throw new Error("__exit__");
+    }) as never);
+    let exitCode: number | undefined;
+    try {
+      await program.parseAsync(["node", "test", ...argv]);
+    } catch (e) {
+      if ((e as Error).message !== "__exit__") throw e;
+      exitCode = exitSpy.mock.calls[0]?.[0] as number;
+    } finally {
+      errSpy.mockRestore();
+      outSpy.mockRestore();
+      exitSpy.mockRestore();
+    }
+    return { exitCode, stderr: errLines.join("\n"), stdout: out.join("") };
+  }
+
+  it("hides the four gated commands by default and exposes them as hidden stubs", () => {
+    const program = createProgram({ featureConfigPath: cfg });
+    for (const name of GATED) {
+      const cmd = program.commands.find((c) => c.name() === name);
+      expect(cmd, `stub for '${name}' must exist`).toBeDefined();
+      expect(isHidden(cmd), `'${name}' must be hidden when disabled`).toBe(true);
+    }
+  });
+
+  it("exposes the (never-gated) features command", () => {
+    const program = createProgram({ featureConfigPath: cfg });
+    const features = program.commands.find((c) => c.name() === "features");
+    expect(features).toBeDefined();
+    expect(isHidden(features)).toBe(false);
+    const subs = features!.commands.map((c) => c.name());
+    expect(subs).toEqual(expect.arrayContaining(["list", "enable", "disable"]));
+  });
+
+  it("a disabled command errors with the enable hint and exits 1", async () => {
+    const { exitCode, stderr } = await runCli(["workflows", "list"]);
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain("disabled");
+    expect(stderr).toContain("ixora features enable workflows");
+  });
+
+  it("a disabled command's --help and -h error (not a help screen / exit 0)", async () => {
+    for (const flag of ["--help", "-h"]) {
+      const { exitCode, stderr } = await runCli(["workflows", flag]);
+      expect(exitCode, `'workflows ${flag}' must exit 1`).toBe(1);
+      expect(stderr).toContain("ixora features enable workflows");
+    }
+  });
+
+  it("`help <disabled>` errors with the enable hint, not a stub help screen", async () => {
+    const { exitCode, stderr } = await runCli(["help", "workflows"]);
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain("ixora features enable workflows");
+  });
+
+  it("an env override mounts the real command (visible, with subcommands)", () => {
+    process.env.IXORA_FEATURE_WORKFLOWS = "1";
+    const program = createProgram({ featureConfigPath: cfg });
+    const wf = program.commands.find((c) => c.name() === "workflows");
+    expect(wf).toBeDefined();
+    expect(isHidden(wf)).toBe(false);
+    expect(wf!.commands.map((c) => c.name())).toEqual(
+      expect.arrayContaining(["list", "run"]),
+    );
+  });
+
+  it("a config-file flag mounts the real command", () => {
+    writeFileSync(cfg, "features:\n  workflows: true\n");
+    const program = createProgram({ featureConfigPath: cfg });
+    const wf = program.commands.find((c) => c.name() === "workflows");
+    expect(isHidden(wf)).toBe(false);
+    expect(wf!.commands.map((c) => c.name())).toContain("run");
+  });
+
+  it("env override outranks the config file in both directions", () => {
+    writeFileSync(cfg, "features:\n  workflows: true\n");
+    process.env.IXORA_FEATURE_WORKFLOWS = "0";
+    let wf = createProgram({ featureConfigPath: cfg }).commands.find(
+      (c) => c.name() === "workflows",
+    );
+    expect(isHidden(wf)).toBe(true); // env off wins over config on
+
+    writeFileSync(cfg, "features:\n  workflows: false\n");
+    process.env.IXORA_FEATURE_WORKFLOWS = "1";
+    wf = createProgram({ featureConfigPath: cfg }).commands.find(
+      (c) => c.name() === "workflows",
+    );
+    expect(isHidden(wf)).toBe(false); // env on wins over config off
+  });
+
+  it("help --json omits disabled features from commands and lists them in disabledFeatures", async () => {
+    writeFileSync(cfg, "features:\n  workflows: true\n");
+    const { stdout } = await runCli(["help", "--json"]);
+    const tree = JSON.parse(stdout);
+    const topNames = tree.commands.map((c: { name: string }) => c.name);
+    expect(topNames).toContain("workflows"); // enabled → in the tree
+    expect(topNames).not.toContain("evals"); // disabled → hidden
+    const disabled = tree.disabledFeatures.map((d: { name: string }) => d.name);
+    expect(disabled).toEqual(
+      expect.arrayContaining(["evals", "approvals", "schedules"]),
+    );
+    expect(disabled).not.toContain("workflows");
+    expect(tree.disabledFeatures[0]).toHaveProperty("enable");
   });
 });

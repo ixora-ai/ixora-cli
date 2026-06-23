@@ -217,7 +217,7 @@ export function buildWorkspaceCommand(): Command {
   const workspace = new Command("workspace")
     .alias("infra")
     .description(
-      "Create and manage AgentOS workspaces (create/up/down/patch/restart/config/delete)",
+      "Create and manage AgentOS workspaces",
     );
 
   workspace

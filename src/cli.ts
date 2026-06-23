@@ -65,7 +65,13 @@ import {
 } from "./commands/agentos.js";
 import { cmdModelsShow, cmdModelsSet } from "./commands/models.js";
 import { buildWorkspaceCommand } from "./commands/workspace/index.js";
+import {
+  cmdFeaturesList,
+  cmdFeaturesEnable,
+  cmdFeaturesDisable,
+} from "./commands/features.js";
 import { isStackHintName, registerStackHints } from "./lib/stack-hints.js";
+import { type FeatureName, isFeatureEnabled } from "./lib/features.js";
 import { die } from "./lib/ui.js";
 
 /**
@@ -241,7 +247,7 @@ function applyOutputConfig(cmd: Command): void {
   }
 }
 
-export function createProgram(): Command {
+export function createProgram(opts?: { featureConfigPath?: string }): Command {
   const program = new Command()
     .name("ixora")
     .description("A Multi-Agent Runtime for IBM i")
@@ -278,6 +284,24 @@ export function createProgram(): Command {
   // mounted — see applyOutputConfig() at end of createProgram().
   program.addHelpCommand(false);
 
+  // Gated commands (workflows/evals/approvals/schedules) are hidden + disabled
+  // by default; each turns on via `ixora features enable <name>` or an
+  // IXORA_FEATURE_* env override. `mountGated` mounts the real command when
+  // enabled, else a hidden stub that prints an actionable "enable it" error.
+  // `disabledFeatureNames` is read by the preAction hook (skip AgentOS
+  // resolution so the disabled error wins) and by the help action (actionable
+  // error / disabledFeatures JSON instead of leaking a stub help screen).
+  const featureConfigPath = opts?.featureConfigPath;
+  const disabledFeatureNames = new Set<string>();
+  const mountGated = (name: FeatureName, real: Command): void => {
+    if (isFeatureEnabled(name, featureConfigPath)) {
+      program.addCommand(real);
+    } else {
+      registerDisabledFeatureStub(program, name);
+      disabledFeatureNames.add(name);
+    }
+  };
+
   // The preAction hook fires before any subcommand's action. For commands
   // mounted directly under the root (the ported agno tree), we resolve the
   // AgentOS target from --system / .env / running-container state and stash
@@ -291,6 +315,16 @@ export function createProgram(): Command {
     // `ixora agentos` manages the systems registry (list/add/remove/default);
     // it talks to no running AgentOS, so skip resolution (like stack/workspace).
     if (isUnderAgentos(actionCmd)) return;
+    // `ixora features` toggles client-side command-gating flags; no AgentOS target.
+    if (isUnderFeatures(actionCmd)) return;
+    // Disabled-feature stubs (hidden, top-level) emit their own "enable it"
+    // error; skip resolution so it isn't pre-empted by a "no system" error.
+    if (
+      actionCmd.parent === program &&
+      disabledFeatureNames.has(actionCmd.name())
+    ) {
+      return;
+    }
     // The hint shims (e.g. `ixora restart` → "use ixora stack restart") are
     // mounted as direct children of the root program. Only short-circuit
     // when the action command IS one of those top-level hints; matching by
@@ -305,6 +339,9 @@ export function createProgram(): Command {
     // `ixora chat` resolves its own target inside its action so it can
     // prompt the user on ambiguity instead of exiting here.
     if (actionCmd.parent === program && actionCmd.name() === "chat") return;
+    // `ixora help [command]` only prints help/JSON — it never needs a target
+    // (and must not require a configured system for agent introspection).
+    if (actionCmd.parent === program && actionCmd.name() === "help") return;
 
     const opts = thisCmd.opts();
     const flags: ResolverFlags = {
@@ -386,13 +423,18 @@ export function createProgram(): Command {
       cmdAgentosDefault(id, opts);
     });
 
+  // `ixora chat` — the interactive front door. Listed right after `agentos`
+  // (order: agentos, chat, stack, workspace, ...). It resolves its own target
+  // inside its action, so the preAction hook skips it.
+  program.addCommand(chatCommand);
+
   // All stack-management commands live under `ixora stack <cmd>`.
   // The top-level command surface is reserved for AgentOS runtime commands
   // (agents, teams, traces, sessions, ...) ported from agno-cli.
   const stackCmd = program
     .command("stack")
     .description(
-      "Manage the local Ixora stack (install, start/stop, config, systems, models)",
+      "Manage the local Ixora stack",
     )
     .configureHelp(commandsFirstHelp)
     .option(
@@ -682,18 +724,17 @@ export function createProgram(): Command {
   registerStackHints(program);
 
   // ── Mount the ported agno tree at top level ────────────────────────────
-  // chat first: it's the interactive front door, listed right after stack.
-  program.addCommand(chatCommand);
+  // (chat is mounted earlier, right after `agentos`.)
   program.addCommand(agentsCommand);
   program.addCommand(teamsCommand);
-  program.addCommand(workflowsCommand);
+  mountGated("workflows", workflowsCommand);
   program.addCommand(tracesCommand);
   program.addCommand(sessionsCommand);
   program.addCommand(memoriesCommand);
   program.addCommand(knowledgeCommand);
-  program.addCommand(evalsCommand);
-  program.addCommand(approvalsCommand);
-  program.addCommand(schedulesCommand);
+  mountGated("evals", evalsCommand);
+  mountGated("approvals", approvalsCommand);
+  mountGated("schedules", schedulesCommand);
   program.addCommand(metricsCommand);
   program.addCommand(databasesCommand);
   program.addCommand(registriesCommand);
@@ -702,6 +743,38 @@ export function createProgram(): Command {
   program.addCommand(agnoStatusCommand);
   program.addCommand(healthCommand);
   program.addCommand(docsCommand);
+
+  // ── `ixora features` — toggle gated command groups (client-side flags) ────
+  // Listed last (right above `help`): it's a meta/management surface, not a
+  // runtime command. Never gated itself; manages ~/.ixora/config.yaml and has
+  // no AgentOS target (the preAction hook skips it via isUnderFeatures).
+  const featuresCmd = program
+    .command("features")
+    .description("Enable or disable gated command groups")
+    .configureHelp(commandsFirstHelp);
+
+  featuresCmd
+    .command("list", { isDefault: true })
+    .description("List gated features and whether each is enabled")
+    .action((_opts: unknown, command: Command) => {
+      cmdFeaturesList(command, featureConfigPath);
+    });
+
+  featuresCmd
+    .command("enable")
+    .argument("[name...]", "Feature(s) to enable")
+    .description("Enable one or more gated command groups")
+    .action((names: string[]) => {
+      cmdFeaturesEnable(names, featureConfigPath);
+    });
+
+  featuresCmd
+    .command("disable")
+    .argument("[name...]", "Feature(s) to disable")
+    .description("Disable one or more gated command groups")
+    .action((names: string[]) => {
+      cmdFeaturesDisable(names, featureConfigPath);
+    });
 
   // Custom `help [command]` that supports `--json` for agent introspection.
   // Registered after every other command so the JSON tree captures them all.
@@ -712,10 +785,22 @@ export function createProgram(): Command {
     )
     .action((commandName: string | undefined, _opts, cmd: Command) => {
       if (cmd.optsWithGlobals().json) {
-        process.stdout.write(
-          `${JSON.stringify(serializeCommand(program), null, 2)}\n`,
-        );
+        const tree = {
+          ...serializeCommand(program),
+          // Disabled features are hidden, so they're absent from `commands`.
+          // Surface them here so agents can discover them + how to enable.
+          disabledFeatures: [...disabledFeatureNames].map((name) => ({
+            name,
+            enable: `ixora features enable ${name}`,
+          })),
+        };
+        process.stdout.write(`${JSON.stringify(tree, null, 2)}\n`);
         return;
+      }
+      // A disabled feature is mounted as a hidden stub; find() would return it
+      // and outputHelp() would leak a useless screen. Emit the enable hint.
+      if (commandName && disabledFeatureNames.has(commandName)) {
+        printFeatureDisabled(commandName);
       }
       const target = commandName
         ? program.commands.find((c) => c.name() === commandName)
@@ -775,4 +860,49 @@ function isUnderAgentos(cmd: Command): boolean {
     c = c.parent;
   }
   return false;
+}
+
+/**
+ * Walk a command's parent chain looking for the `features` group. Used by the
+ * preAction hook to skip AgentOS resolution for the flag-management surface.
+ */
+function isUnderFeatures(cmd: Command): boolean {
+  let c: Command | null = cmd;
+  while (c) {
+    if (c.name() === "features") return true;
+    c = c.parent;
+  }
+  return false;
+}
+
+/**
+ * Actionable error for a disabled gated command — capitalized "Error:" to
+ * stderr + the exact enable command, exit 1. Mirrors `printStackHint`.
+ */
+function printFeatureDisabled(name: string): never {
+  console.error(`${chalk.red("Error:")} The '${name}' command is disabled.`);
+  console.error(
+    `  Enable it with: ${chalk.bold(`ixora features enable ${name}`)}`,
+  );
+  console.error(
+    `  See all gated features: ${chalk.bold("ixora features list")}`,
+  );
+  process.exit(1);
+}
+
+/**
+ * Mount a hidden stub for a disabled gated feature. `helpOption(false)` is
+ * REQUIRED: commander runs help before the action, so without it `--help`/`-h`
+ * would print an empty stub help and exit 0 instead of the disabled error.
+ * `allowUnknownOption` + variadic `[args...]` swallow any subcommand/flag so
+ * every invocation form lands on the action.
+ */
+function registerDisabledFeatureStub(program: Command, name: string): void {
+  program
+    .command(name, { hidden: true })
+    .helpOption(false)
+    .allowUnknownOption(true)
+    .allowExcessArguments(true)
+    .argument("[args...]", "any args (ignored — feature disabled)")
+    .action(() => printFeatureDisabled(name));
 }

@@ -1,4 +1,13 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+
+// Several verbs under test (workflows/evals/approvals/schedules) are
+// feature-gated; enable them so the commands are mounted.
+const GATED_ENV = [
+  "IXORA_FEATURE_WORKFLOWS",
+  "IXORA_FEATURE_EVALS",
+  "IXORA_FEATURE_APPROVALS",
+  "IXORA_FEATURE_SCHEDULES",
+];
 
 // Mock the SDK so every list/search/runs/stats method returns a known shape.
 // The mocks are reused across all parameter cases — each test asserts what the
@@ -104,11 +113,16 @@ describe("--json projection across runtime list/search/runs/stats verbs", () => 
   let stdoutSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
+    for (const k of GATED_ENV) process.env[k] = "1";
     resetClient();
     clearAgentOSContext();
     stdoutSpy = vi
       .spyOn(process.stdout, "write")
       .mockImplementation(() => true);
+  });
+
+  afterEach(() => {
+    for (const k of GATED_ENV) delete process.env[k];
   });
 
   it.each(CASES)("`%s --json id` emits projected flat array", async (_name, argv) => {

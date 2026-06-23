@@ -60,10 +60,7 @@ async function promptSystemPick(
 }
 
 export const chatCommand = new Command("chat")
-  .description(
-    "Interactive chat TUI: stream agent/team/workflow runs with tool " +
-      "rendering and human-in-the-loop confirmations (TTY only)",
-  )
+  .description("Interactive chat TUI: stream agent/team/workflow runs")
   .addOption(
     new Option("--agent <id>", "chat with this agent").conflicts([
       "team",

@@ -55,6 +55,8 @@ describe("evals run", () => {
   let exitSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
+    // `evals` is a feature-gated command; enable it for these tests.
+    process.env.IXORA_FEATURE_EVALS = "1";
     resetClient();
     clearAgentOSContext();
     requestFn.mockReset();
@@ -73,6 +75,7 @@ describe("evals run", () => {
   });
 
   afterEach(() => {
+    delete process.env.IXORA_FEATURE_EVALS;
     vi.restoreAllMocks();
   });
 
