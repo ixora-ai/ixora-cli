@@ -3,7 +3,7 @@
 // Systems come in three kinds (see lib/systems.ts):
 //   - managed:  an ixora-provisioned docker compose stack on localhost
 //   - external: any AgentOS-compatible URL ixora does NOT lifecycle-manage
-//   - template: a cloned workspace (`ixora infra`) whose URL + running-state
+//   - template: a cloned workspace (`ixora workspace`) whose URL + running-state
 //               are derived live from the workspace's own compose
 //
 // Available set = (running managed) ∪ (all external) ∪ (running templates).
@@ -233,7 +233,7 @@ export async function resolveAgentOSTarget(
       if (!(await templateEndpoint(sys))) {
         fail(
           "template-not-running",
-          `System '${sys.id}' is not running. Start it with: cd ${sys.workspace} && ixora infra up`,
+          `System '${sys.id}' is not running. Start it with: cd ${sys.workspace} && ixora workspace up`,
           { templateSystem: sys },
         );
       }
@@ -256,7 +256,7 @@ export async function resolveAgentOSTarget(
       const tplHint =
         stopped.length > 0
           ? `\nStopped template workspaces: ${stopped
-              .map((t) => `${t.id} (cd ${t.workspace} && ixora infra up)`)
+              .map((t) => `${t.id} (cd ${t.workspace} && ixora workspace up)`)
               .join("; ")}`
           : "";
       fail(

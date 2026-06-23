@@ -444,7 +444,7 @@ describe("resolveAgentOSTarget — template systems", () => {
     expect(ctx.systemId).toBe("prod1");
   });
 
-  it("--system on a stopped template fails with template-not-running + infra up hint", async () => {
+  it("--system on a stopped template fails with template-not-running + workspace up hint", async () => {
     writeTemplate();
     const err = await resolveAgentOSTarget(
       { system: "cool-agent" },
@@ -454,7 +454,7 @@ describe("resolveAgentOSTarget — template systems", () => {
     expect((err as InstanceType<typeof ResolverError>).reason).toBe(
       "template-not-running",
     );
-    expect((err as Error).message).toContain("ixora infra up");
+    expect((err as Error).message).toContain("ixora workspace up");
   });
 
   it("--system on a template whose workspace is gone says to remove it (no probe)", async () => {
@@ -503,6 +503,6 @@ describe("resolveAgentOSTarget — template systems", () => {
     expect((err as InstanceType<typeof ResolverError>).reason).toBe(
       "none-available",
     );
-    expect((err as Error).message).toContain("ixora infra up");
+    expect((err as Error).message).toContain("ixora workspace up");
   });
 });

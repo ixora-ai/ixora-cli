@@ -211,7 +211,7 @@ export function cmdSystemRemove(id: string): void {
     );
   } else if (removed?.kind === "template") {
     console.log(
-      `  ${dim(`Workspace files and the infra record remain. Remove the workspace too with: ${bold("ixora infra delete")}`)}`,
+      `  ${dim(`Workspace files and the infra record remain. Remove the workspace too with: ${bold("ixora workspace delete")}`)}`,
     );
   } else {
     console.log(`  Restart to apply: ${bold("ixora stack restart")}`);

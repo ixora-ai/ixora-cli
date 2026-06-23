@@ -58,7 +58,7 @@ See [`../global-options.md`](../global-options.md) for the complete list.
 ```
 ~/.ixora/
   .env                   ← edit with: ixora stack config edit / set
-  ixora-systems.yaml     ← managed by: ixora agentos (list/add/remove/default) · ixora stack system add (managed) · ixora infra (templates)
+  ixora-systems.yaml     ← managed by: ixora agentos (list/add/remove/default) · ixora stack system add (managed) · ixora workspace (templates)
   docker-compose.yml     ← auto-generated on every start; do not edit
   profiles/<id>.yaml     ← custom component picks per system
   user_tools/            ← custom tool definitions mounted into api-<id>

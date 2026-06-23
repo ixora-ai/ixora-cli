@@ -4,7 +4,7 @@ ixora targets three kinds of AgentOS through one registry (`~/.ixora/ixora-syste
 
 - **`managed`** — a local stack ixora provisions and runs (`ixora stack install` / `ixora stack system add`).
 - **`external`** — any AgentOS URL running elsewhere (`ixora agentos add`).
-- **`template`** — a cloned AgentOS codebase you develop and run (`ixora infra create`).
+- **`template`** — a cloned AgentOS codebase you develop and run (`ixora workspace create`).
 
 Two command surfaces work over that registry:
 
@@ -34,9 +34,9 @@ ixora stack system start|stop|restart <id>
 |---|---|---|---|---|
 | `managed` | `ixora stack install` / `ixora stack system add` | `ixora stack system start\|stop\|restart` | `api-<id>`/`mcp-<id>` + per-system DB | An IBM i system ixora provisions and runs locally |
 | `external` | `ixora agentos add` | — (runs elsewhere) | none | Any AgentOS URL (another local instance, a teammate's lab, a cloud endpoint) |
-| `template` | `ixora infra create` | `ixora infra up\|down` (inside the workspace) | the workspace's own compose | A cloned AgentOS codebase you hack on and run |
+| `template` | `ixora workspace create` | `ixora workspace up\|down` (inside the workspace) | the workspace's own compose | A cloned AgentOS codebase you hack on and run |
 
-External systems always count as "available" (no container check). Template systems are available only while their workspace is running (`ixora infra up`); the directory shows a live URL, or `(stopped)` when it isn't running. All three participate in the implicit-target rules once available.
+External systems always count as "available" (no container check). Template systems are available only while their workspace is running (`ixora workspace up`); the directory shows a live URL, or `(stopped)` when it isn't running. All three participate in the implicit-target rules once available.
 
 ---
 
@@ -108,7 +108,7 @@ ixora agentos remove personal
 ```
 
 - **managed** — the compose file is regenerated; the system's containers stop on the next `ixora stack restart`. Volumes are preserved.
-- **template** — only the registry entry is removed; the cloned workspace files and the infra record remain. Remove those too with `ixora infra delete`.
+- **template** — only the registry entry is removed; the cloned workspace files and the infra record remain. Remove those too with `ixora workspace delete`.
 
 ---
 
@@ -190,7 +190,7 @@ Error: 'personal' is an external AgentOS endpoint.
 ixora does not lifecycle-manage external entries.
 ```
 
-(Template workspaces are started inside the workspace with `ixora infra up`, not here.)
+(Template workspaces are started inside the workspace with `ixora workspace up`, not here.)
 
 ---
 
@@ -260,14 +260,14 @@ ixora --system alice agents list
 ### Develop a template workspace, then target it
 
 ```bash
-ixora infra create -t agentos-docker -n myagent    # clones + registers a template system
-cd myagent && ixora infra up                        # start it (docker or podman)
+ixora workspace create -t agentos-docker -n myagent    # clones + registers a template system
+cd myagent && ixora workspace up                        # start it (docker or podman)
 ixora agentos                                        # 'myagent' now shows a live URL
 ixora --system myagent agents list
 ```
 
 If your AgentOS listens on a container port other than `8000`, set it at create
-time with `ixora infra create --port <n>` (stored as `port:` on the template
+time with `ixora workspace create --port <n>` (stored as `port:` on the template
 entry) so `ixora agentos` discovers the right host URL.
 
 ### Quickly point at a brand-new ad-hoc URL
@@ -282,5 +282,5 @@ ixora --url http://localhost:18099 agents list      # skips system resolution en
 
 - [`profiles.md`](profiles.md) — stack shapes (`full` / `mcp` / `cli`) and deployment modes (full / custom)
 - [`config.md`](config.md) — switch a system between full and custom modes
-- [`../infra.md`](../infra.md) — create and run template workspaces
+- [`../workspace.md`](../workspace.md) — create and run template workspaces
 - [`../runtime/README.md`](../runtime/README.md) — how runtime commands choose a target

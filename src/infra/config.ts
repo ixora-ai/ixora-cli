@@ -84,7 +84,7 @@ export class InfraConfig {
     logger.debug(`Loading infra settings from ${settingsFile}`);
     // Import ONLY the settings file (like agno's infra_settings, which loads
     // settings.py alone). Loading the whole workspace here would couple a
-    // settings-only command (e.g. `ixora infra config`) to the health of every
+    // settings-only command (e.g. `ixora workspace config`) to the health of every
     // unrelated resource module, and execute them as a side effect.
     let exports: Record<string, unknown>;
     try {

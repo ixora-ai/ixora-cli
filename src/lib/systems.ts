@@ -41,7 +41,7 @@ export interface ExternalSystemConfig {
 }
 
 /**
- * A `template` system is a cloned AgentOS workspace (`ixora infra create`) that
+ * A `template` system is a cloned AgentOS workspace (`ixora workspace create`) that
  * ixora lifecycle-manages via the workspace's own docker compose. Unlike
  * `external` it stores a workspace path, not a URL: the URL and running-state
  * are derived live from the workspace compose (name-independently), so a
@@ -220,7 +220,7 @@ export function getTemplateSystems(
 /**
  * Find the template system whose workspace path matches `workspace` (compared
  * after `resolve()` on both sides, so trailing slashes / relative inputs match).
- * Used by `infra delete` to drop the right entry without a stored back-reference.
+ * Used by `workspace delete` to drop the right entry without a stored back-reference.
  */
 export function findTemplateByWorkspace(
   workspace: string,
@@ -309,7 +309,7 @@ export function addSystem(
   if (!existsSync(configFile) || systemCount(configFile) === 0) {
     const content = `# yaml-language-server: $schema=
 # Ixora Systems Configuration
-# Manage with: ixora agentos (list/add/remove/default) · ixora stack system add (managed) · ixora infra (templates)
+# Manage with: ixora agentos (list/add/remove/default) · ixora stack system add (managed) · ixora workspace (templates)
 # Credentials stored in .env (SYSTEM_<ID>_USER, SYSTEM_<ID>_PASS, SYSTEM_<ID>_AGENTOS_KEY)
 systems:
 ${entry}`;

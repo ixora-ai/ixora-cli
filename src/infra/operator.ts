@@ -125,10 +125,10 @@ export async function createInfraFromTemplate(
   }
 
   if (infraDirName == null) {
-    let defaultName = "ixora-infra-project";
+    let defaultName = "ixora-workspace-project";
     if (opts.url != null) defaultName = basename(opts.url).split(".")[0];
     else defaultName = TEMPLATE_TO_NAME_MAP[template] ?? "agentos-docker";
-    infraDirName = await input({ message: "Infra Project Directory", default: defaultName });
+    infraDirName = await input({ message: "Workspace Project Directory", default: defaultName });
   }
 
   if (repoToClone == null) {
@@ -199,8 +199,8 @@ export async function createInfraFromTemplate(
     printInfo("\n--------------------------------");
     printInfo(`Done! Your new AgentOS codebase is available at: ./${rel}\n`);
     printInfo(`Please run \`cd ./${rel}\` and:\n`);
-    printInfo("1. Start your AgentOS -> `ixora infra up`");
-    printInfo("2. Stop your AgentOS  -> `ixora infra down`");
+    printInfo("1. Start your AgentOS -> `ixora workspace up`");
+    printInfo("2. Stop your AgentOS  -> `ixora workspace down`");
     if (systemId != null) {
       printInfo(
         `\nRegistered as system '${systemId}'. Once started, target it with:`,
@@ -254,7 +254,7 @@ export async function startInfra(
   infraConfig: InfraConfig,
   t: InfraActionTargets = {},
 ): Promise<boolean> {
-  printHeading(`Starting AgentOS codebase infrastructure: ${basename(infraConfig.infraRootPath)}`);
+  printHeading(`Starting AgentOS workspace: ${basename(infraConfig.infraRootPath)}`);
   await infraConfig.setLocalEnv();
 
   const groups: InfraResources[] = await infraConfig.getResources(
@@ -297,7 +297,7 @@ export async function stopInfra(
   infraConfig: InfraConfig,
   t: InfraActionTargets = {},
 ): Promise<boolean> {
-  printHeading(`Stopping infra: ${basename(infraConfig.infraRootPath)}`);
+  printHeading(`Stopping workspace: ${basename(infraConfig.infraRootPath)}`);
   await infraConfig.setLocalEnv();
 
   const groups = await infraConfig.getResources(t.targetEnv, t.targetInfra, "delete");
@@ -335,7 +335,7 @@ export async function updateInfra(
   infraConfig: InfraConfig,
   t: InfraActionTargets = {},
 ): Promise<boolean> {
-  printHeading(`Updating infra: ${basename(infraConfig.infraRootPath)}`);
+  printHeading(`Updating workspace: ${basename(infraConfig.infraRootPath)}`);
   await infraConfig.setLocalEnv();
 
   const groups = await infraConfig.getResources(t.targetEnv, t.targetInfra, "create");
@@ -374,7 +374,7 @@ export function deleteInfra(
   infraToDelete: string[] | null,
 ): void {
   if (infraToDelete == null || infraToDelete.length === 0) {
-    printHeading("No infra to delete");
+    printHeading("No workspace to delete");
     return;
   }
   for (const infraRoot of infraToDelete) {

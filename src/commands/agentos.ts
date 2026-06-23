@@ -191,7 +191,7 @@ export async function cmdAgentosList(cmd?: Command): Promise<void> {
   if (systems.length === 0) {
     console.log(`  ${dim("No AgentOS configured.")}`);
     console.log(
-      `  ${dim(`Provision managed: ${bold("ixora stack install")}  |  New template: ${bold("ixora infra create")}`)}`,
+      `  ${dim(`Provision managed: ${bold("ixora stack install")}  |  New template: ${bold("ixora workspace create")}`)}`,
     );
     console.log(
       `  ${dim(`Register external: ${bold("ixora agentos add")}`)}`,
@@ -241,7 +241,7 @@ export async function cmdAgentosList(cmd?: Command): Promise<void> {
     console.log(`  ${dim(label.padEnd(9))}${dim(body)}`);
   row(
     "Add",
-    "ixora agentos add (external) · ixora stack system add (managed) · ixora infra create (template)",
+    "ixora agentos add (external) · ixora stack system add (managed) · ixora workspace create (template)",
   );
   row(
     "Use",
@@ -249,7 +249,7 @@ export async function cmdAgentosList(cmd?: Command): Promise<void> {
   );
   row("Remove", "ixora agentos remove <id>");
   if (hasStoppedTemplate) {
-    row("", "A stopped template comes online with `ixora infra up` in its workspace.");
+    row("", "A stopped template comes online with `ixora workspace up` in its workspace.");
   }
   console.log();
 }

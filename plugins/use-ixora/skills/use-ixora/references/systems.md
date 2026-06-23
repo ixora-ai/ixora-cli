@@ -8,7 +8,7 @@
 |---|---|---|
 | `managed` | An ixora-provisioned IBM i stack (compose-based, runs locally) | Yes — `ixora stack system start\|stop\|restart` |
 | `external` | An existing AgentOS-compatible URL (local or remote) ixora doesn't lifecycle-manage | No — runs at its own source |
-| `template` | A cloned AgentOS codebase (`ixora infra create`) you develop and run | Yes — `ixora infra up\|down` inside the workspace |
+| `template` | A cloned AgentOS codebase (`ixora workspace create`) you develop and run | Yes — `ixora workspace up\|down` inside the workspace |
 
 Two command surfaces work over that registry:
 
@@ -46,7 +46,7 @@ ixora agentos add --id personal --agentos-url http://localhost:8080 [--agentos-k
 
 ### `agentos remove`
 
-Removes any kind from the registry and strips its `SYSTEM_<ID>_*` keys from `.env`. For a `managed` system the compose file is regenerated (its containers stop on the next `ixora stack restart`). For a `template`, only the registry entry is removed — the cloned workspace and infra record remain (`ixora infra delete` removes those).
+Removes any kind from the registry and strips its `SYSTEM_<ID>_*` keys from `.env`. For a `managed` system the compose file is regenerated (its containers stop on the next `ixora stack restart`). For a `template`, only the registry entry is removed — the cloned workspace and infra record remain (`ixora workspace delete` removes those).
 
 ### `agentos default`
 
@@ -74,7 +74,7 @@ ixora stack system restart <id>
 
 `stack system add` provisions a **managed** stack only (external URLs → `ixora agentos add`). Managed adds prompt for IBM i host/port/user/password and a deployment mode (`full` | `custom`). When adding a 2nd managed system to a per-system-DB deployment, the next `ixora stack restart` adds a one-shot `db-init` container that creates the new `ai_<id>` database and enables `pgvector`.
 
-`stack system start|stop|restart` are **managed only**. Calling them on an external errors with a hint; template workspaces are started inside the workspace with `ixora infra up`.
+`stack system start|stop|restart` are **managed only**. Calling them on an external errors with a hint; template workspaces are started inside the workspace with `ixora workspace up`.
 
 For the full cross-kind view, use `ixora agentos` — `ixora stack system list` shows managed stacks only.
 
@@ -86,7 +86,7 @@ A system is **available** if:
 
 - it's `managed` AND its containers are running, OR
 - it's `external` (no docker check — externals are always considered available), OR
-- it's `template` AND its workspace is running (`ixora infra up`)
+- it's `template` AND its workspace is running (`ixora workspace up`)
 
 Then:
 
@@ -133,7 +133,7 @@ The external URL and the template workspace path live on the system entry in `ix
 
 ```yaml
 # Ixora Systems Configuration
-# Manage with: ixora agentos (list/add/remove/default) · ixora stack system add (managed) · ixora infra (templates)
+# Manage with: ixora agentos (list/add/remove/default) · ixora stack system add (managed) · ixora workspace (templates)
 systems:
   - id: default
     name: 'Default'
@@ -164,7 +164,7 @@ systems:
 | `mode` | `full` \| `custom` | managed | Deployment mode |
 | `url` | string | external | External AgentOS endpoint |
 | `workspace` | string | template | Path to the cloned workspace |
-| `port` | number | template | Container port the AgentOS listens on (default `8000`); set via `ixora infra create --port <n>`. Used to discover the published host URL. |
+| `port` | number | template | Container port the AgentOS listens on (default `8000`); set via `ixora workspace create --port <n>`. Used to discover the published host URL. |
 
 The default target is set/cleared via `ixora agentos default` (persisted as `IXORA_DEFAULT_SYSTEM` in `.env`).
 
@@ -208,8 +208,8 @@ ixora --system personal agents list              # works
 ### Develop a template workspace, then target it
 
 ```bash
-ixora infra create -t agentos-docker -n myagent  # clones + registers a template system
-cd myagent && ixora infra up                      # start it
+ixora workspace create -t agentos-docker -n myagent  # clones + registers a template system
+cd myagent && ixora workspace up                      # start it
 ixora agentos                                      # 'myagent' now shows a live URL
 ixora --system myagent agents list
 ```

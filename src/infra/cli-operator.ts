@@ -10,7 +10,7 @@ import { logger } from "./logging.js";
  * Port of agno's initialize_agno_cli.
  */
 export function initializeCli(reset = false): IxoraInfraConfig | null {
-  printHeading("Welcome to Ixora infra!");
+  printHeading("Welcome to Ixora workspace!");
   if (reset && existsSync(INFRA_CONFIG_DIR)) {
     rmSync(INFRA_CONFIG_DIR, { recursive: true, force: true });
   }
@@ -36,6 +36,6 @@ export function initializeCli(reset = false): IxoraInfraConfig | null {
     config = new IxoraInfraConfig();
     config.saveConfig();
   }
-  logger.debug("Ixora infra CLI initialized");
+  logger.debug("Ixora workspace CLI initialized");
   return config;
 }
