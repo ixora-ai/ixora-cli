@@ -423,6 +423,11 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       cmdAgentosDefault(id, opts);
     });
 
+  // `ixora chat` — the interactive front door. Listed right after `agentos`
+  // (order: agentos, chat, stack, workspace, ...). It resolves its own target
+  // inside its action, so the preAction hook skips it.
+  program.addCommand(chatCommand);
+
   // All stack-management commands live under `ixora stack <cmd>`.
   // The top-level command surface is reserved for AgentOS runtime commands
   // (agents, teams, traces, sessions, ...) ported from agno-cli.
@@ -719,8 +724,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   registerStackHints(program);
 
   // ── Mount the ported agno tree at top level ────────────────────────────
-  // chat first: it's the interactive front door, listed right after stack.
-  program.addCommand(chatCommand);
+  // (chat is mounted earlier, right after `agentos`.)
   program.addCommand(agentsCommand);
   program.addCommand(teamsCommand);
   mountGated("workflows", workflowsCommand);
