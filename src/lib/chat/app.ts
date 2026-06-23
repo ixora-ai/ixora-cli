@@ -104,8 +104,23 @@ class StatusBar implements Component {
 
 /** The `❯` prompt glyph drawn in the editor's left gutter. */
 const PROMPT_SYMBOL = "❯";
-/** Visible width of every gutter prefix ("❯ " or two spaces) — keep in sync. */
+/** Visible width of every gutter prefix ("❯ ", two spaces, or "──") — keep in sync. */
 const GUTTER_WIDTH = 2;
+
+/**
+ * Is this Editor line a horizontal rule (top/bottom border or scroll
+ * indicator) rather than input content? Rules are made only of `─`, the
+ * `↑`/`↓ N more` scroll hint, and spaces; content has other characters (or is
+ * blank/padding, which is content, not a rule). ANSI/cursor escapes are
+ * stripped first so only the visible glyphs are tested.
+ */
+function isBorderRule(line: string): boolean {
+  const stripped = line
+    .replace(/\x1b\[[0-9;]*m/g, "")
+    .replace(/\x1b_[^\x07]*\x07/g, "");
+  if (stripped.trim() === "") return false;
+  return stripped.replace(/[─\s↑↓0-9]/g, "").replace(/more/g, "") === "";
+}
 
 /**
  * Render decorator that draws a `❯` prompt in the editor's left gutter. The
@@ -113,9 +128,9 @@ const GUTTER_WIDTH = 2;
  * in the component tree): it lays out at `width - GUTTER_WIDTH` and each line is
  * prefixed with a fixed-width gutter, so the CURSOR_MARKER the Editor emits
  * shifts right by exactly the gutter width and the hardware cursor still lands
- * correctly. Line 0 is the Editor's top border; line 1 is the first input line,
- * which gets the glyph — every other line (content, borders, autocomplete) is
- * gutter-aligned with blanks.
+ * correctly. Border rules are extended across the gutter so the top/bottom
+ * lines span the full width (Claude Code style); the first input line (line 1)
+ * gets the glyph, and every other content/autocomplete line is blank-aligned.
  */
 class PromptEditor implements Component {
   constructor(
@@ -127,9 +142,11 @@ class PromptEditor implements Component {
     const inner = Math.max(1, width - GUTTER_WIDTH);
     const prompt = this.theme.accent(PROMPT_SYMBOL) + " ";
     const blank = " ".repeat(GUTTER_WIDTH);
-    return this.editor
-      .render(inner)
-      .map((line, i) => (i === 1 ? prompt : blank) + line);
+    const rule = this.theme.editor.borderColor("─".repeat(GUTTER_WIDTH));
+    return this.editor.render(inner).map((line, i) => {
+      if (isBorderRule(line)) return rule + line;
+      return (i === 1 ? prompt : blank) + line;
+    });
   }
 
   invalidate(): void {
