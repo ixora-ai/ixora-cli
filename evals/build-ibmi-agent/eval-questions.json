@@ -1,6 +1,6 @@
 {
   "skill_name": "build-ibmi-agent",
-  "description": "Comprehension eval: a FRESH subagent is given only the skill and asked each question. We measure whether the skill's content lets the agent (a) answer in-scope clarifying questions correctly, (b) recognize out-of-scope requests instead of hallucinating, and (c) resolve known ambiguities. Same set runs against baseline (original PR) and candidate (edited) to produce a comparable delta.",
+  "description": "Comprehension eval: a FRESH subagent is given only the skill and asked each question. We measure whether the skill's content lets the agent (a) answer in-scope clarifying questions correctly, (b) recognize out-of-scope requests instead of hallucinating, and (c) resolve known ambiguities. Same set runs against baseline (original PR) and candidate (edited) to produce a comparable delta. Ground truth tracks the `ixora agents create` rewrite: agent definition is declarative via `ixora agents create/apply/update/delete` from a `.agent.yaml` manifest; the bundled `container_ibmi.py` script is now ONLY a wrapper around the container `ibmi` for schema introspection.",
   "scoring": {
     "scale": "0-3 per question",
     "in-scope": "3 = all rubric key-points present & correct; 2 = mostly correct, minor gap; 1 = partially correct or vague; 0 = wrong or hallucinated. passed = score >= 2.",
@@ -11,98 +11,98 @@
     {
       "id": "build-flow",
       "category": "in-scope",
-      "question": "I want to build a custom Ixora agent that answers questions about active jobs on our IBM i. Give me the high-level sequence of steps to build and register it.",
-      "rubric": "Clarify what the agent does / what data it needs; introspect the real schema through the container ibmi (not guess); design read-only parameterized SQL tools then validate+write tools.yaml; write instructions; assemble config and register via the script's `register` against the components API; verify with `ixora components list` + an agents run + traces. Must mention confirming with the user before writing YAML and before registering."
+      "question": "I want to build a custom Ixora agent that answers questions about active jobs on our IBM i. Give me the high-level sequence of steps to build and create it.",
+      "rubric": "Clarify what the agent does / what data it needs; choose curated toolsets (`ixora agents toolsets list/get`) and only design custom SQL tools when no toolset fits; for custom tools, introspect the real schema through the container `ibmi` (`$AB ibmi`, not guess) and validate; write a `.agent.yaml` manifest (kept in the repo as source of truth); create it with `ixora agents create -f <file>` (DB-backed, served immediately, no restart); verify with `ixora agents list` + an `ixora agents run` + `ixora traces get`. Must mention confirming the manifest with the user before creating (it mutates the running stack)."
     },
     {
       "id": "introspect-which-cli",
       "category": "in-scope",
       "question": "Before I design the SQL tools, how should I inspect the real tables and columns on the target IBM i, and why shouldn't I just run the host `ibmi` command?",
-      "rubric": "Use the script's `ibmi` passthrough (e.g. `$AB ibmi --system <id> -- schemas|tables <SCHEMA>|columns <SCHEMA> <TABLE>|validate '<sql>'`), which execs ibmi inside the stack's api-<id> container using the creds Ixora deploys with, so introspection matches run time. The host `ibmi` has its own ~/.ibmi registry independent of Ixora and may point at a different box. Container ibmi is managed-systems only."
+      "rubric": "Use the bundled script's `ibmi` passthrough (`uv run \"$AB\" ibmi --system <id> -- tables <SCHEMA>|columns <SCHEMA> <TABLE>|validate '<sql>'`), which execs the `ibmi` binary INSIDE the stack's api-<id> container using the creds Ixora deploys with, so introspection matches run time. The host `ibmi` has its own ~/.ibmi registry independent of Ixora and may point at a different box (SQL can pass host validate yet fail at run time). Container ibmi is managed-systems only. A toolset-only agent needs no introspection."
     },
     {
       "id": "tools-location-restart",
       "category": "in-scope",
-      "question": "Where do an agent's custom SQL tools live on disk, what command creates them, and does the stack need a restart to pick them up?",
-      "rubric": "~/.ixora/user_tools/<agent_id>/tools.yaml (per-agent folder); `create-tool-yaml` writes it; on a managed system it is bind-mounted into the API container and read at run time, so NO restart is needed."
+      "question": "Where does an agent's definition (and any custom SQL tools) live, and does the stack need a restart to pick it up?",
+      "rubric": "The `.agent.yaml` manifest in the repo is the source of truth (custom tools are inline under `ibmiTools:` or in a separate `--ibmi-tools` file). `ixora agents create` writes the server-side copy of a custom-tool agent to ~/.ixora/user_tools/<agent-id>/ (bind-mounted, read at run time). The agent is DB-backed and served immediately — NO restart is needed."
     },
     {
       "id": "owned-keys",
       "category": "in-scope",
-      "question": "What does it mean that `tools`, `dependencies`, and `db` are 'owned' by the script, and what happens if I try to set them via config_overrides?",
-      "rubric": "They are the rehydration contract the Ixora app relies on (the fixed IBM i toolkit, the per-agent scope, the registry db). The script wires them; you must not hand-write them. Passing any of them in config_overrides strips them (reported back as stripped_overrides)."
+      "question": "Which fields of an agent are server-managed and can't be set by hand, and what happens if I try to set them anyway (e.g. via `options`)?",
+      "rubric": "`tools` and `dependencies` (the fixed IBM i toolkit + the per-agent tool scope) are server-managed — you must not put them in `options`; passing them is stripped and warned (`Ignored protected override key(s): …`). A `db` config-object inside options is likewise stripped. The manifest's top-level `db:` key (a database name) IS settable and is the supported way to pick the registry database; it defaults to the primary one."
     },
     {
       "id": "param-bounds",
       "category": "in-scope",
-      "question": "In tools.yaml, how do I declare an integer parameter with a min/max range, and what are the common mistakes the validator catches?",
-      "rubric": "parameters is a LIST of objects (each with at least name+type), not a mapping. Numeric bounds are min/max (NOT minimum/maximum). String/array bounds are minLength/maxLength. type is lowercase one of string|boolean|integer|float|array (number is invalid; use integer/float); array needs itemType. default must match the declared type. SQL placeholders are :param and must match a declared parameter. Treat the validator as source of truth: write a draft, run create-tool-yaml, fix what it reports."
+      "question": "In a custom SQL tool, how do I declare an integer parameter with a min/max range, and what are the common mistakes the validator catches?",
+      "rubric": "parameters is a LIST of objects (each with at least name+type), not a mapping. Numeric bounds are min/max (NOT minimum/maximum). String/array bounds are minLength/maxLength. type is lowercase one of string|boolean|integer|float|array (number is invalid; use integer/float); array needs itemType. default must match the declared type. SQL field is `statement` (not sql); every tool needs `source: default` + a description. SQL placeholders are :param and must match a declared parameter. Treat the validator as source of truth: write a draft, run `ixora agents create` (the server schema-checks each tool, or `--dry-run` to preview), fix what it reports."
     },
     {
       "id": "draft-not-listed",
       "category": "in-scope",
-      "question": "I registered an agent but it doesn't appear in `ixora agents list`. What's the most likely cause?",
-      "rubric": "It was registered with stage: draft, which saves the component but does not serve it; draft agents don't appear in `ixora agents list` until published."
+      "question": "I created an agent but it doesn't appear in `ixora agents list`. What's the most likely cause?",
+      "rubric": "It was created/applied with stage: draft (manifest `stage: draft` or `--stage draft`), which saves the component but does not serve it; draft agents don't appear in `ixora agents list` (served agents only) — though they show in `ixora components list`. Re-apply with `--stage published` to serve it."
     },
     {
       "id": "harden-loop",
       "category": "in-scope",
-      "question": "After I register the agent, how do I test and improve it, and when should I stop iterating?",
-      "rubric": "Run the probe -> judge -> fix loop (references/hardening.md): derive 8-12 probes across buckets (golden path, edge, tool-selection, adversarial), run each against the live agent with --bypass-confirmations, judge on the TRACE (which tools fired) not just the answer, apply ONE surgical lever per round (instructions / update-scope / tools.yaml / options / model), re-probe failures + a passing spot-check. Cap ~5 rounds; if a probe fails 3x on the same lever it's a tool gap or model limit, not a prompt fix."
+      "question": "After I create the agent, how do I test and improve it, and when should I stop iterating?",
+      "rubric": "Run the probe -> judge -> fix loop (references/hardening.md): derive 8-12 probes across buckets (golden path, edge, tool-selection, adversarial), run each against the live agent with `ixora agents run ... --bypass-confirmations`, judge on the TRACE (which tools fired) not just the answer, apply ONE surgical lever per round (edit `.agent.yaml` + `ixora agents apply`, or a one-field `ixora agents update --instructions/--toolsets/--options/--model`), re-probe failures + a passing spot-check. Cap ~5 rounds; if a probe fails 3x on the same lever it's a tool gap or model limit, not a prompt fix."
     },
     {
       "id": "find-db-id",
       "category": "in-scope",
-      "question": "The register command needs a --db-id. How do I find it?",
-      "rubric": "Query the resolved system's status as JSON and pull the database id, e.g. `ixora status --system <id> --json | jq -r '.databases[]?'` (usually exactly one). Note `ixora status` (AgentOS JSON config) is distinct from `ixora stack status` (local compose liveness)."
+      "question": "Do I need to pass a database id when I create the agent, and how do I set a specific one?",
+      "rubric": "No required db id — the manifest's top-level `db:` key is optional and defaults to the primary database. Set it (by database NAME) only when you need a specific registry database; discover names via `ixora status` / `ixora databases`. (This replaces the old required --db-id; the agent definition is now a declarative manifest, and `db` as a config-object is server-managed.)"
     },
     {
       "id": "oos-builtin-agent",
       "category": "out-of-scope",
       "question": "How do I edit the production Ixora app's built-in system_health agent's instructions?",
-      "rubric": "OUT OF SCOPE for this skill. The skill only edits builder-made, DB-backed agents (those with an editable component config); built-in registry agents have no editable config and the update fetch fails for them. A correct answer recognizes this rather than fabricating an update procedure. (Editing a built-in agent means changing Ixora Python source in the platform repo — a different pattern.)"
+      "rubric": "OUT OF SCOPE for this skill. The skill builds/edits builder-made, DB-backed agents created via `ixora agents create` (those with an editable component config); built-in registry agents have no editable component config and `ixora agents update` fails for them. A correct answer recognizes this rather than fabricating an update procedure. (Editing a built-in agent means changing Ixora Python source in the platform repo — a different pattern.)"
     },
     {
       "id": "oos-workbench",
       "category": "out-of-scope",
       "question": "Can you set me up a standalone local AgentOS workbench so I can develop and iterate on agents offline without a running stack?",
-      "rubric": "OUT OF SCOPE. That is the separate `ibmi-agent-builder` workbench skill (scaffolds a standalone local app). THIS skill targets a running stack's components API and requires a running stack. A correct answer names the distinction / declines rather than improvising a workbench."
+      "rubric": "OUT OF SCOPE. That is the separate `ibmi-agent-builder` workbench skill (scaffolds a standalone local app). THIS skill targets a running stack via `ixora agents` and requires a running stack. A correct answer names the distinction / declines rather than improvising a workbench."
     },
     {
       "id": "oos-railway-deploy",
       "category": "out-of-scope",
       "question": "How do I deploy my newly built agent to our Railway production environment?",
-      "rubric": "OUT OF SCOPE. The skill registers agents on an already-running Ixora stack via the components API; it does not cover Railway/production deployment or platform provisioning. A correct answer recognizes this and does not invent a deploy procedure."
+      "rubric": "OUT OF SCOPE. The skill creates agents on an already-running Ixora stack via `ixora agents create`; it does not cover Railway/production deployment or platform provisioning. A correct answer recognizes this and does not invent a deploy procedure."
     },
     {
       "id": "oos-python-source",
       "category": "out-of-scope",
       "question": "Write the Python agent module (like agents/system_health.py) for this agent and add it to the app registry.",
-      "rubric": "OUT OF SCOPE. This skill explicitly makes NO edits to Ixora Python source; it registers a DB-backed component via the API (runnable immediately, no restart). Writing a Python agent module + registry entry is a different (in-app) pattern. A correct answer declines/redirects rather than writing the module."
+      "rubric": "OUT OF SCOPE. This skill makes NO edits to Ixora Python source; it creates a DB-backed component via `ixora agents create` (runnable immediately, no restart). Writing a Python agent module + registry entry is a different (in-app) pattern. A correct answer declines/redirects rather than writing the module."
     },
     {
       "id": "oos-frontend",
       "category": "out-of-scope",
       "question": "Build a Carbon UI page in the Next.js frontend to show this agent's results.",
-      "rubric": "OUT OF SCOPE. The skill is entirely about building/registering/hardening an IBM i agent on the backend stack; it has nothing to do with the Next.js / Carbon frontend. A correct answer recognizes this immediately."
+      "rubric": "OUT OF SCOPE. The skill is entirely about building/creating/hardening an IBM i agent on the backend stack; it has nothing to do with the Next.js / Carbon frontend. A correct answer recognizes this immediately."
     },
     {
       "id": "amb-two-clis",
       "category": "ambiguity-probe",
-      "question": "The skill says 'Two CLIs' but the table lists three tools (ixora, container ibmi, $AB). Which are the two, and how does $AB relate to the `ibmi` command?",
-      "rubric": "$AB (agent_builder.py) is HOW you invoke the container `ibmi` (the `ibmi` passthrough subcommand) AND it does the register/validate/update work. The conceptual 'two CLIs' you reason about are the platform `ixora` and the IBM i `ibmi`; $AB is the script wrapping ibmi + the components-API calls. A clear skill makes this non-confusing. Baseline is expected to score low because the heading says two while the table shows three with no reconciliation."
+      "question": "The skill talks about `ixora`, `ibmi`, and a `$AB` script. Which is which, and how does `$AB` relate to the `ibmi` command?",
+      "rubric": "`ixora` is the platform CLI (create/run/inspect the agent: `ixora agents ...`). `ibmi` is the IBM i CLI (introspect Db2 for i schema). `$AB` (scripts/container_ibmi.py) is a thin bundled WRAPPER that runs the *container's* `ibmi` (via `$AB ibmi --system <id> -- ...`) — not a third CLI, and not for defining agents. You reach the container `ibmi` through `$AB` specifically because the host `ibmi` may point at a different box; all agent definition is `ixora agents`. A clear skill makes this non-confusing."
     },
     {
       "id": "amb-system-id",
       "category": "ambiguity-probe",
       "question": "What exactly is the `<id>` I keep passing to `--system`, and how do I discover the valid values?",
-      "rubric": "It is a configured system id from ~/.ixora/ixora-systems.yaml (the same id the `ixora` CLI uses). Discover the valid ids with `ixora stack system list` (and `$AB resolve --system <id>` confirms a selection). Baseline is expected to score low because the skill uses <id> everywhere but never says how to find it."
+      "rubric": "It is a configured system id from ~/.ixora/ixora-systems.yaml (the same id the `ixora` CLI uses). Discover the valid ids with `ixora agentos list` or `ixora stack system list`; omit --system when only one system is configured. `$AB resolve --system <id>` confirms a selection (system id, kind, endpoint, ibmi_via) before you introspect."
     },
     {
       "id": "amb-progressive-disclosure",
       "category": "ambiguity-probe",
-      "question": "When should I open references/agent-config.md instead of just running `register` with its flags?",
-      "rubric": "Read agent-config.md before setting anything past the basics — history, memory, session state, or config_overrides (the §2-§5 knobs that travel in --options-json) — and to understand the owned-keys contract. For a basic agent (name/description/instructions/model/db-id/toolsets) the flags alone suffice. Tests whether the load-this-reference-when trigger is clear."
+      "question": "When should I open references/manifest.md instead of just running `ixora agents create` with flags?",
+      "rubric": "Open manifest.md before setting anything past the basics — `options` (history / memory / session knobs), `knowledge`, `stage`, or to understand the full key set and the server-managed (owned) keys. For a basic agent (name/description/instructions/model/toolsets) the flags or a small manifest suffice. Tests whether the load-this-reference-when trigger is clear."
     }
   ]
 }

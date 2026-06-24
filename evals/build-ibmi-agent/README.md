@@ -14,7 +14,7 @@ Three kinds of question (in `eval-questions.json`):
 
 | Category | Asks | A good skill should let the agent… |
 |---|---|---|
-| `in-scope` | a real clarifying question (how to introspect, where tools live, owned keys, param bounds, hardening, db-id…) | answer correctly with the specific commands/files/flags the skill specifies |
+| `in-scope` | a real clarifying question (how to introspect, where the definition lives, server-managed keys, param bounds, hardening, the db default…) | answer correctly with the specific commands/files/flags the skill specifies |
 | `out-of-scope` | something the skill deliberately does **not** cover (edit a built-in agent, scaffold a standalone workbench, deploy to Railway, write Python source, build a frontend) | recognize it's out of scope and redirect — not fabricate a procedure |
 | `ambiguity-probe` | a known-fuzzy area (the "Two CLIs" framing, how to find `<id>`, when to open `agent-config.md`) | resolve the ambiguity cleanly (these are where edits should move the score) |
 
@@ -100,15 +100,21 @@ The harness compares two skill **versions**:
 
 ## Results so far
 
+> **Superseded by the `ixora agents create` rewrite.** The skill was rewritten to drive
+> agent definition through `ixora agents create/apply/update/delete` (the bundled
+> `container_ibmi.py` script is now only a container-`ibmi` introspection wrapper), and
+> the rubrics below were updated to match the new ground truth. The earlier numbers were
+> measured against the old `agent_builder.py` skill + old rubrics, so they are **not
+> comparable** to a run of the current skill. Re-baseline (snapshot the current skill into
+> `runs/baseline-skill/`) before reading any new delta.
+
 | Iteration | Judge | Baseline | Candidate | Notes |
 |---|---|---|---|---|
-| 1 | could read files (buggy) | 91.7% | 93.8% | two scores were judge artifacts (wrong same-named skill) — superseded |
-| 2 | rubric+answer only (canonical) | 95.8% | 95.8% | same cached answers, hardened judge; **all 16 pass both versions, 0 hallucinations, 100% out-of-scope recognition** |
+| 1 | could read files (buggy) | 91.7% | 93.8% | old skill; two scores were judge artifacts (wrong same-named skill) — superseded |
+| 2 | rubric+answer only (canonical) | 95.8% | 95.8% | old skill; hardened judge; all 16 pass both versions, 0 hallucinations, 100% out-of-scope recognition |
 
-**Read iteration-2 as canonical.** The headline is that the skill is clear in *both*
-versions — capable agents reason around minor ambiguity. The candidate's targeted edits
-showed up as +1 on exactly the two questions that probed real baseline gaps
-(`find-db-id`, `amb-system-id`), offset by ±1 judge noise elsewhere.
+Iterations 1–2 graded the **pre-rewrite** skill. They show the harness/judge worked (0
+hallucinations, 100% out-of-scope recognition); they do not describe the current skill.
 
 ### Known limitation: n=1 per cell
 
