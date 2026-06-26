@@ -1,6 +1,6 @@
 # The agent manifest — `.agent.yaml`
 
-> The four definition verbs (`create` / `apply` / `update` / `delete`) all take the same **friendly manifest**: a YAML mapping (`-f <file>`, `-f -` for stdin, or a piped file) or `--flag` overrides. The CLI validates it client-side, then POSTs to `/agents:apply`. Grounded in the wiki's **Building Agents with the CLI** → *The full manifest*. Treat the CLI as source of truth — `ixora agents create --help`.
+> The three definition verbs that take a manifest (`create` / `apply` / `update`) read the same **friendly manifest**: a YAML mapping (`-f <file>`, `-f -` for stdin, or a piped file) or `--flag` overrides. The CLI validates it client-side, then POSTs to `/agents:apply`. (`delete` just takes an id.) Grounded in the wiki's **Building Agents with the CLI** → *The full manifest*. Treat the CLI as source of truth — `ixora agents create --help`.
 
 ## The full manifest
 
@@ -35,6 +35,10 @@ metadata: { owner: ops-team }        # optional free-form
 ```
 
 Valid top-level keys: **`kind, id, name, description, model, db, stage, instructions, toolsets, ibmiTools, knowledge, options, metadata`**. Any other key is **rejected** (a typo like `instructionz` errors with the valid list — not silently dropped).
+
+## Canonical schema
+
+There is no standalone JSON-schema *file* for the whole manifest (the only `*.schema.json` shipped, `../assets/sql-tools-config.schema.json`, covers just the `ibmiTools` entries). The authoritative definition is the **`ApplyAgentRequest` Pydantic model** the platform validates `POST /agents:apply` against — `extra="forbid"`, so an unknown key is a 422. This page mirrors it; the `ixora` CLI mirrors it client-side too. For the machine-readable schema, run `ixora docs` against a running stack — `ApplyAgentRequest` appears under `components.schemas` in `/openapi.json`.
 
 ## `options` — agno knobs (history / memory / session)
 

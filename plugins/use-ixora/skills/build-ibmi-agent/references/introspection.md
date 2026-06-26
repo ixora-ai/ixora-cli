@@ -38,7 +38,7 @@ uv run "$AB" ibmi --system <id> -- sql "<SELECT …>"       # ad-hoc query (it's
 
 1. `$AB ibmi -- validate "<statement>"` — syntax + referenced-object existence, **no execution**.
 2. `ixora agents create --dry-run` — the resolved spec; `create` then schema-checks each tool server-side (missing `source`/`description`, unknown fields, wrong types).
-3. **The verify run** (`ixora agents run` + `ixora traces get`) — the only thing that binds parameters and executes, so parameter-marker / type errors (Db2 `SQL0418`) surface only here. Never call an agent "done" before a clean verify run.
+3. **The verify run** (`ixora agents run`, then the run's trace via `ixora traces list --run-id` → `ixora traces get <trace_id> --json`) — the only thing that binds parameters and executes, so parameter-marker / type errors (Db2 `SQL0418`) surface only here. Never call an agent "done" before a clean verify run.
 
 ## See also
 - [`tool-yaml.md`](tool-yaml.md) · [`manifest.md`](manifest.md) · `ibmi` skill (the container CLI's full surface) · `use-ixora` skill → `references/systems.md`

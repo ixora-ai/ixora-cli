@@ -17,7 +17,9 @@
 
 ```bash
 RID=$(ixora agents run "$AGENT" "<probe>" --session-id probe-1 --bypass-confirmations --json | jq -r .run_id)
-ixora traces get "$RID"     # span tree = ground truth: which tools fired, args, final answer
+# run_id is NOT the trace id — map it to the trace, then read the span tree:
+TID=$(ixora traces list --run-id "$RID" -o json | jq -r '.data[0].trace_id')
+ixora traces get "$TID" --json | jq '.tree'     # span tree = ground truth: which tools fired, in order
 ```
 
 Mark PASS/FAIL on both axes: did the response match, and did the *right* tool fire? Judge on the trace, not the answer alone. (`--bypass-confirmations` matters only if the agent falls back to raw `validate_and_run_sql` / `run_cl`, which pause; its own named tools don't.)
