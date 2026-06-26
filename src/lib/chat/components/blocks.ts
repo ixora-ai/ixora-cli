@@ -113,15 +113,47 @@ export class StreamingMarkdown implements Component {
 const RESULT_PREVIEW_LINES = 5;
 
 /**
+ * Structured failure envelope some tools return instead of throwing — e.g.
+ * `validate_and_run_sql` surfaces SQL errors as `{"ok": false, "error": …}` so
+ * the agent can read and adapt to them (the call itself still succeeds, so
+ * tool_call_error stays false).
+ */
+interface ToolErrorEnvelope {
+  ok: false;
+  error?: string;
+  code?: string;
+  message?: string;
+}
+
+/** Narrows a parsed tool result to a failure envelope (`ok` explicitly false). */
+function isToolErrorEnvelope(value: unknown): value is ToolErrorEnvelope {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "ok" in value &&
+    (value as { ok: unknown }).ok === false
+  );
+}
+
+/**
  * A tool call can succeed at the transport layer while its payload reports a
- * failure — the ibmi-mcp-server returns SQL errors as ordinary text (so the
- * agent can read them and adapt), leaving tool_call_error false. Anchored to
- * the first line to avoid false positives on row data that merely contains
- * the word "Error" (real result rows start with JSON, not an Error: prefix).
+ * failure. Two shapes occur: a structured {@link ToolErrorEnvelope} (e.g.
+ * `validate_and_run_sql`) and a plain-text `Error: …` prefix (raw `run_sql`).
+ * The text check is anchored to the first line to avoid false positives on row
+ * data that merely contains the word "Error" (result rows are JSON arrays, not
+ * an Error: prefix; arrays skip the envelope parse below).
  */
 export function resultReportsError(result: string | null): boolean {
   if (!result) return false;
-  const firstLine = result.trimStart().split("\n", 1)[0] ?? "";
+  const trimmed = result.trimStart();
+  if (trimmed.startsWith("{")) {
+    try {
+      return isToolErrorEnvelope(JSON.parse(trimmed));
+    } catch {
+      // Not valid JSON — fall through to the plain-text heuristic below.
+    }
+  }
+  const firstLine = trimmed.split("\n", 1)[0] ?? "";
   return /^error\b/i.test(firstLine);
 }
 

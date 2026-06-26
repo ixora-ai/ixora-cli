@@ -117,6 +117,23 @@ describe("ToolCallView", () => {
     assertWithinWidth(lines, 100);
   });
 
+  it("marks a structured-envelope failure ({ok:false}) with ⚠ · failed", () => {
+    // validate_and_run_sql surfaces SQL errors as a JSON envelope, not text.
+    const result =
+      '{"ok": false, "error": "run_sql", "code": "-22010", "message": ' +
+      '"Error in ExecuteQueryWithPagination [SQL0204] COOLTABLE in SAMPLE ' +
+      'type *FILE not found."}';
+    const view = new ToolCallView(
+      theme,
+      toolBlock({ open: false, status: "success", durationSeconds: 0.1, result }),
+    );
+    const lines = view.render(100);
+    expect(lines[0]).toContain("⚠");
+    expect(lines[0]).toContain("· failed");
+    expect(lines[0]).not.toContain("✓");
+    assertWithinWidth(lines, 100);
+  });
+
   it("keeps the ✓ glyph for clean results", () => {
     const view = new ToolCallView(
       theme,
@@ -159,8 +176,20 @@ describe("resultReportsError", () => {
     expect(resultReportsError("  \nError: indented after blank")).toBe(true);
   });
 
+  it("detects a structured envelope whose ok field is false", () => {
+    expect(resultReportsError('{"ok": false, "error": "run_sql"}')).toBe(true);
+    expect(resultReportsError('  {\n  "ok": false,\n  "code": "-204"\n}')).toBe(true);
+  });
+
+  it("treats a successful or ok-less envelope as clean", () => {
+    expect(resultReportsError('{"ok": true, "data": []}')).toBe(false);
+    expect(resultReportsError('{"rows": 5, "data": [{"X": 1}]}')).toBe(false);
+    expect(resultReportsError('{ not valid json')).toBe(false);
+  });
+
   it("ignores results that merely contain the word Error", () => {
     expect(resultReportsError('[{"MESSAGE": "Error: disk full"}]')).toBe(false);
+    expect(resultReportsError('[{"ok": false}]')).toBe(false);
     expect(resultReportsError("rows with Error later\nError: line two")).toBe(false);
     expect(resultReportsError("Errors: 0")).toBe(false);
     expect(resultReportsError(null)).toBe(false);
