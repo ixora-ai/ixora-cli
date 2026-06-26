@@ -29,15 +29,13 @@ import {
 import type { InfraResources } from "./base/resources.js";
 
 const TEMPLATE_TO_NAME_MAP: Record<InfraStarterTemplate, string> = {
-  [InfraStarterTemplate.agentos_docker]: "agentos-docker",
-  [InfraStarterTemplate.agentos_aws]: "agentos-aws",
-  [InfraStarterTemplate.agentos_railway]: "agentos-railway",
+  [InfraStarterTemplate.ibmi_agentos_docker]: "ibmi-agentos-docker",
+  [InfraStarterTemplate.ibmi_agentos_openshift]: "ibmi-agentos-openshift",
 };
 
 const TEMPLATE_TO_REPO_MAP: Record<InfraStarterTemplate, string> = {
-  [InfraStarterTemplate.agentos_docker]: "https://github.com/agno-agi/agentos-docker-template",
-  [InfraStarterTemplate.agentos_aws]: "https://github.com/agno-agi/agentos-aws-template",
-  [InfraStarterTemplate.agentos_railway]: "https://github.com/agno-agi/agentos-railway-template",
+  [InfraStarterTemplate.ibmi_agentos_docker]: "https://github.com/ibmi-agi/ibmi-agentos-docker",
+  [InfraStarterTemplate.ibmi_agentos_openshift]: "https://github.com/ibmi-agi/ibmi-agentos-openshift",
 };
 
 export interface CreateInfraOptions {
@@ -102,7 +100,7 @@ export async function createInfraFromTemplate(
 
   let infraDirName = opts.name ?? null;
   let repoToClone = opts.url ?? null;
-  let template: InfraStarterTemplate = InfraStarterTemplate.agentos_docker;
+  let template: InfraStarterTemplate = InfraStarterTemplate.ibmi_agentos_docker;
 
   printSubheading("Creating a new AgentOS codebase...\n");
 
@@ -110,7 +108,7 @@ export async function createInfraFromTemplate(
     if (opts.template == null) {
       template = (await select({
         message: "Select starter template",
-        default: InfraStarterTemplate.agentos_docker,
+        default: InfraStarterTemplate.ibmi_agentos_docker,
         choices: INFRA_STARTER_TEMPLATES.map((t) => ({ name: t, value: t })),
       })) as InfraStarterTemplate;
     } else if (isInfraStarterTemplate(opts.template.toLowerCase())) {
@@ -127,7 +125,7 @@ export async function createInfraFromTemplate(
   if (infraDirName == null) {
     let defaultName = "ixora-workspace-project";
     if (opts.url != null) defaultName = basename(opts.url).split(".")[0];
-    else defaultName = TEMPLATE_TO_NAME_MAP[template] ?? "agentos-docker";
+    else defaultName = TEMPLATE_TO_NAME_MAP[template] ?? "ibmi-agentos-docker";
     infraDirName = await input({ message: "Workspace Project Directory", default: defaultName });
   }
 

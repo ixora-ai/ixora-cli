@@ -50,11 +50,11 @@ describe("workspace create — --url vs the program-global --url", () => {
       "workspace",
       "create",
       "-t",
-      "agentos-docker",
+      "ibmi-agentos-docker",
     ]);
     expect(createMock.mock.calls[0]![0]).toMatchObject({
       url: null,
-      template: "agentos-docker",
+      template: "ibmi-agentos-docker",
     });
   });
 

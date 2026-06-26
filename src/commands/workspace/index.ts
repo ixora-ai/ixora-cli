@@ -224,7 +224,7 @@ export function buildWorkspaceCommand(): Command {
     .command("create")
     .description("Create a new AgentOS codebase from a starter template")
     .option("-n, --name <name>", "Name of the new codebase directory")
-    .option("-t, --template <template>", "Starter template (agentos-docker, agentos-aws, agentos-railway)")
+    .option("-t, --template <template>", "Starter template (ibmi-agentos-docker, ibmi-agentos-openshift)")
     .option("-u, --url <url>", "URL of a starter template to clone")
     .option(
       "--port <port>",

@@ -118,12 +118,12 @@ Empty segments are wildcards. Flags: `-e/--env`, `-i/--infra`, `-g/--group`,
 ## `create` — start from a template
 
 ```console
-$ ixora workspace create -t agentos-docker -n my-agentos
+$ ixora workspace create -t ibmi-agentos-docker -n my-agentos
 $ cd my-agentos
 $ ixora workspace up
 ```
 
-Templates: `agentos-docker` (default), `agentos-aws`, `agentos-railway`. Pass
+Templates: `ibmi-agentos-docker` (default), `ibmi-agentos-openshift`. Pass
 `-u/--url` to clone any git repository instead. A template that ships a top-level
 `compose.yaml`/`Dockerfile` is treated as a **Docker-only** workspace — `up`/`down`
 drive its Compose file directly instead of loading resource modules.
