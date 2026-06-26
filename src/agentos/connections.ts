@@ -81,8 +81,8 @@ connectionsCommand
   });
 
 connectionsCommand
-  .command("add")
-  .alias("create")
+  .command("create")
+  .alias("add")
   .argument("<name>", "Connection name (e.g. prod)")
   .description("Register a new IBM i connection")
   .option("--host <host>", "IBM i hostname or IP")
@@ -154,8 +154,8 @@ connectionsCommand
   });
 
 connectionsCommand
-  .command("show")
-  .alias("get")
+  .command("get")
+  .alias("show")
   .argument("<name|id>", "Connection name or UUID")
   .description("Show a connection's details")
   .action(async (nameOrId: string, _options, cmd: Command) => {
@@ -238,8 +238,8 @@ connectionsCommand
   });
 
 connectionsCommand
-  .command("remove")
-  .aliases(["rm", "delete"])
+  .command("delete")
+  .aliases(["rm", "remove"])
   .argument("<name|id>", "Connection name or UUID")
   .description("Delete a connection")
   .action(async (nameOrId: string, _options, cmd: Command) => {

@@ -19,7 +19,7 @@ The `ixora` CLI exposes **two command trees** with different targeting:
 | Tree | Lives at | Talks to | Honors `--system` / `--url`? |
 |---|---|---|---|
 | **Stack** | `ixora stack <cmd>` | local docker/podman compose deployment under `~/.ixora/` | no — always local |
-| **Runtime** | `ixora <group> <cmd>` (top-level: `agents`, `teams`, `workflows`, `traces`, `sessions`, `memories`, `knowledge`, `schedules`, `evals`, `approvals`, `metrics`, `components`, `models`, `databases`, `registries`, `status`, `health`, `docs`) | a running AgentOS resolved from `~/.ixora/ixora-systems.yaml` | yes |
+| **Runtime** | `ixora <group> <cmd>` (top-level: `agents`, `teams`, `workflows`, `traces`, `sessions`, `memories`, `knowledge`, `connections`, `schedules`, `evals`, `approvals`, `metrics`, `components`, `models`, `databases`, `registries`, `status`, `health`, `docs`) | a running AgentOS resolved from `~/.ixora/ixora-systems.yaml` | yes |
 
 Runtime verbs are **plural** (`ixora agents list`, not `ixora agent list`). CRUD verbs are `create`/`update`/`delete` (never `add`/`edit`/`remove`).
 
@@ -66,6 +66,15 @@ Every `ixora <runtime>` invocation needs a target. The order:
 "Available" = managed systems with running containers, **all external systems** (always considered available — no docker check), **plus workspace systems whose workspace is running**. `ixora agentos` shows the set across all kinds; the default is marked `*`.
 
 Full rules: [`docs/global-options.md`](docs/global-options.md) (see "AgentOS targeting flags") and [`docs/runtime/README.md`](docs/runtime/README.md) (see "Targeting a system").
+
+## IBM i connections (ibmi auth mode)
+
+A managed system provisioned with `ixora stack system add --auth ibmi` runs in per-user auth mode: no IBM i credentials are baked in at provision time. You register IBM i targets at runtime and select one per run. (The default, `--auth static`, bakes one credential set into `.env` — unchanged behavior.)
+
+- **`ixora connections`** (alias `conn`) manages IBM i connection profiles on the resolved system — `list` (the bare `ixora connections` default), `create`, `get`, `update`, `delete`, `set-default`, `test` (exits 0 ok / 1 fail). Name→id resolution is automatic.
+- **`--connection <name>`** is a global flag that routes an `agents run` / `teams run` to a specific IBM i connection. It's orthogonal to `--system` (which picks the AgentOS instance) and inert against non-ibmi systems. Each connection's agent memory and learnings are isolated per system.
+
+Run `ixora connections --help` and `ixora stack system add --help` for the surface.
 
 ## The two "profile" concepts (deconflict before reading further)
 

@@ -119,6 +119,23 @@ The old `--profile api` is accepted as an alias for `--profile mcp` (with a one-
 
 By default each IBM i system gets its **own** `ai_<id>` Postgres database (and its own `/data` volume) inside the shared `agentos-db` container — so sessions, memory, knowledge, and learnings are isolated per system. A single-system deployment is just `agentos-db` with an `ai_default` database (nothing extra); with 2+ systems a one-shot `db-init` service provisions the additional databases. To put everything back in one shared `ai` database instead: `ixora stack config set IXORA_DB_ISOLATION shared && ixora stack restart`. See [IXORA_QUICKSTART.md](IXORA_QUICKSTART.md) → §4 "Advanced: per-system database isolation".
 
+## IBM i connections (ibmi auth mode)
+
+A managed stack can be provisioned in **ibmi auth mode** — per-user auth where no IBM i credentials are baked in at provision time. Instead you register IBM i connection profiles at runtime and pick one per run with `--connection`. The default, `--auth static`, keeps the existing behavior (one IBM i credential set in `~/.ixora/.env`).
+
+```sh
+ixora stack system add --id shared --auth ibmi          # provision an ibmi-mode stack
+ixora -s shared connections create prod --host prod.box --user QSECOFR
+ixora -s shared connections create dev  --host dev.box  --user QSECOFR
+ixora -s shared --connection prod agents run db-expert 'how many active jobs?'
+ixora -s shared --connection dev  agents run db-expert 'how many active jobs?'
+```
+
+`ixora connections` (alias `conn`) manages the profiles on the resolved system: `list` (the bare `ixora connections` default), `add`, `show`, `update`, `remove`, `set-default`, and `test` (exits 0 ok / 1 fail). The password is prompted if `--password` is omitted on a TTY. The global `--connection <name>` flag is orthogonal to `-s, --system` (which picks the AgentOS instance) and routes a run to that IBM i connection; it's inert against non-ibmi systems. Each connection's agent memory and learnings are isolated per system by default.
+
+> [!NOTE]
+> `--auth ibmi` is available on `ixora stack system add` (not on `ixora stack install`). Run `ixora connections --help` for the full surface.
+
 ## Stack commands
 
 | Command | Description |
@@ -135,7 +152,7 @@ By default each IBM i system gets its **own** `ai_<id>` Postgres database (and i
 | `stack config show` | Show current configuration |
 | `stack config set <key> <value>` | Update a config value |
 | `stack config edit` | Open config in your editor |
-| `stack system add` | Provision a new **managed** (local) IBM i stack. Flags: `--id ... --name ...`. (External URLs → `ixora agentos add`.) |
+| `stack system add` | Provision a new **managed** (local) IBM i stack. Flags: `--id ... --name ... --auth static\|ibmi`. (External URLs → `ixora agentos add`.) |
 | `stack system remove <id>` | Remove a managed system (cleans up env keys; also available as `ixora agentos remove`) |
 | `stack system list` | List **managed** stacks with URL + MODE columns (see `ixora agentos` for all kinds) |
 | `stack system start\|stop\|restart <id>` | Manage one managed system's containers (errors with a hint if `<id>` is external) |
@@ -180,6 +197,7 @@ Scaffold, run, and tear down standalone AgentOS workspaces (cloned starter templ
 | `sessions list\|get\|create\|update\|delete\|delete-all\|runs` | Manage sessions |
 | `memories list\|get\|create\|update\|delete\|delete-all\|topics\|stats\|optimize` | Manage memories |
 | `knowledge bases\|upload\|list\|get\|search\|status\|delete\|delete-all\|config` | Manage knowledge bases (`bases` lists them; upload/search/etc. target one) |
+| `connections list\|add\|show\|update\|remove\|set-default\|test` | Manage IBM i connection profiles on an ibmi-mode system (alias `conn`); select one per run with `--connection` |
 | `evals list\|get\|delete` | Manage eval runs **(gated — off by default)** |
 | `approvals list\|get\|resolve` | Manage approvals **(gated — off by default)** |
 | `schedules list\|get\|create\|update\|delete\|pause\|resume\|runs` | Manage schedules **(gated — off by default)** |
@@ -230,6 +248,7 @@ Precedence: `IXORA_FEATURE_<NAME>` (env) → `~/.ixora/config.yaml` → off.
                        is in the running set. Always wins when supplied.
 --url <url>            Override AgentOS endpoint entirely (skips system resolution)
 --key <key>            Override AgentOS API key for this invocation
+--connection <name>    Route a run to a specific IBM i connection (ibmi auth mode)
 --timeout <seconds>    Override request timeout in seconds
 --no-color             Disable color output
 --json [fields]        Emit JSON; `--json id,name` projects fields
