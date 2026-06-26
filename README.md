@@ -160,7 +160,7 @@ Scaffold, run, and tear down standalone AgentOS workspaces (cloned starter templ
 
 | Command | Description |
 |---------|-------------|
-| `workspace create` | Clone a starter template into a new directory and register it as a `workspace` system. Flags: `-t agentos-docker\|agentos-aws\|agentos-railway`, `-u <git-url>`, `-n <name>`, `--port <n>` (container port for `ixora agentos` URL discovery; default `8000`) |
+| `workspace create` | Clone a starter template into a new directory and register it as a `workspace` system. Flags: `-t ibmi-agentos-docker\|ibmi-agentos-openshift`, `-u <git-url>`, `-n <name>`, `--port <n>` (container port for `ixora agentos` URL discovery; default `8000`) |
 | `workspace up [filter]` | Create the workspace's resources (or run its Compose file) |
 | `workspace down [filter]` | Delete the workspace's resources |
 | `workspace patch [filter]` | Update existing resources |

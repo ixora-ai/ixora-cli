@@ -260,7 +260,7 @@ ixora --system alice agents list
 ### Develop a workspace, then target it
 
 ```bash
-ixora workspace create -t agentos-docker -n myagent    # clones + registers a workspace system
+ixora workspace create -t ibmi-agentos-docker -n myagent  # clones + registers a workspace system
 cd myagent && ixora workspace up                        # start it (docker or podman)
 ixora agentos                                        # 'myagent' now shows a live URL
 ixora --system myagent agents list
