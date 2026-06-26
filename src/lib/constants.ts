@@ -43,6 +43,28 @@ export const COMPOSE_FILE = join(IXORA_DIR, "docker-compose.yml");
 export const SYSTEMS_CONFIG = join(IXORA_DIR, "ixora-systems.yaml");
 export const ENV_FILE = join(IXORA_DIR, ".env");
 
+// The Ixora skills bundle lives in this GitHub repo (owner/repo). `ixora skills`
+// hardcodes it so users can only ever install the Ixora skills, never an
+// arbitrary repo. Keep in sync with .claude-plugin/marketplace.json (owner+name).
+export const IXORA_SKILLS_REPO = "ibmi-agi/ixora-cli";
+
+// Pin the third-party `skills` CLI (vercel-labs/skills) so upstream changes
+// can't break `ixora skills`. Bump deliberately.
+export const SKILLS_CLI_VERSION = "1.5.13";
+
+// The skills shipped in the use-ixora plugin (plugins/use-ixora/skills/*).
+// Used by `ixora skills list`. Keep in sync with the plugin directory.
+export const IXORA_SKILLS = [
+  {
+    name: "use-ixora",
+    description: "Operate the Ixora platform via the ixora CLI",
+  },
+  {
+    name: "build-ibmi-agent",
+    description: "Build, register, and harden a custom IBM i agent",
+  },
+] as const;
+
 // Stack profiles control which containers boot (deployment shape).
 // `full` boots DB + API + MCP + UI (the historical default).
 // `mcp`  boots DB + API + MCP — the Carbon UI is excluded.

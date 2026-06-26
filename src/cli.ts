@@ -65,6 +65,7 @@ import {
 } from "./commands/agentos.js";
 import { cmdModelsShow, cmdModelsSet } from "./commands/models.js";
 import { buildWorkspaceCommand } from "./commands/workspace/index.js";
+import { skillsCommand } from "./commands/skills.js";
 import {
   cmdFeaturesList,
   cmdFeaturesEnable,
@@ -317,6 +318,9 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     if (isUnderAgentos(actionCmd)) return;
     // `ixora features` toggles client-side command-gating flags; no AgentOS target.
     if (isUnderFeatures(actionCmd)) return;
+    // `ixora skills` installs the skill bundle by shelling out to `npx skills`;
+    // it talks to no running AgentOS, so skip resolution (like stack/workspace).
+    if (isUnderSkills(actionCmd)) return;
     // Disabled-feature stubs (hidden, top-level) emit their own "enable it"
     // error; skip resolution so it isn't pre-empted by a "no system" error.
     if (
@@ -422,11 +426,6 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     .action((id: string | undefined, opts: { clear?: boolean }) => {
       cmdAgentosDefault(id, opts);
     });
-
-  // `ixora chat` — the interactive front door. Listed right after `agentos`
-  // (order: agentos, chat, stack, workspace, ...). It resolves its own target
-  // inside its action, so the preAction hook skips it.
-  program.addCommand(chatCommand);
 
   // All stack-management commands live under `ixora stack <cmd>`.
   // The top-level command surface is reserved for AgentOS runtime commands
@@ -713,6 +712,11 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       await cmdModelsSet(provider);
     });
 
+  // `ixora chat` — the interactive front door. Listed after stack
+  // (order: agentos, stack, chat, workspace, ...). It resolves its own target
+  // inside its action, so the preAction hook skips it.
+  program.addCommand(chatCommand);
+
   // `ixora workspace <cmd>` — create/manage AgentOS workspaces (alias: `infra`).
   // Listed after stack (both are local-management surfaces).
   program.addCommand(buildWorkspaceCommand());
@@ -743,6 +747,11 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   program.addCommand(agnoStatusCommand);
   program.addCommand(healthCommand);
   program.addCommand(docsCommand);
+
+  // ── `ixora skills` — install the skill bundle via `npx skills` ────────────
+  // A setup/utility surface (like features/workspace): no AgentOS target (the
+  // preAction hook skips it via isUnderSkills). Mounted directly, never gated.
+  program.addCommand(skillsCommand);
 
   // ── `ixora features` — toggle gated command groups (client-side flags) ────
   // Listed last (right above `help`): it's a meta/management surface, not a
@@ -814,6 +823,28 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       target.outputHelp();
     });
 
+  // Split the top-level `--help` listing into two sections: "Management:"
+  // (set up / connect to / operate the platform) and "Runtime:" (drive a
+  // running AgentOS — the resource commands ported from agno-cli). Done after
+  // all mounts so it covers every command; commandsFirstHelp's formatHelp
+  // groups by helpGroup(). Section + within-section order follow mount order;
+  // hidden hint/stub shims never render, so their group is irrelevant. Any new
+  // top-level command defaults to "Runtime:" unless added to the set below.
+  const MANAGEMENT_COMMANDS = new Set([
+    "agentos",
+    "stack",
+    "chat",
+    "workspace",
+    "skills",
+    "features",
+    "help",
+  ]);
+  for (const cmd of program.commands) {
+    cmd.helpGroup(
+      MANAGEMENT_COMMANDS.has(cmd.name()) ? "Management:" : "Runtime:",
+    );
+  }
+
   // Propagate help layout + error normalization to every command in the tree.
   // Done last so subcommands added via .addCommand() are covered.
   applyOutputConfig(program);
@@ -870,6 +901,20 @@ function isUnderFeatures(cmd: Command): boolean {
   let c: Command | null = cmd;
   while (c) {
     if (c.name() === "features") return true;
+    c = c.parent;
+  }
+  return false;
+}
+
+/**
+ * Walk a command's parent chain looking for the `skills` group. Used by the
+ * preAction hook to skip AgentOS resolution for `ixora skills` (it shells out
+ * to `npx skills` and has no AgentOS target).
+ */
+function isUnderSkills(cmd: Command): boolean {
+  let c: Command | null = cmd;
+  while (c) {
+    if (c.name() === "skills") return true;
     c = c.parent;
   }
   return false;

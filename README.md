@@ -240,6 +240,15 @@ Precedence: `IXORA_FEATURE_<NAME>` (env) → `~/.ixora/config.yaml` → off.
 
 This repo doubles as a [Claude Code plugin marketplace](https://docs.anthropic.com/en/docs/claude-code/plugins) exposing the `use-ixora` skill, which teaches Claude how to drive the Ixora platform with this CLI — installing the stack, managing multiple systems (managed and external), running agents, inspecting traces, browsing knowledge, and more.
 
+**Via the `ixora` CLI (recommended):**
+
+```sh
+ixora skills install          # add --global to install to your user directory
+```
+
+This wraps the [`skills`](https://github.com/vercel-labs/skills) installer, scoped
+to the Ixora bundle. `ixora skills list` shows what it installs.
+
 **Via the Claude Code marketplace:**
 
 ```sh
@@ -247,7 +256,7 @@ claude plugin marketplace add ibmi-agi/ixora-cli
 claude plugin install use-ixora@ixora-cli
 ```
 
-**Via `npx skills`:**
+**Via `npx skills` directly** (what `ixora skills install` runs under the hood):
 
 ```sh
 npx skills add ibmi-agi/ixora-cli

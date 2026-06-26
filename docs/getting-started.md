@@ -140,12 +140,20 @@ See [`stack/systems.md`](stack/systems.md) and [`runtime/README.md`](runtime/REA
 
 This repo doubles as a [Claude Code plugin marketplace](https://docs.anthropic.com/en/docs/claude-code/plugins) exposing the `use-ixora` skill, which teaches Claude how to drive the CLI for you.
 
+Install the skill bundle with the CLI (wraps the [`skills`](https://github.com/vercel-labs/skills) installer, scoped to Ixora):
+
+```bash
+ixora skills install          # add --global to install to your user directory
+```
+
+Or via the Claude Code marketplace:
+
 ```bash
 claude plugin marketplace add ibmi-agi/ixora-cli
 claude plugin install use-ixora@ixora-cli
 ```
 
-Or via `npx skills`:
+Or via `npx skills` directly (what `ixora skills install` runs under the hood):
 
 ```bash
 npx skills add ibmi-agi/ixora-cli
