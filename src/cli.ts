@@ -427,11 +427,6 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       cmdAgentosDefault(id, opts);
     });
 
-  // `ixora chat` — the interactive front door. Listed right after `agentos`
-  // (order: agentos, chat, stack, workspace, ...). It resolves its own target
-  // inside its action, so the preAction hook skips it.
-  program.addCommand(chatCommand);
-
   // All stack-management commands live under `ixora stack <cmd>`.
   // The top-level command surface is reserved for AgentOS runtime commands
   // (agents, teams, traces, sessions, ...) ported from agno-cli.
@@ -717,6 +712,11 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       await cmdModelsSet(provider);
     });
 
+  // `ixora chat` — the interactive front door. Listed after stack
+  // (order: agentos, stack, chat, workspace, ...). It resolves its own target
+  // inside its action, so the preAction hook skips it.
+  program.addCommand(chatCommand);
+
   // `ixora workspace <cmd>` — create/manage AgentOS workspaces (alias: `infra`).
   // Listed after stack (both are local-management surfaces).
   program.addCommand(buildWorkspaceCommand());
@@ -822,6 +822,28 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       }
       target.outputHelp();
     });
+
+  // Split the top-level `--help` listing into two sections: "Management:"
+  // (set up / connect to / operate the platform) and "Runtime:" (drive a
+  // running AgentOS — the resource commands ported from agno-cli). Done after
+  // all mounts so it covers every command; commandsFirstHelp's formatHelp
+  // groups by helpGroup(). Section + within-section order follow mount order;
+  // hidden hint/stub shims never render, so their group is irrelevant. Any new
+  // top-level command defaults to "Runtime:" unless added to the set below.
+  const MANAGEMENT_COMMANDS = new Set([
+    "agentos",
+    "stack",
+    "chat",
+    "workspace",
+    "skills",
+    "features",
+    "help",
+  ]);
+  for (const cmd of program.commands) {
+    cmd.helpGroup(
+      MANAGEMENT_COMMANDS.has(cmd.name()) ? "Management:" : "Runtime:",
+    );
+  }
 
   // Propagate help layout + error normalization to every command in the tree.
   // Done last so subcommands added via .addCommand() are covered.

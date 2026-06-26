@@ -145,6 +145,57 @@ describe("CLI program", () => {
     exitSpy.mockRestore();
   });
 
+  it("assigns top-level commands to the Management and Runtime help groups", () => {
+    const program = createProgram();
+    const groupOf = (name: string) =>
+      program.commands.find((c) => c.name() === name)?.helpGroup();
+
+    for (const name of [
+      "agentos",
+      "stack",
+      "chat",
+      "workspace",
+      "skills",
+      "features",
+      "help",
+    ]) {
+      expect(groupOf(name), `'${name}' should be in Management`).toBe(
+        "Management:",
+      );
+    }
+    for (const name of [
+      "agents",
+      "teams",
+      "traces",
+      "sessions",
+      "knowledge",
+      "models",
+      "docs",
+    ]) {
+      expect(groupOf(name), `'${name}' should be in Runtime`).toBe("Runtime:");
+    }
+  });
+
+  it("orders the visible Management section agentos → stack → chat → workspace → skills", () => {
+    const program = createProgram();
+    const visibleManagement = program.commands
+      .filter(
+        (c) =>
+          c.helpGroup() === "Management:" &&
+          !(c as unknown as { _hidden: boolean })._hidden,
+      )
+      .map((c) => c.name());
+    expect(visibleManagement).toEqual([
+      "agentos",
+      "stack",
+      "chat",
+      "workspace",
+      "skills",
+      "features",
+      "help",
+    ]);
+  });
+
   it("parses --help without error", () => {
     const program = createProgram();
     program.exitOverride();
