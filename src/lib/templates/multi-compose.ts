@@ -101,24 +101,32 @@ ${extensionLines}
 
   for (const sys of systems) {
     const idUpper = sys.id.toUpperCase().replace(/-/g, "_");
+    const ibmiAuth = (sys.authMode ?? "static") === "ibmi";
+
+    // In ibmi auth mode, IBM i credentials reach the MCP server and API
+    // per-request (from the encrypted connection store) rather than from the
+    // stack env — so the DB2i_* block is omitted and auth is turned on.
+    const mcpCredsEnv = ibmiAuth
+      ? ""
+      : `      DB2i_HOST: \${SYSTEM_${idUpper}_HOST}
+      DB2i_USER: \${SYSTEM_${idUpper}_USER}
+      DB2i_PASS: \${SYSTEM_${idUpper}_PASS}
+      DB2_PORT: \${SYSTEM_${idUpper}_PORT:-8076}
+`;
 
     content += `  mcp-${sys.id}:
     image: ghcr.io/ibmi-agi/ixora-mcp-server:\${IXORA_VERSION:-latest}
     restart: unless-stopped
     environment:
-      DB2i_HOST: \${SYSTEM_${idUpper}_HOST}
-      DB2i_USER: \${SYSTEM_${idUpper}_USER}
-      DB2i_PASS: \${SYSTEM_${idUpper}_PASS}
-      DB2_PORT: \${SYSTEM_${idUpper}_PORT:-8076}
-      MCP_TRANSPORT_TYPE: http
+${mcpCredsEnv}      MCP_TRANSPORT_TYPE: http
       MCP_SESSION_MODE: stateless
       YAML_AUTO_RELOAD: "true"
       TOOLS_YAML_PATH: /usr/src/app/tools
       YAML_ALLOW_DUPLICATE_SOURCES: "true"
       IBMI_ENABLE_EXECUTE_SQL: "true"
       IBMI_ENABLE_DEFAULT_TOOLS: "true"
-      MCP_AUTH_MODE: "none"
-      IBMI_HTTP_AUTH_ENABLED: "false"
+      MCP_AUTH_MODE: "${ibmiAuth ? "ibmi" : "none"}"
+      IBMI_HTTP_AUTH_ENABLED: "${ibmiAuth ? "true" : "false"}"
       MCP_POOL_QUERY_TIMEOUT_MS: "120000"
     healthcheck:
       test: ["CMD-SHELL", "node -e \\"fetch('http://localhost:3010/healthz').then(function(r){process.exit(r.ok?0:1)}).catch(function(){process.exit(1)})\\""]
@@ -131,6 +139,27 @@ ${extensionLines}
 
     // The api reaches IBM i through its per-system MCP server.
     const apiBackendEnv = `      MCP_URL: http://mcp-${sys.id}:3010/mcp`;
+
+    // ibmi mode: enable auth + per-user MCP routing, seed a local admin from the
+    // minted AGENTOS_KEY, and DROP the DB2i_* block (creds are per-request). The
+    // api intentionally does NOT mount ~/.ibmi or set IBMI_SYSTEM, so the
+    // bundled CLI backend falls through to the per-request DB2i_* env it injects.
+    const apiAuthEnv = ibmiAuth
+      ? `      AUTH_ENABLED: "true"
+      MCP_AUTH_MODE: "ibmi"
+      IBMI_HTTP_AUTH_ENABLED: "true"
+      AUTH_ENCRYPTION_KEY: \${SYSTEM_${idUpper}_AUTH_ENCRYPTION_KEY}
+      AUTH_MASTER_KEY: \${SYSTEM_${idUpper}_AGENTOS_KEY}
+      IXORA_LOCAL_SINGLE_USER: "true"`
+      : `      AUTH_ENABLED: "false"
+      MCP_AUTH_MODE: "none"`;
+    const apiCredsEnv = ibmiAuth
+      ? ""
+      : `      DB2i_HOST: \${SYSTEM_${idUpper}_HOST}
+      DB2i_USER: \${SYSTEM_${idUpper}_USER}
+      DB2i_PASS: \${SYSTEM_${idUpper}_PASS}
+      DB2_PORT: \${SYSTEM_${idUpper}_PORT:-8076}
+`;
     const apiMcpDep = `
       mcp-${sys.id}:
         condition: service_healthy`;
@@ -192,19 +221,14 @@ ${apiBackendEnv}
       RUNTIME_ENV: docker
       WAIT_FOR_DB: "True"
       CORS_ORIGINS: \${CORS_ORIGINS:-*}
-      AUTH_ENABLED: "false"
-      MCP_AUTH_MODE: "none"
+${apiAuthEnv}
       MCP_TOOL_TIMEOUT_SECONDS: \${MCP_TOOL_TIMEOUT_SECONDS:-30}
       IXORA_ENABLE_BUILDER: \${IXORA_ENABLE_BUILDER:-true}
       IXORA_ENABLE_EXPERIMENTAL: \${IXORA_ENABLE_EXPERIMENTAL:-false}
       A2A_INTERFACE: \${A2A_INTERFACE:-false}
       RAG_API_URL: \${RAG_API_URL:-}
       RAG_API_TIMEOUT: \${RAG_API_TIMEOUT:-120}
-      DB2i_HOST: \${SYSTEM_${idUpper}_HOST}
-      DB2i_USER: \${SYSTEM_${idUpper}_USER}
-      DB2i_PASS: \${SYSTEM_${idUpper}_PASS}
-      DB2_PORT: \${SYSTEM_${idUpper}_PORT:-8076}
-    volumes:
+${apiCredsEnv}    volumes:
       - ${apiDataVolume}:/data
       - type: bind
         source: \${HOME}/.ixora/user_tools

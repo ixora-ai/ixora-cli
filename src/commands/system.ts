@@ -22,7 +22,12 @@ import {
   detectPlatform,
 } from "../lib/platform.js";
 import { waitForHealthy } from "../lib/health.js";
-import { ENV_FILE, type DeploymentMode } from "../lib/constants.js";
+import {
+  AUTH_MODES,
+  ENV_FILE,
+  type AuthMode,
+  type DeploymentMode,
+} from "../lib/constants.js";
 import { info, success, die, bold, dim, cyan, warn } from "../lib/ui.js";
 import { ensureManifest } from "../lib/manifest.js";
 import { promptComponentPicker } from "../lib/picker.js";
@@ -33,6 +38,15 @@ export interface SystemAddOptions {
   id?: string;
   /** Pre-fill the display name. */
   name?: string;
+  /** "static" (default) or "ibmi" (per-user auth; no creds at provision time). */
+  auth?: string;
+}
+
+function resolveAuthMode(flag?: string): AuthMode {
+  if (flag === undefined) return "static";
+  if (flag === "static" || flag === "ibmi") return flag;
+  die(`Invalid --auth: ${flag} (choose: ${AUTH_MODES.join(", ")})`);
+  return "static"; // unreachable — die() exits
 }
 
 /**
@@ -48,6 +62,8 @@ export async function cmdSystemAdd(
 async function addManaged(opts: SystemAddOptions): Promise<void> {
   info("Add an IBM i system");
   console.log();
+
+  const authMode = resolveAuthMode(opts.auth);
 
   const id =
     opts.id ??
@@ -81,38 +97,56 @@ async function addManaged(opts: SystemAddOptions): Promise<void> {
       default: cleanId,
     }));
 
-  const host = await input({
-    message: "IBM i hostname:",
-    validate: (value) => (value.trim() ? true : "IBM i hostname is required"),
-  });
+  // In ibmi auth mode no IBM i credentials are collected at provision time —
+  // named connection profiles are added later via `ixora connections add`, and
+  // the AgentOS key is minted automatically by addSystem().
+  let host = "";
+  let user = "";
+  let pass = "";
+  let port = "8076";
+  let agentosKey = "";
+  if (authMode === "static") {
+    host = (
+      await input({
+        message: "IBM i hostname:",
+        validate: (value) =>
+          value.trim() ? true : "IBM i hostname is required",
+      })
+    ).trim();
 
-  const user = await input({
-    message: "IBM i username:",
-    validate: (value) => (value.trim() ? true : "IBM i username is required"),
-  });
+    user = (
+      await input({
+        message: "IBM i username:",
+        validate: (value) =>
+          value.trim() ? true : "IBM i username is required",
+      })
+    ).trim();
 
-  const pass = await password({
-    message: "IBM i password:",
-    validate: (value) => (value ? true : "Password is required"),
-  });
+    pass = await password({
+      message: "IBM i password:",
+      validate: (value) => (value ? true : "Password is required"),
+    });
 
-  const port = await input({
-    message: "IBM i port:",
-    default: "8076",
-    validate: (value) => {
-      const n = parseInt(value.trim(), 10);
-      if (isNaN(n) || n < 1 || n > 65535) return "Enter a valid port number";
-      return true;
-    },
-  });
+    port = (
+      await input({
+        message: "IBM i port:",
+        default: "8076",
+        validate: (value) => {
+          const n = parseInt(value.trim(), 10);
+          if (isNaN(n) || n < 1 || n > 65535) return "Enter a valid port number";
+          return true;
+        },
+      })
+    ).trim();
 
-  // Optional AgentOS API key. Empty/blank means the system runs unauthenticated
-  // (the default for local containers). Stored as SYSTEM_<ID>_AGENTOS_KEY in
-  // .env so the agno-mounted commands' resolver can pick it up.
-  const agentosKey = await password({
-    message: "AgentOS API key (leave blank for local/unauthenticated):",
-    mask: "*",
-  });
+    // Optional AgentOS API key. Empty/blank means the system runs
+    // unauthenticated (the default for local containers). Stored as
+    // SYSTEM_<ID>_AGENTOS_KEY so the runtime resolver can pick it up.
+    agentosKey = await password({
+      message: "AgentOS API key (leave blank for local/unauthenticated):",
+      mask: "*",
+    });
+  }
 
   let mode = await select<DeploymentMode>({
     message: "How should this system be deployed?",
@@ -153,22 +187,34 @@ async function addManaged(opts: SystemAddOptions): Promise<void> {
     name,
     kind: "managed",
     mode,
-    host: host.trim(),
-    port: port.trim(),
-    user: user.trim(),
-    pass,
+    authMode,
+    ...(authMode === "static" ? { host, port, user, pass } : {}),
   });
 
-  const trimmedAgentosKey = agentosKey.trim();
-  if (trimmedAgentosKey.length > 0) {
-    const idUpper = cleanId.toUpperCase().replace(/-/g, "_");
-    updateEnvKey(`SYSTEM_${idUpper}_AGENTOS_KEY`, trimmedAgentosKey);
+  if (authMode === "static") {
+    const trimmedAgentosKey = agentosKey.trim();
+    if (trimmedAgentosKey.length > 0) {
+      const idUpper = cleanId.toUpperCase().replace(/-/g, "_");
+      updateEnvKey(`SYSTEM_${idUpper}_AGENTOS_KEY`, trimmedAgentosKey);
+    }
   }
 
   console.log();
-  success(`Added system '${cleanId}' (${host.trim()})`);
+  success(
+    authMode === "ibmi"
+      ? `Added system '${cleanId}' (ibmi auth)`
+      : `Added system '${cleanId}' (${host})`,
+  );
   console.log(`  Credentials stored in ${dim(ENV_FILE)}`);
   console.log(`  Systems: ${systemCount()}`);
+  if (authMode === "ibmi") {
+    console.log();
+    console.log(
+      `  Add IBM i connections once running: ${bold(
+        `ixora -s ${cleanId} connections add <name> --host <h> --user <u>`,
+      )}`,
+    );
+  }
   console.log();
 
   const shouldRestart = await confirm({

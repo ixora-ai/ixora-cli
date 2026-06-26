@@ -615,6 +615,10 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     .description("Provision a new managed (local) ixora stack")
     .option("--id <id>", "Pre-fill the system ID")
     .option("--name <name>", "Pre-fill the display name")
+    .option(
+      "--auth <mode>",
+      "Auth mode: static (IBM i creds in .env) or ibmi (per-user auth; add connections at runtime) [default: static]",
+    )
     // Hidden back-compat guards: external endpoints moved to `ixora agentos
     // add`. Kept (hidden) so the old `--kind external` / `--agentos-*` flags
     // get a friendly redirect instead of a bare "unknown option" error.
@@ -626,6 +630,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
         kind?: string;
         id?: string;
         name?: string;
+        auth?: string;
         agentosUrl?: string;
         agentosKey?: string;
       }) => {
@@ -643,7 +648,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
             `Invalid --kind '${opts.kind}'. \`ixora stack system add\` provisions managed stacks only; use \`ixora agentos add\` for external URLs.`,
           );
         }
-        await cmdSystemAdd({ id: opts.id, name: opts.name });
+        await cmdSystemAdd({ id: opts.id, name: opts.name, auth: opts.auth });
       },
     );
 

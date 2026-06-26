@@ -88,6 +88,16 @@ export const DEFAULT_DB_ISOLATION: DbIsolationMode = "per-system";
 export const DEPLOYMENT_MODES = ["full", "custom"] as const;
 export type DeploymentMode = (typeof DEPLOYMENT_MODES)[number];
 
+// Auth mode per managed system. "static" — IBM i credentials are baked into
+// the stack via SYSTEM_<ID>_* in ~/.ixora/.env (the existing model). "ibmi" —
+// per-user IBM i auth (MCP_AUTH_MODE=ibmi): no creds at provision time; named
+// connection profiles are added at runtime via `ixora connections add` and the
+// platform isolates memory/learnings per connection. Stored per-system in
+// ixora-systems.yaml (`sys.authMode`); absent → static (every old config loads).
+export const AUTH_MODES = ["static", "ibmi"] as const;
+export type AuthMode = (typeof AUTH_MODES)[number];
+export const DEFAULT_AUTH_MODE: AuthMode = "static";
+
 export interface ProviderDef {
   name: string;
   label: string;

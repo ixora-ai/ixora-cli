@@ -6,9 +6,14 @@ import {
   chmodSync,
 } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { SYSTEMS_CONFIG, type DeploymentMode } from "./constants.js";
-import { updateEnvKey } from "./env.js";
+import {
+  SYSTEMS_CONFIG,
+  type AuthMode,
+  type DeploymentMode,
+} from "./constants.js";
+import { envGet, updateEnvKey } from "./env.js";
 import { ENV_FILE } from "./constants.js";
+import { generateApiKey, generateEncryptionKey } from "./crypto.js";
 
 export type SystemKind = "managed" | "external" | "workspace";
 
@@ -26,6 +31,11 @@ export interface ManagedSystemConfig {
   kind: "managed";
   /** "full" loads every component; "custom" reads ~/.ixora/profiles/<id>.yaml. */
   mode: DeploymentMode;
+  /**
+   * "ibmi" uses per-user IBM i auth; absent/"static" bakes creds into the stack.
+   * Only present when "ibmi" so existing static configs parse unchanged.
+   */
+  authMode?: AuthMode;
 }
 
 /**
@@ -74,6 +84,7 @@ export function readSystems(
     name?: string;
     kind?: SystemKind;
     mode?: DeploymentMode;
+    authMode?: AuthMode;
     url?: string;
     workspace?: string;
     port?: number;
@@ -107,6 +118,8 @@ export function readSystems(
         name: current.name ?? current.id,
         kind: "managed",
         mode: current.mode ?? "full",
+        // Only carry authMode when "ibmi" — static configs stay byte-identical.
+        ...(current.authMode === "ibmi" ? { authMode: "ibmi" as const } : {}),
       });
     }
   };
@@ -144,6 +157,12 @@ export function readSystems(
     if (modeMatch) {
       const value = modeMatch[1];
       current.mode = value === "custom" ? "custom" : "full";
+      continue;
+    }
+
+    const authModeMatch = line.match(/^ {4}authMode: *'?([^']*)'?/);
+    if (authModeMatch) {
+      current.authMode = authModeMatch[1] === "ibmi" ? "ibmi" : "static";
       continue;
     }
 
@@ -244,10 +263,12 @@ export type AddManagedSystemInput = {
   name: string;
   kind?: "managed";
   mode: DeploymentMode;
-  host: string;
-  port: string;
-  user: string;
-  pass: string;
+  /** Defaults to "static". For "ibmi", creds are omitted (added at runtime). */
+  authMode?: AuthMode;
+  host?: string;
+  port?: string;
+  user?: string;
+  pass?: string;
 };
 
 export type AddExternalSystemInput = {
@@ -301,14 +322,40 @@ export function addSystem(
       updateEnvKey(`SYSTEM_${idUpper}_AGENTOS_KEY`, system.key, envFile);
     }
   } else {
-    // Managed (default). Store IBM i credentials in .env.
-    updateEnvKey(`SYSTEM_${idUpper}_HOST`, system.host, envFile);
-    updateEnvKey(`SYSTEM_${idUpper}_PORT`, system.port, envFile);
-    updateEnvKey(`SYSTEM_${idUpper}_USER`, system.user, envFile);
-    updateEnvKey(`SYSTEM_${idUpper}_PASS`, system.pass, envFile);
+    // Managed. Auth mode decides whether IBM i creds are stored now.
+    const authMode: AuthMode = system.authMode === "ibmi" ? "ibmi" : "static";
+    if (authMode === "ibmi") {
+      // No IBM i creds at provision time — connections are added at runtime.
+      // Mint the two keys once and keep them stable (rotating the encryption
+      // key would orphan stored credentials). The single AGENTOS_KEY is both
+      // the runtime Bearer and the bootstrap master key for the local user.
+      if (!envGet(`SYSTEM_${idUpper}_AUTH_ENCRYPTION_KEY`, envFile)) {
+        updateEnvKey(
+          `SYSTEM_${idUpper}_AUTH_ENCRYPTION_KEY`,
+          generateEncryptionKey(),
+          envFile,
+        );
+      }
+      if (!envGet(`SYSTEM_${idUpper}_AGENTOS_KEY`, envFile)) {
+        updateEnvKey(
+          `SYSTEM_${idUpper}_AGENTOS_KEY`,
+          generateApiKey(),
+          envFile,
+        );
+      }
+    } else {
+      // Static (default). Store IBM i credentials in .env.
+      updateEnvKey(`SYSTEM_${idUpper}_HOST`, system.host ?? "", envFile);
+      updateEnvKey(`SYSTEM_${idUpper}_PORT`, system.port ?? "", envFile);
+      updateEnvKey(`SYSTEM_${idUpper}_USER`, system.user ?? "", envFile);
+      updateEnvKey(`SYSTEM_${idUpper}_PASS`, system.pass ?? "", envFile);
+    }
 
     const mode = system.mode === "custom" ? "custom" : "full";
-    entry = `  - id: ${system.id}\n    name: '${escapedName}'\n    kind: managed\n    mode: ${mode}\n`;
+    // Emit authMode only when non-default, mirroring the workspace `port:`
+    // pattern — keeps existing static entries byte-identical.
+    const authModeLine = authMode === "ibmi" ? "    authMode: ibmi\n" : "";
+    entry = `  - id: ${system.id}\n    name: '${escapedName}'\n    kind: managed\n    mode: ${mode}\n${authModeLine}`;
   }
 
   mkdirSync(dirname(configFile), { recursive: true });
