@@ -15,6 +15,12 @@ export interface ResolvedAgentOSContext {
   timeout: number;
   /** System ID this context resolves to. undefined when --url override is in use */
   systemId?: string;
+  /**
+   * IBM i connection profile selected via --connection. Sent as the
+   * X-System-Connection header; orthogonal to systemId (which picks the
+   * deployment). undefined → the platform falls back to its default connection.
+   */
+  connection?: string;
 }
 
 let _ctx: ResolvedAgentOSContext | null = null;

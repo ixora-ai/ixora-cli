@@ -20,18 +20,24 @@ export function getClient(cmd?: Command): AgentOSClient {
   let baseUrl = ctx.baseUrl;
   let apiKey = ctx.securityKey;
   let timeout = ctx.timeout;
+  let connection = ctx.connection;
 
   if (cmd) {
     const globals = cmd.optsWithGlobals();
     if (typeof globals.url === "string") baseUrl = globals.url;
     if (typeof globals.key === "string") apiKey = globals.key;
     if (typeof globals.timeout === "number") timeout = globals.timeout;
+    if (typeof globals.connection === "string") connection = globals.connection;
   }
 
   _client = new AgentOSClient({
     baseUrl,
     apiKey,
     timeout: timeout * 1000, // seconds -> milliseconds
+    // Route IBM i tool calls to the selected connection (ibmi auth mode).
+    // The SDK applies headers to every request; harmless against non-ibmi
+    // targets (the platform ignores the header).
+    ...(connection ? { headers: { "X-System-Connection": connection } } : {}),
   });
   return _client;
 }

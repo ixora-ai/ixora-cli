@@ -10,6 +10,7 @@ import { agentsCommand } from "./agentos/agents.js";
 import { approvalsCommand } from "./agentos/approvals.js";
 import { chatCommand } from "./agentos/chat.js";
 import { componentsCommand as agnoComponentsCommand } from "./agentos/components.js";
+import { connectionsCommand } from "./agentos/connections.js";
 import { databasesCommand } from "./agentos/databases.js";
 import { docsCommand } from "./agentos/docs.js";
 import { evalsCommand } from "./agentos/evals.js";
@@ -264,6 +265,10 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     )
     .option("--key <key>", "Override AgentOS API key for this invocation")
     .option(
+      "--connection <name>",
+      "Target a specific IBM i connection within the system (ibmi auth mode)",
+    )
+    .option(
       "--timeout <seconds>",
       "Override request timeout in seconds",
       (v: string) => Number.parseFloat(v),
@@ -349,6 +354,8 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       url: typeof opts.url === "string" ? opts.url : undefined,
       key: typeof opts.key === "string" ? opts.key : undefined,
       timeout: typeof opts.timeout === "number" ? opts.timeout : undefined,
+      connection:
+        typeof opts.connection === "string" ? opts.connection : undefined,
     };
     const ctx = await resolveAgentOSTargetOrExit(flags);
     setAgentOSContext(ctx);
@@ -727,6 +734,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   // (chat is mounted earlier, right after `agentos`.)
   program.addCommand(agentsCommand);
   program.addCommand(teamsCommand);
+  program.addCommand(connectionsCommand);
   mountGated("workflows", workflowsCommand);
   program.addCommand(tracesCommand);
   program.addCommand(sessionsCommand);

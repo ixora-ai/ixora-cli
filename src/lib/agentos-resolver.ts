@@ -51,6 +51,8 @@ export interface ResolverFlags {
   key?: string;
   /** --timeout: per-invocation timeout override (seconds) */
   timeout?: number;
+  /** --connection: IBM i connection profile (X-System-Connection header). */
+  connection?: string;
 }
 
 const DEFAULT_TIMEOUT_SECONDS = 60;
@@ -174,6 +176,7 @@ export async function resolveAgentOSTarget(
       securityKey: flags.key && flags.key.length > 0 ? flags.key : undefined,
       timeout,
       systemId: undefined,
+      connection: flags.connection,
     };
   }
 
@@ -336,6 +339,7 @@ export async function resolveAgentOSTarget(
     securityKey,
     timeout,
     systemId: target.id,
+    connection: flags.connection,
   };
 }
 
