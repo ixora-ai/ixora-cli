@@ -6,14 +6,9 @@ Inspect and edit ixora configuration without leaving the CLI.
 ixora stack config show
 ixora stack config set <key> <value>
 ixora stack config edit
-ixora stack config edit <system>          # switch a system between Full and Custom
-ixora stack config reset <system>         # back to Full, custom YAML → .bak
-ixora stack config show-system <system>   # alias: show-sys
-ixora stack components list
-ixora stack agents [system]
 ```
 
-All edits go to `~/.ixora/.env` or `~/.ixora/profiles/<id>.yaml`. **Container changes require `ixora stack restart` to take effect.**
+`ixora stack config` is **`.env`-only** — it views and edits `~/.ixora/.env`. Choosing which packs a system deploys lives in a separate command group, [`ixora stack packs`](#stack-packs) (`list` / `select`). **Container changes require `ixora stack restart` to take effect.**
 
 ---
 
@@ -35,15 +30,15 @@ $ ixora stack config show
     IXORA_DB_ISOLATION          per-system
 
   Systems
-    default   managed   mode=full
-    prod      managed   mode=custom
+    default   managed
+    prod      managed
 
   Files
     .env                ~/.ixora/.env
     ixora-systems.yaml  ~/.ixora/ixora-systems.yaml
 ```
 
-Default subcommand — running `ixora stack config` is the same as `ixora stack config show`.
+Default subcommand — running `ixora stack config` is the same as `ixora stack config show`. To see which packs each system deploys, use [`ixora stack packs list`](#stack-packs).
 
 ---
 
@@ -76,95 +71,50 @@ Always `ixora stack restart` after exiting the editor.
 
 ---
 
-## `config edit <system>`
+## `stack packs`
 
-Switch a system between **Full** and **Custom** deployment modes — interactive picker for `Custom`.
-
-```bash
-ixora stack config edit prod
-```
-
-| Choice | Effect |
-|---|---|
-| **Full** | Every component the image declares is enabled. Removes `~/.ixora/profiles/<id>.yaml` if present. |
-| **Custom** | Multi-select picker for agents, teams, and workflows. Writes `~/.ixora/profiles/<id>.yaml`. |
-
-This is the source of truth for "which agents/teams/workflows run on this specific system." The agent picker is also reachable directly via `ixora stack agents [system]` — see below.
-
----
-
-## `config reset <system>`
-
-Drop a system's custom profile and revert it to Full.
+Which packs a system deploys lives in its own command group — `ixora stack config` no longer touches per-system selection. A pack bundles related agents, teams, workflows, and knowledge bases.
 
 ```bash
-ixora stack config reset prod
+ixora stack packs list [system]        # list the image's packs; mark which are enabled on <system>
+ixora stack packs select [system]      # choose which packs are enabled on <system>
 ```
 
-Behavior:
-- `~/.ixora/profiles/prod.yaml` is backed up to `prod.yaml.bak` (not deleted).
-- The system's entry in `ixora-systems.yaml` flips back to `mode: full`.
-- Next `restart` rebuilds the compose without the custom component list.
+A managed system with **no** profile file deploys **every** pack (the in-image `full.yaml`), so packs added on future upgrades appear automatically. Selecting a **subset** writes `~/.ixora/profiles/<id>.yaml` as a `packs:` list; only those packs load. **Restart the system after changing packs** (`ixora stack system restart <id>`).
 
-To bring the custom selection back, rename `<id>.yaml.bak` to `<id>.yaml` and re-run `config edit <system>` (or just `restart`).
+### `stack packs list [system]`
 
----
-
-## `config show-system <system>` (alias `show-sys`)
-
-Print a system's current mode and resolved component list.
+List every pack the deployed image declares. When a system is resolved (an explicit `[system]`, or the sole managed system), a marker column shows which packs are enabled on it — `●` enabled, `○` not.
 
 ```bash
-$ ixora stack config show-system prod
-
-  System:  prod  (mode: custom)
-  Profile YAML:  ~/.ixora/profiles/prod.yaml
-
-  AGENTS (2 enabled)
-    - sql-services
-    - knowledge
-
-  TEAMS (1 enabled)
-    - security-team
-
-  WORKFLOWS (0 enabled)
+ixora stack packs list                 # available packs (no system column)
+ixora stack packs list prod            # mark which packs are enabled on 'prod'
+ixora stack packs list --refresh       # re-fetch the manifest from the image, ignore cache
+ixora stack packs list --image ghcr.io/ibmi-agi/ixora-api:v0.1.3
 ```
-
-For `mode: full`, this resolves against the image manifest to show what's actually loaded — same information without needing to inspect compose logs.
-
----
-
-## `stack agents [system]`
-
-Focused entry point for editing only the agents on a system. Same picker as `config edit`, but skips the Full/Custom prompt (selecting any agent implies Custom).
-
-```bash
-ixora stack agents              # interactive system picker, then agent picker
-ixora stack agents prod         # pick directly for 'prod'
-```
-
-When no system is supplied and 2+ exist, you're prompted to choose one.
-
----
-
-## `stack components list`
-
-Inspect every component the deployed image declares — agents, teams, workflows, and knowledge bases. Useful when authoring a custom profile YAML by hand.
-
-```bash
-ixora stack components list
-ixora stack components list --refresh             # re-fetch from the image, ignore cache
-ixora stack components list --image ghcr.io/ibmi-agi/ixora-api:v0.1.3
-```
-
-Options:
 
 | Flag | Effect |
 |---|---|
 | `--refresh` | Bypass the cached manifest and re-fetch from the image. |
 | `--image <ref>` | Inspect a different image (e.g. a pre-release tag) without changing the active deployment. |
 
-Output groups by type (AGENTS / TEAMS / WORKFLOWS / KNOWLEDGE) and lists the IDs you can put into `~/.ixora/profiles/<id>.yaml`.
+### `stack packs select [system]`
+
+Choose which packs are enabled on a system. With no `--packs`, it opens an interactive multi-select pre-checked from the current selection.
+
+```bash
+ixora stack packs select               # pick a system interactively, then the pack picker
+ixora stack packs select prod          # open the picker directly for 'prod'
+ixora stack packs select prod --packs ibmi-core         # non-interactive subset
+ixora stack packs select prod --packs all               # every pack (removes the profile)
+```
+
+| Flag | Effect |
+|---|---|
+| `--packs <ids>` | Non-interactive: comma-separated pack ids, or `all`. Omit for the picker. |
+| `--image <ref>` | Fetch the manifest from a different image. |
+
+Selecting a subset writes `~/.ixora/profiles/<id>.yaml`; selecting **all** removes that file (so future packs auto-appear). **Managed systems only** — external systems are configured at their AgentOS source.
 
 ---
 
@@ -189,5 +139,5 @@ Output groups by type (AGENTS / TEAMS / WORKFLOWS / KNOWLEDGE) and lists the IDs
 ## See also
 
 - [`../configuration.md`](../configuration.md) — full file format reference
-- [`profiles.md`](profiles.md) — Full vs Custom and the stack profile flags
+- [`profiles.md`](profiles.md) — pack selection and the stack profile flags
 - [`systems.md`](systems.md) — per-system config workflows

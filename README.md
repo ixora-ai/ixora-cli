@@ -137,11 +137,11 @@ By default each IBM i system gets its **own** `ai_<id>` Postgres database (and i
 | `stack config edit` | Open config in your editor |
 | `stack system add` | Provision a new **managed** (local) IBM i stack. Flags: `--id ... --name ...`. (External URLs → `ixora agentos add`.) |
 | `stack system remove <id>` | Remove a managed system (cleans up env keys; also available as `ixora agentos remove`) |
-| `stack system list` | List **managed** stacks with URL + MODE columns (see `ixora agentos` for all kinds) |
+| `stack system list` | List **managed** stacks with URL + PACKS columns (see `ixora agentos` for all kinds) |
 | `stack system start\|stop\|restart <id>` | Manage one managed system's containers (errors with a hint if `<id>` is external) |
-| `stack components list` | Inspect components in the deployed image |
+| `stack packs list [system]` | List packs the deployed image declares and which are enabled on a system |
 | `stack models show\|set` | View / switch model provider |
-| `stack agents [system]` | Edit which agents are enabled on a system (component picker) |
+| `stack packs select [system]` | Choose which packs are enabled on a system (pack picker) |
 
 ## AgentOS directory (`ixora agentos`)
 
@@ -218,7 +218,7 @@ Precedence: `IXORA_FEATURE_<NAME>` (env) → `~/.ixora/config.yaml` → off.
 ```
 # Stack shape & install-time
 --profile <name>       Stack shape: full / mcp  [default: full]
---mode <name>          Per-system mode: full / custom (install-time)
+--packs <ids>          Packs to enable at install: comma-separated ids, or 'all' (install-time)
 --image-version <tag>  Pin image version (e.g., v1.2.0)
 --no-pull              Skip pulling images
 --purge                Remove volumes too (with uninstall)

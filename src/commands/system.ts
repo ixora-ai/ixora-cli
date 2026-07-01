@@ -1,4 +1,4 @@
-import { input, password, select, confirm } from "@inquirer/prompts";
+import { input, password, confirm } from "@inquirer/prompts";
 import chalk from "chalk";
 import {
   readSystems,
@@ -22,11 +22,9 @@ import {
   detectPlatform,
 } from "../lib/platform.js";
 import { waitForHealthy } from "../lib/health.js";
-import { ENV_FILE, type DeploymentMode } from "../lib/constants.js";
+import { ENV_FILE } from "../lib/constants.js";
 import { info, success, die, bold, dim, cyan, warn } from "../lib/ui.js";
-import { ensureManifest } from "../lib/manifest.js";
-import { promptComponentPicker } from "../lib/picker.js";
-import { profileFromManifest, writeUserProfile } from "../lib/profiles.js";
+import { readUserProfile } from "../lib/profiles.js";
 
 export interface SystemAddOptions {
   /** Pre-fill the system ID. */
@@ -114,45 +112,12 @@ async function addManaged(opts: SystemAddOptions): Promise<void> {
     mask: "*",
   });
 
-  let mode = await select<DeploymentMode>({
-    message: "How should this system be deployed?",
-    choices: [
-      {
-        name: `Full           ${dim("Every component the image declares")}`,
-        value: "full",
-      },
-      {
-        name: `Custom         ${dim("Pick which components to enable")}`,
-        value: "custom",
-      },
-    ],
-    default: "full",
-  });
-
-  if (mode === "custom") {
-    const version = envGet("IXORA_VERSION") || "latest";
-    info("Fetching component manifest from image...");
-    const manifest = await ensureManifest(
-      `ghcr.io/ibmi-agi/ixora-api:${version}`,
-    );
-    const picker = await promptComponentPicker(
-      manifest,
-      profileFromManifest(manifest),
-    );
-    if (!picker.selected) {
-      warn("No components selected — falling back to Full mode.");
-      mode = "full";
-    } else {
-      writeUserProfile(cleanId, picker.profile);
-      success(`Wrote ~/.ixora/profiles/${cleanId}.yaml`);
-    }
-  }
-
+  // New systems deploy every pack. Customize afterwards with
+  // `ixora stack packs select <id>`.
   addSystem({
     id: cleanId,
     name,
     kind: "managed",
-    mode,
     host: host.trim(),
     port: port.trim(),
     user: user.trim(),
@@ -169,6 +134,9 @@ async function addManaged(opts: SystemAddOptions): Promise<void> {
   success(`Added system '${cleanId}' (${host.trim()})`);
   console.log(`  Credentials stored in ${dim(ENV_FILE)}`);
   console.log(`  Systems: ${systemCount()}`);
+  console.log(
+    `  ${dim(`Choose packs: ixora stack packs select ${cleanId}`)}`,
+  );
   console.log();
 
   const shouldRestart = await confirm({
@@ -372,7 +340,7 @@ export function cmdSystemList(): void {
 
   // Header
   console.log(
-    `     ${dim("ID".padEnd(14))}${dim("URL".padEnd(40))}${dim("MODE")}`,
+    `     ${dim("ID".padEnd(14))}${dim("URL".padEnd(40))}${dim("PACKS")}`,
   );
 
   for (const sys of managed) {
@@ -380,8 +348,10 @@ export function cmdSystemList(): void {
     const isDefault =
       defaultId.length > 0 ? sys.id === defaultId : sys.id === "default";
     const marker = isDefault ? cyan("*") : cyan(" ");
+    const profile = readUserProfile(sys.id);
+    const packs = profile ? `${profile.packs.length} packs` : "all";
     console.log(
-      `  ${marker}  ${sys.id.padEnd(14)}${url.padEnd(40)}${dim(sys.mode)}`,
+      `  ${marker}  ${sys.id.padEnd(14)}${url.padEnd(40)}${dim(packs)}`,
     );
   }
 

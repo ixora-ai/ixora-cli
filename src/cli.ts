@@ -44,12 +44,8 @@ import {
   cmdConfigShow,
   cmdConfigSet,
   cmdConfigEdit,
-  cmdSystemConfigShow,
-  cmdSystemConfigEdit,
-  cmdSystemConfigReset,
 } from "./commands/config.js";
-import { cmdComponentsList } from "./commands/components.js";
-import { cmdAgentsEdit } from "./commands/agents.js";
+import { cmdPacksList, cmdPacksSelect } from "./commands/packs.js";
 import {
   cmdSystemAdd,
   cmdSystemRemove,
@@ -440,10 +436,6 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       "--profile <name>",
       "Stack shape: full (DB + API + MCP + UI) or mcp (DB + API + MCP, no UI) [default: full]",
     )
-    .option(
-      "--mode <name>",
-      "Deployment mode for this system: full (every component) or custom (interactive picker writing ~/.ixora/profiles/<id>.yaml). Used at install time.",
-    )
     .option("--image-version <tag>", "Pin image version (e.g., v1.2.0)")
     .option("--no-pull", "Skip pulling images")
     .option("--purge", "Remove volumes too (with uninstall)")
@@ -451,9 +443,13 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
 
   stackCmd
     .command("install")
+    .option(
+      "--packs <ids>",
+      "Non-interactive pack selection: comma-separated pack ids, or 'all'. Omit for the picker.",
+    )
     .description("First-time setup (interactive)")
-    .action(async () => {
-      await cmdInstall(stackCmd.opts());
+    .action(async (opts: { packs?: string }) => {
+      await cmdInstall({ ...stackCmd.opts(), ...opts });
     });
 
   stackCmd
@@ -540,62 +536,48 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
 
   configCmd
     .command("edit")
-    .argument("[system]", "System ID — open Full/Custom picker for that system; omit to edit .env")
-    .description("Open configuration in your editor, or switch a system between Full and Custom")
-    .action(async (system?: string) => {
-      if (system) {
-        await cmdSystemConfigEdit(system);
-      } else {
-        await cmdConfigEdit();
-      }
+    .description("Open the .env configuration in your editor")
+    .action(async () => {
+      await cmdConfigEdit();
     });
 
-  configCmd
-    .command("reset")
-    .argument("<system>", "System ID — drop custom profile and revert to Full")
-    .description("Reset a system to Full mode (custom profile YAML is backed up to .bak)")
-    .action((system: string) => {
-      cmdSystemConfigReset(system);
-    });
+  // `ixora stack packs` — view and select which packs a system deploys.
+  const packsCmd = stackCmd
+    .command("packs")
+    .description("View and select which packs are enabled");
 
-  configCmd
-    .command("show-system")
-    .alias("show-sys")
-    .argument("<system>", "System ID")
-    .description("Show a system's mode and resolved component list")
-    .action(async (system: string) => {
-      await cmdSystemConfigShow(system);
-    });
-
-  // `ixora stack agents [system]` — focused entry point for editing the agents
-  // enabled on a system. Identical plumbing to `config edit <system>` but
-  // skips the Full/Custom prompt (picking implies Custom). Falls back to
-  // a system picker when no system arg is supplied.
-  stackCmd
-    .command("agents")
-    .argument("[system]", "System ID — omit to pick interactively")
-    .description("Edit the agents enabled on a system (opens the component picker)")
-    .action(async (system?: string) => {
-      await cmdAgentsEdit(system);
-    });
-
-  // `ixora stack components list` — pretty-print the component manifest from
-  // the installed image so users authoring custom profiles can discover IDs.
-  const componentsCmd = stackCmd
-    .command("components")
-    .description("Inspect the components the installed image declares");
-
-  componentsCmd
+  packsCmd
     .command("list", { isDefault: true })
+    .argument("[system]", "System ID — mark which packs are enabled on it")
     .option("--refresh", "Re-fetch the manifest from the image (ignore cache)")
+    .option("--image <ref>", "Override the image reference used to fetch the manifest")
+    .description("List available packs and which are enabled")
+    .action(
+      async (
+        system: string | undefined,
+        opts: { refresh?: boolean; image?: string },
+      ) => {
+        await cmdPacksList(system, opts);
+      },
+    );
+
+  packsCmd
+    .command("select")
+    .argument("[system]", "System ID — omit to pick interactively")
     .option(
-      "--image <ref>",
-      "Override the image reference used to fetch the manifest",
+      "--packs <ids>",
+      "Non-interactive: comma-separated pack ids, or 'all'. Omit for the picker.",
     )
-    .description("List every component (agents, teams, workflows, knowledge)")
-    .action(async (opts: { refresh?: boolean; image?: string }) => {
-      await cmdComponentsList(opts);
-    });
+    .option("--image <ref>", "Override the image reference used to fetch the manifest")
+    .description("Choose which packs are enabled on a system")
+    .action(
+      async (
+        system: string | undefined,
+        opts: { packs?: string; image?: string },
+      ) => {
+        await cmdPacksSelect(system, opts);
+      },
+    );
 
   // System subcommands
   const systemCmd = stackCmd

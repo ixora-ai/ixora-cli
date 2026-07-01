@@ -40,15 +40,38 @@ vi.mock("../../src/lib/registry.js", () => ({
   normalizeVersion: vi.fn((v: string) => (v.startsWith("v") ? v : `v${v}`)),
 }));
 
+vi.mock("../../src/lib/manifest.js", async () => {
+  const actual =
+    await vi.importActual<typeof import("../../src/lib/manifest.js")>(
+      "../../src/lib/manifest.js",
+    );
+  return {
+    ...actual,
+    ensureManifest: vi.fn().mockResolvedValue({
+      version: 2,
+      packs: [
+        {
+          id: "ibmi-core",
+          name: "IBM i Core",
+          version: "1.0",
+          description: "",
+          depends_on: [],
+          gated_by: null,
+          components: [],
+        },
+      ],
+    }),
+  };
+});
+
 // Prompt chain for openai-compatible flow:
-//   select:   provider ("openai-compatible") -> profile ("full") -> image version
+//   select:   provider ("openai-compatible") -> image version
 //   input:    baseUrl -> modelName -> host -> user -> port -> displayName
 //   password: api key ("" — exercises optional carve-out) -> ibmi password
 vi.mock("@inquirer/prompts", () => ({
   select: vi
     .fn()
     .mockResolvedValueOnce("openai-compatible")
-    .mockResolvedValueOnce("full")
     .mockResolvedValueOnce("v0.0.11"),
   input: vi
     .fn()
@@ -84,7 +107,7 @@ describe("install command: openai-compatible provider", () => {
 
   it("writes scoped endpoint vars and probes host.docker.internal via localhost", async () => {
     const { cmdInstall } = await import("../../src/commands/install.js");
-    await cmdInstall({ runtime: undefined });
+    await cmdInstall({ runtime: undefined, packs: "all" });
 
     const envPath = join(tmpDir, ".env");
     expect(existsSync(envPath)).toBe(true);

@@ -6,7 +6,7 @@ import {
   chmodSync,
 } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { SYSTEMS_CONFIG, type DeploymentMode } from "./constants.js";
+import { SYSTEMS_CONFIG } from "./constants.js";
 import { updateEnvKey } from "./env.js";
 import { ENV_FILE } from "./constants.js";
 
@@ -24,8 +24,6 @@ export interface ManagedSystemConfig {
   id: string;
   name: string;
   kind: "managed";
-  /** "full" loads every component; "custom" reads ~/.ixora/profiles/<id>.yaml. */
-  mode: DeploymentMode;
 }
 
 /**
@@ -73,7 +71,6 @@ export function readSystems(
     id?: string;
     name?: string;
     kind?: SystemKind;
-    mode?: DeploymentMode;
     url?: string;
     workspace?: string;
     port?: number;
@@ -106,7 +103,6 @@ export function readSystems(
         id: current.id,
         name: current.name ?? current.id,
         kind: "managed",
-        mode: current.mode ?? "full",
       });
     }
   };
@@ -140,13 +136,7 @@ export function readSystems(
       continue;
     }
 
-    const modeMatch = line.match(/^ {4}mode: *'?([^']*)'?/);
-    if (modeMatch) {
-      const value = modeMatch[1];
-      current.mode = value === "custom" ? "custom" : "full";
-      continue;
-    }
-
+    // A stale `mode:` line from a pre-pack install is ignored (no match here).
     const urlMatch = line.match(/^ {4}url: *'?([^']*)'?/);
     if (urlMatch) {
       current.url = urlMatch[1];
@@ -243,7 +233,6 @@ export type AddManagedSystemInput = {
   id: string;
   name: string;
   kind?: "managed";
-  mode: DeploymentMode;
   host: string;
   port: string;
   user: string;
@@ -307,8 +296,7 @@ export function addSystem(
     updateEnvKey(`SYSTEM_${idUpper}_USER`, system.user, envFile);
     updateEnvKey(`SYSTEM_${idUpper}_PASS`, system.pass, envFile);
 
-    const mode = system.mode === "custom" ? "custom" : "full";
-    entry = `  - id: ${system.id}\n    name: '${escapedName}'\n    kind: managed\n    mode: ${mode}\n`;
+    entry = `  - id: ${system.id}\n    name: '${escapedName}'\n    kind: managed\n`;
   }
 
   mkdirSync(dirname(configFile), { recursive: true });
@@ -390,44 +378,3 @@ export function removeSystem(
   }
 }
 
-/**
- * Update the `mode:` line for a single system in ixora-systems.yaml without
- * pulling in a YAML library. Mirrors the line-oriented approach used by
- * the rest of this file. Synthesises a missing `mode:` line for older
- * configs that don't yet carry one.
- *
- * Only applies to managed systems; external systems have no mode.
- */
-export function setSystemMode(
-  systemId: string,
-  mode: DeploymentMode,
-  configFile: string = SYSTEMS_CONFIG,
-): void {
-  if (!existsSync(configFile)) {
-    throw new Error(`No systems config at ${configFile}`);
-  }
-  const lines = readFileSync(configFile, "utf-8").split("\n");
-  const out: string[] = [];
-  let inTarget = false;
-  let wroteMode = false;
-  for (const line of lines) {
-    const idMatch = line.match(/^ {2}- id: (.+)$/);
-    if (idMatch) {
-      // Leaving a system block without writing a mode line — synthesise one.
-      if (inTarget && !wroteMode) out.push(`    mode: ${mode}`);
-      inTarget = idMatch[1] === systemId;
-      wroteMode = false;
-      out.push(line);
-      continue;
-    }
-    if (inTarget && /^ {4}mode: /.test(line)) {
-      out.push(`    mode: ${mode}`);
-      wroteMode = true;
-      continue;
-    }
-    out.push(line);
-  }
-  if (inTarget && !wroteMode) out.push(`    mode: ${mode}`);
-  writeFileSync(configFile, out.join("\n"), "utf-8");
-  chmodSync(configFile, 0o600);
-}

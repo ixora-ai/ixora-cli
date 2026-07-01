@@ -9,29 +9,21 @@ import {
   detectPlatform,
 } from "../lib/platform.js";
 import { waitForHealthy } from "../lib/health.js";
-import {
-  SCRIPT_VERSION,
-  IXORA_DIR,
-  DEPLOYMENT_MODES,
-  type DeploymentMode,
-} from "../lib/constants.js";
+import { SCRIPT_VERSION, IXORA_DIR } from "../lib/constants.js";
 import { info, success, warn, die, bold, dim } from "../lib/ui.js";
 import { printRunningBanner, printUsageBanner } from "../lib/banner.js";
 import { fetchImageTags, normalizeVersion } from "../lib/registry.js";
 import { promptModelProvider } from "../lib/models.js";
-import { ensureManifest } from "../lib/manifest.js";
-import {
-  promptComponentPicker,
-  type ComponentPickerResult,
-} from "../lib/picker.js";
-import { profileFromManifest, writeUserProfile } from "../lib/profiles.js";
+import { ensureManifest, manifestPackIds } from "../lib/manifest.js";
+import { promptPackPicker } from "../lib/picker.js";
+import { applyPackSelection, parsePacksFlag } from "../lib/profiles.js";
 
 interface InstallOptions {
   runtime?: string;
   imageVersion?: string;
   profile?: string;
-  /** "full" | "custom" — written into ixora-systems.yaml as `mode`. */
-  mode?: string;
+  /** `--packs a,b` / `--packs all` — non-interactive pack selection. */
+  packs?: string;
   pull?: boolean;
 }
 
@@ -85,23 +77,6 @@ async function promptIbmiConnection(): Promise<{
     pass: pass || curPass,
     port: port.trim(),
   };
-}
-
-async function promptDeploymentMode(): Promise<DeploymentMode> {
-  return await select<DeploymentMode>({
-    message: "How should this system be deployed?",
-    choices: [
-      {
-        name: `Full           ${dim("Every agent, team, and workflow the image declares")}`,
-        value: "full",
-      },
-      {
-        name: `Custom         ${dim("Pick which components to enable (writes ~/.ixora/profiles/<id>.yaml)")}`,
-        value: "custom",
-      },
-    ],
-    default: "full",
-  });
 }
 
 export async function cmdInstall(opts: InstallOptions): Promise<void> {
@@ -165,19 +140,6 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
   });
   console.log();
 
-  let deploymentMode: DeploymentMode;
-  if (opts.mode) {
-    if (!DEPLOYMENT_MODES.includes(opts.mode as DeploymentMode)) {
-      die(
-        `Invalid --mode: ${opts.mode} (choose: ${DEPLOYMENT_MODES.join(", ")})`,
-      );
-    }
-    deploymentMode = opts.mode as DeploymentMode;
-  } else {
-    deploymentMode = await promptDeploymentMode();
-  }
-  console.log();
-
   // Version selection
   let version: string;
   if (opts.imageVersion) {
@@ -222,30 +184,40 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
   writeEnvFile(envConfig);
   success("Wrote .env");
 
-  // Custom mode: pull the manifest from the (just-resolved) image, let the
-  // user pick components, and write the YAML the API container will
-  // bind-mount on the next `docker compose up`. We do this *before* pull/up
-  // so the bind source exists when compose validates the mount.
-  if (deploymentMode === "custom") {
-    info("Fetching component manifest from image...");
-    const imageRef = `ghcr.io/ibmi-agi/ixora-api:${version}`;
-    const manifest = await ensureManifest(imageRef, {
-      force: true,
-      composeCmd,
-    });
-    const picker: ComponentPickerResult = await promptComponentPicker(
-      manifest,
-      profileFromManifest(manifest),
-    );
-    if (!picker.selected) {
-      warn("No components selected — falling back to Full mode.");
-      deploymentMode = "full";
-    } else {
-      writeUserProfile("default", picker.profile);
-      success("Wrote ~/.ixora/profiles/default.yaml");
+  // Pack selection: fetch the manifest from the resolved image, then honour
+  // --packs or run the picker (all packs pre-checked). A subset writes
+  // ~/.ixora/profiles/default.yaml (bind-mounted on the next compose up); "all"
+  // writes no profile, so the API loads the in-image full.yaml and future
+  // packs auto-appear. Done before pull/up so the bind source exists.
+  info("Fetching pack manifest from image...");
+  const imageRef = `ghcr.io/ibmi-agi/ixora-api:${version}`;
+  const manifest = await ensureManifest(imageRef, { force: true, composeCmd });
+  const allPacks = manifestPackIds(manifest);
+
+  let selectedPacks: string[];
+  if (opts.packs) {
+    const { packs, unknown } = parsePacksFlag(opts.packs, manifest);
+    if (unknown.length > 0) {
+      die(
+        `Unknown pack(s): ${unknown.join(", ")}. Available: ${allPacks.join(", ")}`,
+      );
     }
-    console.log();
+    selectedPacks = packs;
+  } else {
+    const picker = await promptPackPicker(manifest, allPacks);
+    selectedPacks = picker.selected ? picker.packs : allPacks;
+    if (!picker.selected) warn("No packs selected — enabling all packs.");
   }
+
+  const applied = applyPackSelection("default", selectedPacks, manifest);
+  if (applied === "subset") {
+    success(
+      `Enabled ${selectedPacks.length} pack(s) — wrote ~/.ixora/profiles/default.yaml`,
+    );
+  } else {
+    info("Enabled all packs.");
+  }
+  console.log();
 
   // Register default system in YAML (create or overwrite)
   if (systemIdExists("default")) {
@@ -256,7 +228,6 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
   addSystem({
     id: "default",
     name: displayName,
-    mode: deploymentMode,
     host,
     port,
     user: user,

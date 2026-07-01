@@ -1,17 +1,17 @@
-# Profiles — two things named "profile"
+# Stack profile vs pack selection
 
 > Canonical reference: [`../docs/stack/profiles.md`](../docs/stack/profiles.md). This page covers the **disambiguation** and the common mix-ups — load it whenever the user says "profile" without qualification.
 
-`ixora` overloads the word "profile" two ways. Most user confusion comes from picking the wrong one.
+`ixora` has two independent knobs for what a system deploys. Most user confusion comes from picking the wrong one.
 
 | Concept | Controls | Where it lives | Valid values | Set / changed by |
 |---|---|---|---|---|
 | **Stack profile** | Which *containers* run on the host | `IXORA_PROFILE` in `~/.ixora/.env` | `full` / `mcp` / `cli` | `--profile <name>` on `stack start\|stop\|restart\|status\|logs\|upgrade` |
-| **Deployment mode** | Which *components* (agents / teams / workflows / knowledge) a system's API container loads | `mode:` field in `~/.ixora/ixora-systems.yaml` (per system) + `~/.ixora/profiles/<id>.yaml` | `full` / `custom` | `--mode <name>` at install; `ixora stack config edit <id>`; `ixora stack agents <id>` |
+| **Pack selection** | Which *packs* (bundles of agents / teams / workflows / knowledge) a system's API container loads | absence/presence of `~/.ixora/profiles/<id>.yaml` (a `packs:` list) | all packs, or a subset of pack ids | `--packs <ids>` at install; `ixora stack packs select <id>` |
 
-`full` is a value in **both** columns and means different things: a `full` stack profile is a container set; `full` deployment mode means "load every component." Read carefully.
+`full` is a **stack profile** value (a container set) — it is not a pack-selection value. A system deploys **all packs** by default (no profile file) or a **subset** (a `packs:` list). Read carefully.
 
-> **Named agent profiles are gone.** Older versions had a third "agent profile" (`sql-services` / `security` / `knowledge`) selected with `--agent-profile`. That concept was removed — per-system component selection is now the `full` / `custom` **deployment mode**. A stale `IXORA_PROFILE=sql-services|security|knowledge` in `.env` is coerced to the default stack profile `full`.
+> **Named agent profiles are gone.** Older versions had a third "agent profile" (`sql-services` / `security` / `knowledge`) selected with `--agent-profile`. That concept was removed — per-system component selection is now **pack selection**. A stale `IXORA_PROFILE=sql-services|security|knowledge` in `.env` is coerced to the default stack profile `full`.
 
 ---
 
@@ -23,11 +23,11 @@ Match against the user's verbs and adjacent terms:
 |---|---|
 | "switch to CLI profile", "no UI", "no MCP container" | **Stack profile** = `cli` |
 | "headless", "API + MCP only", "drop the UI" | **Stack profile** = `mcp` |
-| "pick which agents are enabled", "load only some components", "switch to Custom" | **Deployment mode** = `custom` |
-| "load every agent", "the full set" | **Deployment mode** = `full` |
-| "what profile is this system on?" | Ambiguous — show both `IXORA_PROFILE` and the per-system `mode:` |
+| "pick which agents/packs are enabled", "load only some components", "trim the footprint" | **Pack selection** = a subset |
+| "load every agent", "the full set" | **Pack selection** = all packs |
+| "what profile is this system on?" | Ambiguous — show both `IXORA_PROFILE` and the system's packs (`ixora stack packs list <id>`) |
 
-If unsure, run `ixora stack config show` — it prints `IXORA_PROFILE` under Deployment and each system's deployment mode under Systems.
+If unsure, run `ixora stack config show` for `IXORA_PROFILE`, and `ixora stack packs list <id>` for which packs a system deploys.
 
 ---
 
@@ -51,53 +51,52 @@ Source: [`../docs/stack/profiles.md`](../docs/stack/profiles.md).
 
 ---
 
-## Deployment mode — `full` vs `custom` (per system)
+## Pack selection — all packs vs a subset (per system)
 
-Selected at install (`ixora stack install` / `ixora stack system add`) and stored per-system as `mode:` in `~/.ixora/ixora-systems.yaml`:
+Chosen at install (`ixora stack install` / `ixora stack system add`) via a multi-select pack picker. The `ixora-systems.yaml` entry carries **no** pack field:
 
 ```yaml
 systems:
   - id: default
     name: 'Development'
     kind: managed
-    mode: full           # ← deployment mode (full | custom)
 ```
 
-| Mode | Effect |
+| Selection | Effect |
 |---|---|
-| `full` (default) | The system enables every component the image declares. |
-| `custom` | A hand-picked subset of components from `~/.ixora/profiles/<id>.yaml`. |
+| All packs (default) | No profile file; the system deploys every pack the image declares, and picks up new packs on upgrade. |
+| A subset | A hand-picked list of pack ids, stored in `~/.ixora/profiles/<id>.yaml` as a `packs:` list. |
 
-Custom mode is for "I want most of `full` but without the Knowledge agent" — pick components a la carte.
+A subset is for "I want most packs but not the knowledge pack" — pick packs a la carte.
 
-### Switching modes
+### Changing a system's packs
 
 ```bash
-ixora stack config edit <system>             # Full ↔ Custom picker (multi-select agent/team/workflow if Custom)
-ixora stack agents <system>                  # Agent-only picker; selecting any agent implies Custom
-ixora stack config reset <system>            # Drop custom YAML (back up to .yaml.bak), revert to Full
-ixora stack config show-system <system>      # Print resolved component list for that system
+ixora stack packs list <system>              # list packs; mark which are enabled (● / ○)
+ixora stack packs select <system>            # pack picker, pre-checked from the current selection
+ixora stack packs select <system> --packs ibmi-core   # non-interactive subset
+ixora stack packs select <system> --packs all         # every pack (removes the profile file)
 ```
 
 After any of these: `ixora stack restart` (or `ixora stack system restart <id>`) for the API container to pick up changes.
 
-`ixora stack agents <id>` only works on **managed** systems. External systems are configured at their AgentOS source.
+`ixora stack packs select <id>` only works on **managed** systems. External systems are configured at their AgentOS source.
 
-Source: [`../docs/stack/config.md`](../docs/stack/config.md) (see "`config edit <system>`").
+Source: [`../docs/stack/config.md`](../docs/stack/config.md#stack-packs).
 
 ---
 
 ## Putting it together — example combinations
 
 ```bash
-# Default local dev: stack=full, deployment mode=full
+# Default local dev: stack=full, all packs
 ixora stack install
 
 # Headless service: only DB + API + MCP
 ixora stack start --profile mcp
 
-# Per-system custom subset: pick components on prod
-ixora stack agents prod                      # interactive picker; mode flips to custom
+# Per-system pack subset: pick packs on prod
+ixora stack packs select prod                # interactive picker; writes profiles/prod.yaml
 ixora stack system restart prod
 ```
 
@@ -105,16 +104,16 @@ ixora stack system restart prod
 
 ## Gotchas
 
-- **`stack profile != deployment mode`.** `IXORA_PROFILE` is the container set (`full` / `mcp` / `cli`); `mode:` is the per-system component set (`full` / `custom`). Setting `IXORA_PROFILE=security` is not valid — `security` was an old agent profile, now removed; newer versions coerce it to `full`.
-- **Editing `ixora-systems.yaml` requires a restart.** The API container reads its component list at startup; in-flight runs are unaffected, new runs use the new set after `ixora stack restart` (or `ixora stack system restart <id>`).
-- **Custom mode persists across restarts.** Switching a system's `mode:` back and forth does not auto-reset the picked components. Run `ixora stack config reset <system>` to drop the custom YAML and revert to Full.
-- **The deployment mode / NOTE column lives on `ixora agentos`, not `stack system list`.** `stack system list` is managed-only (ID, URL, MODE columns); the cross-kind directory `ixora agentos` shows every system (managed/external/workspace) with a NOTE column where externals show `—`.
+- **`stack profile != pack selection`.** `IXORA_PROFILE` is the container set (`full` / `mcp` / `cli`); pack selection is the per-system set of packs (all packs, or a subset in `profiles/<id>.yaml`). Setting `IXORA_PROFILE=security` is not valid — `security` was an old agent profile, now removed; newer versions coerce it to `full`.
+- **Changing a system's packs requires a restart.** The API container reads its pack list at startup; in-flight runs are unaffected, new runs use the new set after `ixora stack restart` (or `ixora stack system restart <id>`).
+- **A pack subset persists across restarts.** The profile file stays until you change it. Run `ixora stack packs select <system> --packs all` to drop the subset and deploy every pack again (removes the profile file).
+- **Both `stack system list` and `ixora agentos` show a pack count for managed systems.** `stack system list` is managed-only (ID, URL, PACKS columns); the cross-kind directory `ixora agentos` shows every system (managed/external/workspace) with a NOTE column — managed rows show the pack count (`all packs` / `N packs`), externals show `-`.
 
 ---
 
 ## See also
 
-- [`../docs/stack/profiles.md`](../docs/stack/profiles.md) — full reference for stack profile + deployment mode
-- [`../docs/stack/config.md`](../docs/stack/config.md) — `config edit`, `config reset`, `config show-system`, `stack agents`
+- [`../docs/stack/profiles.md`](../docs/stack/profiles.md) — full reference for stack profile + pack selection
+- [`../docs/stack/config.md`](../docs/stack/config.md) — `config show | set | edit`, `stack packs list | select`
 - [`stack-lifecycle.md`](stack-lifecycle.md) — `--profile` on lifecycle commands
 - [`systems.md`](systems.md) — the per-system yaml structure

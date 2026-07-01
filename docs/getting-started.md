@@ -46,7 +46,7 @@ The installer collects:
 3. IBM i hostname, username, password, and Mapepire port (default `8076`).
 4. A human-readable system display name.
 5. An image version tag.
-6. A **deployment mode** — `full` (every component the image declares) or `custom` (an interactive picker over the image's agents/teams/workflows/knowledge).
+6. A **pack selection** — an interactive picker over the packs the image declares (bundles of agents/teams/workflows/knowledge, pre-checked all-on). Keep all for everything, or uncheck to trim the footprint.
 
 Everything is written to `~/.ixora/`:
 
@@ -67,7 +67,6 @@ When the health check passes, you see:
   UI:      http://localhost:13000
   API:     http://localhost:18000
   MCP:     http://localhost:18000/mcp
-  Mode:    full
 ```
 
 ---

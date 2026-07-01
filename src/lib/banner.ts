@@ -101,7 +101,6 @@ export function printRunningBanner(opts: BannerOptions = {}): void {
           `  ${bold("A2A:")}     http://localhost:${sole.port}/a2a`,
         );
       }
-      console.log(`  ${bold("Mode:")}    ${sole.sys.mode}`);
     } else {
       console.log(`  ${bold("MCP:")}     http://localhost:${apiPortBase}/mcp`);
       if (a2aEnabled) {

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { generateMultiCompose } from "../../src/lib/templates/multi-compose.js";
@@ -156,15 +156,18 @@ describe("templates", () => {
       expect(content).toContain("IXORA_SYSTEM_NAME: Development");
     });
 
-    it("uses per-system mode for deployment config + bind mount for custom", () => {
+    it("bind-mounts a pack profile when present, full.yaml otherwise", () => {
       writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
+      // Only 'dev' gets a pack subset profile; 'default'/'prod' have none.
+      const profilesDir = join(tmpDir, "profiles");
+      mkdirSync(profilesDir, { recursive: true });
+      writeFileSync(join(profilesDir, "dev.yaml"), "packs:\n  - ibmi-core\n");
 
-      const content = generateMultiCompose(envFile, configFile);
-      // Full-mode systems load the in-image full.yaml directly.
+      const content = generateMultiCompose(envFile, configFile, profilesDir);
+      // Systems with no profile load the in-image full.yaml directly.
       expect(content).toContain("app/config/deployments/full.yaml");
-      // The Custom-mode system (id=dev in the fixture) gets the _user/
-      // path AND a read-only bind mount pointing at ~/.ixora/profiles/dev.yaml.
+      // 'dev' has a profile → _user/ path AND a read-only bind mount.
       expect(content).toContain("app/config/deployments/_user/dev.yaml");
       expect(content).toContain("${HOME}/.ixora/profiles/dev.yaml");
       expect(content).toContain("read_only: true");

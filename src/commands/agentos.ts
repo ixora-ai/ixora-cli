@@ -19,6 +19,7 @@ import {
   printJson,
 } from "../lib/agentos-output.js";
 import { info, success, die, bold, dim, cyan, warn } from "../lib/ui.js";
+import { readUserProfile } from "../lib/profiles.js";
 import { urlForSystem } from "./system.js";
 
 export interface AgentosAddOptions {
@@ -176,7 +177,7 @@ export async function cmdAgentosList(cmd?: Command): Promise<void> {
         name: sys.name,
         kind: "managed",
         url: urlForSystem(sys, systems),
-        mode: sys.mode,
+        packs: readUserProfile(sys.id)?.packs ?? "all",
       };
     });
     const fields = getJsonFields(cmd);
@@ -226,7 +227,12 @@ export async function cmdAgentosList(cmd?: Command): Promise<void> {
         sys.kind === "external"
           ? chalk.magenta("external".padEnd(12))
           : chalk.cyan("managed".padEnd(12));
-      note = sys.kind === "external" ? dim("-") : dim(sys.mode);
+      const packProfile =
+        sys.kind === "managed" ? readUserProfile(sys.id) : null;
+      note =
+        sys.kind === "external"
+          ? dim("-")
+          : dim(packProfile ? `${packProfile.packs.length} packs` : "all packs");
     }
     const isDefault =
       defaultId.length > 0 ? sys.id === defaultId : sys.id === "default";

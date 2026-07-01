@@ -2,7 +2,7 @@
 
 Manage components — agents, teams, and workflows — as data objects on the AgentOS server.
 
-> Distinct from [`ixora stack components list`](../stack/config.md#stack-components-list), which inspects the static manifest baked into the deployed image. This page covers the **runtime** component API.
+> Distinct from [`ixora stack packs list`](../stack/config.md#stack-packs), which inspects the packs (and their components) in the static manifest baked into the deployed image. This page covers the **runtime** component API.
 >
 > For agents specifically, prefer the higher-level [`ixora agents create|apply|update|delete`](agents.md#create--apply--update--delete) verbs — they take a friendly YAML manifest, validate it client-side, and manage attached IBM i SQL tools. Use the generic `components` verbs below for teams/workflows or raw config-version control.
 
@@ -144,6 +144,6 @@ ixora components config delete cmp_abc 2
 
 ## See also
 
-- [`../stack/config.md`](../stack/config.md#stack-components-list) — `ixora stack components list`: discover what the deployed image declares
+- [`../stack/config.md`](../stack/config.md#stack-packs) — `ixora stack packs list`: discover which packs (and components) the deployed image declares
 - [`registries.md`](registries.md) — versioned registry entries
 - [`status.md`](status.md) — point-in-time list of agents/teams/workflows on the server
