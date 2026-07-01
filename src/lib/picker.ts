@@ -1,7 +1,7 @@
 import readline from "node:readline";
 import { checkbox } from "@inquirer/prompts";
 import type { Manifest, ManifestPack } from "./manifest.js";
-import { packContentsSummary } from "./manifest.js";
+import { packComponentTable, packContentsSummary } from "./manifest.js";
 import { dim } from "./ui.js";
 
 export interface PackPickerResult {
@@ -28,6 +28,7 @@ export async function promptPackPicker(
       name: renderRow(pack),
       short: pack.id,
       value: pack.id,
+      description: renderPackComponents(pack),
     };
     return pack.gated_by
       ? { ...base, checked: false, disabled: dim(`(requires ${pack.gated_by})`) }
@@ -54,6 +55,9 @@ export async function promptPackPicker(
         choices,
         pageSize: 18,
         loop: false,
+        // The description carries its own dim styling; identity here stops
+        // the default theme from repainting the whole block cyan.
+        theme: { style: { description: (text: string) => text } },
       },
       { signal: ac.signal },
     );
@@ -77,4 +81,17 @@ function renderRow(pack: ManifestPack): string {
       ? `  ${dim(`needs ${pack.depends_on.join(", ")}`)}`
       : "";
   return `${pack.id.padEnd(20)}  ${pack.name}  ${dim(meta)}${deps}`;
+}
+
+/**
+ * Component listing shown under the picker for the highlighted pack — the
+ * same Kind | ID | Component table `ixora stack packs list` renders, so
+ * counts in the row ("4 agents") have names behind them.
+ */
+export function renderPackComponents(pack: ManifestPack): string {
+  if (pack.components.length === 0) {
+    return dim(`   ${pack.id} ships no components`);
+  }
+  // Indent so the table reads as nested under the highlighted pack row.
+  return packComponentTable(pack, "   ");
 }

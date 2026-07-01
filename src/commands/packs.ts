@@ -1,8 +1,10 @@
 import { select } from "@inquirer/prompts";
-import Table from "cli-table3";
 import { envGet } from "../lib/env.js";
-import { ensureManifest, manifestPackIds } from "../lib/manifest.js";
-import type { ComponentKind } from "../lib/manifest.js";
+import {
+  ensureManifest,
+  manifestPackIds,
+  packComponentTable,
+} from "../lib/manifest.js";
 import { promptPackPicker } from "../lib/picker.js";
 import {
   applyPackSelection,
@@ -11,13 +13,6 @@ import {
 } from "../lib/profiles.js";
 import { getManagedSystems, readSystems } from "../lib/systems.js";
 import { bold, cyan, die, dim, info, success, warn } from "../lib/ui.js";
-
-const KIND_SINGULAR: Record<ComponentKind, string> = {
-  agents: "agent",
-  teams: "team",
-  workflows: "workflow",
-  knowledge: "knowledge",
-};
 
 function resolveImageRef(override?: string): string {
   if (override) return override;
@@ -106,31 +101,8 @@ export async function cmdPacksList(
       console.log(`      ${dim(`needs: ${pack.depends_on.join(", ")}`)}`);
     }
     if (pack.components.length > 0) {
-      const table = new Table({
-        head: [bold("Kind"), bold("ID"), bold("Component")],
-        style: { head: [], border: [] },
-      });
-      for (const c of pack.components) {
-        const cgate = c.gated_by ? ` ${dim(`(requires ${c.gated_by})`)}` : "";
-        table.push([
-          KIND_SINGULAR[c.kind] ?? c.kind,
-          c.id,
-          `${c.label || c.id}${cgate}`,
-        ]);
-      }
-      // Keep the line under the header but drop the per-row separators, then
-      // indent the whole table two levels so it nests under the pack.
-      let seenSeparator = false;
-      const lines = table
-        .toString()
-        .split("\n")
-        .filter((line) => {
-          if (!line.trimStart().startsWith("├")) return true;
-          if (seenSeparator) return false;
-          seenSeparator = true;
-          return true;
-        });
-      console.log(lines.map((line) => `      ${line}`).join("\n"));
+      // Indent the whole table two levels so it nests under the pack.
+      console.log(packComponentTable(pack, "      "));
     }
     console.log();
   }
