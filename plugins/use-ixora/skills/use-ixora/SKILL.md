@@ -74,9 +74,9 @@ Full rules: [`docs/global-options.md`](docs/global-options.md) (see "AgentOS tar
 | Concept | Controls | Set by | Values |
 |---|---|---|---|
 | **Stack profile** | Which *containers* run | `--profile` flag, `IXORA_PROFILE` in `.env` | `full` / `mcp` / `cli` |
-| **Deployment mode** | Which *components* (agents / teams / workflows) a system loads inside its API container | `--mode` at install; `ixora stack config edit <id>`; `ixora stack agents <id>` | `full` / `custom` |
+| **Pack selection** | Which *packs* (bundles of agents / teams / workflows / knowledge) a system loads inside its API container | `--packs` at install; `ixora stack packs select <id>` | all packs, or a subset of pack ids |
 
-When the user says "switch to CLI profile" / "drop the UI," they mean **stack profile** (which containers run). When they say "pick which agents are enabled" / "switch to custom," they mean **deployment mode** (which components load). (Older versions had a third "agent profile" with named values like `security`; it was removed — component selection is now the deployment mode.)
+When the user says "switch to CLI profile" / "drop the UI," they mean **stack profile** (which containers run). When they say "pick which agents/packs are enabled" / "trim the components," they mean **pack selection** (which packs load). (Older versions had a third "agent profile" with named values like `security`; it was removed — component selection is now pack selection.)
 
 See [`references/profiles.md`](references/profiles.md) and [`docs/stack/profiles.md`](docs/stack/profiles.md) for the full breakdown.
 
@@ -118,7 +118,7 @@ For exact flags on any of these, read the matching page in `docs/runtime/` or `d
 |---|---|
 | Install, start/stop, restart, logs, upgrade, uninstall | [`references/stack-lifecycle.md`](references/stack-lifecycle.md) |
 | Multi-system: add/remove/start/stop, managed vs external, env var naming | [`references/systems.md`](references/systems.md) |
-| Disambiguate stack profile vs deployment mode, switch between them | [`references/profiles.md`](references/profiles.md) |
+| Disambiguate stack profile vs pack selection, switch between them | [`references/profiles.md`](references/profiles.md) |
 | Agents / teams / workflows: `run`, `continue` (HITL), `resume` (SSE), `cancel`, `--confirm` cache | [`references/agents-teams-workflows.md`](references/agents-teams-workflows.md) |
 | Debug a failed run: traces, sessions, span trees, sessions-vs-traces decision table | [`references/traces-sessions.md`](references/traces-sessions.md) |
 | Upload, search, multi-KB rules, the `--from-url` vs `--url` trap | [`references/knowledge.md`](references/knowledge.md) |
@@ -150,9 +150,9 @@ Full container architecture matrix: [`docs/configuration.md`](docs/configuration
 ```
 ~/.ixora/
 ├── .env                         # provider keys, SYSTEM_<ID>_*, IXORA_* toggles (mode 0600)
-├── ixora-systems.yaml           # registered systems (kind, mode, url, profile, agents)
+├── ixora-systems.yaml           # registered systems (id, name, kind, url)
 ├── docker-compose.yml           # generated on every start; do not edit
-├── profiles/<id>.yaml           # component picks for systems in mode: custom
+├── profiles/<id>.yaml           # pack subset for systems that deploy fewer than all packs
 └── user_tools/                  # custom tool definitions mounted into api-<id>
 ```
 
@@ -167,7 +167,7 @@ See [`docs/configuration.md`](docs/configuration.md) for full file formats.
 - **System ID → env var name**: hyphens become underscores, all uppercased. `my-system` → `SYSTEM_MY_SYSTEM_HOST`, `SYSTEM_MY_SYSTEM_AGENTOS_KEY`. Always write via `ixora stack config set <key> <value>` (never hand-edit `.env`).
 - **Stack profile is sticky.** Once set by `stack start --profile <name>`, subsequent `stop|status|logs|restart|upgrade` calls without `--profile` keep the same shape. Pass `--profile` again to switch.
 - **Per-system DB isolation is the default.** Each system gets its own `ai_<id>` Postgres database inside the shared `agentos-db` container. Consolidate with `ixora stack config set IXORA_DB_ISOLATION shared && ixora stack restart`. Switching modes does not move existing data.
-- **Custom component profiles only apply when `mode: custom`.** They live in `~/.ixora/profiles/<id>.yaml`. Flip Full ↔ Custom with `ixora stack config edit <id>`, or use `ixora stack agents <id>` for an agent-only picker.
+- **A system deploys all packs unless it has a subset profile.** A subset lives in `~/.ixora/profiles/<id>.yaml` (a `packs:` list); no profile file means every pack (and future packs on upgrade). Change the selection with `ixora stack packs select <id>`, or view it with `ixora stack packs list <id>`.
 - **Runtime commands ignore `--profile`.** That flag is install/start-time only. Don't pass it to `ixora agents`, `ixora traces`, etc.
 - **`ixora --cli-version` (not `--version`)** reports the CLI version. `ixora stack version` reports CLI + image versions side-by-side.
 - **Knowledge commands require `--knowledge-id <id>` when multiple KBs exist.** Find IDs via `ixora status -o json | jq '.knowledge.knowledge_instances[] | {id, name}'`. See [`references/knowledge.md`](references/knowledge.md).
@@ -175,7 +175,7 @@ See [`docs/configuration.md`](docs/configuration.md) for full file formats.
 - **`traces list` has no `--team-id` filter.** Use `--agent-id <member>` to filter by team member, `traces stats --team-id` for rollups, or `traces search --filter '{"team_id":"..."}'` for raw per-trace listing.
 - **`traces stats` does NOT accept `--group-by`.** That flag lives on `traces search` only.
 - **`sessions delete-all` and `memories delete-all` are batch-by-ID, not filter-based.** Both require `--ids id1,id2,...`; `sessions delete-all` additionally requires a matching `--types` array.
-- **`ixora stack agents <id>` only works on managed systems.** External systems are configured at their AgentOS source, not via ixora's component picker.
+- **`ixora stack packs select <id>` only works on managed systems.** External systems are configured at their AgentOS source, not via ixora's pack picker.
 - **`agents continue --confirm/--reject` reads a local 24h cache** at `~/.ixora/agentos-paused-runs/<run_id>.json`. If the cache expired or this machine never saw the pause, pass tool-results JSON explicitly. The cache is **merged on every re-pause** so consecutive `--confirm`s preserve `session_id` automatically. See [`references/agents-teams-workflows.md`](references/agents-teams-workflows.md).
 - **`agents run --stream` exits 4 on `RunPaused`** (otherwise 0 = completed, 2 = stream error). Branch on `$?` instead of grepping the log.
 - **`ixora agents pending`** lists local paused runs (run_id, agent, age, pending tools); `agents pending <run_id>` pretty-prints the pending tool calls plus the original prompt. Use it to discover what's queued before approving.

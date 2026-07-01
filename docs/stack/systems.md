@@ -50,8 +50,8 @@ $ ixora agentos
   AgentOS systems
 
      ID            URL                                     KIND        NOTE
-  *  default       http://localhost:18000                  managed     full
-     prod          http://localhost:18001                  managed     custom
+  *  default       http://localhost:18000                  managed     all packs
+     prod          http://localhost:18001                  managed     2 packs
      personal      http://localhost:8080                   external    -
      myagent       http://localhost:8000                   workspace   myagent
      staging       (stopped)                               workspace   staging
@@ -59,7 +59,7 @@ $ ixora agentos
 
 - `*` marks the configured default.
 - `URL` is the computed local port (managed), the URL you registered (external), or the live workspace port (workspace). A stopped workspace shows `(stopped)`.
-- `NOTE` is the deployment mode (managed), `-` (external), or the workspace folder (workspace).
+- `NOTE` is the pack count for managed systems (`all packs`, or `N packs` for a subset), `-` (external), or the workspace folder (workspace).
 
 Scriptable as JSON:
 
@@ -148,7 +148,7 @@ ixora stack system add --id prod --name "Production"
 | `--id <id>` | System ID — lowercase, alphanumeric + hyphens. Used in container names. |
 | `--name <name>` | Human-readable display name. |
 
-The installer additionally prompts for IBM i hostname, username, password, port, and a deployment mode (Full | Custom — Custom opens the component picker).
+The installer additionally prompts for IBM i hostname, username, password, port, and a pack selection (a multi-select pack picker; keep all for everything, or uncheck to deploy a subset).
 
 When adding a 2nd system to an existing per-system-DB deployment, the next `ixora stack restart` adds a one-shot `db-init` container that creates the new `ai_<id>` database and enables pgvector.
 
@@ -161,12 +161,12 @@ $ ixora stack system list
 
   Managed stacks
 
-     ID            URL                                     MODE
-  *  default       http://localhost:18000                  full
-     prod          http://localhost:18001                  custom
+     ID            URL                                     PACKS
+  *  default       http://localhost:18000                  all
+     prod          http://localhost:18001                  2 packs
 ```
 
-`MODE` is the deployment mode; URLs are derived from each system's assigned API port. For the full cross-kind view (external and workspace too), use `ixora agentos`.
+`PACKS` shows how many packs the system deploys — `all` (no profile file), or `N packs` for a subset. URLs are derived from each system's assigned API port. For the full cross-kind view (external and workspace too), use `ixora agentos`.
 
 ---
 
@@ -280,7 +280,7 @@ ixora --url http://localhost:18099 agents list      # skips system resolution en
 
 ## See also
 
-- [`profiles.md`](profiles.md) — stack shapes (`full` / `mcp` / `cli`) and deployment modes (full / custom)
-- [`config.md`](config.md) — switch a system between full and custom modes
+- [`profiles.md`](profiles.md) — stack shapes (`full` / `mcp` / `cli`) and per-system pack selection
+- [`config.md`](config.md) — `stack packs` and `.env` configuration
 - [`../workspace.md`](../workspace.md) — create and run workspaces
 - [`../runtime/README.md`](../runtime/README.md) — how runtime commands choose a target

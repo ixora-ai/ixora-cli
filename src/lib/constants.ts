@@ -97,18 +97,15 @@ export const DB_ISOLATION_MODES = ["per-system", "shared"] as const;
 export type DbIsolationMode = (typeof DB_ISOLATION_MODES)[number];
 export const DEFAULT_DB_ISOLATION: DbIsolationMode = "per-system";
 
-// Deployment mode per system: "full" loads every component the image
-// declares, "custom" loads only what's listed in
-// ~/.ixora/profiles/<system-id>.yaml. The full vs custom decision lives
-// per-system in ixora-systems.yaml (`sys.mode`); the bind-mounted YAML
+// Pack selection per system lives in ~/.ixora/profiles/<system-id>.yaml as
+// `packs: [...]`. A system with no profile deploys every pack (the in-image
+// full.yaml, `packs: all`); a profile selects a subset. The bind-mounted YAML
 // is what the API container reads as IAASSIST_DEPLOYMENT_CONFIG.
 //
-// `manifest.json` (baked into the image at build time) is the source of
-// truth for what components exist — the CLI fetches it via
-// `docker run --rm --entrypoint cat`, so adding a new agent on the
-// API side doesn't require any CLI change beyond an `ixora upgrade`.
-export const DEPLOYMENT_MODES = ["full", "custom"] as const;
-export type DeploymentMode = (typeof DEPLOYMENT_MODES)[number];
+// `manifest.json` (baked into the image at build time) is the source of truth
+// for what packs exist — the CLI fetches it via `docker run --rm --entrypoint
+// cat`, so a new pack on the API side needs no CLI change beyond `ixora stack
+// upgrade`.
 
 export interface ProviderDef {
   name: string;

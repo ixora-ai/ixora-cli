@@ -25,7 +25,7 @@ ixora agents run --help      # subcommand help
 | Flag | Default | Purpose |
 |---|---|---|
 | `--profile <name>` | `full` | Stack shape: `full` (DB + API + MCP + UI), `mcp` (DB + API + MCP, no UI), `cli` (DB + API only, no MCP container). See [`stack/profiles.md`](stack/profiles.md). |
-| `--mode <name>` | (interactive) | Per-system deployment mode: `full` (every component the image declares) or `custom` (interactive picker). Used at install time. |
+| `--packs <ids>` | (interactive picker) | Which packs to enable at install: comma-separated pack ids, or `all`. Omit for the interactive pack picker. Used at install time; change later with `ixora stack packs select`. |
 | `--image-version <tag>` | latest registry tag | Pin a specific image version, e.g. `v0.1.2`. |
 | `--no-pull` | off | Skip `docker pull` on `stack start`/`upgrade`. Useful in CI/offline scenarios. |
 | `--purge` | off | Used with `stack uninstall` to remove volumes too. |
@@ -61,7 +61,7 @@ Resolution order when running `ixora agents list`:
 
 Externals always count as "available" (no container check), so the rules above include them naturally.
 
-[`ixora chat`](runtime/chat.md) follows the same order with one difference at step 5: instead of erroring, it **prompts you to pick a system** (the configured default listed first). The stack flags above (`--profile`, `--mode`, …) do not apply to `chat` — like every runtime command, it consumes only the AgentOS-targeting flags.
+[`ixora chat`](runtime/chat.md) follows the same order with one difference at step 5: instead of erroring, it **prompts you to pick a system** (the configured default listed first). The stack flags above (`--profile`, `--packs`, …) do not apply to `chat` — like every runtime command, it consumes only the AgentOS-targeting flags.
 
 Examples:
 

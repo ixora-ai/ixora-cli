@@ -8,21 +8,20 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { IXORA_DIR } from "./constants.js";
-import type { ComponentKind, Manifest } from "./manifest.js";
-import { manifestComponentIds } from "./manifest.js";
+import type { Manifest } from "./manifest.js";
+import { manifestPackIds } from "./manifest.js";
 
 /**
- * User-authored deployment profile — the YAML written by `ixora install`
- * (Custom mode) or `ixora config edit <system>`. Bind-mounted into the
- * API container at /app/app/config/deployments/_user/<id>.yaml, where
- * the existing `app/deployment.py` loader reads it with no changes.
+ * User-authored pack selection — the YAML written by `ixora stack install` or
+ * `ixora stack packs select` when a SUBSET of packs is chosen. Bind-mounted
+ * into the API container at /app/app/config/deployments/_user/<id>.yaml, where
+ * `app/packs` reads its `packs:` key.
+ *
+ * A system with no profile file deploys every pack (the in-image full.yaml,
+ * `packs: all`) — so the profile only ever holds a subset.
  */
 export interface UserProfile {
-  include_dependencies: boolean;
-  agents: string[];
-  teams: string[];
-  workflows: string[];
-  knowledge: string[];
+  packs: string[];
 }
 
 export const PROFILES_DIR = join(IXORA_DIR, "profiles");
@@ -31,16 +30,17 @@ export function userProfilePath(systemId: string): string {
   return join(PROFILES_DIR, `${systemId}.yaml`);
 }
 
+export function hasUserProfile(systemId: string): boolean {
+  return existsSync(userProfilePath(systemId));
+}
+
 export function readUserProfile(systemId: string): UserProfile | null {
   const path = userProfilePath(systemId);
   if (!existsSync(path)) return null;
   return parseProfileYaml(readFileSync(path, "utf-8"));
 }
 
-export function writeUserProfile(
-  systemId: string,
-  profile: UserProfile,
-): void {
+export function writeUserProfile(systemId: string, profile: UserProfile): void {
   mkdirSync(PROFILES_DIR, { recursive: true });
   const path = userProfilePath(systemId);
   // .bak on overwrite — same pattern as env.ts uses for .env.bak.
@@ -49,47 +49,70 @@ export function writeUserProfile(
   chmodSync(path, 0o600);
 }
 
-/**
- * Remove a custom profile, leaving a .bak behind for one-step recovery.
- */
+/** Remove a pack profile, leaving a .bak behind for one-step recovery. */
 export function deleteUserProfile(systemId: string): void {
   const path = userProfilePath(systemId);
   if (existsSync(path)) renameSync(path, `${path}.bak`);
 }
 
-/**
- * Client-side mirror of `_validate_known_kind_keys` in app/deployment.py.
- * Surfaces typos at config-edit time instead of at container restart.
- *
- * Returns the IDs that don't exist in the manifest, grouped by kind.
- */
-export function validateProfileAgainstManifest(
-  profile: UserProfile,
-  manifest: Manifest,
-): { kind: ComponentKind; missing: string[] }[] {
-  const known = manifestComponentIds(manifest);
-  const result: { kind: ComponentKind; missing: string[] }[] = [];
-  for (const kind of ["agents", "teams", "workflows", "knowledge"] as const) {
-    const missing = profile[kind].filter((id) => !known.has(`${kind}:${id}`));
-    if (missing.length > 0) result.push({ kind, missing });
-  }
-  return result;
+// ---------------------------------------------------------------------------
+// Selection helpers — shared by install and `stack packs select`.
+// ---------------------------------------------------------------------------
+
+/** The pack ids currently deployed on a system: its profile, or all packs. */
+export function selectedPackIds(systemId: string, manifest: Manifest): string[] {
+  const profile = readUserProfile(systemId);
+  if (profile && profile.packs.length > 0) return profile.packs;
+  return manifestPackIds(manifest);
+}
+
+/** Ids in `selected` that aren't packs in the manifest. */
+export function unknownPackIds(selected: string[], manifest: Manifest): string[] {
+  const known = new Set(manifestPackIds(manifest));
+  return selected.filter((id) => !known.has(id));
 }
 
 /**
- * Build a UserProfile that selects every component currently in the
- * manifest. Used as the pre-selection for `ixora install --custom`
- * (so users start from "everything on" and uncheck what they don't want)
- * and as the upgrade-time default when a new agent appears.
+ * Parse a `--packs a,b` / `--packs all` flag into explicit pack ids. Returns
+ * the unknown ids so the caller can `die` with an actionable message.
  */
-export function profileFromManifest(manifest: Manifest): UserProfile {
-  return {
-    include_dependencies: true,
-    agents: manifest.components.agents.map((c) => c.id),
-    teams: manifest.components.teams.map((c) => c.id),
-    workflows: manifest.components.workflows.map((c) => c.id),
-    knowledge: manifest.components.knowledge.map((c) => c.id),
-  };
+export function parsePacksFlag(
+  value: string,
+  manifest: Manifest,
+): { packs: string[]; unknown: string[] } {
+  if (value.trim().toLowerCase() === "all") {
+    return { packs: manifestPackIds(manifest), unknown: [] };
+  }
+  const packs = [
+    ...new Set(
+      value
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+  ];
+  return { packs, unknown: unknownPackIds(packs, manifest) };
+}
+
+/**
+ * Persist a pack selection for a system: write a profile for a subset, or
+ * delete it when every pack is selected (no profile ⇒ all packs ⇒ future
+ * packs auto-included on upgrade). Returns which case applied.
+ */
+export function applyPackSelection(
+  systemId: string,
+  selected: string[],
+  manifest: Manifest,
+): "all" | "subset" {
+  const all = manifestPackIds(manifest);
+  const isAll =
+    selected.length === all.length && all.every((id) => selected.includes(id));
+  if (isAll) {
+    deleteUserProfile(systemId);
+    return "all";
+  }
+  writeUserProfile(systemId, { packs: selected });
+  return "subset";
 }
 
 // ---------------------------------------------------------------------------
@@ -100,67 +123,45 @@ export function profileFromManifest(manifest: Manifest): UserProfile {
 
 function renderProfileYaml(systemId: string, profile: UserProfile): string {
   const lines: string[] = [
-    `# Custom deployment for system '${systemId}' — managed by ixora-cli.`,
+    `# Pack selection for system '${systemId}' — managed by ixora-cli.`,
     `# Bind-mounted into the API container as`,
-    `# /app/app/config/deployments/_user/${systemId}.yaml — same schema as`,
-    `# app/config/deployments/full.yaml. Edit via 'ixora stack config edit ${systemId}'.`,
-    `include_dependencies: ${profile.include_dependencies ? "true" : "false"}`,
+    `# /app/app/config/deployments/_user/${systemId}.yaml and read by app/packs.`,
+    `# Edit via 'ixora stack packs select ${systemId}'.`,
   ];
-  for (const kind of ["agents", "teams", "workflows", "knowledge"] as const) {
-    if (profile[kind].length === 0) {
-      lines.push(`${kind}: []`);
-    } else {
-      lines.push(`${kind}:`);
-      for (const id of profile[kind]) lines.push(`  - ${id}`);
-    }
+  if (profile.packs.length === 0) {
+    lines.push(`packs: []`);
+  } else {
+    lines.push(`packs:`);
+    for (const id of profile.packs) lines.push(`  - ${id}`);
   }
   return `${lines.join("\n")}\n`;
 }
 
 function parseProfileYaml(raw: string): UserProfile {
-  const result: UserProfile = {
-    include_dependencies: true,
-    agents: [],
-    teams: [],
-    workflows: [],
-    knowledge: [],
-  };
-  const kinds: ComponentKind[] = ["agents", "teams", "workflows", "knowledge"];
-  let currentKind: ComponentKind | null = null;
+  const packs: string[] = [];
+  let inPacks = false;
 
   for (const line of raw.split("\n")) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
 
-    const includeMatch = trimmed.match(/^include_dependencies:\s*(true|false)/);
-    if (includeMatch) {
-      result.include_dependencies = includeMatch[1] === "true";
-      currentKind = null;
+    if (/^packs:\s*\[\s*\]\s*$/.test(trimmed)) {
+      inPacks = false;
+      continue;
+    }
+    if (/^packs:\s*$/.test(trimmed)) {
+      inPacks = true;
+      continue;
+    }
+    // A different top-level key (e.g. a stale pre-migration `agents:`) ends
+    // the packs block; such keys are ignored (old profiles ⇒ empty ⇒ all).
+    if (/^[A-Za-z_]+:/.test(trimmed)) {
+      inPacks = false;
       continue;
     }
 
-    let matched = false;
-    for (const kind of kinds) {
-      const inlineEmpty = new RegExp(`^${kind}:\\s*\\[\\s*\\]\\s*$`);
-      const listHeader = new RegExp(`^${kind}:\\s*$`);
-      if (inlineEmpty.test(trimmed)) {
-        result[kind] = [];
-        currentKind = null;
-        matched = true;
-        break;
-      }
-      if (listHeader.test(trimmed)) {
-        currentKind = kind;
-        matched = true;
-        break;
-      }
-    }
-    if (matched) continue;
-
-    const itemMatch = line.match(/^\s+-\s+(.+?)\s*$/);
-    if (itemMatch && currentKind) {
-      result[currentKind].push(itemMatch[1]);
-    }
+    const item = line.match(/^\s+-\s+(.+?)\s*$/);
+    if (item && inPacks) packs.push(item[1]);
   }
-  return result;
+  return { packs };
 }

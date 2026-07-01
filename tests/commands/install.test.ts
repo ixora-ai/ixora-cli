@@ -41,12 +41,35 @@ vi.mock("../../src/lib/registry.js", () => ({
   normalizeVersion: vi.fn((v: string) => (v.startsWith("v") ? v : `v${v}`)),
 }));
 
-// Mock prompts in order: provider select, API key, IBM i host, user, password, profile select, version select
+vi.mock("../../src/lib/manifest.js", async () => {
+  const actual =
+    await vi.importActual<typeof import("../../src/lib/manifest.js")>(
+      "../../src/lib/manifest.js",
+    );
+  return {
+    ...actual,
+    ensureManifest: vi.fn().mockResolvedValue({
+      version: 2,
+      packs: [
+        {
+          id: "ibmi-core",
+          name: "IBM i Core",
+          version: "1.0",
+          description: "",
+          depends_on: [],
+          gated_by: null,
+          components: [],
+        },
+      ],
+    }),
+  };
+});
+
+// Mock prompts in order: provider select, API key, IBM i host, user, password, version select
 vi.mock("@inquirer/prompts", () => ({
   select: vi
     .fn()
     .mockResolvedValueOnce("anthropic") // provider
-    .mockResolvedValueOnce("full") // profile
     .mockResolvedValueOnce("v0.0.11"), // image version
   input: vi
     .fn()
@@ -74,7 +97,7 @@ describe("install command", () => {
 
   it("runs fresh install successfully", async () => {
     const { cmdInstall } = await import("../../src/commands/install.js");
-    await cmdInstall({ runtime: undefined });
+    await cmdInstall({ runtime: undefined, packs: "all" });
 
     const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
     expect(output).toContain("ixora is running");

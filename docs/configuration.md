@@ -7,7 +7,7 @@ All ixora state lives under `~/.ixora/`. Two files are user-editable; everything
   .env                    # secrets & settings (mode 0600)
   ixora-systems.yaml      # IBM i system definitions
   docker-compose.yml      # auto-generated — do not edit
-  profiles/<id>.yaml      # per-system custom component picks (only for mode: custom)
+  profiles/<id>.yaml      # per-system pack selection (only when a subset is chosen)
   user_tools/             # custom tool definitions mounted into the API container
 ```
 
@@ -77,11 +77,9 @@ systems:
   - id: default
     name: 'Development'
     kind: managed
-    mode: full
   - id: prod
     name: 'Production'
     kind: managed
-    mode: custom
 ```
 
 | Field | Type | Meaning |
@@ -89,8 +87,9 @@ systems:
 | `id` | string | Lowercase + hyphenated identifier. Used in container names (`api-<id>`, `mcp-<id>`) and credential env keys (`SYSTEM_<ID>_*`). |
 | `name` | string | Human-readable display name shown in lists and UI. |
 | `kind` | string | `managed` (default — ixora lifecycles it), `external` (AgentOS URL ixora only routes to), or `workspace` (created via `ixora workspace`). |
-| `mode` | string | Managed systems only: `full` (every component the image declares) or `custom` (the picked component IDs are read from `~/.ixora/profiles/<id>.yaml`). |
 | `url` | string | External systems only — AgentOS endpoint URL. |
+
+Managed systems carry no pack field in `ixora-systems.yaml`. A system with no `~/.ixora/profiles/<id>.yaml` deploys **every** pack (and picks up new packs on upgrade); a subset is stored in that profile file as a `packs:` list. Manage it with `ixora stack packs select <id>` / `ixora stack packs list <id>`.
 
 ---
 

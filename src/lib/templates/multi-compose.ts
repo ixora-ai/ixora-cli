@@ -1,10 +1,14 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { getManagedSystems, readSystems } from "../systems.js";
 import { DEFAULT_DB_ISOLATION, ENV_FILE, SYSTEMS_CONFIG } from "../constants.js";
 import { envGet, getApiPortBase } from "../env.js";
+import { PROFILES_DIR } from "../profiles.js";
 
 export function generateMultiCompose(
   envFile: string = ENV_FILE,
   configFile: string = SYSTEMS_CONFIG,
+  profilesDir: string = PROFILES_DIR,
 ): string {
   // External systems (kind: "external") have no docker compose footprint —
   // ixora targets their URL but doesn't lifecycle-manage them. They also
@@ -145,15 +149,14 @@ ${extensionLines}
         condition: service_completed_successfully`
       : "";
 
-    // Full mode: API loads the in-image full.yaml (every component).
-    // Custom mode: bind-mount the user-authored ~/.ixora/profiles/<id>.yaml
-    // into the well-known _user/ subdirectory. app/deployment.py reads it
-    // unchanged — same schema as full.yaml, but with explicit selections.
-    const customMode = (sys.mode || "full") === "custom";
-    const deploymentConfigPath = customMode
+    // No profile ⇒ API loads the in-image full.yaml (`packs: all`). A profile
+    // ⇒ bind-mount the user-authored ~/.ixora/profiles/<id>.yaml into the
+    // well-known _user/ subdirectory, where app/packs reads its `packs:` key.
+    const hasProfile = existsSync(join(profilesDir, `${sys.id}.yaml`));
+    const deploymentConfigPath = hasProfile
       ? `app/config/deployments/_user/${sys.id}.yaml`
       : "app/config/deployments/full.yaml";
-    const customProfileMount = customMode
+    const customProfileMount = hasProfile
       ? `
       - type: bind
         source: \${HOME}/.ixora/profiles/${sys.id}.yaml

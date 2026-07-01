@@ -44,23 +44,21 @@ describe("systems", () => {
       const systems = readSystems(configFile);
 
       expect(systems).toHaveLength(3);
+      // Stale `mode:` lines in old YAML are ignored; managed carries no mode.
       expect(systems[0]).toEqual({
         id: "default",
         name: "myibmi.example.com",
         kind: "managed",
-        mode: "full",
       });
       expect(systems[1]).toEqual({
         id: "dev",
         name: "Development",
         kind: "managed",
-        mode: "custom",
       });
       expect(systems[2]).toEqual({
         id: "prod",
         name: "Production",
         kind: "managed",
-        mode: "full",
       });
     });
 
@@ -72,9 +70,6 @@ describe("systems", () => {
       expect(systems[0].id).toBe("default");
       expect(systems[0].name).toBe("myibmi.example.com");
       expect(systems[0].kind).toBe("managed");
-      if (systems[0].kind === "managed") {
-        expect(systems[0].mode).toBe("full");
-      }
     });
 
     it("parses external entries with url", () => {
@@ -220,7 +215,6 @@ describe("systems", () => {
         {
           id: "test",
           name: "Test System",
-          mode: "custom",
           host: "test.ibmi.com",
           port: "8076",
           user: "TESTUSER",
@@ -234,13 +228,10 @@ describe("systems", () => {
       expect(systems).toHaveLength(1);
       expect(systems[0].id).toBe("test");
       expect(systems[0].kind).toBe("managed");
-      if (systems[0].kind === "managed") {
-        expect(systems[0].mode).toBe("custom");
-      }
 
       const yaml = readFileSync(configFile, "utf-8");
       expect(yaml).toContain("kind: managed");
-      expect(yaml).toContain("mode: custom");
+      expect(yaml).not.toContain("mode:");
 
       const envContent = readFileSync(envFile, "utf-8");
       expect(envContent).toContain("SYSTEM_TEST_HOST='test.ibmi.com'");

@@ -72,7 +72,7 @@ ixora stack system stop    <id>
 ixora stack system restart <id>
 ```
 
-`stack system add` provisions a **managed** stack only (external URLs → `ixora agentos add`). Managed adds prompt for IBM i host/port/user/password and a deployment mode (`full` | `custom`). When adding a 2nd managed system to a per-system-DB deployment, the next `ixora stack restart` adds a one-shot `db-init` container that creates the new `ai_<id>` database and enables `pgvector`.
+`stack system add` provisions a **managed** stack only (external URLs → `ixora agentos add`). Managed adds prompt for IBM i host/port/user/password and a pack selection (a multi-select pack picker; keep all, or uncheck to deploy a subset). When adding a 2nd managed system to a per-system-DB deployment, the next `ixora stack restart` adds a one-shot `db-init` container that creates the new `ai_<id>` database and enables `pgvector`.
 
 `stack system start|stop|restart` are **managed only**. Calling them on an external errors with a hint; workspaces are started inside the workspace with `ixora workspace up`.
 
@@ -137,13 +137,11 @@ The external URL and the workspace path live on the system entry in `ixora-syste
 systems:
   - id: default
     name: 'Default'
-    kind: managed
-    mode: full              # deployment mode (full | custom)
+    kind: managed           # no profile file ⇒ deploys every pack
 
   - id: dev
     name: 'Development'
-    kind: managed
-    mode: custom            # custom subset lives at ~/.ixora/profiles/dev.yaml
+    kind: managed           # pack subset lives at ~/.ixora/profiles/dev.yaml
 
   - id: personal
     name: 'Personal local AgentOS'
@@ -161,10 +159,11 @@ systems:
 | `id` | string | yes | Lowercase, alphanumeric + hyphens |
 | `name` | string | yes | Human-readable display name |
 | `kind` | `managed` \| `external` \| `workspace` | yes | Discriminator (defaults to `managed` if missing) |
-| `mode` | `full` \| `custom` | managed | Deployment mode |
 | `url` | string | external | External AgentOS endpoint |
 | `workspace` | string | workspace | Path to the cloned workspace |
 | `port` | number | workspace | Container port the AgentOS listens on (default `8000`); set via `ixora workspace create --port <n>`. Used to discover the published host URL. |
+
+Managed systems carry no pack field here. A system with no `~/.ixora/profiles/<id>.yaml` deploys **every** pack; a subset lives in that file as a `packs:` list (managed by `ixora stack packs select`).
 
 The default target is set/cleared via `ixora agentos default` (persisted as `IXORA_DEFAULT_SYSTEM` in `.env`).
 
@@ -191,7 +190,7 @@ A single-system deployment with the default `per-system` isolation just gets `ai
 
 ```bash
 ixora stack system add --id prod --name "Production"
-# prompts: host, port, user, password, deployment mode
+# prompts: host, port, user, password, pack selection
 
 ixora stack system start prod                    # boots its containers
 ixora agentos                                    # confirm it's listed and running
@@ -237,5 +236,5 @@ ixora --url http://10.0.0.42:18000 --key sk-xxx agents list     # with auth
 
 - [`../docs/stack/systems.md`](../docs/stack/systems.md) — canonical command reference
 - [`../docs/configuration.md`](../docs/configuration.md) — `~/.ixora/.env` and `ixora-systems.yaml` formats
-- [`profiles.md`](profiles.md) — deployment mode vs stack profile
+- [`profiles.md`](profiles.md) — pack selection vs stack profile
 - [`stack-lifecycle.md`](stack-lifecycle.md) — host-wide lifecycle commands

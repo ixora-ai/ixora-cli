@@ -66,12 +66,12 @@ The JSON form (`--json`) emits the raw `/config` payload — the cleanest way to
 - After install: confirm the agents you expected are loaded.
 - After `ixora stack restart`: verify the system came back with the right components.
 - When wiring an external tool (UI, control plane, CI): grab the database IDs, interfaces, and component IDs.
-- When debugging: cross-reference what the API thinks is loaded with `ixora stack components list` (what the *image* declares).
+- When debugging: cross-reference what the API thinks is loaded with `ixora stack packs list` (which packs the *image* declares).
 
 ---
 
 ## See also
 
 - [`health.md`](health.md) — just the uptime + latency, no resource detail
-- [`../stack/config.md#stack-components-list`](../stack/config.md#stack-components-list) — components in the image
+- [`../stack/config.md#stack-packs`](../stack/config.md#stack-packs) — packs (and components) in the image
 - [`docs.md`](docs.md) — full HTTP API surface

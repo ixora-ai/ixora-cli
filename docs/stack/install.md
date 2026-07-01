@@ -54,18 +54,18 @@ Human-readable label for this system — shown in the UI and `ixora agentos`. De
 
 Lists available release tags from `ghcr.io`. Defaults to the latest semver. If the registry can't be reached, falls back to `latest`. Override with `--image-version v0.1.2`.
 
-### 6. Deployment mode (per system)
+### 6. Pack selection (per system)
 
-Which components the API loads:
+Which packs the API loads. An interactive multi-select **pack picker** lists every pack the image declares (bundles of agents/teams/workflows/knowledge), pre-checked all-on:
 
-| Mode | Effect |
+| Choice | Effect |
 |---|---|
-| `full` (default) | The system enables every component the image declares — all agents, teams, workflows, and knowledge bases. |
-| `custom` | Opens an interactive multi-select picker over the image's components (agents/teams/workflows/knowledge, pre-checked all-on) and writes the picks to `~/.ixora/profiles/<id>.yaml`. |
+| Keep all checked (default) | The system deploys every pack. No profile file is written, so packs added on future upgrades appear automatically. |
+| Uncheck some | The subset is written to `~/.ixora/profiles/<id>.yaml` as a `packs:` list; only those packs load. |
 
-Skip the prompt with `--mode full` or `--mode custom`.
+Skip the picker with `--packs all` or `--packs <ids>` (comma-separated pack ids).
 
-> **Deployment mode ≠ stack profile.** This selects which *components* the API loads. `--profile full|mcp` selects which *containers* run. See [`profiles.md`](profiles.md).
+> **Pack selection ≠ stack profile.** This selects which *packs* (components) the API loads. `--profile full|mcp` selects which *containers* run. See [`profiles.md`](profiles.md).
 
 ---
 
@@ -76,7 +76,7 @@ Skip the prompt with `--mode full` or `--mode custom`.
   .env                  # secrets + IXORA_PROFILE + per-system credentials
   ixora-systems.yaml    # the new system entry
   docker-compose.yml    # generated from your settings
-  profiles/<id>.yaml    # only when mode = custom
+  profiles/<id>.yaml    # only when a subset of packs is selected
 ```
 
 See [`../configuration.md`](../configuration.md) for the file formats.

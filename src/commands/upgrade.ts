@@ -20,9 +20,13 @@ import {
   wasProfileExplicit,
 } from "../lib/profile.js";
 import { getManagedSystems, readSystems } from "../lib/systems.js";
-import { ensureManifest, manifestComponentIds } from "../lib/manifest.js";
+import { ensureManifest, manifestPackIds } from "../lib/manifest.js";
 import type { Manifest } from "../lib/manifest.js";
-import { readUserProfile, writeUserProfile } from "../lib/profiles.js";
+import {
+  deleteUserProfile,
+  readUserProfile,
+  writeUserProfile,
+} from "../lib/profiles.js";
 
 interface UpgradeOptions {
   runtime?: string;
@@ -174,38 +178,29 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
 }
 
 /**
- * For each Custom-mode system, drop any component IDs the new image no
- * longer ships. We don't add new ones — Custom is opt-in, so a user
- * who wanted "only security" doesn't want a refresh to silently grow
- * their selection. New agents in the manifest still surface in
- * `ixora components list` and `ixora config edit`.
+ * For each system with a pack subset, drop any pack ids the new image no
+ * longer ships. We don't add new ones — a subset is opt-in, so a refresh
+ * shouldn't silently grow it. New packs surface in `ixora stack packs list`.
+ * (Systems with no profile deploy all packs, including new ones, already.)
  */
 async function reconcileCustomProfiles(manifest: Manifest): Promise<void> {
-  // Custom profiles only exist for managed systems — skip externals.
-  const systems = getManagedSystems(readSystems()).filter(
-    (s) => s.mode === "custom",
-  );
-  if (systems.length === 0) return;
-
-  const known = manifestComponentIds(manifest);
-  for (const sys of systems) {
+  const known = new Set(manifestPackIds(manifest));
+  for (const sys of getManagedSystems(readSystems())) {
     const profile = readUserProfile(sys.id);
-    if (!profile) continue;
+    if (!profile) continue; // no profile = all packs; nothing to reconcile
 
-    let changed = false;
-    for (const kind of ["agents", "teams", "workflows", "knowledge"] as const) {
-      const filtered = profile[kind].filter((id) => known.has(`${kind}:${id}`));
-      if (filtered.length !== profile[kind].length) {
-        const removed = profile[kind].filter(
-          (id) => !known.has(`${kind}:${id}`),
-        );
-        warn(
-          `System '${sys.id}': removed ${kind} no longer in this image — ${removed.join(", ")}`,
-        );
-        profile[kind] = filtered;
-        changed = true;
-      }
+    const filtered = profile.packs.filter((id) => known.has(id));
+    if (filtered.length === profile.packs.length) continue;
+
+    const removed = profile.packs.filter((id) => !known.has(id));
+    warn(
+      `System '${sys.id}': dropped pack(s) no longer in this image — ${removed.join(", ")}`,
+    );
+    if (filtered.length === 0) {
+      // Nothing left → fall back to deploying every pack.
+      deleteUserProfile(sys.id);
+    } else {
+      writeUserProfile(sys.id, { packs: filtered });
     }
-    if (changed) writeUserProfile(sys.id, profile);
   }
 }

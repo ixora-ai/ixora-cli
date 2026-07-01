@@ -16,7 +16,7 @@ ixora status --json                                             # raw /config pa
 ixora --system prod status -o json | jq '.knowledge.knowledge_instances'
 ```
 
-Use this **first** when wiring an external tool, debugging "why isn't my agent loading," or cross-checking with `ixora stack components list` (the image's manifest).
+Use this **first** when wiring an external tool, debugging "why isn't my agent loading," or cross-checking with `ixora stack packs list` (the image's manifest).
 
 Compared to `ixora stack status`: stack-status is *containers*, runtime-status is *what the API thinks is loaded*. They can disagree (e.g. compose says api-default is Up but its components were misconfigured and zero agents loaded).
 
@@ -94,7 +94,7 @@ Source: [`../docs/runtime/approvals.md`](../docs/runtime/approvals.md).
 
 ## `ixora components` — agents/teams/workflows as data
 
-Distinct from `ixora stack components list`, which inspects the **image manifest**. This is the **live, mutable** component API on the running AgentOS.
+Distinct from `ixora stack packs list`, which inspects the packs in the **image manifest**. This is the **live, mutable** component API on the running AgentOS.
 
 ```bash
 ixora components list                                           # paginated
@@ -114,7 +114,7 @@ ixora components config delete <id> <version>
 
 `STAGE` is typically `draft` or `published`. **Published versions are immutable** — to change one, create a new draft and promote it.
 
-Use this when authoring or editing components at runtime (rare — most components are baked into the image). For "what agents does this image declare?" use `ixora stack components list` instead.
+Use this when authoring or editing components at runtime (rare — most components are baked into the image). For "which packs does this image declare?" use `ixora stack packs list` instead.
 
 Source: [`../docs/runtime/components.md`](../docs/runtime/components.md).
 

@@ -9,28 +9,40 @@ import {
 } from "./platform.js";
 
 /**
- * Component manifest baked into the API image at build time.
+ * Pack manifest baked into the API image at build time.
  *
- * Schema mirrors what `app/registry.py::emit_manifest()` emits in the
- * ibmi-agi/ixora repo. The CLI reads this from the running/installed
- * image so the Full/Custom picker doesn't have to hardcode component
- * names — every new agent on the API side flows through automatically
- * on the next upgrade.
+ * Schema mirrors what `app/packs::emit_manifest()` emits in the ibmi-agi/ixora
+ * repo (manifest v2). The CLI reads this from the running/installed image so
+ * the pack picker doesn't have to hardcode pack names — every new pack on the
+ * API side flows through automatically on the next upgrade.
  */
-export interface ManifestComponent {
+export type ComponentKind = "agents" | "teams" | "workflows" | "knowledge";
+
+export interface ManifestPackComponent {
   id: string;
+  kind: ComponentKind;
   label: string;
   description: string;
-  dependencies: { kind: ComponentKind; key: string }[];
-  /** Env var that must be set for this agent to load. null = always enabled. */
+  needs: string[];
+  /** Env var that must be set for this component to load. null = always on. */
   gated_by: string | null;
 }
 
-export type ComponentKind = "agents" | "teams" | "workflows" | "knowledge";
+export interface ManifestPack {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  /** Ids of packs this one pulls in wholesale. */
+  depends_on: string[];
+  /** Env var gating the whole pack. null = always available. */
+  gated_by: string | null;
+  components: ManifestPackComponent[];
+}
 
 export interface Manifest {
   version: number;
-  components: Record<ComponentKind, ManifestComponent[]>;
+  packs: ManifestPack[];
 }
 
 export const MANIFEST_PATH_IN_IMAGE =
@@ -64,15 +76,22 @@ export async function fetchManifest(
 }
 
 function parseManifest(raw: string): Manifest {
-  const parsed = JSON.parse(raw) as Manifest;
+  const parsed = JSON.parse(raw) as Manifest & {
+    components?: unknown;
+  };
+  if (parsed && parsed.components && !parsed.packs) {
+    throw new Error(
+      "This image ships a component-based (v1) manifest. This CLI needs a " +
+        "pack-based (v2+) manifest — upgrade the image with `ixora stack upgrade`.",
+    );
+  }
   if (
     !parsed ||
     typeof parsed.version !== "number" ||
-    !parsed.components ||
-    !Array.isArray(parsed.components.agents)
+    !Array.isArray(parsed.packs)
   ) {
     throw new Error(
-      "manifest.json from image is missing expected shape (version, components.agents)",
+      "manifest.json from image is missing expected shape (version, packs[])",
     );
   }
   return parsed;
@@ -111,16 +130,25 @@ export async function ensureManifest(
   return fresh;
 }
 
-/**
- * Flatten the manifest to a `{kind, id}` set — handy for diffs and
- * client-side validation of user-authored profiles.
- */
-export function manifestComponentIds(manifest: Manifest): Set<string> {
-  const ids = new Set<string>();
-  for (const kind of ["agents", "teams", "workflows", "knowledge"] as const) {
-    for (const c of manifest.components[kind]) {
-      ids.add(`${kind}:${c.id}`);
-    }
-  }
-  return ids;
+/** All pack ids in the manifest, in declaration order. */
+export function manifestPackIds(manifest: Manifest): string[] {
+  return manifest.packs.map((p) => p.id);
+}
+
+/** Total component count across a pack, for a compact "4 agents · 2 teams" summary. */
+export function packContentsSummary(pack: ManifestPack): string {
+  const counts: Record<ComponentKind, number> = {
+    agents: 0,
+    teams: 0,
+    workflows: 0,
+    knowledge: 0,
+  };
+  for (const c of pack.components) counts[c.kind] += 1;
+  const parts: string[] = [];
+  if (counts.agents) parts.push(`${counts.agents} agent${counts.agents > 1 ? "s" : ""}`);
+  if (counts.teams) parts.push(`${counts.teams} team${counts.teams > 1 ? "s" : ""}`);
+  if (counts.workflows)
+    parts.push(`${counts.workflows} workflow${counts.workflows > 1 ? "s" : ""}`);
+  if (counts.knowledge) parts.push(`${counts.knowledge} kb`);
+  return parts.join(" · ");
 }

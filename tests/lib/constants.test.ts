@@ -6,7 +6,6 @@ import {
   COMPOSE_FILE,
   SYSTEMS_CONFIG,
   ENV_FILE,
-  DEPLOYMENT_MODES,
   STACK_PROFILES,
   VALID_STACK_PROFILES,
   DB_ISOLATION_MODES,
@@ -40,10 +39,6 @@ describe("constants", () => {
     expect(COMPOSE_FILE).toBe(join(expected, "docker-compose.yml"));
     expect(SYSTEMS_CONFIG).toBe(join(expected, "ixora-systems.yaml"));
     expect(ENV_FILE).toBe(join(expected, ".env"));
-  });
-
-  it("defines the two deployment modes (full, custom)", () => {
-    expect(DEPLOYMENT_MODES).toEqual(["full", "custom"]);
   });
 
   it("defines stack profiles full and mcp", () => {

@@ -32,10 +32,19 @@ describe("CLI program", () => {
     expect(stackSubNames).toContain("logs");
     expect(stackSubNames).toContain("version");
     expect(stackSubNames).toContain("config");
-    expect(stackSubNames).toContain("agents");
-    expect(stackSubNames).toContain("components");
+    expect(stackSubNames).toContain("packs");
     expect(stackSubNames).toContain("system");
     expect(stackSubNames).toContain("models");
+  });
+
+  it("stack packs has list and select subcommands", () => {
+    const program = createProgram();
+    const stackCmd = program.commands.find((c) => c.name() === "stack");
+    const packsCmd = stackCmd!.commands.find((c) => c.name() === "packs");
+    expect(packsCmd).toBeDefined();
+    const subNames = packsCmd!.commands.map((c) => c.name());
+    expect(subNames).toContain("list");
+    expect(subNames).toContain("select");
   });
 
   it("stack config has subcommands", () => {
@@ -81,7 +90,6 @@ describe("CLI program", () => {
 
     for (const flag of [
       "--profile",
-      "--mode",
       "--image-version",
       "--no-pull",
       "--purge",
@@ -90,6 +98,11 @@ describe("CLI program", () => {
       expect(stackOptionNames).toContain(flag);
       expect(topLevelNames).not.toContain(flag);
     }
+
+    // --packs is a leaf option on `install` and `packs select`, not the group.
+    const installCmd = stackCmd.commands.find((c) => c.name() === "install")!;
+    expect(installCmd.options.map((o) => o.long)).toContain("--packs");
+    expect(stackOptionNames).not.toContain("--packs");
   });
 
   it("registers hidden top-level hints for stack-only commands", () => {

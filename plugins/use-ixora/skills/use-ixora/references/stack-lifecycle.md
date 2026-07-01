@@ -20,7 +20,7 @@ Interactive. Prompt sequence:
 2. **Model provider** — `anthropic` | `openai` | `google` | `ollama` | `openai-compatible` | `custom`. Sets the appropriate env vars and prompts for an API key (skipped for local Ollama).
 3. **IBM i connection** — host, user, password, port (default `8076`). Written as `SYSTEM_DEFAULT_*` in `~/.ixora/.env`. A `default` managed system gets registered in `ixora-systems.yaml`.
 4. **Display name** — free-text label for this system (shown in `ixora agentos` and the UI).
-5. **Deployment mode** — `full` (every component the image declares) or `custom` (interactive picker writes `~/.ixora/profiles/<id>.yaml`). Pre-select with `--mode full|custom`.
+5. **Pack selection** — a multi-select pack picker (pre-checked all-on). Keep all for every pack, or uncheck to deploy a subset (writes `~/.ixora/profiles/<id>.yaml`). Pre-select with `--packs all` or `--packs <ids>`.
 6. **Image version** — registry tag list. Defaults to the latest semver; override with `--image-version v0.1.2`. Falls back to `latest` if the registry is unreachable.
 
 Re-running `install` against an existing `~/.ixora/.env` offers **Reconfigure** (re-walk with current values as defaults) or **Cancel**.
@@ -88,10 +88,9 @@ docker compose -p ixora -f ~/.ixora/docker-compose.yml --env-file ~/.ixora/.env 
 ixora stack config show                              # current ~/.ixora/.env table (masked)
 ixora stack config set <key> <value>                 # programmatic update; preserves comments
 ixora stack config edit                              # open .env in $EDITOR
-ixora stack config edit <system>                     # Full/Custom picker for that system
-ixora stack config reset <system>                    # drop custom profile, revert to Full (.bak created)
-ixora stack config show-system <system>              # mode + resolved component list (alias: show-sys)
 ```
+
+`ixora stack config` is **`.env`-only**. Choosing which packs a system deploys lives in `ixora stack packs` (see below).
 
 Common keys (`config set <KEY> <VALUE>`):
 
@@ -112,38 +111,28 @@ Common keys (`config set <KEY> <VALUE>`):
 ixora stack config set IXORA_DB_ISOLATION shared && ixora stack restart
 ```
 
-`config edit <system>` is the same plumbing as the agent picker — it switches a system's `mode` field between `full` and `custom`. `config reset <system>` drops a custom profile back to Full (the `.yaml` is backed up to `.yaml.bak`).
-
 ---
 
-## agents — edit which components a system loads
+## packs — choose which packs a system deploys
 
 ```bash
-ixora stack agents              # pick a managed system interactively
-ixora stack agents <system>     # open the picker directly for that system
+ixora stack packs list                            # list the image's packs
+ixora stack packs list <system>                   # mark which are enabled on <system> (● / ○)
+ixora stack packs select                          # pick a managed system, then the pack picker
+ixora stack packs select <system>                 # open the picker directly for that system
+ixora stack packs select <system> --packs ibmi-core   # non-interactive subset
+ixora stack packs select <system> --packs all         # every pack (removes the profile file)
 ```
 
-**Managed only.** Externals are configured at their AgentOS source — running `stack agents` against an external (or with no managed systems registered) errors out with a hint to `ixora stack install` or `ixora stack system add`.
-
-Wraps the same component picker `install --mode custom` uses. Selecting any agent flips the system to `mode: custom` (no Full/Custom prompt). Writes `~/.ixora/profiles/<system>.yaml`. Restart the system after editing:
+A pack bundles related agents, teams, workflows, and knowledge bases. A managed system with **no** profile file deploys **every** pack (and future packs on upgrade); a **subset** is written to `~/.ixora/profiles/<system>.yaml` as a `packs:` list. Restart the system after changing packs:
 
 ```bash
 ixora stack system restart <id>
 ```
 
----
+**`stack packs select` is managed only.** Externals are configured at their AgentOS source — running it against an external (or with no managed systems registered) errors out with a hint to `ixora stack install` or `ixora stack system add`.
 
-## components — inspect the deployed image
-
-```bash
-ixora stack components list                       # cached manifest
-ixora stack components list --refresh             # re-fetch from the installed image
-ixora stack components list --image ghcr.io/...   # override the image ref
-```
-
-Pretty-prints every component the image declares (agents, teams, workflows, knowledge instances) with IDs. Use this to discover IDs when authoring `~/.ixora/profiles/<id>.yaml` by hand.
-
-Not to be confused with `ixora components` (runtime): the **stack** version inspects the **image's manifest**; the **runtime** version manages live components on the AgentOS server. See [`observability.md`](observability.md).
+`stack packs list` also has `--refresh` (re-fetch the manifest, ignore cache) and `--image <ref>` (inspect a different image). Not to be confused with `ixora components` (runtime): the **stack packs** view inspects the **image's manifest**; the **runtime** `components` command manages live components on the AgentOS server. See [`observability.md`](observability.md).
 
 ---
 
@@ -213,7 +202,7 @@ Force one with `--runtime docker` or `--runtime podman` at any `stack` command. 
 ├── ixora-systems.yaml           # registered systems (managed, external, workspace)
 ├── docker-compose.yml           # generated by `start` from the current profile
 ├── profiles/
-│   └── <system-id>.yaml         # component picks for systems in mode: custom
+│   └── <system-id>.yaml         # pack subset for systems that deploy fewer than all packs
 └── user_tools/                  # custom tool definitions mounted into api-<id>
 ```
 
