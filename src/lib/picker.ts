@@ -90,7 +90,8 @@ function renderRow(pack: ManifestPack): string {
  */
 export function renderPackComponents(pack: ManifestPack): string {
   if (pack.components.length === 0) {
-    return dim(`${pack.id} ships no components`);
+    return dim(`   ${pack.id} ships no components`);
   }
-  return packComponentTable(pack);
+  // Indent so the table reads as nested under the highlighted pack row.
+  return packComponentTable(pack, "   ");
 }

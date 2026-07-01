@@ -68,6 +68,10 @@ describe("renderPackComponents", () => {
     expect(out).toMatch(/│ team\s+│/);
     expect(out).toMatch(/│ workflow\s+│/);
     expect(out).toMatch(/│ knowledge\s+│/);
+    // Indented so the table nests under the highlighted pack row.
+    for (const line of out.split("\n")) {
+      expect(line).toMatch(/^   /);
+    }
   });
 
   it("keeps only the header separator, no per-row separators", () => {
