@@ -1,6 +1,6 @@
 import readline from "node:readline";
 import { checkbox } from "@inquirer/prompts";
-import type { Manifest, ManifestPack } from "./manifest.js";
+import type { ComponentKind, Manifest, ManifestPack } from "./manifest.js";
 import { packContentsSummary } from "./manifest.js";
 import { dim } from "./ui.js";
 
@@ -28,6 +28,7 @@ export async function promptPackPicker(
       name: renderRow(pack),
       short: pack.id,
       value: pack.id,
+      description: renderPackComponents(pack),
     };
     return pack.gated_by
       ? { ...base, checked: false, disabled: dim(`(requires ${pack.gated_by})`) }
@@ -54,6 +55,9 @@ export async function promptPackPicker(
         choices,
         pageSize: 18,
         loop: false,
+        // The description carries its own dim styling; identity here stops
+        // the default theme from repainting the whole block cyan.
+        theme: { style: { description: (text: string) => text } },
       },
       { signal: ac.signal },
     );
@@ -77,4 +81,22 @@ function renderRow(pack: ManifestPack): string {
       ? `  ${dim(`needs ${pack.depends_on.join(", ")}`)}`
       : "";
   return `${pack.id.padEnd(20)}  ${pack.name}  ${dim(meta)}${deps}`;
+}
+
+/**
+ * Component listing shown under the picker for the highlighted pack —
+ * one line per kind so counts in the row ("4 agents") have names behind them.
+ */
+export function renderPackComponents(pack: ManifestPack): string {
+  const byKind = new Map<ComponentKind, string[]>();
+  for (const c of pack.components) {
+    const label = c.label || c.id;
+    const entry = c.gated_by ? `${label} (requires ${c.gated_by})` : label;
+    byKind.set(c.kind, [...(byKind.get(c.kind) ?? []), entry]);
+  }
+  if (byKind.size === 0) return dim(`${pack.id} ships no components`);
+  const lines = [...byKind].map(
+    ([kind, entries]) => `  ${kind.padEnd(9)}  ${entries.join(", ")}`,
+  );
+  return dim([`${pack.id} ships:`, ...lines].join("\n"));
 }
