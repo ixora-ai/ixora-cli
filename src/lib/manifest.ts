@@ -1,12 +1,14 @@
 import { execa } from "execa";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
+import Table from "cli-table3";
 import { IXORA_DIR } from "./constants.js";
 import {
   type ComposeCmd,
   detectComposeCmd,
   getRuntimeBin,
 } from "./platform.js";
+import { bold, dim } from "./ui.js";
 
 /**
  * Pack manifest baked into the API image at build time.
@@ -151,4 +153,42 @@ export function packContentsSummary(pack: ManifestPack): string {
     parts.push(`${counts.workflows} workflow${counts.workflows > 1 ? "s" : ""}`);
   if (counts.knowledge) parts.push(`${counts.knowledge} kb`);
   return parts.join(" · ");
+}
+
+const KIND_SINGULAR: Record<ComponentKind, string> = {
+  agents: "agent",
+  teams: "team",
+  workflows: "workflow",
+  knowledge: "knowledge",
+};
+
+/**
+ * Kind | ID | Component table for a pack's contents — the one rendering
+ * shared by `packs list` and the install-time pack picker.
+ */
+export function packComponentTable(pack: ManifestPack, indent = ""): string {
+  const table = new Table({
+    head: [bold("Kind"), bold("ID"), bold("Component")],
+    style: { head: [], border: [] },
+  });
+  for (const c of pack.components) {
+    const cgate = c.gated_by ? ` ${dim(`(requires ${c.gated_by})`)}` : "";
+    table.push([
+      KIND_SINGULAR[c.kind] ?? c.kind,
+      c.id,
+      `${c.label || c.id}${cgate}`,
+    ]);
+  }
+  // Keep the line under the header but drop the per-row separators.
+  let seenSeparator = false;
+  const lines = table
+    .toString()
+    .split("\n")
+    .filter((line) => {
+      if (!line.trimStart().startsWith("├")) return true;
+      if (seenSeparator) return false;
+      seenSeparator = true;
+      return true;
+    });
+  return lines.map((line) => `${indent}${line}`).join("\n");
 }

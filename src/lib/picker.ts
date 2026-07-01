@@ -1,7 +1,7 @@
 import readline from "node:readline";
 import { checkbox } from "@inquirer/prompts";
-import type { ComponentKind, Manifest, ManifestPack } from "./manifest.js";
-import { packContentsSummary } from "./manifest.js";
+import type { Manifest, ManifestPack } from "./manifest.js";
+import { packComponentTable, packContentsSummary } from "./manifest.js";
 import { dim } from "./ui.js";
 
 export interface PackPickerResult {
@@ -84,19 +84,13 @@ function renderRow(pack: ManifestPack): string {
 }
 
 /**
- * Component listing shown under the picker for the highlighted pack —
- * one line per kind so counts in the row ("4 agents") have names behind them.
+ * Component listing shown under the picker for the highlighted pack — the
+ * same Kind | ID | Component table `ixora stack packs list` renders, so
+ * counts in the row ("4 agents") have names behind them.
  */
 export function renderPackComponents(pack: ManifestPack): string {
-  const byKind = new Map<ComponentKind, string[]>();
-  for (const c of pack.components) {
-    const label = c.label || c.id;
-    const entry = c.gated_by ? `${label} (requires ${c.gated_by})` : label;
-    byKind.set(c.kind, [...(byKind.get(c.kind) ?? []), entry]);
+  if (pack.components.length === 0) {
+    return dim(`${pack.id} ships no components`);
   }
-  if (byKind.size === 0) return dim(`${pack.id} ships no components`);
-  const lines = [...byKind].map(
-    ([kind, entries]) => `  ${kind.padEnd(9)}  ${entries.join(", ")}`,
-  );
-  return dim([`${pack.id} ships:`, ...lines].join("\n"));
+  return packComponentTable(pack);
 }
