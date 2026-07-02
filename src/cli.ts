@@ -694,11 +694,6 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       await cmdModelsSet(provider);
     });
 
-  // `ixora chat` — the interactive front door. Listed after stack
-  // (order: agentos, stack, chat, workspace, ...). It resolves its own target
-  // inside its action, so the preAction hook skips it.
-  program.addCommand(chatCommand);
-
   // `ixora workspace <cmd>` — create/manage AgentOS workspaces (alias: `infra`).
   // Listed after stack (both are local-management surfaces).
   program.addCommand(buildWorkspaceCommand());
@@ -710,7 +705,10 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   registerStackHints(program);
 
   // ── Mount the ported agno tree at top level ────────────────────────────
-  // (chat is mounted earlier, right after `agentos`.)
+  // `ixora chat` — the interactive front door. Mounted first so it leads the
+  // Runtime help section. It resolves its own target inside its action, so
+  // the preAction hook skips it.
+  program.addCommand(chatCommand);
   program.addCommand(agentsCommand);
   program.addCommand(teamsCommand);
   mountGated("workflows", workflowsCommand);
@@ -805,25 +803,27 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       target.outputHelp();
     });
 
-  // Split the top-level `--help` listing into two sections: "Management:"
-  // (set up / connect to / operate the platform) and "Runtime:" (drive a
-  // running AgentOS — the resource commands ported from agno-cli). Done after
-  // all mounts so it covers every command; commandsFirstHelp's formatHelp
-  // groups by helpGroup(). Section + within-section order follow mount order;
-  // hidden hint/stub shims never render, so their group is irrelevant. Any new
-  // top-level command defaults to "Runtime:" unless added to the set below.
-  const MANAGEMENT_COMMANDS = new Set([
-    "agentos",
-    "stack",
-    "chat",
-    "workspace",
-    "skills",
-    "features",
-    "help",
-  ]);
+  // Split the top-level `--help` listing into three sections by what each
+  // command talks to: "Management:" (local machine + CLI config — stack
+  // lifecycle, system registry, feature flags; no running AgentOS needed),
+  // "Development:" (project authoring — workspaces, skills bundle), and
+  // "Runtime:" (drive a running AgentOS — chat plus the resource commands
+  // ported from agno-cli). `help` sits in Management rather than ungrouped:
+  // the formatter would render an ungrouped command under a stray one-item
+  // "Commands:" heading. Done after all mounts so it covers every command;
+  // commandsFirstHelp's formatHelp groups by helpGroup(). Section +
+  // within-section order follow mount order; hidden hint/stub shims never
+  // render, so their group is irrelevant. Any new top-level command defaults
+  // to "Runtime:" unless added to a set below.
+  const MANAGEMENT_COMMANDS = new Set(["agentos", "stack", "features", "help"]);
+  const DEVELOPMENT_COMMANDS = new Set(["workspace", "skills"]);
   for (const cmd of program.commands) {
     cmd.helpGroup(
-      MANAGEMENT_COMMANDS.has(cmd.name()) ? "Management:" : "Runtime:",
+      MANAGEMENT_COMMANDS.has(cmd.name())
+        ? "Management:"
+        : DEVELOPMENT_COMMANDS.has(cmd.name())
+          ? "Development:"
+          : "Runtime:",
     );
   }
 

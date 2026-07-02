@@ -158,25 +158,23 @@ describe("CLI program", () => {
     exitSpy.mockRestore();
   });
 
-  it("assigns top-level commands to the Management and Runtime help groups", () => {
+  it("assigns top-level commands to the Management, Development, and Runtime help groups", () => {
     const program = createProgram();
     const groupOf = (name: string) =>
       program.commands.find((c) => c.name() === name)?.helpGroup();
 
-    for (const name of [
-      "agentos",
-      "stack",
-      "chat",
-      "workspace",
-      "skills",
-      "features",
-      "help",
-    ]) {
+    for (const name of ["agentos", "stack", "features", "help"]) {
       expect(groupOf(name), `'${name}' should be in Management`).toBe(
         "Management:",
       );
     }
+    for (const name of ["workspace", "skills"]) {
+      expect(groupOf(name), `'${name}' should be in Development`).toBe(
+        "Development:",
+      );
+    }
     for (const name of [
+      "chat",
       "agents",
       "teams",
       "traces",
@@ -189,24 +187,35 @@ describe("CLI program", () => {
     }
   });
 
-  it("orders the visible Management section agentos → stack → chat → workspace → skills", () => {
+  it("orders the visible sections and leads Runtime with chat", () => {
     const program = createProgram();
-    const visibleManagement = program.commands
-      .filter(
-        (c) =>
-          c.helpGroup() === "Management:" &&
-          !(c as unknown as { _hidden: boolean })._hidden,
-      )
-      .map((c) => c.name());
-    expect(visibleManagement).toEqual([
+    const visibleIn = (group: string) =>
+      program.commands
+        .filter(
+          (c) =>
+            c.helpGroup() === group &&
+            !(c as unknown as { _hidden: boolean })._hidden,
+        )
+        .map((c) => c.name());
+    expect(visibleIn("Management:")).toEqual([
       "agentos",
       "stack",
-      "chat",
-      "workspace",
-      "skills",
       "features",
       "help",
     ]);
+    expect(visibleIn("Development:")).toEqual(["workspace", "skills"]);
+    expect(visibleIn("Runtime:")[0]).toBe("chat");
+  });
+
+  it("renders help sections in Management → Development → Runtime order", () => {
+    const program = createProgram();
+    const help = program.helpInformation();
+    const management = help.indexOf("Management:");
+    const development = help.indexOf("Development:");
+    const runtime = help.indexOf("Runtime:");
+    expect(management).toBeGreaterThan(-1);
+    expect(development).toBeGreaterThan(management);
+    expect(runtime).toBeGreaterThan(development);
   });
 
   it("parses --help without error", () => {
