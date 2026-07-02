@@ -281,20 +281,22 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   // mounted — see applyOutputConfig() at end of createProgram().
   program.addHelpCommand(false);
 
-  // Gated commands (workflows/evals/approvals/schedules) are hidden + disabled
-  // by default; each turns on via `ixora features enable <name>` or an
-  // IXORA_FEATURE_* env override. `mountGated` mounts the real command when
+  // Gated commands (workflows/evals/approvals/schedules/workspace) are hidden
+  // + disabled by default; each turns on via `ixora features enable <name>` or
+  // an IXORA_FEATURE_* env override. `mountGated` mounts the real command when
   // enabled, else a hidden stub that prints an actionable "enable it" error.
-  // `disabledFeatureNames` is read by the preAction hook (skip AgentOS
-  // resolution so the disabled error wins) and by the help action (actionable
-  // error / disabledFeatures JSON instead of leaking a stub help screen).
+  // The stub inherits the real command's aliases so deprecated spellings
+  // (e.g. `ixora infra`) also land on the enable hint. `disabledFeatureNames`
+  // is read by the preAction hook (skip AgentOS resolution so the disabled
+  // error wins) and by the help action (actionable error / disabledFeatures
+  // JSON instead of leaking a stub help screen).
   const featureConfigPath = opts?.featureConfigPath;
   const disabledFeatureNames = new Set<string>();
   const mountGated = (name: FeatureName, real: Command): void => {
     if (isFeatureEnabled(name, featureConfigPath)) {
       program.addCommand(real);
     } else {
-      registerDisabledFeatureStub(program, name);
+      registerDisabledFeatureStub(program, name, real.aliases());
       disabledFeatureNames.add(name);
     }
   };
@@ -694,9 +696,11 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       await cmdModelsSet(provider);
     });
 
-  // `ixora workspace <cmd>` — create/manage AgentOS workspaces (alias: `infra`).
-  // Listed after stack (both are local-management surfaces).
-  program.addCommand(buildWorkspaceCommand());
+  // `ixora workspace <cmd>` — create/manage AgentOS workspaces (alias:
+  // `infra`). Gated off by default. Mounted here (before the agno tree) so
+  // the Development help section renders between Management and Runtime —
+  // the hidden stub anchors the section position even when disabled.
+  mountGated("workspace", buildWorkspaceCommand());
 
   // Friendly hints for users who type `ixora restart` / `start` / etc. without
   // the `stack` prefix (those commands moved under `ixora stack` in v0.2.0).
@@ -922,14 +926,20 @@ function printFeatureDisabled(name: string): never {
  * REQUIRED: commander runs help before the action, so without it `--help`/`-h`
  * would print an empty stub help and exit 0 instead of the disabled error.
  * `allowUnknownOption` + variadic `[args...]` swallow any subcommand/flag so
- * every invocation form lands on the action.
+ * every invocation form lands on the action. `aliases` mirrors the real
+ * command's aliases so those spellings hit the stub too.
  */
-function registerDisabledFeatureStub(program: Command, name: string): void {
-  program
+function registerDisabledFeatureStub(
+  program: Command,
+  name: string,
+  aliases: string[] = [],
+): void {
+  const stub = program
     .command(name, { hidden: true })
     .helpOption(false)
     .allowUnknownOption(true)
     .allowExcessArguments(true)
     .argument("[args...]", "any args (ignored — feature disabled)")
     .action(() => printFeatureDisabled(name));
+  for (const alias of aliases) stub.alias(alias);
 }

@@ -188,8 +188,13 @@ describe("CLI program", () => {
   });
 
   it("orders the visible sections and leads Runtime with chat", () => {
-    const program = createProgram();
-    const visibleIn = (group: string) =>
+    // Point at a config that doesn't exist so gated features (workspace)
+    // resolve to their defaults regardless of the developer's ~/.ixora.
+    const noCfg = join(tmpdir(), "ixora-cli-test-no-config", "config.yaml");
+    const visibleIn = (
+      program: ReturnType<typeof createProgram>,
+      group: string,
+    ) =>
       program.commands
         .filter(
           (c) =>
@@ -197,14 +202,30 @@ describe("CLI program", () => {
             !(c as unknown as { _hidden: boolean })._hidden,
         )
         .map((c) => c.name());
-    expect(visibleIn("Management:")).toEqual([
+
+    delete process.env.IXORA_FEATURE_WORKSPACE;
+    const dflt = createProgram({ featureConfigPath: noCfg });
+    expect(visibleIn(dflt, "Management:")).toEqual([
       "agentos",
       "stack",
       "features",
       "help",
     ]);
-    expect(visibleIn("Development:")).toEqual(["workspace", "skills"]);
-    expect(visibleIn("Runtime:")[0]).toBe("chat");
+    // workspace is gated off by default, leaving skills alone in Development.
+    expect(visibleIn(dflt, "Development:")).toEqual(["skills"]);
+    expect(visibleIn(dflt, "Runtime:")[0]).toBe("chat");
+
+    // Enabling the workspace feature restores it at the head of Development.
+    process.env.IXORA_FEATURE_WORKSPACE = "1";
+    try {
+      const withWs = createProgram({ featureConfigPath: noCfg });
+      expect(visibleIn(withWs, "Development:")).toEqual([
+        "workspace",
+        "skills",
+      ]);
+    } finally {
+      delete process.env.IXORA_FEATURE_WORKSPACE;
+    }
   });
 
   it("renders help sections in Management → Development → Runtime order", () => {
@@ -231,12 +252,13 @@ describe("CLI program", () => {
 });
 
 describe("CLI feature gating", () => {
-  const GATED = ["workflows", "evals", "approvals", "schedules"];
+  const GATED = ["workflows", "evals", "approvals", "schedules", "workspace"];
   const ENV_KEYS = [
     "IXORA_FEATURE_WORKFLOWS",
     "IXORA_FEATURE_EVALS",
     "IXORA_FEATURE_APPROVALS",
     "IXORA_FEATURE_SCHEDULES",
+    "IXORA_FEATURE_WORKSPACE",
   ];
   let tmpDir: string;
   let cfg: string;
@@ -291,7 +313,7 @@ describe("CLI feature gating", () => {
     return { exitCode, stderr: errLines.join("\n"), stdout: out.join("") };
   }
 
-  it("hides the four gated commands by default and exposes them as hidden stubs", () => {
+  it("hides the gated commands by default and exposes them as hidden stubs", () => {
     const program = createProgram({ featureConfigPath: cfg });
     for (const name of GATED) {
       const cmd = program.commands.find((c) => c.name() === name);
@@ -347,6 +369,22 @@ describe("CLI feature gating", () => {
     const wf = program.commands.find((c) => c.name() === "workflows");
     expect(isHidden(wf)).toBe(false);
     expect(wf!.commands.map((c) => c.name())).toContain("run");
+  });
+
+  it("the disabled workspace stub answers to the deprecated `infra` alias", async () => {
+    const { exitCode, stderr } = await runCli(["infra", "create"]);
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain("ixora features enable workspace");
+  });
+
+  it("enabling workspace mounts the real command with its subcommands", () => {
+    process.env.IXORA_FEATURE_WORKSPACE = "1";
+    const program = createProgram({ featureConfigPath: cfg });
+    const ws = program.commands.find((c) => c.name() === "workspace");
+    expect(ws).toBeDefined();
+    expect(isHidden(ws)).toBe(false);
+    expect(ws!.commands.map((c) => c.name())).toContain("create");
+    expect(ws!.aliases()).toContain("infra");
   });
 
   it("env override outranks the config file in both directions", () => {

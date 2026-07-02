@@ -73,10 +73,10 @@ describe("features command", () => {
     for (const k of ENV_KEYS) delete process.env[k];
   });
 
-  it("list emits a {data:[...]} JSON envelope with all four features off by default", () => {
+  it("list emits a {data:[...]} JSON envelope with every feature off by default", () => {
     const { stdout } = capture(() => cmdFeaturesList(new Command(), cfg));
     const parsed = JSON.parse(stdout);
-    expect(parsed.data).toHaveLength(4);
+    expect(parsed.data).toHaveLength(5);
     for (const row of parsed.data) {
       expect(row.enabled).toBe(false);
       expect(row.source).toBe("default");
@@ -86,6 +86,7 @@ describe("features command", () => {
       "evals",
       "approvals",
       "schedules",
+      "workspace",
     ]);
   });
 
@@ -119,7 +120,9 @@ describe("features command", () => {
     );
     expect(exited).toBe(1);
     expect(stderr).toContain("Unknown feature 'bogus'");
-    expect(stderr).toContain("workflows, evals, approvals, schedules");
+    expect(stderr).toContain(
+      "workflows, evals, approvals, schedules, workspace",
+    );
   });
 
   it("rejects an empty name list with a pointer to `features list`", () => {

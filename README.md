@@ -194,8 +194,8 @@ Scaffold, run, and tear down standalone AgentOS workspaces (cloned starter templ
 
 ### Gated commands (`ixora features`)
 
-`workflows`, `evals`, `approvals`, and `schedules` are **off by default** — hidden
-from `--help` and not runnable. Each is enabled independently:
+`workflows`, `evals`, `approvals`, `schedules`, and `workspace` are **off by
+default** — hidden from `--help` and not runnable. Each is enabled independently:
 
 ```bash
 ixora features list                 # show every gated feature and its state

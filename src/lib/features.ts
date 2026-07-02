@@ -17,6 +17,10 @@ export const GATED_FEATURES = {
   evals: { env: "IXORA_FEATURE_EVALS", label: "Manage eval runs" },
   approvals: { env: "IXORA_FEATURE_APPROVALS", label: "Manage approvals" },
   schedules: { env: "IXORA_FEATURE_SCHEDULES", label: "Manage schedules" },
+  workspace: {
+    env: "IXORA_FEATURE_WORKSPACE",
+    label: "Create and manage AgentOS workspaces",
+  },
 } as const;
 
 export type FeatureName = keyof typeof GATED_FEATURES;

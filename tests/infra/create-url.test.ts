@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // Mock the clone/registration so the create action only exercises flag parsing.
 const createMock = vi.fn().mockResolvedValue(null);
@@ -12,7 +12,15 @@ vi.mock("../../src/infra/operator.js", async (importOriginal) => {
 const { createProgram } = await import("../../src/cli.js");
 
 describe("workspace create — --url vs the program-global --url", () => {
-  beforeEach(() => createMock.mockClear());
+  beforeEach(() => {
+    createMock.mockClear();
+    // The workspace command group is feature-gated (off by default); enable
+    // it so createProgram() mounts the real command instead of the stub.
+    process.env.IXORA_FEATURE_WORKSPACE = "1";
+  });
+  afterEach(() => {
+    delete process.env.IXORA_FEATURE_WORKSPACE;
+  });
 
   it("passes `--url` through (not swallowed by the global --url)", async () => {
     await createProgram().parseAsync([
