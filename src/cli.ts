@@ -362,7 +362,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   const agentosCmd = program
     .command("agentos")
     .description(
-      "List, register, and target AgentOS systems (managed, external, workspace)",
+      "List, register, and target AgentOS systems",
     )
     .configureHelp(commandsFirstHelp);
 
