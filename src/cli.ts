@@ -282,20 +282,22 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   // mounted — see applyOutputConfig() at end of createProgram().
   program.addHelpCommand(false);
 
-  // Gated commands (workflows/evals/approvals/schedules) are hidden + disabled
-  // by default; each turns on via `ixora features enable <name>` or an
-  // IXORA_FEATURE_* env override. `mountGated` mounts the real command when
+  // Gated commands (workflows/evals/approvals/schedules/workspace) are hidden
+  // + disabled by default; each turns on via `ixora features enable <name>` or
+  // an IXORA_FEATURE_* env override. `mountGated` mounts the real command when
   // enabled, else a hidden stub that prints an actionable "enable it" error.
-  // `disabledFeatureNames` is read by the preAction hook (skip AgentOS
-  // resolution so the disabled error wins) and by the help action (actionable
-  // error / disabledFeatures JSON instead of leaking a stub help screen).
+  // The stub inherits the real command's aliases so deprecated spellings
+  // (e.g. `ixora infra`) also land on the enable hint. `disabledFeatureNames`
+  // is read by the preAction hook (skip AgentOS resolution so the disabled
+  // error wins) and by the help action (actionable error / disabledFeatures
+  // JSON instead of leaking a stub help screen).
   const featureConfigPath = opts?.featureConfigPath;
   const disabledFeatureNames = new Set<string>();
   const mountGated = (name: FeatureName, real: Command): void => {
     if (isFeatureEnabled(name, featureConfigPath)) {
       program.addCommand(real);
     } else {
-      registerDisabledFeatureStub(program, name);
+      registerDisabledFeatureStub(program, name, real.aliases());
       disabledFeatureNames.add(name);
     }
   };
@@ -363,7 +365,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   const instancesCmd = program
     .command("instances")
     .description(
-      "List, register, and target AgentOS instances (stack, external, workspace)",
+      "List, register, and target AgentOS instances",
     )
     .configureHelp(commandsFirstHelp);
 
@@ -637,14 +639,11 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       await cmdModelsSet(provider);
     });
 
-  // `ixora chat` — the interactive front door. Listed after stack
-  // (order: instances, stack, chat, workspace, ...). It resolves its own target
-  // inside its action, so the preAction hook skips it.
-  program.addCommand(chatCommand);
-
-  // `ixora workspace <cmd>` — create/manage AgentOS workspaces (alias: `infra`).
-  // Listed after stack (both are local-management surfaces).
-  program.addCommand(buildWorkspaceCommand());
+  // `ixora workspace <cmd>` — create/manage AgentOS workspaces (alias:
+  // `infra`). Gated off by default. Mounted here (before the agno tree) so
+  // the Development help section renders between Management and Runtime —
+  // the hidden stub anchors the section position even when disabled.
+  mountGated("workspace", buildWorkspaceCommand());
 
   // Friendly hints for users who type `ixora restart` / `start` / etc. without
   // the `stack` prefix (those commands moved under `ixora stack` in v0.2.0).
@@ -653,7 +652,10 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   registerStackHints(program);
 
   // ── Mount the ported agno tree at top level ────────────────────────────
-  // (chat is mounted earlier, right after `agentos`.)
+  // `ixora chat` — the interactive front door. Mounted first so it leads the
+  // Runtime help section. It resolves its own target inside its action, so
+  // the preAction hook skips it.
+  program.addCommand(chatCommand);
   program.addCommand(agentsCommand);
   program.addCommand(teamsCommand);
   mountGated("workflows", workflowsCommand);
@@ -748,25 +750,32 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       target.outputHelp();
     });
 
-  // Split the top-level `--help` listing into two sections: "Management:"
-  // (set up / connect to / operate the platform) and "Runtime:" (drive a
-  // running AgentOS — the resource commands ported from agno-cli). Done after
-  // all mounts so it covers every command; commandsFirstHelp's formatHelp
-  // groups by helpGroup(). Section + within-section order follow mount order;
-  // hidden hint/stub shims never render, so their group is irrelevant. Any new
-  // top-level command defaults to "Runtime:" unless added to the set below.
+  // Split the top-level `--help` listing into three sections by what each
+  // command talks to: "Management:" (local machine + CLI config — stack
+  // lifecycle, instance registry, feature flags; no running AgentOS needed),
+  // "Development:" (project authoring — workspaces, skills bundle), and
+  // "Runtime:" (drive a running AgentOS — chat plus the resource commands
+  // ported from agno-cli). `help` sits in Management rather than ungrouped:
+  // the formatter would render an ungrouped command under a stray one-item
+  // "Commands:" heading. Done after all mounts so it covers every command;
+  // commandsFirstHelp's formatHelp groups by helpGroup(). Section +
+  // within-section order follow mount order; hidden hint/stub shims never
+  // render, so their group is irrelevant. Any new top-level command defaults
+  // to "Runtime:" unless added to a set below.
   const MANAGEMENT_COMMANDS = new Set([
     "instances",
     "stack",
-    "chat",
-    "workspace",
-    "skills",
     "features",
     "help",
   ]);
+  const DEVELOPMENT_COMMANDS = new Set(["workspace", "skills"]);
   for (const cmd of program.commands) {
     cmd.helpGroup(
-      MANAGEMENT_COMMANDS.has(cmd.name()) ? "Management:" : "Runtime:",
+      MANAGEMENT_COMMANDS.has(cmd.name())
+        ? "Management:"
+        : DEVELOPMENT_COMMANDS.has(cmd.name())
+          ? "Development:"
+          : "Runtime:",
     );
   }
 
@@ -865,14 +874,20 @@ function printFeatureDisabled(name: string): never {
  * REQUIRED: commander runs help before the action, so without it `--help`/`-h`
  * would print an empty stub help and exit 0 instead of the disabled error.
  * `allowUnknownOption` + variadic `[args...]` swallow any subcommand/flag so
- * every invocation form lands on the action.
+ * every invocation form lands on the action. `aliases` mirrors the real
+ * command's aliases so those spellings hit the stub too.
  */
-function registerDisabledFeatureStub(program: Command, name: string): void {
-  program
+function registerDisabledFeatureStub(
+  program: Command,
+  name: string,
+  aliases: string[] = [],
+): void {
+  const stub = program
     .command(name, { hidden: true })
     .helpOption(false)
     .allowUnknownOption(true)
     .allowExcessArguments(true)
     .argument("[args...]", "any args (ignored — feature disabled)")
     .action(() => printFeatureDisabled(name));
+  for (const alias of aliases) stub.alias(alias);
 }

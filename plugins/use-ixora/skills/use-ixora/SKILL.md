@@ -162,7 +162,7 @@ See [`docs/configuration.md`](docs/configuration.md) for full file formats.
 
 ## Gotchas
 
-- **`workflows`, `evals`, `approvals`, `schedules` are gated off by default.** They're hidden from `--help` and error out (non-zero) until enabled. Turn one on with `ixora features enable <name>` (persists), or set `IXORA_FEATURE_<NAME>=1` for a single invocation; inspect state with `ixora features list`. If one of these commands errors as "disabled," enable it before retrying.
+- **`workflows`, `evals`, `approvals`, `schedules`, `workspace` are gated off by default.** They're hidden from `--help` and error out (non-zero) until enabled. Turn one on with `ixora features enable <name>` (persists), or set `IXORA_FEATURE_<NAME>=1` for a single invocation; inspect state with `ixora features list`. If one of these commands errors as "disabled," enable it before retrying.
 - **`ixora stack start <external-id>` errors out.** Externals have no local lifecycle — they're URLs that runtime commands route to. Only stack instances respond to `stack start|stop|restart`.
 - **Instance ID → env var name**: hyphens become underscores, all uppercased. `my-system` → `SYSTEM_MY_SYSTEM_HOST`, `SYSTEM_MY_SYSTEM_AGENTOS_KEY`. Always write via `ixora stack config set <key> <value>` (never hand-edit `.env`).
 - **Stack profile is sticky.** Once set by `stack start --profile <name>`, subsequent `stop|status|logs|restart|upgrade` calls without `--profile` keep the same shape. Pass `--profile` again to switch.
