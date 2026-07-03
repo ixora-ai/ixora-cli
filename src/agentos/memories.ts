@@ -1,3 +1,4 @@
+import { parsePositiveInt } from "../lib/agentos-options.js";
 import { Command, Option } from "commander";
 import {
   getBaseUrl,
@@ -29,10 +30,10 @@ memoriesCommand
   .option(
     "--limit <n>",
     "Results per page",
-    (v: string) => Number.parseInt(v, 10),
+    parsePositiveInt,
     20,
   )
-  .option("--page <n>", "Page number", (v: string) => Number.parseInt(v, 10), 1)
+  .option("--page <n>", "Page number", parsePositiveInt, 1)
   .option("--sort-by <field>", "Sort field")
   .addOption(
     new Option("--sort-order <order>", "Sort order").choices(["asc", "desc"]),
@@ -325,10 +326,9 @@ memoriesCommand
   .command("stats")
   .description("Get memory statistics")
   .option("--user-id <id>", "Filter by user ID")
-  .option("--limit <n>", "Results per page", (v: string) =>
-    Number.parseInt(v, 10),
+  .option("--limit <n>", "Results per page", parsePositiveInt,
   )
-  .option("--page <n>", "Page number", (v: string) => Number.parseInt(v, 10))
+  .option("--page <n>", "Page number", parsePositiveInt)
   .option("--db-id <id>", "Database ID")
   .action(async (_options, cmd) => {
     try {

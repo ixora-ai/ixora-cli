@@ -1,3 +1,4 @@
+import { parsePositiveInt } from "../lib/agentos-options.js";
 import { Command } from "commander";
 import {
   getBaseUrl,
@@ -27,10 +28,10 @@ tracesCommand
   .option(
     "--limit <n>",
     "Results per page",
-    (v: string) => Number.parseInt(v, 10),
+    parsePositiveInt,
     20,
   )
-  .option("--page <n>", "Page number", (v: string) => Number.parseInt(v, 10), 1)
+  .option("--page <n>", "Page number", parsePositiveInt, 1)
   .option("--db-id <id>", "Database ID")
   .action(async (_options, cmd) => {
     try {
@@ -142,10 +143,9 @@ tracesCommand
   .option("--workflow-id <id>", "Filter by workflow ID")
   .option("--start-time <time>", "Start time filter")
   .option("--end-time <time>", "End time filter")
-  .option("--limit <n>", "Results per page", (v: string) =>
-    Number.parseInt(v, 10),
+  .option("--limit <n>", "Results per page", parsePositiveInt,
   )
-  .option("--page <n>", "Page number", (v: string) => Number.parseInt(v, 10))
+  .option("--page <n>", "Page number", parsePositiveInt)
   .option("--db-id <id>", "Database ID")
   .action(async (_options, cmd) => {
     try {
@@ -199,10 +199,10 @@ tracesCommand
   .option(
     "--limit <n>",
     "Results per page",
-    (v: string) => Number.parseInt(v, 10),
+    parsePositiveInt,
     20,
   )
-  .option("--page <n>", "Page number", (v: string) => Number.parseInt(v, 10), 1)
+  .option("--page <n>", "Page number", parsePositiveInt, 1)
   .option("--db-id <id>", "Database ID")
   .action(async (_options, cmd) => {
     try {

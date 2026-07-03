@@ -1,3 +1,4 @@
+import { parseNonNegativeInt, parsePositiveInt } from "../lib/agentos-options.js";
 import { APIError } from "@worksofadam/agentos-sdk";
 import type { AgentStream } from "@worksofadam/agentos-sdk";
 import chalk from "chalk";
@@ -57,10 +58,10 @@ agentsCommand
   .option(
     "--limit <n>",
     "Results per page",
-    (v: string) => Number.parseInt(v, 10),
+    parsePositiveInt,
     20,
   )
-  .option("--page <n>", "Page number", (v: string) => Number.parseInt(v, 10), 1)
+  .option("--page <n>", "Page number", parsePositiveInt, 1)
   .action(async (_options, cmd) => {
     try {
       const opts = cmd.optsWithGlobals();
@@ -285,7 +286,7 @@ agentsCommand
   .option(
     "--interval <seconds>",
     "Poll interval for --watch",
-    (v: string) => Number.parseInt(v, 10),
+    parsePositiveInt,
     3,
   )
   .option(
@@ -551,7 +552,7 @@ agentsCommand
   .option(
     "--last-event-index <n>",
     "Index of the last SSE event you received (0-based). Omit to replay from start.",
-    (v: string) => Number.parseInt(v, 10),
+    parseNonNegativeInt,
   )
   .option(
     "--session-id <id>",

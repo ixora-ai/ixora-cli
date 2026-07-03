@@ -1,3 +1,4 @@
+import { parsePositiveInt } from "../lib/agentos-options.js";
 import { Command } from "commander";
 import { getBaseUrl, getClient } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
@@ -13,13 +14,13 @@ modelsCommand
   .option(
     "--limit <n>",
     "Results per page",
-    (v: string) => Number.parseInt(v, 10),
+    parsePositiveInt,
     20,
   )
   .option(
     "--page <n>",
     "Page number",
-    (v: string) => Number.parseInt(v, 10),
+    parsePositiveInt,
     1,
   )
   .action(async (_options, cmd) => {

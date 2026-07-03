@@ -1,3 +1,4 @@
+import { parseNonNegativeInt, parsePositiveInt } from "../lib/agentos-options.js";
 import type { AgentStream } from "@worksofadam/agentos-sdk";
 import { Command } from "commander";
 import {
@@ -37,10 +38,10 @@ teamsCommand
   .option(
     "--limit <n>",
     "Results per page",
-    (v: string) => Number.parseInt(v, 10),
+    parsePositiveInt,
     20,
   )
-  .option("--page <n>", "Page number", (v: string) => Number.parseInt(v, 10), 1)
+  .option("--page <n>", "Page number", parsePositiveInt, 1)
   .action(async (_options, cmd) => {
     try {
       const opts = cmd.optsWithGlobals();
@@ -253,7 +254,7 @@ teamsCommand
   .option(
     "--interval <seconds>",
     "Poll interval for --watch",
-    (v: string) => Number.parseInt(v, 10),
+    parsePositiveInt,
     3,
   )
   .option(
@@ -325,7 +326,7 @@ teamsCommand
   .option(
     "--last-event-index <n>",
     "Index of the last SSE event you received (0-based). Omit to replay from start.",
-    (v: string) => Number.parseInt(v, 10),
+    parseNonNegativeInt,
   )
   .option(
     "--session-id <id>",
