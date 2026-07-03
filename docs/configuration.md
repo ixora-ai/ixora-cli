@@ -41,7 +41,7 @@ IXORA_VERSION='v0.1.2'
 
 ### Per-system credentials
 
-For every managed system added with `ixora stack system add` (or external endpoint registered with `ixora agentos add`), a block like the following is appended:
+For every stack instance added with `ixora stack add` (or external endpoint registered with `ixora instances add`), a block like the following is appended:
 
 ```env
 SYSTEM_PROD_HOST='ibmi-prod.example.com'
@@ -53,7 +53,7 @@ SYSTEM_PROD_PASS='...'
 SYSTEM_PERSONAL_AGENTOS_KEY='sk-xxx'
 ```
 
-`ixora stack system remove <id>` cleans these up automatically.
+`ixora stack remove <id>` cleans these up automatically.
 
 ### Read / write from the CLI
 
@@ -68,37 +68,37 @@ ixora stack restart                      # regenerate the compose, apply changes
 
 ## `~/.ixora/ixora-systems.yaml`
 
-Declarative list of IBM i systems. Browse the cross-kind directory with `ixora agentos`; managed stacks are added/removed via `ixora stack system`. Safe to read but normally not edited by hand.
+Declarative list of IBM i systems. Browse the cross-kind directory with `ixora instances`; stack instances are added/removed via `ixora stack add` / `ixora stack remove`. Safe to read but normally not edited by hand.
 
 ```yaml
 # Ixora Systems Configuration
-# Manage with: ixora agentos (list/add/remove/default) · ixora stack system add (managed) · ixora workspace (workspaces)
+# Manage with: ixora instances (list/add/remove/default) · ixora stack add (stack) · ixora workspace (templates)
 systems:
   - id: default
     name: 'Development'
-    kind: managed
+    kind: stack
   - id: prod
     name: 'Production'
-    kind: managed
+    kind: stack
 ```
 
 | Field | Type | Meaning |
 |---|---|---|
 | `id` | string | Lowercase + hyphenated identifier. Used in container names (`api-<id>`, `mcp-<id>`) and credential env keys (`SYSTEM_<ID>_*`). |
 | `name` | string | Human-readable display name shown in lists and UI. |
-| `kind` | string | `managed` (default — ixora lifecycles it), `external` (AgentOS URL ixora only routes to), or `workspace` (created via `ixora workspace`). |
-| `url` | string | External systems only — AgentOS endpoint URL. |
+| `kind` | string | `stack` (default — ixora lifecycles it), `external` (AgentOS URL ixora only routes to), or `workspace` (created via `ixora workspace`). |
+| `url` | string | External instances only — AgentOS endpoint URL. |
 
-Managed systems carry no pack field in `ixora-systems.yaml`. A system with no `~/.ixora/profiles/<id>.yaml` deploys **every** pack (and picks up new packs on upgrade); a subset is stored in that profile file as a `packs:` list. Manage it with `ixora stack packs select <id>` / `ixora stack packs list <id>`.
+Stack instances carry no pack field in `ixora-systems.yaml`. An instance with no `~/.ixora/profiles/<id>.yaml` deploys **every** pack (and picks up new packs on upgrade); a subset is stored in that profile file as a `packs:` list. Manage it with `ixora stack packs select <id>` / `ixora stack packs list <id>`.
 
 ---
 
 ## Per-system database isolation (default)
 
-Each system gets its **own** `ai_<id>` Postgres database (and its own `/data` volume) inside the shared `agentos-db` container. Sessions, memories, knowledge, and learnings stay isolated.
+Each instance gets its **own** `ai_<id>` Postgres database (and its own `/data` volume) inside the shared `agentos-db` container. Sessions, memories, knowledge, and learnings stay isolated.
 
-- **One system**: just `ai_default`, nothing else.
-- **2+ systems**: a one-shot `db-init` container creates each missing `ai_<id>` and enables `pgvector`. Adding a system later just works on the next `ixora stack restart`.
+- **One instance**: just `ai_default`, nothing else.
+- **2+ instances**: a one-shot `db-init` container creates each missing `ai_<id>` and enables `pgvector`. Adding an instance later just works on the next `ixora stack restart`.
 - System IDs are lowercased; non-alphanumerics become `_` in database names. `my-prod` → `ai_my_prod`.
 
 To switch to a shared `ai` database:
@@ -130,7 +130,7 @@ docker compose -p ixora -f ~/.ixora/docker-compose.yml --env-file ~/.ixora/.env 
 | `api-<id>` | `ghcr.io/ibmi-agi/ixora-api` | `18000+` | FastAPI backend serving the AgentOS endpoints | all |
 | `ui` | `ghcr.io/ibmi-agi/ixora-ui` | `13000` | Next.js web interface | `full` |
 
-For multi-system deployments, API ports increment per system:
+For multi-instance deployments, API ports increment per instance:
 
 ```
 api-default → localhost:18000
@@ -138,13 +138,13 @@ api-prod    → localhost:18001
 api-staging → localhost:18002
 ```
 
-The bundled UI connects to the first system (`:18000`). Use the other ports to reach other systems' APIs directly (or use `ixora --system <id> agents list`).
+The bundled UI connects to the first instance (`:18000`). Use the other ports to reach other instances' APIs directly (or use `ixora --instance <id> agents list`).
 
 ---
 
 ## Where to next
 
 - Stack profile detail → [`stack/profiles.md`](stack/profiles.md)
-- Manage multiple systems → [`stack/systems.md`](stack/systems.md)
+- Manage multiple instances → [`stack/systems.md`](stack/systems.md)
 - Override config from the CLI → [`stack/config.md`](stack/config.md)
 - Troubleshoot installs → [`troubleshooting.md`](troubleshooting.md)

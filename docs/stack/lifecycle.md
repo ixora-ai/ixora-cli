@@ -3,9 +3,9 @@
 Day-to-day operations on the running ixora deployment.
 
 ```bash
-ixora stack start [service]
-ixora stack stop [service]
-ixora stack restart [service]
+ixora stack start [target]
+ixora stack stop [target]
+ixora stack restart [target]
 ixora stack status
 ixora stack logs [service]
 ixora stack upgrade [version]
@@ -17,12 +17,27 @@ All of these honor the persisted `IXORA_PROFILE` from `~/.ixora/.env` unless ove
 
 ---
 
-## `start [service]`
+## Targeting: `[target]` on start / stop / restart
 
-Start the stack, or a single service.
+`start`, `stop`, and `restart` take a single optional positional that resolves three ways:
+
+| `[target]` | Scope |
+|------------|-------|
+| *(omitted)* | the whole local stack — every service in the active profile |
+| a configured **instance id** (e.g. `prod`) | just that instance's containers (`api-prod` + `mcp-prod`) |
+| a **service name** (e.g. `api-prod`, `agentos-db`) | that one container |
+
+A configured instance id always wins the match; anything else is treated as a compose service name. Because each stack instance's services are id-suffixed (`api-<id>`, `mcp-<id>`), the two never collide — the instance form is the friendly shortcut for "both of that instance's containers," the service form is the escape hatch for a single container. Non-stack instances (external/workspace) aren't lifecycle-managed, so passing their id errors with a pointer to the right path.
+
+---
+
+## `start [target]`
+
+Start the whole stack, one instance, or a single service.
 
 ```bash
 ixora stack start                  # everything in the active profile
+ixora stack start prod             # the `prod` instance (api-prod + mcp-prod)
 ixora stack start api-default      # one container
 ixora stack start --profile mcp    # change shape, persist IXORA_PROFILE=mcp
 ixora stack start --no-pull        # don't refresh images first
@@ -32,11 +47,12 @@ ixora stack start --no-pull        # don't refresh images first
 
 ---
 
-## `stop [service]`
+## `stop [target]`
 
 ```bash
 ixora stack stop                     # stop everything (in the active profile scope)
-ixora stack stop ui                  # stop just the UI
+ixora stack stop prod                # stop just the `prod` instance
+ixora stack stop ui                  # stop just the UI service
 ixora stack stop --profile mcp       # only stop services in the mcp scope
 ```
 
@@ -49,10 +65,11 @@ ixora stack stop --profile mcp       # stops DB + API + MCP; UI keeps running
 
 ---
 
-## `restart [service]`
+## `restart [target]`
 
 ```bash
 ixora stack restart                  # everything
+ixora stack restart prod             # just the `prod` instance
 ixora stack restart api-default      # one service
 ```
 
@@ -171,10 +188,10 @@ For single-service ops, the service name matches the container name:
 | Service | When it exists | Notes |
 |---|---|---|
 | `agentos-db` | always | Shared Postgres (per-system DBs live inside this single container) |
-| `db-init` | per-system isolation with 2+ systems | One-shot; only relevant during startup |
+| `db-init` | per-system isolation with 2+ instances | One-shot; only relevant during startup |
 | `api-<id>` | always | One per system in `ixora-systems.yaml` |
-| `mcp-<id>` | profiles `full` / `mcp` | One per system — skipped in `cli` profile |
-| `ui` | profile `full` only | First system gets the bundled UI |
+| `mcp-<id>` | profiles `full` / `mcp` | One per instance — skipped in `cli` profile |
+| `ui` | profile `full` only | First instance gets the bundled UI |
 
 `<id>` matches the `id:` in `~/.ixora/ixora-systems.yaml`.
 
@@ -184,5 +201,5 @@ For single-service ops, the service name matches the container name:
 
 - [`profiles.md`](profiles.md) — what each profile starts
 - [`config.md`](config.md) — config changes that need a restart
-- [`systems.md`](systems.md) — per-system lifecycle (`ixora stack system start <id>`)
+- [`systems.md`](systems.md) — per-system lifecycle (`ixora stack start <id>`)
 - [`../troubleshooting.md`](../troubleshooting.md) — failure modes

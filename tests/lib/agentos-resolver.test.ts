@@ -122,7 +122,7 @@ describe("resolveAgentOSTarget", () => {
     expect(ctx.baseUrl).toBe("http://localhost:8080");
   });
 
-  it("requires --system when 1 managed running + 1 external (ambiguous)", async () => {
+  it("requires --instance when 1 managed running + 1 external (ambiguous)", async () => {
     writeFileSync(
       configFile,
       `systems:
@@ -145,7 +145,7 @@ describe("resolveAgentOSTarget", () => {
     expect(err).toBeInstanceOf(ResolverError);
     if (!(err instanceof ResolverError)) throw new Error("unreachable");
     expect(err.reason).toBe("ambiguous");
-    expect(err.message).toMatch(/Multiple systems are available/);
+    expect(err.message).toMatch(/Multiple instances are available/);
     expect(err.available?.map((s) => s.id)).toEqual(["prod1", "cloud"]);
     expect(err.defaultSystemId).toBeUndefined();
   });
@@ -164,7 +164,7 @@ describe("resolveAgentOSTarget", () => {
     url: 'https://x'
 `,
     );
-    writeFileSync(envFile, "IXORA_DEFAULT_SYSTEM='gone'\n");
+    writeFileSync(envFile, "IXORA_DEFAULT_INSTANCE='gone'\n");
 
     const err = await resolveAgentOSTarget(
       {},
@@ -175,12 +175,12 @@ describe("resolveAgentOSTarget", () => {
     if (!(err instanceof ResolverError)) throw new Error("unreachable");
     expect(err.reason).toBe("ambiguous");
     expect(err.message).toMatch(
-      /Default system 'gone' is configured but not currently available/,
+      /Default instance 'gone' is configured but not currently available/,
     );
     expect(err.defaultSystemId).toBe("gone");
   });
 
-  it("--system targets external without requiring a running container", async () => {
+  it("--instance targets external without requiring a running container", async () => {
     writeFileSync(
       configFile,
       `systems:
@@ -195,14 +195,14 @@ describe("resolveAgentOSTarget", () => {
 `,
     );
     const ctx = await resolveAgentOSTarget(
-      { system: "cloud" },
+      { instance: "cloud" },
       { discoverRunning: runningOf("prod1") },
     );
     expect(ctx.systemId).toBe("cloud");
     expect(ctx.baseUrl).toBe("https://agentos.example.com");
   });
 
-  it("--system on a not-running managed system errors clearly", async () => {
+  it("--instance on a not-running managed system errors clearly", async () => {
     writeFileSync(
       configFile,
       `systems:
@@ -214,7 +214,7 @@ describe("resolveAgentOSTarget", () => {
     );
 
     const err = await resolveAgentOSTarget(
-      { system: "prod1" },
+      { instance: "prod1" },
       { discoverRunning: runningOf() },
     ).catch((e: unknown) => e);
 
@@ -244,7 +244,7 @@ describe("resolveAgentOSTarget", () => {
 `,
     );
     const ctx = await resolveAgentOSTarget(
-      { system: "sandbox" },
+      { instance: "sandbox" },
       { discoverRunning: runningOf("sandbox") },
     );
     // sandbox is the 2nd managed entry → port 18001 (not 18002 by raw index).
@@ -264,7 +264,7 @@ describe("resolveAgentOSTarget", () => {
     writeFileSync(envFile, "SYSTEM_CLOUD_AGENTOS_KEY='stored'\n");
 
     const ctx = await resolveAgentOSTarget(
-      { system: "cloud", key: "override" },
+      { instance: "cloud", key: "override" },
       { discoverRunning: runningOf() },
     );
     expect(ctx.securityKey).toBe("override");
@@ -283,13 +283,13 @@ describe("resolveAgentOSTarget", () => {
     writeFileSync(envFile, "SYSTEM_CLOUD_AGENTOS_KEY='sk-from-env'\n");
 
     const ctx = await resolveAgentOSTarget(
-      { system: "cloud" },
+      { instance: "cloud" },
       { discoverRunning: runningOf() },
     );
     expect(ctx.securityKey).toBe("sk-from-env");
   });
 
-  it("IXORA_DEFAULT_SYSTEM picks ambiguous case when set and available", async () => {
+  it("IXORA_DEFAULT_INSTANCE picks ambiguous case when set and available", async () => {
     writeFileSync(
       configFile,
       `systems:
@@ -297,6 +297,28 @@ describe("resolveAgentOSTarget", () => {
     name: 'P'
     kind: managed
     mode: full
+  - id: cloud
+    name: 'C'
+    kind: external
+    url: 'https://x'
+`,
+    );
+    writeFileSync(envFile, "IXORA_DEFAULT_INSTANCE='cloud'\n");
+
+    const ctx = await resolveAgentOSTarget(
+      {},
+      { discoverRunning: runningOf("prod1") },
+    );
+    expect(ctx.systemId).toBe("cloud");
+  });
+
+  it("honors the legacy IXORA_DEFAULT_SYSTEM when IXORA_DEFAULT_INSTANCE is absent (back-compat)", async () => {
+    writeFileSync(
+      configFile,
+      `systems:
+  - id: prod1
+    name: 'P'
+    kind: stack
   - id: cloud
     name: 'C'
     kind: external
@@ -346,7 +368,7 @@ describe("resolveAgentOSTarget", () => {
       expect(exitSpy).toHaveBeenCalledWith(1);
       const errMsg = stderrSpy.mock.calls.map((c) => c[0]).join("");
       expect(errMsg).toMatch(/Error:/);
-      expect(errMsg).toMatch(/Multiple systems are available/);
+      expect(errMsg).toMatch(/Multiple instances are available/);
 
       exitSpy.mockRestore();
       stderrSpy.mockRestore();
@@ -444,10 +466,10 @@ describe("resolveAgentOSTarget — workspace systems", () => {
     expect(ctx.systemId).toBe("prod1");
   });
 
-  it("--system on a stopped workspace fails with workspace-not-running + workspace up hint", async () => {
+  it("--instance on a stopped workspace fails with workspace-not-running + workspace up hint", async () => {
     writeTemplate();
     const err = await resolveAgentOSTarget(
-      { system: "cool-agent" },
+      { instance: "cool-agent" },
       { discoverRunning: runningOf(), discoverWorkspace: endpointOf(null) },
     ).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ResolverError);
@@ -457,11 +479,11 @@ describe("resolveAgentOSTarget — workspace systems", () => {
     expect((err as Error).message).toContain("ixora workspace up");
   });
 
-  it("--system on a workspace whose workspace is gone says to remove it (no probe)", async () => {
+  it("--instance on a workspace whose workspace is gone says to remove it (no probe)", async () => {
     writeTemplate(join(tmpDir, "deleted-workspace"));
     const probe = vi.fn(endpointOf("http://localhost:18099"));
     const err = await resolveAgentOSTarget(
-      { system: "cool-agent" },
+      { instance: "cool-agent" },
       { discoverRunning: runningOf(), discoverWorkspace: probe },
     ).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ResolverError);

@@ -6,7 +6,7 @@
 
 Schedules are cron jobs the AgentOS server fires against its own HTTP endpoints (typically kicking off an agent / team / workflow run on a recurring cadence). Each fire is recorded as a **schedule run** with status, attempt count, and the resulting agent `run_id` / `session_id`.
 
-Targets the resolved system. Use `--system <id>` to pick a specific one; `--url <url>` to skip resolution.
+Targets the resolved instance. Use `--instance <id>` to pick a specific one; `--url <url>` to skip resolution.
 
 ---
 

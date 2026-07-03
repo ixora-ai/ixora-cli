@@ -39,26 +39,46 @@ describe("systems", () => {
       expect(readSystems(configFile)).toEqual([]);
     });
 
-    it("parses pre-kind YAMLs as managed (back-compat)", () => {
+    it("parses pre-kind YAMLs as stack (back-compat)", () => {
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
       const systems = readSystems(configFile);
 
       expect(systems).toHaveLength(3);
-      // Stale `mode:` lines in old YAML are ignored; managed carries no mode.
+      // Stale `mode:` lines in old YAML are ignored; a pre-kind entry
+      // defaults to a local stack instance.
       expect(systems[0]).toEqual({
         id: "default",
         name: "myibmi.example.com",
-        kind: "managed",
+        kind: "stack",
       });
       expect(systems[1]).toEqual({
         id: "dev",
         name: "Development",
-        kind: "managed",
+        kind: "stack",
       });
       expect(systems[2]).toEqual({
         id: "prod",
         name: "Production",
-        kind: "managed",
+        kind: "stack",
+      });
+    });
+
+    it("normalizes a legacy on-disk kind:managed entry to kind:stack (back-compat)", () => {
+      writeFileSync(
+        configFile,
+        `systems:
+  - id: legacy
+    name: 'Legacy'
+    kind: managed
+    mode: full
+`,
+      );
+      const systems = readSystems(configFile);
+      expect(systems).toHaveLength(1);
+      expect(systems[0]).toEqual({
+        id: "legacy",
+        name: "Legacy",
+        kind: "stack",
       });
     });
 
@@ -69,7 +89,7 @@ describe("systems", () => {
       expect(systems).toHaveLength(1);
       expect(systems[0].id).toBe("default");
       expect(systems[0].name).toBe("myibmi.example.com");
-      expect(systems[0].kind).toBe("managed");
+      expect(systems[0].kind).toBe("stack");
     });
 
     it("parses external entries with url", () => {
@@ -209,7 +229,7 @@ describe("systems", () => {
   });
 
   describe("addSystem (managed)", () => {
-    it("creates new config file with first system and writes kind: managed", () => {
+    it("creates new config file with first system and writes kind: stack", () => {
       writeFileSync(envFile, "");
       addSystem(
         {
@@ -227,10 +247,10 @@ describe("systems", () => {
       const systems = readSystems(configFile);
       expect(systems).toHaveLength(1);
       expect(systems[0].id).toBe("test");
-      expect(systems[0].kind).toBe("managed");
+      expect(systems[0].kind).toBe("stack");
 
       const yaml = readFileSync(configFile, "utf-8");
-      expect(yaml).toContain("kind: managed");
+      expect(yaml).toContain("kind: stack");
       expect(yaml).not.toContain("mode:");
 
       const envContent = readFileSync(envFile, "utf-8");
@@ -345,7 +365,7 @@ describe("systems", () => {
         url: "http://localhost:8002",
       });
       expect(systems.find((s) => s.id === "keep")).toMatchObject({
-        kind: "managed",
+        kind: "stack",
       });
     });
   });

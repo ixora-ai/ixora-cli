@@ -48,19 +48,19 @@ And tests connectivity before continuing.
 
 ### 4. Display name
 
-Human-readable label for this system — shown in the UI and `ixora agentos`. Defaults to the hostname.
+Human-readable label for this instance — shown in the UI and `ixora instances`. Defaults to the hostname.
 
 ### 5. Image version
 
 Lists available release tags from `ghcr.io`. Defaults to the latest semver. If the registry can't be reached, falls back to `latest`. Override with `--image-version v0.1.2`.
 
-### 6. Pack selection (per system)
+### 6. Pack selection (per instance)
 
 Which packs the API loads. An interactive multi-select **pack picker** lists every pack the image declares (bundles of agents/teams/workflows/knowledge), pre-checked all-on:
 
 | Choice | Effect |
 |---|---|
-| Keep all checked (default) | The system deploys every pack. No profile file is written, so packs added on future upgrades appear automatically. |
+| Keep all checked (default) | The instance deploys every pack. No profile file is written, so packs added on future upgrades appear automatically. |
 | Uncheck some | The subset is written to `~/.ixora/profiles/<id>.yaml` as a `packs:` list; only those packs load. |
 
 Skip the picker with `--packs all` or `--packs <ids>` (comma-separated pack ids).
@@ -74,7 +74,7 @@ Skip the picker with `--packs all` or `--packs <ids>` (comma-separated pack ids)
 ```
 ~/.ixora/
   .env                  # secrets + IXORA_PROFILE + per-system credentials
-  ixora-systems.yaml    # the new system entry
+  ixora-systems.yaml    # the new instance entry
   docker-compose.yml    # generated from your settings
   profiles/<id>.yaml    # only when a subset of packs is selected
 ```
@@ -89,7 +89,7 @@ See [`../configuration.md`](../configuration.md) for the file formats.
 2. Detect existing `~/.ixora/` → offer Reconfigure / Cancel.
 3. Collect answers (steps 2–6 above).
 4. Write `~/.ixora/.env` (mode `0600`) and `ixora-systems.yaml`.
-5. Generate `docker-compose.yml` from the chosen `--profile` and systems list.
+5. Generate `docker-compose.yml` from the chosen `--profile` and instances list.
 6. `docker pull` images (skip with `--no-pull`).
 7. `docker compose up -d` to start everything.
 8. Poll `/health` on each `api-<id>` for up to 30s.

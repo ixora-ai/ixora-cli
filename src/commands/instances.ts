@@ -38,7 +38,7 @@ export interface AgentosAddOptions {
  * entries are AgentOS URLs ixora targets but does not lifecycle-manage
  * (a teammate's lab, a cloud endpoint, another locally-running AgentOS).
  */
-export async function cmdAgentosAdd(
+export async function cmdInstancesAdd(
   opts: AgentosAddOptions = {},
 ): Promise<void> {
   info("Register an external AgentOS endpoint");
@@ -50,11 +50,13 @@ export async function cmdAgentosAdd(
   const id =
     opts.id ??
     (await input({
-      message: "System ID (used as `ixora --system <id>`)",
+      message: "Instance ID (used as `ixora --instance <id>`)",
       validate: (value) => {
         const cleaned = value.toLowerCase().replace(/[^a-z0-9-]/g, "");
-        if (!cleaned) return "System ID must contain alphanumeric characters";
-        if (systemIdExists(cleaned)) return `System '${cleaned}' already exists`;
+        if (!cleaned)
+          return "Instance ID must contain alphanumeric characters";
+        if (systemIdExists(cleaned))
+          return `Instance '${cleaned}' already exists`;
         return true;
       },
       transformer: (value) => value.toLowerCase().replace(/[^a-z0-9-]/g, ""),
@@ -65,11 +67,11 @@ export async function cmdAgentosAdd(
   // flag must be rejected here too (else we'd write a corrupt/duplicate entry
   // and falsely report success).
   if (!cleanId) {
-    die("System ID must contain alphanumeric characters");
+    die("Instance ID must contain alphanumeric characters");
   }
   if (systemIdExists(cleanId)) {
     die(
-      `System '${cleanId}' already exists. Run \`ixora agentos list\` to see configured systems.`,
+      `Instance '${cleanId}' already exists. Run \`ixora instances list\` to see configured instances.`,
     );
   }
 
@@ -107,11 +109,11 @@ export async function cmdAgentosAdd(
   });
 
   console.log();
-  success(`Added external system '${cleanId}' (${url.trim()})`);
+  success(`Added external instance '${cleanId}' (${url.trim()})`);
   console.log(
-    `  ${dim(`Target it with: ${bold(`ixora --system ${cleanId} agents list`)}`)}`,
+    `  ${dim(`Target it with: ${bold(`ixora --instance ${cleanId} agents list`)}`)}`,
   );
-  console.log(`  Systems: ${systemCount()}`);
+  console.log(`  Instances: ${systemCount()}`);
   console.log();
 }
 
@@ -133,14 +135,16 @@ function validateUrlStrict(value: string): boolean {
 }
 
 /**
- * The unified AgentOS directory: every configured system across all three
- * kinds (managed / external / workspace) with a live running indicator and the
- * resolved URL. This is the canonical cross-kind view; `ixora stack system
- * list` shows only the managed stacks.
+ * The unified AgentOS directory: every configured instance across all three
+ * kinds (stack / external / workspace) with a live running indicator and the
+ * resolved URL. This is the canonical cross-kind view; `ixora stack list`
+ * shows only the local stacks.
  */
-export async function cmdAgentosList(cmd?: Command): Promise<void> {
+export async function cmdInstancesList(cmd?: Command): Promise<void> {
   const systems = readSystems();
-  const defaultId = (envGet("IXORA_DEFAULT_SYSTEM") ?? "").trim();
+  const defaultId = (
+    envGet("IXORA_DEFAULT_INSTANCE") || envGet("IXORA_DEFAULT_SYSTEM")
+  ).trim();
 
   // Probe each workspace once (live URL + running-state). Stays empty
   // when no workspace systems are registered. A null URL means "stopped".
@@ -175,7 +179,7 @@ export async function cmdAgentosList(cmd?: Command): Promise<void> {
       return {
         id: sys.id,
         name: sys.name,
-        kind: "managed",
+        kind: "stack",
         url: urlForSystem(sys, systems),
         packs: readUserProfile(sys.id)?.packs ?? "all",
       };
@@ -186,16 +190,16 @@ export async function cmdAgentosList(cmd?: Command): Promise<void> {
   }
 
   console.log();
-  console.log(`  ${chalk.bold("AgentOS systems")}`);
+  console.log(`  ${chalk.bold("AgentOS instances")}`);
   console.log();
 
   if (systems.length === 0) {
     console.log(`  ${dim("No AgentOS configured.")}`);
     console.log(
-      `  ${dim(`Provision managed: ${bold("ixora stack install")}  |  New workspace: ${bold("ixora workspace create")}`)}`,
+      `  ${dim(`Provision a stack: ${bold("ixora stack install")}  |  New workspace: ${bold("ixora workspace create")}`)}`,
     );
     console.log(
-      `  ${dim(`Register external: ${bold("ixora agentos add")}`)}`,
+      `  ${dim(`Register external: ${bold("ixora instances add")}`)}`,
     );
     console.log();
     return;
@@ -226,9 +230,9 @@ export async function cmdAgentosList(cmd?: Command): Promise<void> {
       kindCell =
         sys.kind === "external"
           ? chalk.magenta("external".padEnd(12))
-          : chalk.cyan("managed".padEnd(12));
+          : chalk.cyan("stack".padEnd(12));
       const packProfile =
-        sys.kind === "managed" ? readUserProfile(sys.id) : null;
+        sys.kind === "stack" ? readUserProfile(sys.id) : null;
       note =
         sys.kind === "external"
           ? dim("-")
@@ -248,15 +252,15 @@ export async function cmdAgentosList(cmd?: Command): Promise<void> {
   // column colors so each add-command maps back to the table.
   const row = (label: string, command: string, note = "") =>
     console.log(`  ${dim(label.padEnd(9))}${dim(command.padEnd(32))}${note}`);
-  row("Add", "ixora agentos add", chalk.magenta("external"));
-  row("", "ixora stack system add", chalk.cyan("managed"));
+  row("Add", "ixora instances add", chalk.magenta("external"));
+  row("", "ixora stack add", chalk.cyan("stack"));
   row("", "ixora workspace create", chalk.yellow("workspace"));
   row(
     "Use",
-    "ixora --system <id> <command>",
-    dim("omit --system to use the only one up (or the * default)"),
+    "ixora --instance <id> <command>",
+    dim("omit --instance to use the only one up (or the * default)"),
   );
-  row("Remove", "ixora agentos remove <id>");
+  row("Remove", "ixora instances remove <id>");
   if (hasStoppedTemplate) {
     row(
       "Note",
@@ -268,40 +272,45 @@ export async function cmdAgentosList(cmd?: Command): Promise<void> {
 }
 
 /**
- * Show, set, or clear the configured default system.
+ * Show, set, or clear the configured default instance.
  *
- * Used by the AgentOS resolver in the multi-system case: when 2+ systems are
- * available and no `--system` is provided, the default is selected if and only
- * if its name appears in the available set. The `--system` flag always wins.
+ * Used by the AgentOS resolver in the multi-instance case: when 2+ instances
+ * are available and no `--instance` is provided, the default is selected if and
+ * only if its name appears in the available set. The `--instance` flag always
+ * wins. Written as IXORA_DEFAULT_INSTANCE; the legacy IXORA_DEFAULT_SYSTEM is
+ * still read as a fallback (and cleared here so it can't shadow the new value).
  */
-export function cmdAgentosDefault(
+export function cmdInstancesDefault(
   id: string | undefined,
   opts: { clear?: boolean } = {},
 ): void {
   if (opts.clear) {
     if (id) die("Cannot specify both an ID and --clear");
+    updateEnvKey("IXORA_DEFAULT_INSTANCE", "");
     updateEnvKey("IXORA_DEFAULT_SYSTEM", "");
-    success("Default system cleared");
+    success("Default instance cleared");
     console.log(
-      `  ${dim("With 2+ systems available, you must now pass --system <name>.")}`,
+      `  ${dim("With 2+ instances available, you must now pass --instance <name>.")}`,
     );
     return;
   }
 
   if (!id) {
-    const current = (envGet("IXORA_DEFAULT_SYSTEM") ?? "").trim();
+    const current = (
+      envGet("IXORA_DEFAULT_INSTANCE") || envGet("IXORA_DEFAULT_SYSTEM")
+    ).trim();
     console.log();
     if (current.length === 0) {
-      console.log(`  ${dim("No default system set.")}`);
-      console.log(`  Set with: ${bold("ixora agentos default <id>")}`);
+      console.log(`  ${dim("No default instance set.")}`);
+      console.log(`  Set with: ${bold("ixora instances default <id>")}`);
     } else if (!systemIdExists(current)) {
       warn(
-        `Default system '${current}' is set but not in ixora-systems.yaml. Re-set or clear it.`,
+        `Default instance '${current}' is set but not in ixora-systems.yaml. Re-set or clear it.`,
       );
     } else {
-      console.log(`  Default system: ${bold(current)}`);
+      console.log(`  Default instance: ${bold(current)}`);
       console.log(
-        `  ${dim("Used when 2+ systems are available and --system is omitted.")}`,
+        `  ${dim("Used when 2+ instances are available and --instance is omitted.")}`,
       );
     }
     console.log();
@@ -312,12 +321,13 @@ export function cmdAgentosDefault(
     const known = readSystems()
       .map((s) => s.id)
       .join(", ");
-    die(`System '${id}' not found. Configured: ${known}`);
+    die(`Instance '${id}' not found. Configured: ${known}`);
   }
 
-  updateEnvKey("IXORA_DEFAULT_SYSTEM", id);
-  success(`Default system set to '${id}'`);
+  updateEnvKey("IXORA_DEFAULT_INSTANCE", id);
+  updateEnvKey("IXORA_DEFAULT_SYSTEM", "");
+  success(`Default instance set to '${id}'`);
   console.log(
-    `  ${dim("With 2+ systems available and no --system flag, this system will be used.")}`,
+    `  ${dim("With 2+ instances available and no --instance flag, this instance will be used.")}`,
   );
 }

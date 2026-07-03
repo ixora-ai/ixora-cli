@@ -204,7 +204,7 @@ export class ChatController {
       case "tools":
         await this.showTools();
         return;
-      case "system":
+      case "instance":
         await this.switchSystem(slash.args[0]);
         return;
       case "agents":
@@ -604,18 +604,19 @@ export class ChatController {
       const systems = readSystems();
       if (systems.length === 0) {
         this.addError(
-          "no systems configured. Run `ixora stack install` or `ixora agentos add`.",
+          "no instances configured. Run `ixora stack install` or `ixora instances add`.",
         );
         return;
       }
-      const defaultId = envGet("IXORA_DEFAULT_SYSTEM");
+      const defaultId =
+        envGet("IXORA_DEFAULT_INSTANCE") || envGet("IXORA_DEFAULT_SYSTEM");
       const ordered = [...systems].sort((a, b) =>
         a.id === defaultId ? -1 : b.id === defaultId ? 1 : 0,
       );
       const item = await showListPicker(
         this.app,
         this.theme,
-        "Switch system",
+        "Switch instance",
         ordered.map((s) => ({
           value: s.id,
           label: s.id === defaultId ? `${s.id} (default)` : s.id,
@@ -624,7 +625,7 @@ export class ChatController {
               ? `external · ${s.url}`
               : s.kind === "workspace"
                 ? `workspace · ${s.workspace}`
-                : "managed",
+                : "stack",
         })),
       );
       if (!item) return;
@@ -641,7 +642,7 @@ export class ChatController {
       };
       let ctx;
       try {
-        ctx = await resolveAgentOSTarget({ system: target });
+        ctx = await resolveAgentOSTarget({ instance: target });
       } finally {
         console.warn = originalWarn;
       }

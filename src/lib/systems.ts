@@ -10,20 +10,21 @@ import { SYSTEMS_CONFIG } from "./constants.js";
 import { updateEnvKey } from "./env.js";
 import { ENV_FILE } from "./constants.js";
 
-export type SystemKind = "managed" | "external" | "workspace";
+export type SystemKind = "stack" | "external" | "workspace";
 
 /** The container port the AgentOS API binds inside a workspace. */
 export const DEFAULT_WORKSPACE_PORT = 8000;
 
 /**
- * A `managed` system is an ixora-provisioned docker compose stack — the
+ * A `stack` instance is an ixora-provisioned docker compose stack — the
  * runtime targets `http://localhost:<port>` where the port is computed from
- * the entry's index among the managed systems.
+ * the entry's index among the stack instances. (On disk the legacy value
+ * `managed` is still accepted and normalized to `stack` on read.)
  */
 export interface ManagedSystemConfig {
   id: string;
   name: string;
-  kind: "managed";
+  kind: "stack";
 }
 
 /**
@@ -78,7 +79,7 @@ export function readSystems(
 
   const commit = (): void => {
     if (!current?.id) return;
-    const kind: SystemKind = current.kind ?? "managed";
+    const kind: SystemKind = current.kind ?? "stack";
     if (kind === "external") {
       // Skip malformed external entries (no URL) rather than crashing.
       if (!current.url) return;
@@ -102,7 +103,7 @@ export function readSystems(
       systems.push({
         id: current.id,
         name: current.name ?? current.id,
-        kind: "managed",
+        kind: "stack",
       });
     }
   };
@@ -123,16 +124,18 @@ export function readSystems(
       continue;
     }
 
-    // `template` is the legacy on-disk alias for `workspace`; accept it on read
-    // so existing ixora-systems.yaml files keep loading, normalizing to
-    // `workspace`.
+    // Legacy on-disk aliases accepted on read so existing ixora-systems.yaml
+    // files keep loading: `template` → `workspace`, `managed` → `stack`.
     const kindMatch = line.match(
-      /^ {4}kind: *'?(managed|external|template|workspace)'?/,
+      /^ {4}kind: *'?(managed|stack|external|template|workspace)'?/,
     );
     if (kindMatch) {
-      current.kind = (kindMatch[1] === "template"
+      const raw = kindMatch[1];
+      current.kind = (raw === "template"
         ? "workspace"
-        : kindMatch[1]) as SystemKind;
+        : raw === "managed"
+          ? "stack"
+          : raw) as SystemKind;
       continue;
     }
 
@@ -186,9 +189,7 @@ export function totalSystemCount(
 export function getManagedSystems(
   systems: SystemConfig[],
 ): ManagedSystemConfig[] {
-  return systems.filter(
-    (s): s is ManagedSystemConfig => s.kind === "managed",
-  );
+  return systems.filter((s): s is ManagedSystemConfig => s.kind === "stack");
 }
 
 /**
@@ -201,7 +202,7 @@ export function indexAmongManaged(
   systems: SystemConfig[],
   target: SystemConfig,
 ): number {
-  if (target.kind !== "managed") return -1;
+  if (target.kind !== "stack") return -1;
   return getManagedSystems(systems).findIndex((s) => s.id === target.id);
 }
 
@@ -232,7 +233,7 @@ export function findWorkspaceSystem(
 export type AddManagedSystemInput = {
   id: string;
   name: string;
-  kind?: "managed";
+  kind?: "stack";
   host: string;
   port: string;
   user: string;
@@ -290,13 +291,13 @@ export function addSystem(
       updateEnvKey(`SYSTEM_${idUpper}_AGENTOS_KEY`, system.key, envFile);
     }
   } else {
-    // Managed (default). Store IBM i credentials in .env.
+    // Stack instance (default). Store IBM i credentials in .env.
     updateEnvKey(`SYSTEM_${idUpper}_HOST`, system.host, envFile);
     updateEnvKey(`SYSTEM_${idUpper}_PORT`, system.port, envFile);
     updateEnvKey(`SYSTEM_${idUpper}_USER`, system.user, envFile);
     updateEnvKey(`SYSTEM_${idUpper}_PASS`, system.pass, envFile);
 
-    entry = `  - id: ${system.id}\n    name: '${escapedName}'\n    kind: managed\n`;
+    entry = `  - id: ${system.id}\n    name: '${escapedName}'\n    kind: stack\n`;
   }
 
   mkdirSync(dirname(configFile), { recursive: true });
@@ -304,7 +305,7 @@ export function addSystem(
   if (!existsSync(configFile) || systemCount(configFile) === 0) {
     const content = `# yaml-language-server: $schema=
 # Ixora Systems Configuration
-# Manage with: ixora agentos (list/add/remove/default) · ixora stack system add (managed) · ixora workspace (templates)
+# Manage with: ixora instances (list/add/remove/default) · ixora stack add (stack) · ixora workspace (templates)
 # Credentials stored in .env (SYSTEM_<ID>_USER, SYSTEM_<ID>_PASS, SYSTEM_<ID>_AGENTOS_KEY)
 systems:
 ${entry}`;

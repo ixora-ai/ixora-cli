@@ -5,7 +5,7 @@ Manage and execute agents on the targeted AgentOS.
 ```bash
 ixora agents list
 ixora agents get <agent_id>
-ixora agents run <agent_id> "<message>" [--interactive | --bypass-confirmations]
+ixora agents run <agent_id> "<message>" [--stream | --bypass-confirmations]
 ixora agents run <agent_id> "<message>" --background [--bypass-confirmations]
 ixora agents runs [<run_id>] [--watch]
 ixora agents continue <run_id> [--confirm | --reject [note] | <tool_results>]
@@ -21,7 +21,7 @@ ixora agents toolsets list
 ixora agents toolsets get <name>
 ```
 
-All subcommands accept the [global flags](../global-options.md) (`--system`, `--url`, `--json`, `-o`, …).
+All subcommands accept the [global flags](../global-options.md) (`--instance`, `--url`, `--json`, `-o`, …).
 
 ---
 
@@ -72,14 +72,13 @@ ixora agents run sql-agent "..." --background --bypass-confirmations
 
 | Flag | Effect |
 |---|---|
-| `--stream` | Stream the response via SSE (real-time tokens, tool calls, etc.) |
+| `--stream` | Stream the response via SSE (real-time tokens, tool calls, etc.). In a TTY, pauses for tool approval are handled **inline** by default — a select prompt (approve / reject / show details / quit) continues the same stream, no separate `agents continue` invocation. Outside a TTY the run is left paused for out-of-band resume. |
 | `--background` | Dispatch the run server-side and return immediately with `{run_id, session_id, status}`. Fire-and-forget — poll it later with [`agents runs`](#runs-run_id). Requires a database on the agent. Mutually exclusive with `--stream`. |
-| `--bypass-confirmations` | Auto-approve any tool call that requires confirmation, so the run never stalls. On a foreground run the CLI drives it to completion inline; on a `--background` run the intent is recorded and honored by `agents runs --watch`. Cannot be combined with `--interactive`. |
-| `-i`, `--interactive` | When the run pauses, prompt **inline** for approve/reject instead of bouncing to a separate `agents continue` invocation. Requires `--stream` and a TTY. |
+| `--bypass-confirmations` | Auto-approve any tool call that requires confirmation (opts out of the inline prompt), so the run never stalls. On a foreground run the CLI drives it to completion inline; on a `--background` run the intent is recorded and honored by `agents runs --watch`. |
 | `--session-id <id>` | Continue an existing session (preserves conversation state) |
 | `--user-id <id>` | Tag the run with a user identifier |
 
-> For a full interactive experience — a persistent conversation with streaming, tool rendering, per-tool confirmations, and session threading — use [`ixora chat`](chat.md) instead of `run --interactive`.
+> For a full interactive experience — a persistent conversation with streaming, tool rendering, per-tool confirmations, and session threading — use [`ixora chat`](chat.md) instead of `run --stream`.
 
 ### Output
 
@@ -112,8 +111,8 @@ To reject:  ixora agents continue 5046ca44-... --reject  --stream
 Two ways to drive the resume:
 
 ```bash
-# A. Inline prompt (recommended for human use)
-ixora agents run sql-agent "drop temp tables" --stream --interactive
+# A. Inline prompt (recommended for human use) — the default when --stream runs in a TTY
+ixora agents run sql-agent "drop temp tables" --stream
 # → on pause, the CLI shows a select prompt:
 #   > Approve all
 #     Reject all
@@ -211,8 +210,7 @@ The CLI disambiguates by argument count and JSON-shape: if the second positional
 |---|---|
 | `--confirm` | Auto-build the confirm payload from the local paused-run cache. |
 | `--reject [note]` | Auto-build a reject payload from the cache. The note (optional) becomes `confirmation_note`. |
-| `--stream` | Stream the resumed response. |
-| `-i`, `--interactive` | If the resumed run **re-pauses**, prompt inline for approve/reject again. Loops until the run completes or the user quits. |
+| `--stream` | Stream the resumed response. In a TTY, if the run **re-pauses** it prompts inline for approve/reject again and loops until the run completes or the user quits (cache preserved); outside a TTY it is left paused. |
 | `--session-id <id>` | Override the session (defaults to the cached session ID). |
 | `--user-id <id>` | Tag the run with a user identifier. |
 
@@ -509,7 +507,7 @@ agents toolsets list\` …` on stderr.
 
 ## See also
 
-- [`chat.md`](chat.md) — interactive chat TUI (the richer alternative to `run --interactive`)
+- [`chat.md`](chat.md) — interactive chat TUI (the richer alternative to `run --stream`)
 - [`teams.md`](teams.md), [`workflows.md`](workflows.md) — the same pattern for teams and workflows
 - [`traces.md`](traces.md) — inspect a run after it completes
 - [`sessions.md`](sessions.md) — manage the conversation context shared across runs

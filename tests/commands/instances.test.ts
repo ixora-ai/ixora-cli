@@ -48,7 +48,7 @@ vi.mock("@inquirer/prompts", () => {
   };
 });
 
-describe("agentos commands", () => {
+describe("instances commands", () => {
   let consoleSpy: ReturnType<typeof vi.spyOn>;
   let ENV_FILE: string;
   let SYSTEMS_CONFIG: string;
@@ -64,7 +64,7 @@ describe("agentos commands", () => {
     consoleSpy.mockRestore();
   });
 
-  describe("cmdAgentosList (unified directory)", () => {
+  describe("cmdInstancesList (unified directory)", () => {
     it("shows managed, external, and workspace kinds together", async () => {
       writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
       writeFileSync(
@@ -84,11 +84,11 @@ describe("agentos commands", () => {
 `,
       );
 
-      const { cmdAgentosList } = await import("../../src/commands/agentos.js");
-      await cmdAgentosList();
+      const { cmdInstancesList } = await import("../../src/commands/instances.js");
+      await cmdInstancesList();
 
       const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
-      expect(output).toContain("AgentOS systems");
+      expect(output).toContain("AgentOS instances");
       // managed → computed local URL
       expect(output).toContain("local");
       expect(output).toContain("http://localhost:18000");
@@ -125,7 +125,7 @@ describe("agentos commands", () => {
       await createProgram().parseAsync([
         "node",
         "ixora",
-        "agentos",
+        "instances",
         "list",
         "--json",
       ]);
@@ -137,7 +137,7 @@ describe("agentos commands", () => {
         expect.arrayContaining([
           expect.objectContaining({
             id: "local",
-            kind: "managed",
+            kind: "stack",
             url: "http://localhost:18000",
           }),
           expect.objectContaining({
@@ -153,15 +153,15 @@ describe("agentos commands", () => {
       writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
       if (existsSync(SYSTEMS_CONFIG)) unlinkSync(SYSTEMS_CONFIG);
 
-      const { cmdAgentosList } = await import("../../src/commands/agentos.js");
-      await cmdAgentosList();
+      const { cmdInstancesList } = await import("../../src/commands/instances.js");
+      await cmdInstancesList();
 
       const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
       expect(output).toContain("No AgentOS configured");
     });
   });
 
-  describe("cmdAgentosAdd (external registration)", () => {
+  describe("cmdInstancesAdd (external registration)", () => {
     it("registers an external endpoint from flags without prompting", async () => {
       if (existsSync(SYSTEMS_CONFIG)) unlinkSync(SYSTEMS_CONFIG);
       writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
@@ -173,7 +173,7 @@ describe("agentos commands", () => {
       await createProgram().parseAsync([
         "node",
         "ixora",
-        "agentos",
+        "instances",
         "add",
         "--id",
         "cloud",
@@ -200,8 +200,8 @@ describe("agentos commands", () => {
     });
   });
 
-  describe("cmdAgentosDefault", () => {
-    it("sets and clears the default system", async () => {
+  describe("cmdInstancesDefault", () => {
+    it("sets and clears the default instance", async () => {
       writeFileSync(
         SYSTEMS_CONFIG,
         `systems:
@@ -212,22 +212,22 @@ describe("agentos commands", () => {
       );
       writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
 
-      const { cmdAgentosDefault } = await import(
-        "../../src/commands/agentos.js"
+      const { cmdInstancesDefault } = await import(
+        "../../src/commands/instances.js"
       );
-      cmdAgentosDefault("dev", {});
+      cmdInstancesDefault("dev", {});
       expect(readFileSync(ENV_FILE, "utf-8")).toMatch(
-        /IXORA_DEFAULT_SYSTEM=['"]?dev/,
+        /IXORA_DEFAULT_INSTANCE=['"]?dev/,
       );
 
-      cmdAgentosDefault(undefined, { clear: true });
+      cmdInstancesDefault(undefined, { clear: true });
       expect(readFileSync(ENV_FILE, "utf-8")).not.toMatch(
-        /IXORA_DEFAULT_SYSTEM=['"]?dev/,
+        /IXORA_DEFAULT_INSTANCE=['"]?dev/,
       );
     });
   });
 
-  describe("agentos remove (any kind)", () => {
+  describe("instances remove (any kind)", () => {
     it("prunes an external entry from the directory", async () => {
       writeFileSync(ENV_FILE, "SYSTEM_CLOUD_AGENTOS_KEY='k'\n");
       writeFileSync(
@@ -244,7 +244,7 @@ describe("agentos commands", () => {
       await createProgram().parseAsync([
         "node",
         "ixora",
-        "agentos",
+        "instances",
         "remove",
         "cloud",
       ]);

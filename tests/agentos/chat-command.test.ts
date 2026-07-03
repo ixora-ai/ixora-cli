@@ -69,8 +69,7 @@ const CTX = {
 const SYS_ALPHA: SystemConfig = {
   id: "alpha",
   name: "alpha",
-  kind: "managed",
-  mode: "full",
+  kind: "stack",
 };
 const SYS_BETA: SystemConfig = {
   id: "beta",
@@ -295,7 +294,7 @@ describe("ixora chat command surface", () => {
 
     // Re-resolved with the picked system
     expect(resolveSpy).toHaveBeenCalledTimes(2);
-    expect(resolveSpy.mock.calls[1]?.[0]).toMatchObject({ system: "beta" });
+    expect(resolveSpy.mock.calls[1]?.[0]).toMatchObject({ instance: "beta" });
 
     // Context set with the re-resolved ctx BEFORE the controller exists
     expect(setCtxSpy).toHaveBeenCalledWith(ctxBeta);
@@ -336,7 +335,7 @@ describe("ixora chat command surface", () => {
     resolveSpy.mockReset().mockImplementationOnce(() => {
       throw new ResolverError(
         "none-available",
-        "No systems are available. Start a managed system with `ixora stack system start <id>`.",
+        "No instances are available. Start a stack instance with `ixora stack start <id>`.",
       );
     });
 
@@ -345,7 +344,7 @@ describe("ixora chat command surface", () => {
     expect(process.exitCode).toBe(1);
     const err = stderr.join("");
     expect(err).toContain("Error:");
-    expect(err).toContain("No systems are available");
+    expect(err).toContain("No instances are available");
     expect(selectSpy).not.toHaveBeenCalled();
     expect(controllerCtorSpy).not.toHaveBeenCalled();
   });

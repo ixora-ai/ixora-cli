@@ -1,6 +1,6 @@
 # Runtime Commands
 
-Talk directly to the AgentOS server running on the targeted system. Every command in this section is a top-level group on the `ixora` binary (no `stack` prefix).
+Talk directly to the AgentOS server running on the targeted instance. Every command in this section is a top-level group on the `ixora` binary (no `stack` prefix).
 
 ```bash
 ixora agents list
@@ -11,22 +11,22 @@ ixora schedules trigger <id>
 
 ---
 
-## Targeting a system
+## Targeting an instance
 
 Every runtime command picks one AgentOS endpoint to talk to. Resolution order:
 
-1. `--url <url>` → use it directly (skip all system lookup).
-2. `--system <id>` → resolve that system from `~/.ixora/ixora-systems.yaml`.
-3. Configured default (`ixora agentos default <id>`) — if it's in the available set.
-4. Exactly one available system → use it.
-5. Otherwise → error asking for `--system`.
+1. `--url <url>` → use it directly (skip all instance lookup).
+2. `--instance <id>` → resolve that instance from `~/.ixora/ixora-systems.yaml`.
+3. Configured default (`ixora instances default <id>`) — if it's in the available set.
+4. Exactly one available instance → use it.
+5. Otherwise → error asking for `--instance`.
 
 Externals always count as "available" (no container check).
 
 ```bash
 ixora agents list                              # implicit — uses the only available, or the default
-ixora --system prod agents list                # one-off override
-ixora agentos default prod                     # persistent default
+ixora --instance prod agents list                # one-off override
+ixora instances default prod                     # persistent default
 ixora --url http://localhost:18099 agents list # ad-hoc endpoint
 ixora --key sk-xxx --url http://… agents list  # ad-hoc endpoint with key
 ```

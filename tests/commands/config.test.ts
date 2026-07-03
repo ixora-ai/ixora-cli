@@ -77,7 +77,7 @@ describe("config commands", () => {
       }
     });
 
-    it("shows a 'no systems configured' hint when ixora-systems.yaml is empty", async () => {
+    it("shows a 'no instances configured' hint when ixora-systems.yaml is empty", async () => {
       writeFileSync(ENV_FILE, SAMPLE_ENV);
       // No SYSTEMS_CONFIG file written — simulate a partial install
       try {
@@ -90,7 +90,7 @@ describe("config commands", () => {
 
       const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
       expect(output).toContain("IBM i Systems");
-      expect(output).toContain("no systems configured");
+      expect(output).toContain("no instances configured");
     });
   });
 

@@ -33,7 +33,9 @@ describe("CLI program", () => {
     expect(stackSubNames).toContain("version");
     expect(stackSubNames).toContain("config");
     expect(stackSubNames).toContain("packs");
-    expect(stackSubNames).toContain("system");
+    expect(stackSubNames).toContain("add");
+    expect(stackSubNames).toContain("remove");
+    expect(stackSubNames).toContain("list");
     expect(stackSubNames).toContain("models");
   });
 
@@ -58,27 +60,17 @@ describe("CLI program", () => {
     expect(subNames).toContain("edit");
   });
 
-  it("exposes the agentos group at top level with its subcommands", () => {
+  it("exposes the instances group at top level with its subcommands", () => {
     const program = createProgram();
     const topNames = program.commands.map((c) => c.name());
-    expect(topNames).toContain("agentos");
-    const agentosCmd = program.commands.find((c) => c.name() === "agentos")!;
-    const subNames = agentosCmd.commands.map((c) => c.name());
+    expect(topNames).toContain("instances");
+    const instancesCmd = program.commands.find(
+      (c) => c.name() === "instances",
+    )!;
+    const subNames = instancesCmd.commands.map((c) => c.name());
     expect(subNames).toContain("list");
     expect(subNames).toContain("add");
     expect(subNames).toContain("remove");
-    expect(subNames).toContain("default");
-  });
-
-  it("stack system has subcommands", () => {
-    const program = createProgram();
-    const stackCmd = program.commands.find((c) => c.name() === "stack");
-    const systemCmd = stackCmd!.commands.find((c) => c.name() === "system");
-    expect(systemCmd).toBeDefined();
-    const subNames = systemCmd!.commands.map((c) => c.name());
-    expect(subNames).toContain("add");
-    expect(subNames).toContain("remove");
-    expect(subNames).toContain("list");
     expect(subNames).toContain("default");
   });
 
@@ -163,7 +155,7 @@ describe("CLI program", () => {
     const groupOf = (name: string) =>
       program.commands.find((c) => c.name() === name)?.helpGroup();
 
-    for (const name of ["agentos", "stack", "features", "help"]) {
+    for (const name of ["instances", "stack", "features", "help"]) {
       expect(groupOf(name), `'${name}' should be in Management`).toBe(
         "Management:",
       );
@@ -206,7 +198,7 @@ describe("CLI program", () => {
     delete process.env.IXORA_FEATURE_WORKSPACE;
     const dflt = createProgram({ featureConfigPath: noCfg });
     expect(visibleIn(dflt, "Management:")).toEqual([
-      "agentos",
+      "instances",
       "stack",
       "features",
       "help",

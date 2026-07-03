@@ -52,7 +52,7 @@ macOS and Windows: the default `host.docker.internal` works as-is. Make sure Oll
 Default host ports:
 
 - `13000` — Carbon UI
-- `18000` — first API instance (subsequent systems get 18001, 18002, …)
+- `18000` — first API instance (subsequent instances get 18001, 18002, …)
 - `15432` — Postgres
 
 If something else is on those ports, either stop the conflicting service or override:
@@ -77,24 +77,24 @@ ixora stack install   # detects existing ~/.ixora and offers Reconfigure / Cance
 
 ## Runtime
 
-### `Multiple systems are available. Specify --system <name>`
+### `Multiple instances are available. Specify --instance <name>`
 
-You have 2+ systems and no default set. Pick one of:
+You have 2+ instances and no default set. Pick one of:
 
 ```bash
-ixora --system <id> agents list             # one-off
-ixora agentos default <id>                  # persistent
-export IXORA_DEFAULT_SYSTEM=<id>            # via env var
+ixora --instance <id> agents list             # one-off
+ixora instances default <id>                  # persistent
+export IXORA_DEFAULT_INSTANCE=<id>            # via env var
 ```
 
 See [`global-options.md`](global-options.md) for the full resolution rules.
 
-### `No systems available`
+### `No instances available`
 
-Either no systems are running, or no systems are configured.
+Either no instances are running, or no instances are configured.
 
 ```bash
-ixora agentos                     # is the system registered?
+ixora instances                     # is the instance registered?
 ixora stack status                # are the containers up?
 ixora stack start                 # start them
 ```
@@ -148,11 +148,11 @@ Container settings are read at start time. Restart for changes to take effect:
 ixora stack restart
 ```
 
-### Lost track of which system is the default
+### Lost track of which instance is the default
 
 ```bash
-ixora agentos default             # prints the current default (or "no default set")
-ixora agentos                     # default marked with *
+ixora instances default             # prints the current default (or "no default set")
+ixora instances                     # default marked with *
 ```
 
 ### `Invalid JSON for --payload` / `--filter` / `--state`

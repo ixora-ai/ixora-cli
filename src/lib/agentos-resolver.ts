@@ -1,22 +1,22 @@
 // Resolve which AgentOS endpoint a runtime command should target.
 //
-// Systems come in three kinds (see lib/systems.ts):
-//   - managed:  an ixora-provisioned docker compose stack on localhost
+// Instances come in three kinds (see lib/systems.ts):
+//   - stack:    an ixora-provisioned docker compose stack on localhost
 //   - external: any AgentOS-compatible URL ixora does NOT lifecycle-manage
 //   - workspace: a cloned workspace (`ixora workspace`) whose URL + running-state
 //               are derived live from the workspace's own compose
 //
-// Available set = (running managed) ∪ (all external) ∪ (running workspaces).
+// Available set = (running stacks) ∪ (all external) ∪ (running workspaces).
 //
 // Flow:
-//   1. --url override → bypass system resolution entirely (escape hatch)
-//   2. Read configured systems from ixora-systems.yaml
+//   1. --url override → bypass instance resolution entirely (escape hatch)
+//   2. Read configured instances from ixora-systems.yaml
 //   3. Discover running api-<id> containers via `docker compose ps`; probe each
 //      workspace's compose for a running AgentOS container
-//   4. Compute the available set; apply --system, IXORA_DEFAULT_SYSTEM, or
+//   4. Compute the available set; apply --instance, IXORA_DEFAULT_INSTANCE, or
 //      implicit single-pick against it
 //   5. Compute baseUrl:
-//        - managed:  http://localhost:<IXORA_API_PORT base + indexAmongManaged>
+//        - stack:    http://localhost:<IXORA_API_PORT base + indexAmongManaged>
 //        - external: sys.url verbatim
 //        - workspace: http://localhost:<host port discovered from the compose>
 //   6. Read SYSTEM_<ID>_AGENTOS_KEY from .env (works for every kind)
@@ -43,9 +43,9 @@ import {
 import type { ResolvedAgentOSContext } from "./agentos-context.js";
 
 export interface ResolverFlags {
-  /** --system / -s: explicit target name */
-  system?: string;
-  /** --url: bypass system resolution and talk to this endpoint */
+  /** --instance / -i: explicit target name */
+  instance?: string;
+  /** --url: bypass instance resolution and talk to this endpoint */
   url?: string;
   /** --key: per-invocation auth override */
   key?: string;
@@ -182,7 +182,7 @@ export async function resolveAgentOSTarget(
   if (systems.length === 0) {
     fail(
       "no-systems",
-      "No systems configured. Provision a managed stack with `ixora stack install`, or register an external AgentOS with `ixora agentos add`.",
+      "No instances configured. Provision a stack with `ixora stack install`, or register an external AgentOS with `ixora instances add`.",
     );
   }
 
@@ -208,32 +208,32 @@ export async function resolveAgentOSTarget(
 
   // 4. Pick a target
   let target: SystemConfig;
-  if (flags.system) {
-    const sys = systems.find((s) => s.id === flags.system);
+  if (flags.instance) {
+    const sys = systems.find((s) => s.id === flags.instance);
     if (!sys) {
       fail(
         "unknown-system",
-        `No such system '${flags.system}'. Configured: ${describeSystems(systems)}`,
+        `No such instance '${flags.instance}'. Configured: ${describeSystems(systems)}`,
       );
     }
-    if (sys.kind === "managed" && !running.has(sys.id)) {
+    if (sys.kind === "stack" && !running.has(sys.id)) {
       fail(
         "not-running",
-        `System '${sys.id}' is not running. Start it with: ixora stack system start ${sys.id}`,
+        `Instance '${sys.id}' is not running. Start it with: ixora stack start ${sys.id}`,
       );
     }
     if (sys.kind === "workspace") {
       if (!existsSync(sys.workspace)) {
         fail(
           "workspace-not-running",
-          `Workspace ${sys.workspace} no longer exists. Remove this system with: ixora agentos remove ${sys.id}`,
+          `Workspace ${sys.workspace} no longer exists. Remove this instance with: ixora instances remove ${sys.id}`,
           { workspaceSystem: sys },
         );
       }
       if (!(await workspaceEndpoint(sys))) {
         fail(
           "workspace-not-running",
-          `System '${sys.id}' is not running. Start it with: cd ${sys.workspace} && ixora workspace up`,
+          `Instance '${sys.id}' is not running. Start it with: cd ${sys.workspace} && ixora workspace up`,
           { workspaceSystem: sys },
         );
       }
@@ -261,14 +261,15 @@ export async function resolveAgentOSTarget(
           : "";
       fail(
         "none-available",
-        `No systems are available. Start a managed system with \`ixora stack system start <id>\` or register an external one with \`ixora agentos add\`.\nConfigured: ${describeSystems(systems)}${tplHint}`,
+        `No instances are available. Start a stack with \`ixora stack start <id>\` or register an external one with \`ixora instances add\`.\nConfigured: ${describeSystems(systems)}${tplHint}`,
       );
     } else if (available.length === 1) {
       target = available[0]!;
     } else {
       // 2+ available — fall back to the configured default if it's set and
       // currently available. Otherwise require the user to disambiguate.
-      const defaultId = envGet("IXORA_DEFAULT_SYSTEM");
+      const defaultId =
+        envGet("IXORA_DEFAULT_INSTANCE") || envGet("IXORA_DEFAULT_SYSTEM");
       const def = available.find((s) => s.id === defaultId);
       if (defaultId && defaultId.length > 0 && def) {
         target = def;
@@ -279,11 +280,11 @@ export async function resolveAgentOSTarget(
           .join(", ");
         const hint =
           defaultId && defaultId.length > 0
-            ? `\nDefault system '${defaultId}' is configured but not currently available.`
-            : `\nTip: configure a default with \`ixora agentos default <id>\`.`;
+            ? `\nDefault instance '${defaultId}' is configured but not currently available.`
+            : `\nTip: configure a default with \`ixora instances default <id>\`.`;
         fail(
           "ambiguous",
-          `Multiple systems are available. Specify --system <name>.${hint}\nAvailable: ${list}`,
+          `Multiple instances are available. Specify --instance <name>.${hint}\nAvailable: ${list}`,
           {
             available,
             defaultSystemId:
@@ -305,7 +306,7 @@ export async function resolveAgentOSTarget(
     if (!ep) {
       fail(
         "internal",
-        `Internal error: workspace system '${target.id}' resolved without a live endpoint.`,
+        `Internal error: workspace instance '${target.id}' resolved without a live endpoint.`,
       );
     }
     baseUrl = ep.baseUrl;
@@ -314,7 +315,7 @@ export async function resolveAgentOSTarget(
     if (idx === -1) {
       fail(
         "internal",
-        `Internal error: managed system '${target.id}' not found in managed subset.`,
+        `Internal error: stack instance '${target.id}' not found in stack subset.`,
       );
     }
     baseUrl = `http://localhost:${getApiPortBase() + idx}`;

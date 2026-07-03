@@ -18,7 +18,7 @@ const COMMAND_NAMES = [
   "sessions",
   "new",
   "clear",
-  "system",
+  "instance",
   "status",
   "tools",
   "help",
@@ -50,11 +50,11 @@ const COMMAND_DEFS: Record<
   },
   new: { description: "Start a new session" },
   clear: { description: "Clear the screen and start a new session" },
-  system: {
-    description: "Show or switch the target system",
+  instance: {
+    description: "Show or switch the target instance",
     argumentHint: "[name]",
   },
-  status: { description: "Show system, entity, and session status" },
+  status: { description: "Show instance, entity, and session status" },
   tools: { description: "List the active entity's tools" },
   help: { description: "Show available commands" },
   exit: { description: "Exit chat" },
@@ -80,7 +80,7 @@ export type SlashParseResult =
  *   whitespace is ignored when detecting the "/").
  * - Command names match EXACTLY (case-insensitive) — no prefix dispatch.
  *   Prefix resolution is the autocomplete's job at typing time; dispatching
- *   prefixes here would be ambiguous (e.g. "/s" → sessions/system/status).
+ *   prefixes here would be ambiguous (e.g. "/s" → sessions/status).
  * - Unknown names (including a bare "/") return kind:"unknown" so the TUI
  *   can render an actionable error instead of sending the text to the agent.
  */

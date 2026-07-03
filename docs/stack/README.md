@@ -1,6 +1,6 @@
 # Stack Commands
 
-`ixora stack <cmd>` — manage the local ixora deployment: install containers, manage systems, edit configuration. The runtime commands (`ixora agents`, `ixora traces`, etc.) talk to whatever the stack puts up.
+`ixora stack <cmd>` — manage the local ixora deployment: install containers, manage instances, edit configuration. The runtime commands (`ixora agents`, `ixora traces`, etc.) talk to whatever the stack puts up.
 
 ---
 
@@ -8,7 +8,7 @@
 
 - [Install](install.md) — `ixora stack install` walkthrough
 - [Lifecycle](lifecycle.md) — `start`, `stop`, `restart`, `status`, `logs`, `upgrade`, `uninstall`, `version`
-- [Systems](systems.md) — `ixora agentos` (list/add/remove/default — all kinds) · `stack system add | remove | list | start | stop | restart` (managed)
+- [Systems](systems.md) — `ixora instances` (list/add/remove/default — all kinds) · `stack add | remove | list | start | stop | restart` (stack instances)
 - [Profiles & deployment shapes](profiles.md) — `--profile full|mcp`, pack selection, DB isolation
 - [Configuration](config.md) — `stack config show | set | edit`, `stack packs list | select`
 - [Model provider](models.md) — `stack models show | set`
@@ -20,20 +20,20 @@
 | Command | What it does |
 |---|---|
 | `ixora stack install` | First-time interactive setup |
-| `ixora stack start [service]` | Start everything (or a specific service) |
-| `ixora stack stop [service]` | Stop everything (or one) |
-| `ixora stack restart [service]` | Restart |
+| `ixora stack start [target]` | Start everything, an instance (by id), or one service |
+| `ixora stack stop [target]` | Stop everything, an instance, or one service |
+| `ixora stack restart [target]` | Restart everything, an instance, or one service |
 | `ixora stack status` | Service health + active profile |
 | `ixora stack logs [service]` | Tail logs (`-f` style) |
 | `ixora stack upgrade [version]` | Pull latest images and restart |
 | `ixora stack uninstall` | Stop services, remove images (add `--purge` to wipe volumes) |
 | `ixora stack version` | CLI version + image version |
 | `ixora stack config show \| set \| edit` | View / mutate `~/.ixora/.env` |
-| `ixora agentos list \| add \| remove \| default` | Directory of every AgentOS (managed/external/workspace) |
-| `ixora stack system add \| remove \| list` | Manage managed (local) IBM i stacks |
-| `ixora stack system start \| stop \| restart <id>` | Per-system lifecycle |
-| `ixora stack packs list [system]` | List the image's packs and which are enabled on a system |
-| `ixora stack packs select [system]` | Choose which packs are enabled on a system |
+| `ixora instances list \| add \| remove \| default` | Directory of every AgentOS (stack/external/workspace) |
+| `ixora stack add \| remove \| list` | Manage local stack IBM i stacks |
+| `ixora stack start \| stop \| restart <id>` | Per-system lifecycle |
+| `ixora stack packs list [system]` | List the image's packs and which are enabled on an instance |
+| `ixora stack packs select [system]` | Choose which packs are enabled on an instance |
 | `ixora stack models show \| set` | View / switch model provider |
 
 ---
@@ -58,7 +58,7 @@ See [`../global-options.md`](../global-options.md) for the complete list.
 ```
 ~/.ixora/
   .env                   ← edit with: ixora stack config edit / set
-  ixora-systems.yaml     ← managed by: ixora agentos (list/add/remove/default) · ixora stack system add (managed) · ixora workspace (workspaces)
+  ixora-systems.yaml     ← managed by: ixora instances (list/add/remove/default) · ixora stack add (stack) · ixora workspace (templates)
   docker-compose.yml     ← auto-generated on every start; do not edit
   profiles/<id>.yaml     ← per-system pack subset (managed by: ixora stack packs select)
   user_tools/            ← custom tool definitions mounted into api-<id>

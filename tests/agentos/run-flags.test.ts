@@ -64,23 +64,6 @@ describe("agents run / runs flag validation", () => {
     expect(requestFn).not.toHaveBeenCalled();
   });
 
-  it("rejects --bypass-confirmations combined with --interactive", async () => {
-    await createProgram().parseAsync([
-      "node",
-      "ixora",
-      "agents",
-      "run",
-      "ag-1",
-      "hi",
-      "--bypass-confirmations",
-      "-i",
-      "--url",
-      "http://test",
-    ]);
-    expect(process.exitCode).toBe(1);
-    expect(requestFn).not.toHaveBeenCalled();
-  });
-
   it("--background --dry-run emits a plan and makes no run request", async () => {
     await createProgram().parseAsync([
       "node",

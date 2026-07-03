@@ -46,29 +46,29 @@ These select which AgentOS instance the runtime commands talk to.
 
 | Flag | Purpose |
 |---|---|
-| `-s, --system <name>` | Target a specific configured system by its ID. Wins over the configured default. Implicit when only one system is currently running. |
-| `--url <url>` | Override the AgentOS endpoint entirely. Skips system resolution — useful for ad-hoc targets. |
+| `-i, --instance <name>` | Target a specific configured instance by its ID. Wins over the configured default. Implicit when only one instance is currently running. |
+| `--url <url>` | Override the AgentOS endpoint entirely. Skips instance resolution — useful for ad-hoc targets. |
 | `--key <key>` | Override the AgentOS API key for this invocation. |
 | `--timeout <seconds>` | Request timeout. Floating-point seconds. |
 
 Resolution order when running `ixora agents list`:
 
-1. `--url` set → use it directly (system lookup skipped).
-2. `--system <name>` set → resolve that system from `~/.ixora/ixora-systems.yaml`.
-3. Configured default (`ixora agentos default <id>`) is set **and** in the running set → use it.
-4. Exactly one available system → use it.
-5. Otherwise → error asking for `--system` or `IXORA_DEFAULT_SYSTEM`.
+1. `--url` set → use it directly (instance lookup skipped).
+2. `--instance <name>` set → resolve that instance from `~/.ixora/ixora-systems.yaml`.
+3. Configured default (`ixora instances default <id>`) is set **and** in the running set → use it.
+4. Exactly one available instance → use it.
+5. Otherwise → error asking for `--instance` or `IXORA_DEFAULT_INSTANCE`.
 
 Externals always count as "available" (no container check), so the rules above include them naturally.
 
-[`ixora chat`](runtime/chat.md) follows the same order with one difference at step 5: instead of erroring, it **prompts you to pick a system** (the configured default listed first). The stack flags above (`--profile`, `--packs`, …) do not apply to `chat` — like every runtime command, it consumes only the AgentOS-targeting flags.
+[`ixora chat`](runtime/chat.md) follows the same order with one difference at step 5: instead of erroring, it **prompts you to pick an instance** (the configured default listed first). The stack flags above (`--profile`, `--packs`, …) do not apply to `chat` — like every runtime command, it consumes only the AgentOS-targeting flags.
 
 Examples:
 
 ```bash
-ixora --system prod agents list
+ixora --instance prod agents list
 ixora --url http://localhost:8081 agents list      # ad-hoc target
-ixora --system prod --key sk-xxx agents list       # per-call key override
+ixora --instance prod --key sk-xxx agents list       # per-call key override
 ixora --timeout 60 traces get abc123               # longer timeout for slow traces
 ```
 
@@ -91,8 +91,8 @@ See [`output-formats.md`](output-formats.md) for examples and the full auto-dete
 Global flags can be combined freely:
 
 ```bash
-ixora --system prod -o json agents list
-ixora --system prod --no-color knowledge search "indexing"
+ixora --instance prod -o json agents list
+ixora --instance prod --no-color knowledge search "indexing"
 ixora --url http://localhost:8081 --timeout 120 --json id,name agents list
 ```
 
@@ -102,7 +102,7 @@ ixora --url http://localhost:8081 --timeout 120 --json id,name agents list
 
 | Variable | Effect |
 |---|---|
-| `IXORA_DEFAULT_SYSTEM` | Acts like a persistent `--system <id>` when set. `ixora agentos default <id>` is the canonical way to set this. |
+| `IXORA_DEFAULT_INSTANCE` | Acts like a persistent `--instance <id>` when set. `ixora instances default <id>` is the canonical way to set this. |
 | `NO_COLOR` | Honored alongside `--no-color`. |
 
-System-scoped variables in `~/.ixora/.env` (e.g. `SYSTEM_PROD_HOST`, `SYSTEM_PROD_AGENTOS_KEY`) are managed by the relevant command — external AgentOS keys come from `ixora agentos add`, managed-stack creds from `ixora stack system add` and `ixora stack config` — not set by hand. See [`configuration.md`](configuration.md).
+System-scoped variables in `~/.ixora/.env` (e.g. `SYSTEM_PROD_HOST`, `SYSTEM_PROD_AGENTOS_KEY`) are managed by the relevant command — external AgentOS keys come from `ixora instances add`, managed-stack creds from `ixora stack add` and `ixora stack config` — not set by hand. See [`configuration.md`](configuration.md).

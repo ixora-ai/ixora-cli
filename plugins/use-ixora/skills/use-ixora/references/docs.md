@@ -11,7 +11,7 @@ Reach for this when:
 - You want a copy-pasteable curl with the right shape and a placeholder for the API key.
 - You're building a custom client or dashboard against the AgentOS API.
 
-Verbs: `list`, `show`, `spec`. Each targets the resolved system.
+Verbs: `list`, `show`, `spec`. Each targets the resolved instance.
 
 ---
 
@@ -50,7 +50,7 @@ curl -X POST \
   -d '{ "agent_id": "", "eval_type": "", "input": "", ... }'
 ```
 
-The body stub is generated from the request schema (with `example`/`default`/type fallbacks). The `$AGENTOS_KEY` placeholder is **never substituted** — set the env var when running. The base URL **is** substituted with the resolved system's URL.
+The body stub is generated from the request schema (with `example`/`default`/type fallbacks). The `$AGENTOS_KEY` placeholder is **never substituted** — set the env var when running. The base URL **is** substituted with the resolved instance's URL.
 
 ---
 

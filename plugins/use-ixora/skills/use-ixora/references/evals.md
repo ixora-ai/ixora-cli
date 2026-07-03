@@ -4,7 +4,7 @@
 
 > Canonical flag reference: [`../docs/runtime/evals.md`](../docs/runtime/evals.md). This page covers the type-conditional flag matrix, the synchronous-blocking behavior, and where to find per-iteration scores in the response.
 
-`ixora evals` creates and inspects eval runs against agents or teams. Verbs: `list`, `get`, `run`, `delete`. Each targets the resolved system (`--url <url>` bypasses resolution; `--system <id>` picks one).
+`ixora evals` creates and inspects eval runs against agents or teams. Verbs: `list`, `get`, `run`, `delete`. Each targets the resolved instance (`--url <url>` bypasses resolution; `--instance <id>` picks one).
 
 There is no `update` verb — the SDK and server both support renaming an eval run, but the CLI does not surface it.
 

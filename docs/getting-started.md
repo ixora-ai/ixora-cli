@@ -44,7 +44,7 @@ The installer collects:
 1. Container runtime (auto-detected — `docker compose`, `podman compose`, or legacy `docker-compose`).
 2. Model provider (Anthropic recommended) and API key.
 3. IBM i hostname, username, password, and Mapepire port (default `8076`).
-4. A human-readable system display name.
+4. A human-readable instance display name.
 5. An image version tag.
 6. A **pack selection** — an interactive picker over the packs the image declares (bundles of agents/teams/workflows/knowledge, pre-checked all-on). Keep all for everything, or uncheck to trim the footprint.
 
@@ -88,7 +88,7 @@ See [`stack/lifecycle.md`](stack/lifecycle.md) for details.
 
 ## 4. Talk to a running AgentOS
 
-Once a system is up, the runtime commands target it implicitly:
+Once an instance is up, the runtime commands target it implicitly:
 
 ```bash
 ixora status              # AgentOS overview: agents, teams, knowledge, databases
@@ -106,29 +106,29 @@ ixora agents run sql-agent "audit job log volumes" --stream
 
 ---
 
-## 5. Multiple systems — managed and external
+## 5. Multiple instances — stack and external
 
 ixora can manage more than one IBM i system, and also register **external** AgentOS endpoints (any AgentOS-compatible URL) that it does not lifecycle-manage.
 
 ```bash
-# Add another managed system (interactive — prompts for hostname/credentials)
-ixora stack system add
+# Add another stack instance (interactive — prompts for hostname/credentials)
+ixora stack add
 
 # Register an external AgentOS endpoint
-ixora agentos add --id personal \
+ixora instances add --id personal \
   --agentos-url http://localhost:8080 [--agentos-key sk-xxx]
 
-ixora agentos list                # shows KIND + URL columns; default marked with *
+ixora instances list                # shows KIND + URL columns; default marked with *
 ```
 
-Target a specific system per-call, or set a persistent default:
+Target a specific instance per-call, or set a persistent default:
 
 ```bash
-ixora --system prod agents list           # one-off override
-ixora agentos default prod                # persistent default
+ixora --instance prod agents list           # one-off override
+ixora instances default prod                # persistent default
 ixora agents list                         # now uses prod
-ixora --system dev agents list            # flag still wins
-ixora agentos default --clear             # require --system again
+ixora --instance dev agents list            # flag still wins
+ixora instances default --clear             # require --instance again
 ```
 
 See [`stack/systems.md`](stack/systems.md) and [`runtime/README.md`](runtime/README.md) for the full rules.

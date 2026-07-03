@@ -1,10 +1,10 @@
 # `ixora health`
 
-Ping the AgentOS `/health` endpoint of the resolved system. Reports status, uptime, and latency. Exits non-zero when unhealthy — handy in scripts and monitoring.
+Ping the AgentOS `/health` endpoint of the resolved instance. Reports status, uptime, and latency. Exits non-zero when unhealthy — handy in scripts and monitoring.
 
 ```bash
 ixora health
-ixora --system prod health
+ixora --instance prod health
 ixora health --json
 ```
 
@@ -55,8 +55,8 @@ JSON form (`--json` or non-TTY):
 So you can chain:
 
 ```bash
-ixora --system prod health && echo "prod is healthy"
-ixora --system prod health > /dev/null || pagerduty-trigger ...
+ixora --instance prod health && echo "prod is healthy"
+ixora --instance prod health > /dev/null || pagerduty-trigger ...
 ```
 
 ---
@@ -67,7 +67,7 @@ ixora --system prod health > /dev/null || pagerduty-trigger ...
 # Quick liveness loop
 while :; do
   date
-  ixora --system prod health --json | jq -r '.status,.latency_ms'
+  ixora --instance prod health --json | jq -r '.status,.latency_ms'
   sleep 30
 done
 ```

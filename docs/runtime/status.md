@@ -6,7 +6,7 @@ AgentOS server resource overview — databases, agents, teams, workflows, knowle
 ixora status
 ```
 
-Single command, no subcommands. Accepts the standard global flags (`--system`, `--url`, `-o`, `--json`).
+Single command, no subcommands. Accepts the standard global flags (`--instance`, `--url`, `-o`, `--json`).
 
 ---
 
@@ -64,7 +64,7 @@ The JSON form (`--json`) emits the raw `/config` payload — the cleanest way to
 ## When to use it
 
 - After install: confirm the agents you expected are loaded.
-- After `ixora stack restart`: verify the system came back with the right components.
+- After `ixora stack restart`: verify the instance came back with the right components.
 - When wiring an external tool (UI, control plane, CI): grab the database IDs, interfaces, and component IDs.
 - When debugging: cross-reference what the API thinks is loaded with `ixora stack packs list` (which packs the *image* declares).
 
