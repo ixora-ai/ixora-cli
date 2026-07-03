@@ -53,8 +53,8 @@ export function cmdConfigShow(): void {
     console.log(`  ${cyan("OLLAMA_HOST")}            ${ollamaHost}`);
   console.log();
 
-  // IBM i Systems — one entry per configured system from ixora-systems.yaml
-  section("IBM i Systems");
+  // Instances — one entry per configured instance from ixora-systems.yaml
+  section("Instances");
   const systems = readSystems();
   if (systems.length === 0) {
     console.log(
@@ -138,7 +138,7 @@ export function cmdConfigShow(): void {
     if (!trimmed || trimmed.startsWith("#")) return false;
     const key = trimmed.split("=")[0];
     if (knownKeys.has(key)) return false;
-    // Per-system credentials are displayed under "IBM i Systems" above.
+    // Per-instance credentials are displayed under "Instances" above.
     if (/^SYSTEM_[A-Z0-9_]+_(HOST|USER|PASS|PORT)$/.test(key)) return false;
     return true;
   });

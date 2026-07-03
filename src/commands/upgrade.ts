@@ -194,7 +194,7 @@ async function reconcileCustomProfiles(manifest: Manifest): Promise<void> {
 
     const removed = profile.packs.filter((id) => !known.has(id));
     warn(
-      `System '${sys.id}': dropped pack(s) no longer in this image — ${removed.join(", ")}`,
+      `Instance '${sys.id}': dropped pack(s) no longer in this image — ${removed.join(", ")}`,
     );
     if (filtered.length === 0) {
       // Nothing left → fall back to deploying every pack.

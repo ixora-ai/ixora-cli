@@ -51,7 +51,7 @@ export async function promptPackPicker(
   try {
     picked = await checkbox<string>(
       {
-        message: "Select packs to enable for this system (Esc to cancel)",
+        message: "Select packs to enable for this instance (Esc to cancel)",
         choices,
         pageSize: 18,
         loop: false,
