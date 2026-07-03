@@ -95,7 +95,7 @@ export function parsePacksFlag(
 }
 
 /**
- * Persist a pack selection for a system: write a profile for a subset, or
+ * Persist a pack selection for an instance: write a profile for a subset, or
  * delete it when every pack is selected (no profile ⇒ all packs ⇒ future
  * packs auto-included on upgrade). Returns which case applied.
  */
@@ -123,7 +123,7 @@ export function applyPackSelection(
 
 function renderProfileYaml(systemId: string, profile: UserProfile): string {
   const lines: string[] = [
-    `# Pack selection for system '${systemId}' — managed by ixora-cli.`,
+    `# Pack selection for instance '${systemId}' — managed by ixora-cli.`,
     `# Bind-mounted into the API container as`,
     `# /app/app/config/deployments/_user/${systemId}.yaml and read by app/packs.`,
     `# Edit via 'ixora stack packs select ${systemId}'.`,

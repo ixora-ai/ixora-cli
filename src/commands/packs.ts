@@ -61,8 +61,8 @@ interface PacksListOpts {
 }
 
 /**
- * `ixora stack packs list [system]` — list the packs the image declares and,
- * when a system can be resolved, mark which are enabled on it.
+ * `ixora stack packs list [instance]` — list the packs the image declares and,
+ * when an instance can be resolved, mark which are enabled on it.
  */
 export async function cmdPacksList(
   systemId: string | undefined,
@@ -120,8 +120,8 @@ interface PacksSelectOpts {
 }
 
 /**
- * `ixora stack packs select [system]` — choose which packs are enabled on a
- * system. Honours `--packs a,b` / `--packs all`, else opens the picker
+ * `ixora stack packs select [instance]` — choose which packs are enabled on an
+ * instance. Honours `--packs a,b` / `--packs all`, else opens the picker
  * pre-checked from the current selection. A subset writes the profile YAML;
  * selecting all removes it (deploys every pack).
  */

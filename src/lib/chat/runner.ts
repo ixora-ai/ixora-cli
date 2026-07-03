@@ -596,7 +596,7 @@ export class ChatController {
       return;
     }
     if (isUrlOverridden(this.cmd)) {
-      this.addError("targeting --url directly; /system switching is unavailable.");
+      this.addError("targeting --url directly; /instance switching is unavailable.");
       return;
     }
     let target = name;
@@ -656,7 +656,7 @@ export class ChatController {
       this.app.setBusy("discovering entities...");
       await this.discoverEntities();
       this.app.setBusy(null);
-      this.addInfo(`Switched to system ${this.systemLabel} (${ctx.baseUrl}).`);
+      this.addInfo(`Switched to instance ${this.systemLabel} (${ctx.baseUrl}).`);
       const stillExists =
         this.entity && this.findEntity(this.entity.kind, this.entity.id);
       if (!stillExists) {
@@ -819,7 +819,7 @@ export class ChatController {
     const pending = this.state.paused?.toolExecutions.length ?? 0;
     const lines = [
       t.bold("Status"),
-      `  system:   ${this.systemLabel}`,
+      `  instance: ${this.systemLabel}`,
       `  url:      ${getBaseUrl(this.cmd)}`,
       `  entity:   ${this.entity ? `${this.entity.kind} ${this.entity.id}` : "(none)"}`,
       `  session:  ${this.sessionId ?? "(new)"}`,
