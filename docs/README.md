@@ -6,7 +6,7 @@ The CLI exposes two distinct command trees:
 
 | Tree | Lives at | Purpose |
 |---|---|---|
-| **Stack** | `ixora stack <cmd>` | Manage the local ixora deployment — install, start/stop containers, configure systems, switch models |
+| **Stack** | `ixora stack <cmd>` | Manage the local ixora deployment — install, start/stop containers, configure instances, switch models |
 | **Runtime** | `ixora <cmd>` (top-level groups) | Talk to a running AgentOS — list/run agents, browse traces, query the knowledge base, manage schedules |
 | **Workspace** | `ixora workspace <cmd>` | Create and manage infrastructure workspaces — declare Docker resources in TypeScript and bring them up/down |
 
@@ -16,7 +16,7 @@ The CLI exposes two distinct command trees:
 
 - [Getting Started](getting-started.md) — install the CLI, run `ixora stack install`, talk to your first agent
 - [Configuration](configuration.md) — `~/.ixora/.env`, `ixora-systems.yaml`, where state lives
-- [Global Options](global-options.md) — every top-level flag (`--system`, `--json`, `--output`, …)
+- [Global Options](global-options.md) — every top-level flag (`--instance`, `--json`, `--output`, …)
 - [Output Formats](output-formats.md) — `--output table|json|compact`, `--json id,name`, scripting tips
 - [Troubleshooting](troubleshooting.md) — common installation and connection errors
 
@@ -29,7 +29,7 @@ Local-machine operations: provisioning, lifecycle, configuration.
 - [Stack overview](stack/README.md)
 - [Install](stack/install.md) — first-time setup walkthrough
 - [Lifecycle](stack/lifecycle.md) — `start`, `stop`, `restart`, `status`, `logs`, `upgrade`, `uninstall`, `version`
-- [Systems](stack/systems.md) — manage multiple IBM i targets (`ixora agentos` list/add/remove/default — all kinds; `stack system add|remove|list|start|stop|restart` — managed)
+- [Systems](stack/systems.md) — manage multiple IBM i targets (`ixora instances` list/add/remove/default — all kinds; `stack add|remove|list|start|stop|restart` — stack instances)
 - [Profiles & deployment shapes](stack/profiles.md) — `--profile full|mcp`, pack selection, DB isolation
 - [Configuration commands](stack/config.md) — `stack config`, `stack packs`
 - [Model provider](stack/models.md) — `stack models show|set`
@@ -46,9 +46,9 @@ Author and manage infrastructure workspaces that declare Docker resources in cod
 
 ## Runtime commands — `ixora <group> ...`
 
-Direct calls into the AgentOS API on the targeted system.
+Direct calls into the AgentOS API on the targeted instance.
 
-- [Runtime overview](runtime/README.md) — system targeting (`--system`, `--url`), default system, externals
+- [Runtime overview](runtime/README.md) — instance targeting (`--instance`, `--url`), default instance, externals
 - [`chat`](runtime/chat.md) — interactive chat TUI (REPL) for agents, teams, and workflows, with inline confirmations (TTY only)
 - [`agents`](runtime/agents.md) — list, get, run (streaming or one-shot), continue paused runs, resume SSE, cancel
 - [`teams`](runtime/teams.md) — list, get, run, continue, resume, cancel

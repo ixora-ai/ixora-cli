@@ -2,7 +2,7 @@
 
 > Canonical command reference: [`../docs/stack/install.md`](../docs/stack/install.md), [`../docs/stack/lifecycle.md`](../docs/stack/lifecycle.md), [`../docs/stack/config.md`](../docs/stack/config.md), [`../docs/stack/models.md`](../docs/stack/models.md). This page covers workflows and gotchas the docs don't transcribe.
 
-Local-stack management. All commands live under `ixora stack <cmd>`. None of them respect `--system` / `--url` — they target the local deployment directly. Containers (`agentos-db`, `api-<id>`, `mcp-<id>`, `ui`) are spawned via `docker compose` (or `podman compose`) against the generated `~/.ixora/docker-compose.yml`.
+Local-stack management. All commands live under `ixora stack <cmd>`. None of them respect `--instance` / `--url` — they target the local deployment directly. Containers (`agentos-db`, `api-<id>`, `mcp-<id>`, `ui`) are spawned via `docker compose` (or `podman compose`) against the generated `~/.ixora/docker-compose.yml`.
 
 **Prereqs**: Node ≥ 22 and a running Docker (or Podman) daemon.
 
@@ -18,8 +18,8 @@ Interactive. Prompt sequence:
 
 1. **Container runtime** — auto-detects `docker compose` v2, then `podman compose`, then legacy `docker-compose` v1. Forceable with `--runtime docker` / `--runtime podman`.
 2. **Model provider** — `anthropic` | `openai` | `google` | `ollama` | `openai-compatible` | `custom`. Sets the appropriate env vars and prompts for an API key (skipped for local Ollama).
-3. **IBM i connection** — host, user, password, port (default `8076`). Written as `SYSTEM_DEFAULT_*` in `~/.ixora/.env`. A `default` managed system gets registered in `ixora-systems.yaml`.
-4. **Display name** — free-text label for this system (shown in `ixora agentos` and the UI).
+3. **IBM i connection** — host, user, password, port (default `8076`). Written as `SYSTEM_DEFAULT_*` in `~/.ixora/.env`. A `default` stack instance gets registered in `ixora-systems.yaml`.
+4. **Display name** — free-text label for this instance (shown in `ixora instances` and the UI).
 5. **Pack selection** — a multi-select pack picker (pre-checked all-on). Keep all for every pack, or uncheck to deploy a subset (writes `~/.ixora/profiles/<id>.yaml`). Pre-select with `--packs all` or `--packs <ids>`.
 6. **Image version** — registry tag list. Defaults to the latest semver; override with `--image-version v0.1.2`. Falls back to `latest` if the registry is unreachable.
 
@@ -90,7 +90,7 @@ ixora stack config set <key> <value>                 # programmatic update; pres
 ixora stack config edit                              # open .env in $EDITOR
 ```
 
-`ixora stack config` is **`.env`-only**. Choosing which packs a system deploys lives in `ixora stack packs` (see below).
+`ixora stack config` is **`.env`-only**. Choosing which packs an instance deploys lives in `ixora stack packs` (see below).
 
 Common keys (`config set <KEY> <VALUE>`):
 
@@ -99,11 +99,11 @@ Common keys (`config set <KEY> <VALUE>`):
 | `IXORA_DB_ISOLATION` | `per-system` (default) or `shared` |
 | `IXORA_PROFILE` | Stack shape (`full`/`mcp`) — usually set via `--profile` |
 | `IXORA_VERSION` | Pin the image tag used on `start`/`upgrade` |
-| `IXORA_DEFAULT_SYSTEM` | Implicit `--system` when 2+ are available |
+| `IXORA_DEFAULT_INSTANCE` | Implicit `--instance` when 2+ are available |
 | `IXORA_API_PORT` / `DB_PORT` | Override host ports (`18000` / `15432`) |
 | `OLLAMA_URL` / `OLLAMA_MODEL` | Ollama endpoint + model |
-| `SYSTEM_<ID>_HOST` / `_USER` / `_PASS` / `_PORT` | IBM i credentials for a managed system |
-| `SYSTEM_<ID>_AGENTOS_KEY` | External-system AgentOS API key |
+| `SYSTEM_<ID>_HOST` / `_USER` / `_PASS` / `_PORT` | IBM i credentials for a stack instance |
+| `SYSTEM_<ID>_AGENTOS_KEY` | External-instance AgentOS API key |
 
 **Always restart after `config set`** — the API container reads these at startup:
 
@@ -113,24 +113,24 @@ ixora stack config set IXORA_DB_ISOLATION shared && ixora stack restart
 
 ---
 
-## packs — choose which packs a system deploys
+## packs — choose which packs an instance deploys
 
 ```bash
 ixora stack packs list                            # list the image's packs
 ixora stack packs list <system>                   # mark which are enabled on <system> (● / ○)
-ixora stack packs select                          # pick a managed system, then the pack picker
-ixora stack packs select <system>                 # open the picker directly for that system
+ixora stack packs select                          # pick a stack instance, then the pack picker
+ixora stack packs select <system>                 # open the picker directly for that instance
 ixora stack packs select <system> --packs ibmi-core   # non-interactive subset
 ixora stack packs select <system> --packs all         # every pack (removes the profile file)
 ```
 
-A pack bundles related agents, teams, workflows, and knowledge bases. A managed system with **no** profile file deploys **every** pack (and future packs on upgrade); a **subset** is written to `~/.ixora/profiles/<system>.yaml` as a `packs:` list. Restart the system after changing packs:
+A pack bundles related agents, teams, workflows, and knowledge bases. A stack instance with **no** profile file deploys **every** pack (and future packs on upgrade); a **subset** is written to `~/.ixora/profiles/<system>.yaml` as a `packs:` list. Restart the instance after changing packs:
 
 ```bash
-ixora stack system restart <id>
+ixora stack restart <id>
 ```
 
-**`stack packs select` is managed only.** Externals are configured at their AgentOS source — running it against an external (or with no managed systems registered) errors out with a hint to `ixora stack install` or `ixora stack system add`.
+**`stack packs select` is stack-kind only.** Externals are configured at their AgentOS source — running it against an external (or with no stack instances registered) errors out with a hint to `ixora stack install` or `ixora stack add`.
 
 `stack packs list` also has `--refresh` (re-fetch the manifest, ignore cache) and `--image <ref>` (inspect a different image). Not to be confused with `ixora components` (runtime): the **stack packs** view inspects the **image's manifest**; the **runtime** `components` command manages live components on the AgentOS server. See [`observability.md`](observability.md).
 
@@ -161,15 +161,15 @@ Not to be confused with `ixora models list` (runtime), which queries the AgentOS
 
 ## Service names
 
-Compose service names are **templated per system**, not fixed:
+Compose service names are **templated per instance**, not fixed:
 
 | Service | Present when | Notes |
 |---|---|---|
-| `agentos-db` | Always | Shared Postgres for every managed system |
-| `db-init` | Per-system isolation with 2+ systems | One-shot DB provisioner; transient |
-| `api-<system_id>` | Always (per managed system) | E.g. `api-default`, `api-prod` |
-| `mcp-<system_id>` | Always (per managed system) | Stack profile `full` or `mcp` |
-| `ui` | Stack profile `full` only | Single instance shared across systems |
+| `agentos-db` | Always | Shared Postgres for every stack instance |
+| `db-init` | Per-system isolation with 2+ instances | One-shot DB provisioner; transient |
+| `api-<system_id>` | Always (per stack instance) | E.g. `api-default`, `api-prod` |
+| `mcp-<system_id>` | Always (per stack instance) | Stack profile `full` or `mcp` |
+| `ui` | Stack profile `full` only | Single instance shared across instances |
 
 Pass any of these to `stack logs|restart|stop|start <service>`. Run `ixora stack status` for the live list.
 
@@ -199,10 +199,10 @@ Force one with `--runtime docker` or `--runtime podman` at any `stack` command. 
 ```
 ~/.ixora/
 ├── .env                         # provider keys, SYSTEM_<ID>_*, IXORA_* (mode 0600)
-├── ixora-systems.yaml           # registered systems (managed, external, workspace)
+├── ixora-systems.yaml           # registered instances (stack, external, workspace)
 ├── docker-compose.yml           # generated by `start` from the current profile
 ├── profiles/
-│   └── <system-id>.yaml         # pack subset for systems that deploy fewer than all packs
+│   └── <system-id>.yaml         # pack subset for instances that deploy fewer than all packs
 └── user_tools/                  # custom tool definitions mounted into api-<id>
 ```
 
@@ -250,5 +250,5 @@ ixora stack status                                # confirm
 
 - [`../docs/stack/install.md`](../docs/stack/install.md), [`../docs/stack/lifecycle.md`](../docs/stack/lifecycle.md), [`../docs/stack/config.md`](../docs/stack/config.md), [`../docs/stack/models.md`](../docs/stack/models.md)
 - [`../docs/troubleshooting.md`](../docs/troubleshooting.md) — installation and runtime failure modes
-- [`systems.md`](systems.md) — multi-system add/remove/start/stop, managed vs external vs workspace; `ixora agentos` is the cross-kind directory
+- [`systems.md`](systems.md) — multi-instance add/remove/start/stop, stack vs external vs workspace; `ixora instances` is the cross-kind directory
 - [`profiles.md`](profiles.md) — the three "profile" concepts deconflicted

@@ -8,7 +8,7 @@ adapted to the ixora CLI.
 > **Not the same as `ixora stack`.** `ixora stack` manages *your* ixora deployment
 > (the AgentOS containers under `~/.ixora`). `ixora workspace` manages *arbitrary*
 > workspaces you author — each with its own resources, network, and lifecycle.
-> Workspace commands never consume `--system`/`--url`; they talk to Docker directly.
+> Workspace commands never consume `--instance`/`--url`; they talk to Docker directly.
 
 ---
 
@@ -128,9 +128,9 @@ Templates: `ibmi-agentos-docker` (default), `ibmi-agentos-openshift`. Pass
 `compose.yaml`/`Dockerfile` is treated as a **Docker-only** workspace — `up`/`down`
 drive its Compose file directly instead of loading resource modules.
 
-`create` also registers the workspace as a `workspace` system, so once it's running
-it shows up in `ixora agentos` and you can target it with `ixora --system <id> …`.
+`create` also registers the workspace as a `workspace` instance, so once it's running
+it shows up in `ixora instances` and you can target it with `ixora --instance <id> …`.
 Use `--port <n>` to set the container port your AgentOS listens on (default `8000`);
 ixora uses it to discover the published host URL. For example, a workspace whose
-`uvicorn --port 8123` publishes `9000:8123` needs `--port 8123`, and `ixora agentos`
+`uvicorn --port 8123` publishes `9000:8123` needs `--port 8123`, and `ixora instances`
 then resolves it to `http://localhost:9000`.

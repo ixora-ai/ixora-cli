@@ -24,7 +24,7 @@ All subcommands accept:
 | Flag | Purpose |
 |---|---|
 | `--db-id <id>` | Database ID |
-| `--knowledge-id <id>` | Knowledge base ID (the `knowledge_id` shown by `ixora knowledge bases`; **required when the system has more than one base**) |
+| `--knowledge-id <id>` | Knowledge base ID (the `knowledge_id` shown by `ixora knowledge bases`; **required when the instance has more than one base**) |
 
 ---
 
@@ -32,7 +32,7 @@ All subcommands accept:
 
 List the knowledge bases the AgentOS exposes (read from its `/config`
 endpoint). Use it to discover the `knowledge_id` you pass to `--knowledge-id`
-on a multi-base system, and the display name you pass to `ixora agents create
+on a multi-base instance, and the display name you pass to `ixora agents create
 --knowledge`.
 
 ```bash
@@ -50,7 +50,7 @@ kb_...        IBM i Security Knowledge   ai_default    security_knowledge
 kb_...        User Documents             ai_default    user_knowledge
 ```
 
-This closes the old discovery gap where a multi-base system only echoed bare
+This closes the old discovery gap where a multi-base instance only echoed bare
 base IDs (no names) in errors.
 
 ---
@@ -66,7 +66,7 @@ ixora knowledge upload --from-url https://example.com/spec.pdf
 ixora knowledge upload ./big.pdf --name "User Docs" --knowledge-id kb_main
 ```
 
-On a multi-base system, target the destination explicitly with `--knowledge-id`
+On a multi-base instance, target the destination explicitly with `--knowledge-id`
 (or `--db-id`) — discover the id with [`ixora knowledge bases`](#bases). To send
 a document to the **User Documents** base, pass that base's `knowledge_id`.
 
@@ -76,7 +76,7 @@ a document to the **User Documents** base, pass that base's `knowledge_id`.
 | `--name <name>` | Content display name |
 | `--description <desc>` | Content description |
 | `--db-id <id>` | Database ID |
-| `--knowledge-id <id>` | Knowledge base ID — **required on a multi-base system** |
+| `--knowledge-id <id>` | Knowledge base ID — **required on a multi-base instance** |
 
 Processing is asynchronous. After upload, the CLI prints the content ID and hints how to poll:
 

@@ -8,7 +8,7 @@ ixora stack config set <key> <value>
 ixora stack config edit
 ```
 
-`ixora stack config` is **`.env`-only** — it views and edits `~/.ixora/.env`. Choosing which packs a system deploys lives in a separate command group, [`ixora stack packs`](#stack-packs) (`list` / `select`). **Container changes require `ixora stack restart` to take effect.**
+`ixora stack config` is **`.env`-only** — it views and edits `~/.ixora/.env`. Choosing which packs an instance deploys lives in a separate command group, [`ixora stack packs`](#stack-packs) (`list` / `select`). **Container changes require `ixora stack restart` to take effect.**
 
 ---
 
@@ -30,15 +30,15 @@ $ ixora stack config show
     IXORA_DB_ISOLATION          per-system
 
   Systems
-    default   managed
-    prod      managed
+    default   stack
+    prod      stack
 
   Files
     .env                ~/.ixora/.env
     ixora-systems.yaml  ~/.ixora/ixora-systems.yaml
 ```
 
-Default subcommand — running `ixora stack config` is the same as `ixora stack config show`. To see which packs each system deploys, use [`ixora stack packs list`](#stack-packs).
+Default subcommand — running `ixora stack config` is the same as `ixora stack config show`. To see which packs each instance deploys, use [`ixora stack packs list`](#stack-packs).
 
 ---
 
@@ -73,21 +73,21 @@ Always `ixora stack restart` after exiting the editor.
 
 ## `stack packs`
 
-Which packs a system deploys lives in its own command group — `ixora stack config` no longer touches per-system selection. A pack bundles related agents, teams, workflows, and knowledge bases.
+Which packs an instance deploys lives in its own command group — `ixora stack config` no longer touches per-system selection. A pack bundles related agents, teams, workflows, and knowledge bases.
 
 ```bash
 ixora stack packs list [system]        # list the image's packs; mark which are enabled on <system>
 ixora stack packs select [system]      # choose which packs are enabled on <system>
 ```
 
-A managed system with **no** profile file deploys **every** pack (the in-image `full.yaml`), so packs added on future upgrades appear automatically. Selecting a **subset** writes `~/.ixora/profiles/<id>.yaml` as a `packs:` list; only those packs load. **Restart the system after changing packs** (`ixora stack system restart <id>`).
+A stack instance with **no** profile file deploys **every** pack (the in-image `full.yaml`), so packs added on future upgrades appear automatically. Selecting a **subset** writes `~/.ixora/profiles/<id>.yaml` as a `packs:` list; only those packs load. **Restart the instance after changing packs** (`ixora stack restart <id>`).
 
 ### `stack packs list [system]`
 
-List every pack the deployed image declares. When a system is resolved (an explicit `[system]`, or the sole managed system), a marker column shows which packs are enabled on it — `●` enabled, `○` not.
+List every pack the deployed image declares. When an instance is resolved (an explicit `[system]`, or the sole stack instance), a marker column shows which packs are enabled on it — `●` enabled, `○` not.
 
 ```bash
-ixora stack packs list                 # available packs (no system column)
+ixora stack packs list                 # available packs (no instance column)
 ixora stack packs list prod            # mark which packs are enabled on 'prod'
 ixora stack packs list --refresh       # re-fetch the manifest from the image, ignore cache
 ixora stack packs list --image ghcr.io/ibmi-agi/ixora-api:v0.1.3
@@ -100,10 +100,10 @@ ixora stack packs list --image ghcr.io/ibmi-agi/ixora-api:v0.1.3
 
 ### `stack packs select [system]`
 
-Choose which packs are enabled on a system. With no `--packs`, it opens an interactive multi-select pre-checked from the current selection.
+Choose which packs are enabled on an instance. With no `--packs`, it opens an interactive multi-select pre-checked from the current selection.
 
 ```bash
-ixora stack packs select               # pick a system interactively, then the pack picker
+ixora stack packs select               # pick an instance interactively, then the pack picker
 ixora stack packs select prod          # open the picker directly for 'prod'
 ixora stack packs select prod --packs ibmi-core         # non-interactive subset
 ixora stack packs select prod --packs all               # every pack (removes the profile)
@@ -114,7 +114,7 @@ ixora stack packs select prod --packs all               # every pack (removes th
 | `--packs <ids>` | Non-interactive: comma-separated pack ids, or `all`. Omit for the picker. |
 | `--image <ref>` | Fetch the manifest from a different image. |
 
-Selecting a subset writes `~/.ixora/profiles/<id>.yaml`; selecting **all** removes that file (so future packs auto-appear). **Managed systems only** — external systems are configured at their AgentOS source.
+Selecting a subset writes `~/.ixora/profiles/<id>.yaml`; selecting **all** removes that file (so future packs auto-appear). **Stack instances only** — external instances are configured at their AgentOS source.
 
 ---
 
@@ -129,7 +129,7 @@ Selecting a subset writes `~/.ixora/profiles/<id>.yaml`; selecting **all** remov
 | `IXORA_DB_ISOLATION` | `shared` for one big DB; unset for per-system DBs |
 | `IXORA_API_PORT` / `DB_PORT` | Override default host ports (`18000` / `15432`) |
 | `OLLAMA_URL` / `OLLAMA_MODEL` | Ollama endpoint and model |
-| `SYSTEM_<ID>_HOST` / `_USER` / `_PASS` / `_PORT` | IBM i credentials for a managed system |
+| `SYSTEM_<ID>_HOST` / `_USER` / `_PASS` / `_PORT` | IBM i credentials for a stack instance |
 | `SYSTEM_<ID>_AGENTOS_KEY` | External-system AgentOS API key |
 
 `ixora stack config show` lists everything currently set; use `ixora stack config set KEY VALUE` followed by `ixora stack restart` to change any of them.

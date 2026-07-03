@@ -32,7 +32,7 @@ ixora stack start      # Start services (defaults to --profile full = DB + API +
 ixora stack stop       # Stop services
 ```
 
-Once a system is up, talk to AgentOS directly:
+Once an instance is up, talk to AgentOS directly:
 
 ```sh
 ixora agents list      # List registered agents
@@ -52,41 +52,41 @@ ixora agents create --name "Docs Helper" --id docs-helper \
   --model anthropic:claude-sonnet-4-6 --knowledge "User Documents"
 ```
 
-If only one system is available, those commands target it implicitly. With 2+ systems available you have two options:
+If only one instance is available, those commands target it implicitly. With 2+ instances available you have two options:
 
 ```sh
-ixora --system prod agents list           # one-off override
-ixora agentos default prod                # set a persistent default
+ixora --instance prod agents list           # one-off override
+ixora instances default prod                # set a persistent default
 ixora agents list                         # now uses 'prod' implicitly
-ixora --system dev agents list            # flag still wins over the default
-ixora agentos default --clear             # back to "must specify --system"
+ixora --instance dev agents list            # flag still wins over the default
+ixora instances default --clear             # back to "must specify --instance"
 ```
 
-### The AgentOS directory (`ixora agentos`)
+### The AgentOS directory (`ixora instances`)
 
-`ixora agentos` is the one place to see and target every AgentOS, regardless of how it was created — **managed** local stacks, **external** URLs, and **workspace** workspaces:
+`ixora instances` is the one place to see and target every AgentOS, regardless of how it was created — **stack** local stacks, **external** URLs, and **workspace** codebases:
 
 ```sh
-ixora agentos                             # directory: ID + URL + KIND + running indicator
-ixora agentos list --json                 # scriptable (flat array)
-ixora agentos default prod                # set/clear the default target
-ixora agentos remove <id>                 # remove any system from the directory
+ixora instances                             # directory: ID + URL + KIND + running indicator
+ixora instances list --json                 # scriptable (flat array)
+ixora instances default prod                # set/clear the default target
+ixora instances remove <id>                 # remove any instance from the directory
 ```
 
 ### External AgentOS endpoints
 
-Beyond the IBM i stacks ixora provisions ("managed" systems), you can register **any AgentOS-compatible URL** as a target — typically another locally-running AgentOS instance you spun up from a different template, but the URL can be remote too. ixora doesn't lifecycle-manage these ("external" systems); it just routes runtime commands at them.
+Beyond the IBM i stacks ixora provisions ("stack" instances), you can register **any AgentOS-compatible URL** as a target — typically another locally-running AgentOS instance you spun up from a different template, but the URL can be remote too. ixora doesn't lifecycle-manage these ("external" instances); it just routes runtime commands at them.
 
 ```sh
-ixora agentos add                                          # interactive
-ixora agentos add --id personal \
+ixora instances add                                          # interactive
+ixora instances add --id personal \
   --agentos-url http://localhost:8080 [--agentos-key sk-xxx] # non-interactive
 
-ixora agentos                                              # directory: KIND + URL + running indicator
-ixora --system personal agents list                        # target the external by name
+ixora instances                                              # directory: KIND + URL + running indicator
+ixora --instance personal agents list                        # target the external by name
 ```
 
-Externals always count as "available" (no docker container check), so the implicit-pick rule extends naturally: 1 available → pick it; 2+ → require `--system` (or `IXORA_DEFAULT_SYSTEM`). The optional `--agentos-key` is stored as `SYSTEM_<ID>_AGENTOS_KEY` in `~/.ixora/.env`.
+Externals always count as "available" (no docker container check), so the implicit-pick rule extends naturally: 1 available → pick it; 2+ → require `--instance` (or `IXORA_DEFAULT_INSTANCE`). The optional `--agentos-key` is stored as `SYSTEM_<ID>_AGENTOS_KEY` in `~/.ixora/.env`.
 
 ## Two command surfaces
 
@@ -94,10 +94,10 @@ The `ixora` binary exposes two trees:
 
 | Tree | Purpose | Examples |
 |---|---|---|
-| `ixora stack ...` | Manage the local stack: install, start/stop, configure, add IBM i systems | `ixora stack install`, `ixora stack system add`, `ixora stack config set ...` |
+| `ixora stack ...` | Manage the local stack: install, start/stop, configure, add IBM i systems | `ixora stack install`, `ixora stack add`, `ixora stack config set ...` |
 | `ixora <runtime> ...` | Talk to the running AgentOS (ported from the standalone `agno-cli`) | `ixora agents`, `ixora teams`, `ixora workflows`, `ixora traces`, `ixora sessions`, `ixora knowledge`, `ixora memories`, `ixora evals`, `ixora approvals`, `ixora schedules`, `ixora metrics`, `ixora databases`, `ixora registries`, `ixora components`, `ixora models`, `ixora status` |
 
-`ixora <runtime>` commands always pick a target system (the only running one by default; `--system <name>` to choose). `ixora stack` commands are unaffected by `--system` — they have their own targeting (`ixora stack system start <id>`, etc.). The third surface, **`ixora agentos`**, is the cross-kind directory: it lists and targets every AgentOS (managed, external, workspace) and registers external URLs. A fourth, **`ixora workspace`**, scaffolds and runs standalone AgentOS workspaces from starter templates via Docker — it talks to Docker directly and never consumes `--system`/`--url`.
+`ixora <runtime>` commands always pick a target instance (the only running one by default; `--instance <name>` to choose). `ixora stack` commands are unaffected by `--instance` — they have their own targeting (`ixora stack start <id>`, etc.). The third surface, **`ixora instances`**, is the cross-kind directory: it lists and targets every AgentOS (stack, external, workspace) and registers external URLs. A fourth, **`ixora workspace`**, scaffolds and runs standalone AgentOS workspaces from starter templates via Docker — it talks to Docker directly and never consumes `--instance`/`--url`.
 
 ### Deployment shapes (`--profile`)
 
@@ -117,7 +117,7 @@ The old `--profile api` is accepted as an alias for `--profile mcp` (with a one-
 
 ### Per-system database isolation
 
-By default each IBM i system gets its **own** `ai_<id>` Postgres database (and its own `/data` volume) inside the shared `agentos-db` container — so sessions, memory, knowledge, and learnings are isolated per system. A single-system deployment is just `agentos-db` with an `ai_default` database (nothing extra); with 2+ systems a one-shot `db-init` service provisions the additional databases. To put everything back in one shared `ai` database instead: `ixora stack config set IXORA_DB_ISOLATION shared && ixora stack restart`. See [IXORA_QUICKSTART.md](IXORA_QUICKSTART.md) → §4 "Advanced: per-system database isolation".
+By default each IBM i system gets its **own** `ai_<id>` Postgres database (and its own `/data` volume) inside the shared `agentos-db` container — so sessions, memory, knowledge, and learnings are isolated per system. A single-instance deployment is just `agentos-db` with an `ai_default` database (nothing extra); with 2+ instances a one-shot `db-init` service provisions the additional databases. To put everything back in one shared `ai` database instead: `ixora stack config set IXORA_DB_ISOLATION shared && ixora stack restart`. See [IXORA_QUICKSTART.md](IXORA_QUICKSTART.md) → §4 "Advanced: per-system database isolation".
 
 ## Stack commands
 
@@ -135,32 +135,32 @@ By default each IBM i system gets its **own** `ai_<id>` Postgres database (and i
 | `stack config show` | Show current configuration |
 | `stack config set <key> <value>` | Update a config value |
 | `stack config edit` | Open config in your editor |
-| `stack system add` | Provision a new **managed** (local) IBM i stack. Flags: `--id ... --name ...`. (External URLs → `ixora agentos add`.) |
-| `stack system remove <id>` | Remove a managed system (cleans up env keys; also available as `ixora agentos remove`) |
-| `stack system list` | List **managed** stacks with URL + PACKS columns (see `ixora agentos` for all kinds) |
-| `stack system start\|stop\|restart <id>` | Manage one managed system's containers (errors with a hint if `<id>` is external) |
-| `stack packs list [system]` | List packs the deployed image declares and which are enabled on a system |
+| `stack add` | Provision a new **stack**-kind (local) IBM i instance. Flags: `--id ... --name ...`. (External URLs → `ixora instances add`.) |
+| `stack remove <id>` | Remove a stack instance (cleans up env keys; also available as `ixora instances remove`) |
+| `stack list` | List **stack** instances with URL + PACKS columns (see `ixora instances` for all kinds) |
+| `stack start\|stop\|restart <id>` | Manage one stack instance's containers (errors with a hint if `<id>` is external) |
+| `stack packs list [system]` | List packs the deployed image declares and which are enabled on an instance |
 | `stack models show\|set` | View / switch model provider |
-| `stack packs select [system]` | Choose which packs are enabled on a system (pack picker) |
+| `stack packs select [system]` | Choose which packs are enabled on an instance (pack picker) |
 
-## AgentOS directory (`ixora agentos`)
+## AgentOS directory (`ixora instances`)
 
-The cross-kind registry of every AgentOS you can target — managed, external, and workspace.
+The cross-kind registry of every AgentOS you can target — stack, external, and workspace.
 
 | Command | Description |
 |---------|-------------|
-| `agentos list` | List every system (managed/external/workspace) with a live running indicator. `--json [fields]` for a scriptable array. Default subcommand — `ixora agentos` alone runs it. |
-| `agentos add` | Register an external AgentOS URL. Flags: `--id ... --name ... --agentos-url ... --agentos-key ...` |
-| `agentos remove <id>` | Remove any system from the directory (managed/external/workspace; cleans up env keys) |
-| `agentos default [id] [--clear]` | Show, set, or clear the default target used when 2+ are available and `--system` is omitted |
+| `instances list` | List every instance (stack/external/workspace) with a live running indicator. `--json [fields]` for a scriptable array. Default subcommand — `ixora instances` alone runs it. |
+| `instances add` | Register an external AgentOS URL. Flags: `--id ... --name ... --agentos-url ... --agentos-key ...` |
+| `instances remove <id>` | Remove any instance from the directory (stack/external/workspace; cleans up env keys) |
+| `instances default [id] [--clear]` | Show, set, or clear the default target used when 2+ are available and `--instance` is omitted |
 
 ## Workspaces (`ixora workspace`)
 
-Scaffold, run, and tear down standalone AgentOS workspaces (cloned starter templates) with Docker. Workspace commands talk to Docker directly and never consume `--system`/`--url`. See [docs/workspace.md](docs/workspace.md) for the full reference.
+Scaffold, run, and tear down standalone AgentOS workspaces (cloned starter templates) with Docker. Workspace commands talk to Docker directly and never consume `--instance`/`--url`. See [docs/workspace.md](docs/workspace.md) for the full reference.
 
 | Command | Description |
 |---------|-------------|
-| `workspace create` | Clone a starter template into a new directory and register it as a `workspace` system. Flags: `-t ibmi-agentos-docker\|ibmi-agentos-openshift`, `-u <git-url>`, `-n <name>`, `--port <n>` (container port for `ixora agentos` URL discovery; default `8000`) |
+| `workspace create` | Clone a starter template into a new directory and register it as a `workspace` instance. Flags: `-t ibmi-agentos-docker\|ibmi-agentos-openshift`, `-u <git-url>`, `-n <name>`, `--port <n>` (container port for `ixora instances` URL discovery; default `8000`) |
 | `workspace up [filter]` | Create the workspace's resources (or run its Compose file) |
 | `workspace down [filter]` | Delete the workspace's resources |
 | `workspace patch [filter]` | Update existing resources |
@@ -189,7 +189,7 @@ Scaffold, run, and tear down standalone AgentOS workspaces (cloned starter templ
 | `components list\|get\|create\|update\|delete\|config ...` | Manage components in AgentOS |
 | `models list` | List available models in AgentOS |
 | `status` | Show AgentOS server status and resource overview |
-| `health` | Ping `/health` on the resolved system; reports status + uptime + latency (exits non-zero when unhealthy) |
+| `health` | Ping `/health` on the resolved instance; reports status + uptime + latency (exits non-zero when unhealthy) |
 | `docs` | Inspect the AgentOS server's raw HTTP API via `/openapi.json` |
 
 ### Gated commands (`ixora features`)
@@ -225,10 +225,10 @@ Precedence: `IXORA_FEATURE_<NAME>` (env) → `~/.ixora/config.yaml` → off.
 --runtime <name>       Force docker or podman
 
 # AgentOS targeting (consumed by ixora <runtime> ... commands)
--s, --system <name>    Target a specific configured system. Implicit when only one is
-                       running, or when the configured default (ixora agentos default)
+-i, --instance <name>  Target a specific configured instance. Implicit when only one is
+                       running, or when the configured default (ixora instances default)
                        is in the running set. Always wins when supplied.
---url <url>            Override AgentOS endpoint entirely (skips system resolution)
+--url <url>            Override AgentOS endpoint entirely (skips instance resolution)
 --key <key>            Override AgentOS API key for this invocation
 --timeout <seconds>    Override request timeout in seconds
 --no-color             Disable color output
@@ -238,7 +238,7 @@ Precedence: `IXORA_FEATURE_<NAME>` (env) → `~/.ixora/config.yaml` → off.
 
 ## Use with Claude Code (skill)
 
-This repo doubles as a [Claude Code plugin marketplace](https://docs.anthropic.com/en/docs/claude-code/plugins) exposing the `use-ixora` skill, which teaches Claude how to drive the Ixora platform with this CLI — installing the stack, managing multiple systems (managed and external), running agents, inspecting traces, browsing knowledge, and more.
+This repo doubles as a [Claude Code plugin marketplace](https://docs.anthropic.com/en/docs/claude-code/plugins) exposing the `use-ixora` skill, which teaches Claude how to drive the Ixora platform with this CLI — installing the stack, managing multiple instances (stack and external), running agents, inspecting traces, browsing knowledge, and more.
 
 **Via the `ixora` CLI (recommended):**
 
@@ -262,7 +262,7 @@ claude plugin install use-ixora@ixora-cli
 npx skills add ibmi-agi/ixora-cli
 ```
 
-Once installed, Claude activates the skill automatically based on context — e.g. "install ixora", "add a new ixora system", "run an agent on prod", "inspect that trace" — or you can invoke it explicitly as `/ixora-cli:use-ixora`.
+Once installed, Claude activates the skill automatically based on context — e.g. "install ixora", "add a new ixora instance", "run an agent on prod", "inspect that trace" — or you can invoke it explicitly as `/ixora-cli:use-ixora`.
 
 ## Development
 

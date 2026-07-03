@@ -4,9 +4,9 @@
 
 > Canonical flag reference: [`../docs/runtime/agents.md`](../docs/runtime/agents.md), [`../docs/runtime/teams.md`](../docs/runtime/teams.md), [`../docs/runtime/workflows.md`](../docs/runtime/workflows.md). This page covers `continue`/`resume` shape differences, the HITL cache, and what `--confirm` actually does.
 
-All three share the run-time verb set: `list`, `get`, `run`, `runs`, `continue`, `resume`, `cancel`. **`agents` additionally has lifecycle verbs** — `create`, `apply` (upsert; accepts a directory of `*.agent.yaml`), `update` (sparse edit), and `delete` — which manage the agent definition via a friendly YAML manifest (`-f`) or flags; see [`../docs/runtime/agents.md`](../docs/runtime/agents.md). Each targets the resolved system (see [system resolution in SKILL.md](../SKILL.md#system-resolution-the-part---help-wont-tell-you) or [`systems.md`](systems.md)).
+All three share the run-time verb set: `list`, `get`, `run`, `runs`, `continue`, `resume`, `cancel`. **`agents` additionally has lifecycle verbs** — `create`, `apply` (upsert; accepts a directory of `*.agent.yaml`), `update` (sparse edit), and `delete` — which manage the agent definition via a friendly YAML manifest (`-f`) or flags; see [`../docs/runtime/agents.md`](../docs/runtime/agents.md). Each targets the resolved instance (see [instance resolution in SKILL.md](../SKILL.md#instance-resolution-the-part---help-wont-tell-you) or [`systems.md`](systems.md)).
 
-`--system <id>` picks a specific system. `--url <url>` skips resolution (one-off probe against an unregistered endpoint).
+`--instance <id>` picks a specific instance. `--url <url>` skips resolution (one-off probe against an unregistered endpoint).
 
 ---
 
@@ -15,7 +15,7 @@ All three share the run-time verb set: `list`, `get`, `run`, `runs`, `continue`,
 ```bash
 ixora {agents|teams|workflows} list                    # paginated; --limit / --page
 ixora agents list --json id,name                       # JSON projection for scripting
-ixora --system prod teams list
+ixora --instance prod teams list
 ```
 
 Output columns:
@@ -58,8 +58,8 @@ ixora agents run sql-agent "What are the top 5 by revenue?" --session-id chat_ab
 # workflow run
 ixora workflows run security-assessment "Audit production"
 
-# target a specific system
-ixora --system dev agents run sql-agent "Show me CUSTOMERS schema"
+# target a specific instance
+ixora --instance dev agents run sql-agent "Show me CUSTOMERS schema"
 
 # compact one-liner for scripts
 ixora agents run sql-agent "..." -o compact
@@ -167,12 +167,12 @@ ixora workflows continue <workflow_id> <run_id> "<message>"
 
 The non-stream `continue` result honors `--json fields` projection — `ixora agents continue <run> --confirm --json run_id,session_id` returns just those fields.
 
-### Interactive resume — `--interactive` / `-i`
+### Interactive resume — the `--stream` default
 
-Skip the bounce to a second invocation. With `--stream --interactive` (and a TTY), pauses prompt inline:
+Skip the bounce to a second invocation. With `--stream` in a TTY, pauses prompt inline by **default** (no flag needed):
 
 ```bash
-ixora agents run <agent_id> "<message>" --stream --interactive
+ixora agents run <agent_id> "<message>" --stream
 # on RunPaused:
 #   > Approve all
 #     Reject all
@@ -181,7 +181,7 @@ ixora agents run <agent_id> "<message>" --stream --interactive
 # Loops on every re-pause; resolves the same SSE stream.
 ```
 
-Same flag works on `agents continue` for the case where you started raw and want the loop to take over after the first manual approval.
+Outside a TTY the run is simply left paused for out-of-band resume; `--bypass-confirmations` opts out of the prompt and auto-approves. The same inline behavior applies to `agents continue --stream` for the case where you started raw and want the loop to take over after the first manual approval.
 
 ### `ixora chat` — human-only TUI, do not invoke
 
@@ -318,8 +318,8 @@ ixora traces get "$RUN_ID"
 ### Approve a paused tool call
 
 ```bash
-# Inline (single terminal session, recommended for human use):
-ixora agents run sql-agent "drop temp tables" --stream --interactive
+# Inline (single terminal session, recommended for human use) — the default under --stream in a TTY:
+ixora agents run sql-agent "drop temp tables" --stream
 
 # Out-of-band (the "I closed the terminal" recovery):
 ixora agents pending                          # find the run

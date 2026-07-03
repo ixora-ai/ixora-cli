@@ -161,7 +161,10 @@ def _read_systems(ixora_dir: Path) -> list[dict[str, str]]:
             continue
         for field, pat in (
             ("name", r"^ {4}name: *'?([^']*)'?"),
-            ("kind", r"^ {4}kind: *'?(managed|external)'?"),
+            # `stack` is the current on-disk kind for a local instance; the
+            # legacy `managed` is still accepted. Both resolve to a local
+            # container here (only `external` is handled separately below).
+            ("kind", r"^ {4}kind: *'?(managed|stack|external)'?"),
             ("mode", r"^ {4}mode: *'?([^']*)'?"),
             ("url", r"^ {4}url: *'?([^']*)'?"),
         ):
@@ -216,9 +219,9 @@ class Target:
 def _resolve_target(args: argparse.Namespace) -> Target:
     """Mirror ixora-cli/src/lib/agentos-resolver.ts (minus the docker-running check).
 
-    Precedence: --url > --system > single configured system > IXORA_DEFAULT_SYSTEM.
-    We deliberately do NOT shell out to `docker compose ps`; if the picked managed
-    system isn't running, `ibmi` surfaces a clean exec error instead.
+    Precedence: --url > --system > single configured instance > IXORA_DEFAULT_INSTANCE.
+    We deliberately do NOT shell out to `docker compose ps`; if the picked local
+    instance isn't running, `ibmi` surfaces a clean exec error instead.
     """
     ixora_dir = _ixora_dir(args)
     user_tools_override = getattr(args, "user_tools_dir", None)
@@ -231,8 +234,8 @@ def _resolve_target(args: argparse.Namespace) -> Target:
     systems = _read_systems(ixora_dir)
     if not systems:
         raise BuilderError(
-            "No systems configured in ~/.ixora/ixora-systems.yaml. Run "
-            "`ixora stack install` or `ixora stack system add`, or pass --url."
+            "No instances configured in ~/.ixora/ixora-systems.yaml. Run "
+            "`ixora stack install` or `ixora stack add`, or pass --url."
         )
 
     # 2. Pick a target.
@@ -245,7 +248,9 @@ def _resolve_target(args: argparse.Namespace) -> Target:
     elif len(systems) == 1:
         target = systems[0]
     else:
-        default_id = _env_get(ixora_dir, "IXORA_DEFAULT_SYSTEM")
+        default_id = _env_get(ixora_dir, "IXORA_DEFAULT_INSTANCE") or _env_get(
+            ixora_dir, "IXORA_DEFAULT_SYSTEM"
+        )
         target = next((s for s in systems if s["id"] == default_id), None)
         if target is None:
             ids = ", ".join(s["id"] for s in systems)

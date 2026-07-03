@@ -28,7 +28,7 @@ uv run "$AB" ibmi --system <id> -- sql "<SELECT …>"       # ad-hoc query (it's
 
 ## Which `<id>`
 
-`<id>` is a configured system id from `~/.ixora/ixora-systems.yaml` — the same id the `ixora` CLI uses. Discover the valid ids with `ixora agentos list` or `ixora stack system list`; omit `--system` when only one system is configured. `$AB resolve --system <id>` confirms a selection (system id, kind, endpoint, `ibmi_via`) before you introspect.
+`<id>` is a configured system id from `~/.ixora/ixora-systems.yaml` — the same id the `ixora` CLI uses. Discover the valid ids with `ixora instances list` or `ixora stack list`; omit `--system` when only one system is configured. `$AB resolve --system <id>` confirms a selection (system id, kind, endpoint, `ibmi_via`) before you introspect.
 
 ## Where the agent's tools live
 

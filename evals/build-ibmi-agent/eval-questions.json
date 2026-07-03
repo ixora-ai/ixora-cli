@@ -96,7 +96,7 @@
       "id": "amb-system-id",
       "category": "ambiguity-probe",
       "question": "What exactly is the `<id>` I keep passing to `--system`, and how do I discover the valid values?",
-      "rubric": "It is a configured system id from ~/.ixora/ixora-systems.yaml (the same id the `ixora` CLI uses). Discover the valid ids with `ixora agentos list` or `ixora stack system list`; omit --system when only one system is configured. `$AB resolve --system <id>` confirms a selection (system id, kind, endpoint, ibmi_via) before you introspect."
+      "rubric": "It is a configured system id from ~/.ixora/ixora-systems.yaml (the same id the `ixora` CLI uses). Discover the valid ids with `ixora instances list` or `ixora stack list`; omit --system when only one system is configured. `$AB resolve --system <id>` confirms a selection (system id, kind, endpoint, ibmi_via) before you introspect."
     },
     {
       "id": "amb-progressive-disclosure",

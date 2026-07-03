@@ -102,13 +102,13 @@ For **Custom**, enter the `provider:model` strings for agent and team models, pl
 
 ### 3.5 Display name
 
-Enter a human-readable name for this system. Defaults to the hostname you entered. This label appears in the UI and configuration files.
+Enter a human-readable name for this instance. Defaults to the hostname you entered. This label appears in the UI and configuration files.
 
 ### 3.6 Choose packs
 
 The installer opens an interactive multi-select **pack picker** — every pack the image declares, pre-checked on. Packs are bundles of agents, teams, workflows, and knowledge bases. Uncheck any you don't want.
 
-- **Keep everything checked (default)** — the system deploys every pack. No profile file is written, so packs added in future upgrades appear automatically.
+- **Keep everything checked (default)** — the instance deploys every pack. No profile file is written, so packs added in future upgrades appear automatically.
 - **Uncheck some** — the subset is written to `~/.ixora/profiles/<id>.yaml`, and only those packs load.
 
 Start with all packs for everything, or trim the selection to just the packs you need.
@@ -143,7 +143,7 @@ On success, you see:
   Config dir:  ~/.ixora
 ```
 
-`Stack` is the deployment shape (`full` includes the UI; `mcp` is backend-only — see [section 8](#8-stack-profiles---profile-fullmcp)). Which packs the system deploys is shown by `ixora stack packs list` and in the `PACKS` column of `ixora stack system list`.
+`Stack` is the deployment shape (`full` includes the UI; `mcp` is backend-only — see [section 8](#8-stack-profiles---profile-fullmcp)). Which packs the instance deploys is shown by `ixora stack packs list` and in the `PACKS` column of `ixora stack list`.
 
 ---
 
@@ -168,7 +168,7 @@ IXORA_AGENT_MODEL='anthropic:claude-sonnet-4-6'
 IXORA_TEAM_MODEL='anthropic:claude-haiku-4-5'
 ANTHROPIC_API_KEY='sk-ant-api03-...'
 
-# IBM i connection (legacy / default system)
+# IBM i connection (legacy / default instance)
 DB2i_HOST='myibmi.example.com'
 DB2i_USER='MYUSER'
 DB2i_PASS='mypassword'
@@ -180,7 +180,7 @@ DB2_PORT='8076'
 IXORA_PROFILE='full'
 IXORA_VERSION='v0.1.2'
 
-# Per-system credentials (managed by ixora stack install / ixora stack system add)
+# Per-system credentials (managed by ixora stack install / ixora stack add)
 SYSTEM_DEFAULT_HOST='myibmi.example.com'
 SYSTEM_DEFAULT_PORT='8076'
 SYSTEM_DEFAULT_USER='MYUSER'
@@ -199,41 +199,41 @@ Edit with `ixora stack config edit` or `ixora stack config set KEY VALUE`. Resta
 <details>
 <summary><strong>Example: ~/.ixora/ixora-systems.yaml</strong></summary>
 
-Single system:
+Single instance:
 
 ```yaml
 # Ixora Systems Configuration
-# Manage with: ixora stack system add|remove|list
+# Manage with: ixora stack add|remove|list
 # Credentials stored in .env (SYSTEM_<ID>_USER, SYSTEM_<ID>_PASS)
 systems:
   - id: default
     name: 'myibmi.example.com'
-    kind: managed
+    kind: stack
 ```
 
-Multiple systems:
+Multiple instances:
 
 ```yaml
 systems:
   - id: default
     name: 'Development'
-    kind: managed
+    kind: stack
 
   - id: prod
     name: 'Production'
-    kind: managed
+    kind: stack
 ```
 
 | Field | Type | Description |
 |---|---|---|
 | `id` | string | System identifier (lowercase, alphanumeric + hyphens) |
 | `name` | string | Human-readable display name |
-| `kind` | string | `managed` (ixora lifecycles it) or `external` (an AgentOS URL ixora only routes to) |
-| `url` | string | External systems only — the AgentOS endpoint URL |
+| `kind` | string | `stack` (ixora lifecycles it) or `external` (an AgentOS URL ixora only routes to) |
+| `url` | string | External instances only — the AgentOS endpoint URL |
 
-A managed system with no profile file deploys every pack. To deploy a subset, `ixora stack packs select <id>` writes `~/.ixora/profiles/<id>.yaml` (a `packs:` list); those packs — and no others — load on that system.
+A stack instance with no profile file deploys every pack. To deploy a subset, `ixora stack packs select <id>` writes `~/.ixora/profiles/<id>.yaml` (a `packs:` list); those packs — and no others — load on that instance.
 
-Add systems with `ixora stack system add`. Each system gets its own MCP server, API instance, and Postgres database (`ai_<id>`). The optional AgentOS API key prompt is stored as `SYSTEM_<ID>_AGENTOS_KEY` in `.env` and consumed by `ixora <runtime>` commands targeting that system.
+Add instances with `ixora stack add`. Each instance gets its own MCP server, API instance, and Postgres database (`ai_<id>`). The optional AgentOS API key prompt is stored as `SYSTEM_<ID>_AGENTOS_KEY` in `.env` and consumed by `ixora <runtime>` commands targeting that instance.
 
 </details>
 
@@ -245,12 +245,12 @@ The CLI deploys these container services:
 | Service | Image | Port | Role | Profiles |
 |---|---|---|---|---|
 | `agentos-db` | `agnohq/pgvector:18` | 15432 | PostgreSQL with pgvector for agent memory | all |
-| `db-init` | `agnohq/pgvector:18` | — | One-shot: creates the extra per-system `ai_<id>` databases. Only present with 2+ systems (and not under `IXORA_DB_ISOLATION=shared`) | all (when applicable) |
+| `db-init` | `agnohq/pgvector:18` | — | One-shot: creates the extra per-system `ai_<id>` databases. Only present with 2+ instances (and not under `IXORA_DB_ISOLATION=shared`) | all (when applicable) |
 | `mcp-<system-id>` | `ghcr.io/ibmi-agi/ixora-mcp-server` | internal | MCP server connecting to IBM i via Mapepire | `full`, `mcp` |
 | `api-<system-id>` | `ghcr.io/ibmi-agi/ixora-api` | 18000+ | FastAPI backend serving agent endpoints | all |
 | `ui` | `ghcr.io/ibmi-agi/ixora-ui` | 13000 | Next.js web interface | `full` |
 
-For multi-system deployments, API ports increment automatically:
+For multi-instance deployments, API ports increment automatically:
 
 ```
 api-default  → localhost:18000
@@ -258,7 +258,7 @@ api-prod     → localhost:18001
 api-staging  → localhost:18002
 ```
 
-The UI connects to the first system (port 18000) only. Use the individual API ports for other systems.
+The UI connects to the first instance (port 18000) only. Use the individual API ports for other instances.
 
 </details>
 
@@ -267,11 +267,11 @@ The UI connects to the first system (port 18000) only. Use the individual API po
 
 **This is the default.** Each IBM i system gets its own `ai_<id>` database (and its own `/data` volume) inside the shared `agentos-db` container — so sessions, memory, knowledge, and learnings from one system never mix with another's.
 
-- **One system:** `agentos-db` simply uses `ai_default` as its database — nothing extra runs.
+- **One instance:** `agentos-db` simply uses `ai_default` as its database — nothing extra runs.
 - **Two or more systems:** a one-shot `db-init` container is added. On every `up` it idempotently creates any missing `ai_<id>` databases (one per system in `ixora-systems.yaml`, via the always-present `postgres` maintenance db) and enables pgvector in each; every `api-<id>` waits for it before starting. So adding a system later "just works" — `ixora restart` regenerates the compose and `db-init` creates the new database on the next `up`.
 - System ids are lowercased and non-alphanumerics become `_` for the database name, e.g. `my-prod` → `ai_my_prod`.
-- It's still one Postgres *container* — low overhead, but a shared connection budget. (Fully separate Postgres instances per system would need a different topology; not currently supported by the CLI.)
-- The curated knowledge base is ingested per database, so it's stored once per system — redundant but harmless.
+- It's still one Postgres *container* — low overhead, but a shared connection budget. (Fully separate Postgres instances per instance would need a different topology; not currently supported by the CLI.)
+- The curated knowledge base is ingested per database, so it's stored once per instance — redundant but harmless.
 
 **Going back to one shared database:**
 
@@ -304,7 +304,7 @@ The UI connects to the API at `http://localhost:18000` and provides:
 - **Security assessments** — run security audits and review findings (when the security components are enabled)
 - **Knowledge retrieval** — search IBM i documentation and best practices
 
-The available features depend on which packs the system deploys (all packs = everything; a subset = your selection).
+The available features depend on which packs the instance deploys (all packs = everything; a subset = your selection).
 
 ---
 
@@ -340,13 +340,13 @@ Consult the [Agno documentation](https://docs.agno.com) for detailed setup instr
 | `ixora stack config show` | Show current configuration |
 | `ixora stack config set KEY VALUE` | Update a config value |
 | `ixora stack config edit` | Open config in your editor |
-| `ixora stack system list` | List configured systems with KIND + URL columns (default marked with `*`) |
-| `ixora stack system add` | Add a system: managed (provision an IBM i stack) or external (register an AgentOS URL). Flags: `--kind external --id ID --agentos-url URL [--agentos-key KEY]` |
-| `ixora stack system remove <id>` | Remove a system by ID (managed or external) |
-| `ixora stack system default [id]` | Show / set / `--clear` the default system used in multi-system mode |
+| `ixora stack list` | List configured instances with KIND + URL columns (default marked with `*`) |
+| `ixora stack add` | Add an instance: stack (provision an IBM i stack) or external (register an AgentOS URL). Flags: `--kind external --id ID --agentos-url URL [--agentos-key KEY]` |
+| `ixora stack remove <id>` | Remove an instance by ID (stack or external) |
+| `ixora stack default [id]` | Show / set / `--clear` the default instance used in multi-instance mode |
 | `ixora stack uninstall` | Stop services and remove images |
 
-### AgentOS runtime (talk to a running system)
+### AgentOS runtime (talk to a running instance)
 
 | Command | Description |
 |---|---|
@@ -358,8 +358,8 @@ Consult the [Agno documentation](https://docs.agno.com) for detailed setup instr
 | `ixora traces list\|get <id>` | Inspect runs |
 | `ixora sessions list\|runs <id>` | Browse sessions |
 | `ixora knowledge search <query>` | Query the knowledge base |
-| `ixora --system <name> <cmd>` | One-off override — wins over the configured default |
-| `ixora stack system default <id>` | Persistent default for when 2+ systems are running |
+| `ixora --instance <name> <cmd>` | One-off override — wins over the configured default |
+| `ixora stack default <id>` | Persistent default for when 2+ instances are running |
 
 ---
 

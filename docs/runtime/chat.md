@@ -40,21 +40,21 @@ Output flags don't apply: `chat` ignores `-o` and `--json` entirely. It does hon
 | `--session <id>` | Resume an existing session — prior runs are loaded into the transcript. |
 | `--bypass-confirmations` | Auto-approve confirmation-gated tools, so runs never pause (demo mode). |
 
-The [global AgentOS-targeting flags](../global-options.md) (`--system`, `--url`, `--key`, `--timeout`, `--no-color`) all apply.
+The [global AgentOS-targeting flags](../global-options.md) (`--instance`, `--url`, `--key`, `--timeout`, `--no-color`) all apply.
 
 An unknown id passed via `--agent`/`--team`/`--workflow` exits 1 with a not-found error pointing at the discovery command (`ixora agents list`, `ixora teams list`, or `ixora workflows list`).
 
 ---
 
-## Picking a system
+## Picking an instance
 
-`chat` resolves its AgentOS target with the [same order as every runtime command](README.md#targeting-a-system) (`--url` → `--system` → configured default → only available system) — with one difference: when 2+ systems are available and no default decides it, other runtime commands error, but `chat` **prompts you to pick one** (the configured default, if any, is listed first). Cancelling the prompt (Ctrl+C / Esc) exits quietly with code 130.
+`chat` resolves its AgentOS target with the [same order as every runtime command](README.md#targeting-an-instance) (`--url` → `--instance` → configured default → only available instance) — with one difference: when 2+ instances are available and no default decides it, other runtime commands error, but `chat` **prompts you to pick one** (the configured default, if any, is listed first). Cancelling the prompt (Ctrl+C / Esc) exits quietly with code 130.
 
 ---
 
 ## The entity picker
 
-Run `ixora chat` with no entity flag and a tabbed picker opens in place of the input line, listing the agents, teams, and workflows discovered on the server. Type to search, Tab between the three kinds, Enter to pick, Esc to cancel. You can switch entities later without leaving chat via `/agents`, `/teams`, or `/workflows` — the session and system pickers work the same way.
+Run `ixora chat` with no entity flag and a tabbed picker opens in place of the input line, listing the agents, teams, and workflows discovered on the server. Type to search, Tab between the three kinds, Enter to pick, Esc to cancel. You can switch entities later without leaving chat via `/agents`, `/teams`, or `/workflows` — the session and instance pickers work the same way.
 
 ---
 
@@ -70,8 +70,8 @@ Type `/` at the start of the input line to autocomplete these:
 | `/sessions [id]` | List sessions, or resume one |
 | `/new` | Start a new session |
 | `/clear` | Clear the screen and start a new session |
-| `/system [id]` | Show or switch the target system |
-| `/status` | Show system, entity, and session status |
+| `/system [id]` | Show or switch the target instance |
+| `/status` | Show instance, entity, and session status |
 | `/tools` | List the active entity's tools (confirmation-gated tools flagged) |
 | `/help` | Show available commands |
 | `/exit` | Exit chat |
@@ -80,7 +80,7 @@ Type `/` at the start of the input line to autocomplete these:
 
 ## Layout
 
-Submitted messages render on a full-width grey bar; tool calls render as tinted sections showing the call, the tail of its output, and its duration. A status bar under the input line shows the connected entity and system on the left, and the session's token totals (`↑input ↓output`) plus the model on the right.
+Submitted messages render on a full-width grey bar; tool calls render as tinted sections showing the call, the tail of its output, and its duration. A status bar under the input line shows the connected entity and instance on the left, and the session's token totals (`↑input ↓output`) plus the model on the right.
 
 ---
 
@@ -127,7 +127,7 @@ Each chat threads its runs through one session, so the entity keeps conversation
 
 ## See also
 
-- [`agents.md`](agents.md) — `agents run` (the scriptable counterpart), `--interactive`, pause/continue mechanics
+- [`agents.md`](agents.md) — `agents run` (the scriptable counterpart), `--stream`, pause/continue mechanics
 - [`teams.md`](teams.md), [`workflows.md`](workflows.md) — the underlying run commands
 - [`sessions.md`](sessions.md) — manage the sessions chat creates
-- [`../global-options.md`](../global-options.md) — system targeting flags
+- [`../global-options.md`](../global-options.md) — instance targeting flags

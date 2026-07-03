@@ -4,7 +4,7 @@
 
 These are the **debugging surface**. A **trace** captures one invocation (with all its spans — model calls, tool calls, sub-agent calls). A **session** is the conversation container; a session has zero or more **runs**, each producing one or more traces.
 
-Both target the resolved system. Use `--system <id>` to pick a specific one.
+Both target the resolved instance. Use `--instance <id>` to pick a specific one.
 
 ---
 

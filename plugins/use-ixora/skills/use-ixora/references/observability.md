@@ -2,7 +2,7 @@
 
 > For exact flag tables on any subcommand, see the matching page under [`../docs/runtime/`](../docs/runtime/). This page covers the workflows and "when to use which" decisions.
 
-These commands answer "what's running, is it healthy, and what did it produce?" Each targets the resolved system (`--system` / `--url` apply).
+These commands answer "what's running, is it healthy, and what did it produce?" Each targets the resolved instance (`--instance` / `--url` apply).
 
 ---
 
@@ -13,7 +13,7 @@ What's loaded on the targeted AgentOS: databases, storage table mapping, agents,
 ```bash
 ixora status                                                    # full table
 ixora status --json                                             # raw /config payload
-ixora --system prod status -o json | jq '.knowledge.knowledge_instances'
+ixora --instance prod status -o json | jq '.knowledge.knowledge_instances'
 ```
 
 Use this **first** when wiring an external tool, debugging "why isn't my agent loading," or cross-checking with `ixora stack packs list` (the image's manifest).
@@ -30,8 +30,8 @@ Pings `/health`. Exits non-zero when unhealthy — wire into scripts and monitor
 
 ```bash
 ixora health                                                    # table form
-ixora --system prod health --json                               # JSON; stable across versions
-ixora --system prod health > /dev/null || echo "prod unhealthy"
+ixora --instance prod health --json                               # JSON; stable across versions
+ixora --instance prod health > /dev/null || echo "prod unhealthy"
 ```
 
 Output fields (`--json`): `ok`, `status`, `url`, `system_id`, `instantiated_at`, `uptime_seconds`, `latency_ms`.
@@ -149,7 +149,7 @@ ixora registries list --name sql-agent --json
 
 Output columns: `ID`, `NAME`, `TYPE`, `VERSION`.
 
-The registry is for **published versions** — distinct from the **live components** on the system. Use `components.md` for the live set, `registries.md` for the version history.
+The registry is for **published versions** — distinct from the **live components** on the instance. Use `components.md` for the live set, `registries.md` for the version history.
 
 Source: [`../docs/runtime/registries.md`](../docs/runtime/registries.md).
 
@@ -182,20 +182,20 @@ ixora health --json | jq '.ok'                      # API responding?
 ixora status -o json | jq '.agents | length'        # agents loaded?
 ```
 
-### Find unhealthy systems across a multi-system deployment
+### Find unhealthy systems across a multi-instance deployment
 
 ```bash
-ixora agentos list --json | jq -r '.[].id' | while read id; do
-  ixora --system "$id" health --json | jq --arg id "$id" '{system:$id, ok, latency_ms}'
+ixora instances list --json | jq -r '.[].id' | while read id; do
+  ixora --instance "$id" health --json | jq --arg id "$id" '{instance:$id, ok, latency_ms}'
 done
 ```
 
-### Pending approvals across all systems
+### Pending approvals across all instances
 
 ```bash
-for id in $(ixora agentos list --json | jq -r '.[].id'); do
-  ixora --system "$id" approvals list --status pending --json \
-    | jq --arg id "$id" '.data[] | {system:$id, id, type, created_at}'
+for id in $(ixora instances list --json | jq -r '.[].id'); do
+  ixora --instance "$id" approvals list --status pending --json \
+    | jq --arg id "$id" '.data[] | {instance:$id, id, type, created_at}'
 done
 ```
 

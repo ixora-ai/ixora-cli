@@ -1,6 +1,6 @@
 # Profiles & Deployment Shapes
 
-ixora has **two unrelated** knobs for what a system deploys:
+ixora has **two unrelated** knobs for what an instance deploys:
 
 | | What it controls | Set by |
 |---|---|---|
@@ -62,15 +62,15 @@ Error: ui is not in the active stack profile (mcp); only 'full' includes the UI.
 
 ---
 
-## Pack selection (per system)
+## Pack selection (per instance)
 
-Chosen during `ixora stack install` (or `ixora stack system add` for additional systems) via a multi-select pack picker. The `ixora-systems.yaml` entry carries **no** pack field:
+Chosen during `ixora stack install` (or `ixora stack add` for additional systems) via a multi-select pack picker. The `ixora-systems.yaml` entry carries **no** pack field:
 
 ```yaml
 systems:
   - id: default
     name: 'Development'
-    kind: managed
+    kind: stack
 ```
 
 | Selection | What's enabled |
@@ -78,7 +78,7 @@ systems:
 | All packs (no profile file) | Every pack the image declares — and any packs added on future upgrades appear automatically |
 | A subset | Exactly the packs you kept checked, stored in `~/.ixora/profiles/<id>.yaml` as a `packs:` list |
 
-### Changing a system's packs
+### Changing an instance's packs
 
 Use the `stack packs` command group — the subset lives in `profiles/<id>.yaml`, managed by the CLI:
 
@@ -87,7 +87,7 @@ ixora stack packs list <system_id>        # list packs; mark which are enabled
 ixora stack packs select <system_id>      # open the pack picker (or --packs a,b / --packs all)
 ```
 
-Selecting a subset writes `~/.ixora/profiles/<id>.yaml` listing exactly which packs to enable on that system. See [`config.md`](config.md#stack-packs) for details.
+Selecting a subset writes `~/.ixora/profiles/<id>.yaml` listing exactly which packs to enable on that instance. See [`config.md`](config.md#stack-packs) for details.
 
 To deploy every pack again (and remove the profile file):
 
@@ -103,7 +103,7 @@ Default = **per-system**: each IBM i system gets its own `ai_<id>` Postgres data
 
 | Setting | Behavior |
 |---|---|
-| (unset / `per-system`) | Each system → its own `ai_<id>` database and `/data` volume. With 2+ systems, a `db-init` container provisions missing DBs. |
+| (unset / `per-system`) | Each system → its own `ai_<id>` database and `/data` volume. With 2+ instances, a `db-init` container provisions missing DBs. |
 | `IXORA_DB_ISOLATION=shared` | One `ai` database holds everything. Useful for shared analytics. |
 
 ```bash

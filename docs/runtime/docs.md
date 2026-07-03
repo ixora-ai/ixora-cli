@@ -61,7 +61,7 @@ ixora docs show /eval-runs --method POST     # disambiguate when a path has mult
 
 Default fields rendered: `Method`, `Path`, `Operation ID`, `Tag`, `Summary`, `Description`, `Parameters`, `Request Body`, `Response Body`, `Curl Example`.
 
-The generated `curl` substitutes the resolved base URL of the targeted system:
+The generated `curl` substitutes the resolved base URL of the targeted instance:
 
 ```
 Curl Example:
@@ -99,4 +99,4 @@ No flags — just stdout.
 ## See also
 
 - [`status.md`](status.md) — high-level resource overview
-- [`../global-options.md`](../global-options.md) — `--url`, `--system`, `--key` for cross-system inspection
+- [`../global-options.md`](../global-options.md) — `--url`, `--instance`, `--key` for cross-instance inspection

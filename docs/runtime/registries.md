@@ -25,11 +25,11 @@ ixora registries list --name sql-agent --json
 
 Output columns: `ID`, `NAME`, `TYPE`, `VERSION`.
 
-The registry is typically used to track published versions of components — distinct from the live components on the system (see [`components.md`](components.md)).
+The registry is typically used to track published versions of components — distinct from the live components on the instance (see [`components.md`](components.md)).
 
 ---
 
 ## See also
 
-- [`components.md`](components.md) — currently-loaded components on the system
+- [`components.md`](components.md) — currently-loaded components on the instance
 - [`status.md`](status.md) — point-in-time resource overview

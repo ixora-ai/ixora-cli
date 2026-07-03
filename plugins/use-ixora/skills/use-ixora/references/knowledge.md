@@ -4,7 +4,7 @@
 
 **Knowledge** = ingested content (files, URLs) chunked and embedded into a vector store. For long-lived facts about a specific user, see [`memories.md`](memories.md) instead.
 
-Verbs: `upload`, `list`, `get`, `search`, `status`, `delete`, `delete-all`, `config`. Each targets the resolved system (`--system` / `--url` apply).
+Verbs: `upload`, `list`, `get`, `search`, `status`, `delete`, `delete-all`, `config`. Each targets the resolved instance (`--instance` / `--url` apply).
 
 ---
 
