@@ -76,14 +76,14 @@ describe("system commands", () => {
       cmdSystemList();
 
       const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
-      expect(output).toContain("Managed stacks");
+      expect(output).toContain("Local stacks");
       expect(output).toContain("default");
       expect(output).toContain("http://localhost:18000");
       // Points users at the cross-kind directory.
-      expect(output).toContain("ixora agentos");
+      expect(output).toContain("ixora instances");
     });
 
-    it("omits external entries (they live under `ixora agentos`)", async () => {
+    it("omits external entries (they live under `ixora instances`)", async () => {
       writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
       writeFileSync(
         SYSTEMS_CONFIG,
@@ -100,8 +100,8 @@ describe("system commands", () => {
 
       const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
       expect(output).not.toContain("https://agentos.example.com");
-      expect(output).toContain("No managed stacks");
-      expect(output).toContain("ixora agentos");
+      expect(output).toContain("No local stacks");
+      expect(output).toContain("ixora instances");
     });
 
     it("shows multiple managed systems", async () => {
@@ -125,7 +125,7 @@ describe("system commands", () => {
       cmdSystemList();
 
       const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
-      expect(output).toContain("No managed stacks");
+      expect(output).toContain("No local stacks");
     });
   });
 
@@ -138,7 +138,7 @@ describe("system commands", () => {
       cmdSystemRemove("dev");
 
       const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
-      expect(output).toContain("Removed system");
+      expect(output).toContain("Removed instance");
     });
 
     it("regenerates compose file when a managed system is removed", async () => {
@@ -195,85 +195,6 @@ describe("system commands", () => {
     });
   });
 
-  describe("cmdSystemAdd — external flags redirect to agentos", () => {
-    it("rejects `--kind external` / `--agentos-url` with a redirect, writing nothing", async () => {
-      if (existsSync(SYSTEMS_CONFIG)) unlinkSync(SYSTEMS_CONFIG);
-      writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
-
-      const errSpy = vi
-        .spyOn(console, "error")
-        .mockImplementation(() => undefined);
-      let thrownCode: number | undefined;
-      const exitSpy = vi
-        .spyOn(process, "exit")
-        .mockImplementation(((code?: number) => {
-          thrownCode = code;
-          throw new Error("__exit__");
-        }) as never);
-
-      const { createProgram } = await import("../../src/cli.js");
-      await expect(
-        createProgram().parseAsync([
-          "node",
-          "ixora",
-          "stack",
-          "system",
-          "add",
-          "--kind",
-          "external",
-          "--agentos-url",
-          "https://agentos.example.com",
-        ]),
-      ).rejects.toThrow("__exit__");
-
-      const errMsg = errSpy.mock.calls.map((c) => c.join(" ")).join("\n");
-      expect(errMsg).toMatch(/ixora agentos add/);
-      // User/input error → exit 1.
-      expect(thrownCode).toBe(1);
-
-      // Nothing was provisioned.
-      const { readSystems } = await import("../../src/lib/systems.js");
-      expect(readSystems()).toEqual([]);
-
-      errSpy.mockRestore();
-      exitSpy.mockRestore();
-    });
-
-    it("`stack system default` redirects to `ixora agentos default` and exits 1", async () => {
-      writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
-
-      const errSpy = vi
-        .spyOn(console, "error")
-        .mockImplementation(() => undefined);
-      let thrownCode: number | undefined;
-      const exitSpy = vi
-        .spyOn(process, "exit")
-        .mockImplementation(((code?: number) => {
-          thrownCode = code;
-          throw new Error("__exit__");
-        }) as never);
-
-      const { createProgram } = await import("../../src/cli.js");
-      await expect(
-        createProgram().parseAsync([
-          "node",
-          "ixora",
-          "stack",
-          "system",
-          "default",
-          "prod",
-        ]),
-      ).rejects.toThrow("__exit__");
-
-      const errMsg = errSpy.mock.calls.map((c) => c.join(" ")).join("\n");
-      expect(errMsg).toMatch(/ixora agentos default/);
-      expect(thrownCode).toBe(1);
-
-      errSpy.mockRestore();
-      exitSpy.mockRestore();
-    });
-  });
-
   describe("assertManaged (lifecycle guard)", () => {
     it("exits non-zero with hint when run against an external system", async () => {
       writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
@@ -308,7 +229,7 @@ describe("system commands", () => {
       const errMsg = stderrSpy.mock.calls.map((c) => c[0]).join("");
       expect(errMsg).toMatch(/external AgentOS endpoint/);
       expect(errMsg).toMatch(/https:\/\/agentos.example.com/);
-      expect(errMsg).toMatch(/ixora --system cloud agents list/);
+      expect(errMsg).toMatch(/ixora --instance cloud agents list/);
 
       exitSpy.mockRestore();
       stderrSpy.mockRestore();

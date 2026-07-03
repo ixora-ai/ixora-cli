@@ -28,8 +28,8 @@ function isPromptCancellation(err: unknown): boolean {
 }
 
 /**
- * Prompt the user to pick between the available systems. Honors the same
- * default-first ordering the resolver uses: when IXORA_DEFAULT_SYSTEM is set
+ * Prompt the user to pick between the available instances. Honors the same
+ * default-first ordering the resolver uses: when IXORA_DEFAULT_INSTANCE is set
  * (but unavailable, or it would have been auto-picked) it is listed first if
  * present; the rest keep config order.
  */
@@ -111,7 +111,8 @@ export const chatCommand = new Command("chat")
     // Self-resolution (the preAction hook skips chat): same flags, but
     // ambiguity prompts instead of exiting.
     const flags: ResolverFlags = {
-      system: typeof globals.system === "string" ? globals.system : undefined,
+      instance:
+        typeof globals.instance === "string" ? globals.instance : undefined,
       url: typeof globals.url === "string" ? globals.url : undefined,
       key: typeof globals.key === "string" ? globals.key : undefined,
       timeout:
@@ -136,7 +137,7 @@ export const chatCommand = new Command("chat")
           process.exitCode = 130;
           return;
         }
-        ctx = await resolveAgentOSTarget({ ...flags, system: picked });
+        ctx = await resolveAgentOSTarget({ ...flags, instance: picked });
       } else if (err instanceof ResolverError) {
         writeError(err.message);
         process.exitCode = 1;

@@ -69,8 +69,7 @@ const CTX = {
 const SYS_ALPHA: SystemConfig = {
   id: "alpha",
   name: "alpha",
-  kind: "managed",
-  mode: "full",
+  kind: "stack",
 };
 const SYS_BETA: SystemConfig = {
   id: "beta",
@@ -295,7 +294,7 @@ describe("ixora chat command surface", () => {
 
     // Re-resolved with the picked system
     expect(resolveSpy).toHaveBeenCalledTimes(2);
-    expect(resolveSpy.mock.calls[1]?.[0]).toMatchObject({ system: "beta" });
+    expect(resolveSpy.mock.calls[1]?.[0]).toMatchObject({ instance: "beta" });
 
     // Context set with the re-resolved ctx BEFORE the controller exists
     expect(setCtxSpy).toHaveBeenCalledWith(ctxBeta);

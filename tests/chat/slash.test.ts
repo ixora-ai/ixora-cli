@@ -14,7 +14,7 @@ const ALL_COMMANDS: SlashCommandName[] = [
   "sessions",
   "new",
   "clear",
-  "system",
+  "instance",
   "status",
   "tools",
   "help",
@@ -41,7 +41,7 @@ describe("SLASH_COMMANDS registry", () => {
       "teams",
       "workflows",
       "sessions",
-      "system",
+      "instance",
     ]);
   });
 });
@@ -76,9 +76,9 @@ describe("parseSlash", () => {
   });
 
   it("splits arguments on whitespace", () => {
-    expect(parseSlash("/system prod")).toEqual({
+    expect(parseSlash("/instance prod")).toEqual({
       kind: "command",
-      command: "system",
+      command: "instance",
       args: ["prod"],
     });
     expect(parseSlash("/agents foo bar")).toEqual({
@@ -102,9 +102,9 @@ describe("parseSlash", () => {
       command: "help",
       args: [],
     });
-    expect(parseSlash("/System PROD")).toEqual({
+    expect(parseSlash("/Instance PROD")).toEqual({
       kind: "command",
-      command: "system",
+      command: "instance",
       args: ["PROD"],
     });
   });

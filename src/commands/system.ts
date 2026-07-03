@@ -34,8 +34,8 @@ export interface SystemAddOptions {
 }
 
 /**
- * `ixora stack system add` provisions a new managed (local) ixora stack.
- * External AgentOS URLs are registered with `ixora agentos add`.
+ * `ixora stack add` provisions a new local stack instance (bound to one IBM i
+ * system). External AgentOS URLs are registered with `ixora instances add`.
  */
 export async function cmdSystemAdd(
   opts: SystemAddOptions = {},
@@ -44,17 +44,19 @@ export async function cmdSystemAdd(
 }
 
 async function addManaged(opts: SystemAddOptions): Promise<void> {
-  info("Add an IBM i system");
+  info("Add a local stack instance (for an IBM i system)");
   console.log();
 
   const id =
     opts.id ??
     (await input({
-      message: "System ID (short name, e.g., dev, prod)",
+      message: "Instance ID (short name, e.g., dev, prod)",
       validate: (value) => {
         const cleaned = value.toLowerCase().replace(/[^a-z0-9-]/g, "");
-        if (!cleaned) return "System ID must contain alphanumeric characters";
-        if (systemIdExists(cleaned)) return `System '${cleaned}' already exists`;
+        if (!cleaned)
+          return "Instance ID must contain alphanumeric characters";
+        if (systemIdExists(cleaned))
+          return `Instance '${cleaned}' already exists`;
         return true;
       },
       transformer: (value) => value.toLowerCase().replace(/[^a-z0-9-]/g, ""),
@@ -64,11 +66,11 @@ async function addManaged(opts: SystemAddOptions): Promise<void> {
   // The inquirer `validate` above only runs on the prompt path; a bad `--id`
   // flag must be rejected here too.
   if (!cleanId) {
-    die("System ID must contain alphanumeric characters");
+    die("Instance ID must contain alphanumeric characters");
   }
   if (systemIdExists(cleanId)) {
     die(
-      `System '${cleanId}' already exists. Run \`ixora stack system list\` to see configured systems.`,
+      `Instance '${cleanId}' already exists. Run \`ixora stack list\` to see configured instances.`,
     );
   }
 
@@ -112,12 +114,12 @@ async function addManaged(opts: SystemAddOptions): Promise<void> {
     mask: "*",
   });
 
-  // New systems deploy every pack. Customize afterwards with
+  // New instances deploy every pack. Customize afterwards with
   // `ixora stack packs select <id>`.
   addSystem({
     id: cleanId,
     name,
-    kind: "managed",
+    kind: "stack",
     host: host.trim(),
     port: port.trim(),
     user: user.trim(),
@@ -131,9 +133,9 @@ async function addManaged(opts: SystemAddOptions): Promise<void> {
   }
 
   console.log();
-  success(`Added system '${cleanId}' (${host.trim()})`);
+  success(`Added instance '${cleanId}' (${host.trim()})`);
   console.log(`  Credentials stored in ${dim(ENV_FILE)}`);
-  console.log(`  Systems: ${systemCount()}`);
+  console.log(`  Instances: ${systemCount()}`);
   console.log(
     `  ${dim(`Choose packs: ixora stack packs select ${cleanId}`)}`,
   );
@@ -169,13 +171,13 @@ export function cmdSystemRemove(id: string): void {
     die((e as Error).message);
   }
 
-  success(`Removed system '${id}'`);
-  console.log(`  Systems: ${systemCount()}`);
+  success(`Removed instance '${id}'`);
+  console.log(`  Instances: ${systemCount()}`);
 
-  if (removed?.kind === "managed") {
+  if (removed?.kind === "stack") {
     writeComposeFile();
     warn(
-      "Compose file regenerated. Run `ixora stack restart` to apply port changes to any running systems.",
+      "Compose file regenerated. Run `ixora stack restart` to apply port changes to any running instances.",
     );
   } else if (removed?.kind === "workspace") {
     console.log(
@@ -188,18 +190,18 @@ export function cmdSystemRemove(id: string): void {
 
 function validateSystemId(id: string): SystemConfig {
   const sys = readSystems().find((s) => s.id === id);
-  if (!sys) die(`System '${id}' not found`);
+  if (!sys) die(`Instance '${id}' not found`);
   return sys;
 }
 
 /**
- * Exits non-zero when `sys` is external. Used by per-system lifecycle
+ * Exits non-zero when `sys` is external. Used by per-instance lifecycle
  * commands (start/stop/restart) — ixora doesn't lifecycle-manage external
  * endpoints, so the hint redirects users at the runtime tree.
  */
 export function assertManaged(sys: SystemConfig): asserts sys is Extract<
   SystemConfig,
-  { kind: "managed" }
+  { kind: "stack" }
 > {
   if (sys.kind === "external") {
     process.stderr.write(
@@ -210,7 +212,7 @@ export function assertManaged(sys: SystemConfig): asserts sys is Extract<
       `ixora does not lifecycle-manage external entries.\n`,
     );
     process.stderr.write(`Start it via its own tooling, then:\n`);
-    process.stderr.write(`  ixora --system ${sys.id} agents list\n`);
+    process.stderr.write(`  ixora --instance ${sys.id} agents list\n`);
     process.exit(1);
   }
 }
@@ -240,10 +242,10 @@ export async function cmdSystemStart(id: string): Promise<void> {
   writeComposeFile();
 
   const services = systemServices(id);
-  info(`Starting system '${id}' (${services.join(", ")})...`);
+  info(`Starting instance '${id}' (${services.join(", ")})...`);
   await runCompose(composeCmd, ["up", "-d", ...services]);
   await waitForHealthy(composeCmd, { service: `api-${id}` });
-  success(`System '${id}' started`);
+  success(`Instance '${id}' started`);
 }
 
 export async function cmdSystemStop(id: string): Promise<void> {
@@ -267,9 +269,9 @@ export async function cmdSystemStop(id: string): Promise<void> {
   writeComposeFile();
 
   const services = systemServices(id);
-  info(`Stopping system '${id}' (${services.join(", ")})...`);
+  info(`Stopping instance '${id}' (${services.join(", ")})...`);
   await runCompose(composeCmd, ["stop", ...services]);
-  success(`System '${id}' stopped`);
+  success(`Instance '${id}' stopped`);
 }
 
 export async function cmdSystemRestart(id: string): Promise<void> {
@@ -293,16 +295,16 @@ export async function cmdSystemRestart(id: string): Promise<void> {
   writeComposeFile();
 
   const services = systemServices(id);
-  info(`Restarting system '${id}' (${services.join(", ")})...`);
+  info(`Restarting instance '${id}' (${services.join(", ")})...`);
   await runCompose(composeCmd, ["up", "-d", "--force-recreate", ...services]);
   await waitForHealthy(composeCmd, { service: `api-${id}` });
-  success(`System '${id}' restarted`);
+  success(`Instance '${id}' restarted`);
 }
 
 /**
- * Resolve a system's AgentOS URL. External entries carry it verbatim; managed
+ * Resolve an instance's AgentOS URL. External entries carry it verbatim; stack
  * entries run on incremental localhost ports (base + index-among-managed).
- * Exported for the `ixora agentos` directory view.
+ * Exported for the `ixora instances` directory view.
  */
 export function urlForSystem(
   sys: SystemConfig,
@@ -314,25 +316,27 @@ export function urlForSystem(
 }
 
 /**
- * List the managed (local) stacks only. The cross-kind directory (external and
- * workspace targets too) lives at `ixora agentos`.
+ * List the local stack instances only. The cross-kind directory (external and
+ * workspace instances too) lives at `ixora instances`.
  */
 export function cmdSystemList(): void {
   const systems = readSystems();
   const managed = getManagedSystems(systems);
-  const defaultId = (envGet("IXORA_DEFAULT_SYSTEM") ?? "").trim();
+  const defaultId = (
+    envGet("IXORA_DEFAULT_INSTANCE") || envGet("IXORA_DEFAULT_SYSTEM")
+  ).trim();
 
   console.log();
-  console.log(`  ${chalk.bold("Managed stacks")}`);
+  console.log(`  ${chalk.bold("Local stacks")}`);
   console.log();
 
   if (managed.length === 0) {
     console.log(
-      `  ${dim(`No managed stacks. Run: ${bold("ixora stack install")}`)}`,
+      `  ${dim(`No local stacks. Run: ${bold("ixora stack install")}`)}`,
     );
     console.log();
     console.log(
-      `  ${dim(`See all AgentOS targets (external/workspace too): ${bold("ixora agentos")}`)}`,
+      `  ${dim(`See all instances (external/workspace too): ${bold("ixora instances")}`)}`,
     );
     console.log();
     return;
@@ -359,14 +363,14 @@ export function cmdSystemList(): void {
 
   if (managed.length > 1) {
     console.log(
-      `  ${dim("Managed systems run on incremental ports (18000, 18001, ...)")}`,
+      `  ${dim("Stack instances run on incremental ports (18000, 18001, ...)")}`,
     );
   }
   console.log(
-    `  ${dim("Add: ixora stack system add  |  Remove: ixora stack system remove <id>")}`,
+    `  ${dim("Add: ixora stack add  |  Remove: ixora stack remove <id>")}`,
   );
   console.log(
-    `  ${dim(`See all AgentOS targets (external/workspace too): ${bold("ixora agentos")}`)}`,
+    `  ${dim(`See all instances (external/workspace too): ${bold("ixora instances")}`)}`,
   );
   console.log();
 }

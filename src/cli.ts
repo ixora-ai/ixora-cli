@@ -54,11 +54,12 @@ import {
   cmdSystemStop,
   cmdSystemRestart,
 } from "./commands/system.js";
+import { systemIdExists } from "./lib/systems.js";
 import {
-  cmdAgentosAdd,
-  cmdAgentosList,
-  cmdAgentosDefault,
-} from "./commands/agentos.js";
+  cmdInstancesAdd,
+  cmdInstancesList,
+  cmdInstancesDefault,
+} from "./commands/instances.js";
 import { cmdModelsShow, cmdModelsSet } from "./commands/models.js";
 import { buildWorkspaceCommand } from "./commands/workspace/index.js";
 import { skillsCommand } from "./commands/skills.js";
@@ -252,12 +253,12 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     .configureHelp(commandsFirstHelp)
     // ── AgentOS-targeting flags (consumed by ported agno commands) ──
     .option(
-      "-s, --system <name>",
-      "Target a specific configured system (omit to use the only running one)",
+      "-i, --instance <name>",
+      "Target a specific configured instance (omit to use the only running one)",
     )
     .option(
       "--url <url>",
-      "Override AgentOS endpoint entirely (skips system resolution)",
+      "Override AgentOS endpoint entirely (skips instance resolution)",
     )
     .option("--key <key>", "Override AgentOS API key for this invocation")
     .option(
@@ -309,9 +310,9 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     // `ixora workspace` manages workspaces via Docker directly; it has no AgentOS
     // target, so skip resolution (like stack).
     if (isUnderWorkspace(actionCmd)) return;
-    // `ixora agentos` manages the systems registry (list/add/remove/default);
+    // `ixora instances` manages the instance registry (list/add/remove/default);
     // it talks to no running AgentOS, so skip resolution (like stack/workspace).
-    if (isUnderAgentos(actionCmd)) return;
+    if (isUnderInstances(actionCmd)) return;
     // `ixora features` toggles client-side command-gating flags; no AgentOS target.
     if (isUnderFeatures(actionCmd)) return;
     // `ixora skills` installs the skill bundle by shelling out to `npx skills`;
@@ -345,7 +346,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
 
     const opts = thisCmd.opts();
     const flags: ResolverFlags = {
-      system: typeof opts.system === "string" ? opts.system : undefined,
+      instance: typeof opts.instance === "string" ? opts.instance : undefined,
       url: typeof opts.url === "string" ? opts.url : undefined,
       key: typeof opts.key === "string" ? opts.key : undefined,
       timeout: typeof opts.timeout === "number" ? opts.timeout : undefined,
@@ -354,29 +355,29 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     setAgentOSContext(ctx);
   });
 
-  // ── `ixora agentos` — the unified AgentOS directory ───────────────────────
-  // Listed first: it's the cross-kind view (managed / external / workspace) plus
+  // ── `ixora instances` — the unified AgentOS directory ─────────────────────
+  // Listed first: it's the cross-kind view (stack / external / workspace) plus
   // external registration and default-target selection. Provisioning stays in
-  // `stack` (managed) and `workspace` (workspace systems); this command never
-  // lifecycles anything.
-  const agentosCmd = program
-    .command("agentos")
+  // `stack` (stack instances) and `workspace` (workspace instances); this
+  // command never lifecycles anything.
+  const instancesCmd = program
+    .command("instances")
     .description(
-      "List, register, and target AgentOS systems (managed, external, workspace)",
+      "List, register, and target AgentOS instances (stack, external, workspace)",
     )
     .configureHelp(commandsFirstHelp);
 
-  agentosCmd
+  instancesCmd
     .command("list", { isDefault: true })
-    .description("List every configured AgentOS with a live running indicator")
+    .description("List every configured instance with a live running indicator")
     .action(async (_opts: unknown, command: Command) => {
-      await cmdAgentosList(command);
+      await cmdInstancesList(command);
     });
 
-  agentosCmd
+  instancesCmd
     .command("add")
     .description("Register an external AgentOS URL")
-    .option("--id <id>", "Pre-fill the system ID")
+    .option("--id <id>", "Pre-fill the instance ID")
     .option("--name <name>", "Pre-fill the display name")
     // `--url`/`--key` are program-level globals (Commander parses them from
     // anywhere in argv), so the registration flags use the `agentos-` prefix.
@@ -392,7 +393,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
         agentosUrl?: string;
         agentosKey?: string;
       }) => {
-        await cmdAgentosAdd({
+        await cmdInstancesAdd({
           id: opts.id,
           name: opts.name,
           url: opts.agentosUrl,
@@ -401,26 +402,26 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       },
     );
 
-  agentosCmd
+  instancesCmd
     .command("remove")
-    .argument("<id>", "System ID to remove (any kind)")
-    .description("Remove a system from the directory (managed, external, or workspace)")
+    .argument("<id>", "Instance ID to remove (any kind)")
+    .description("Remove an instance from the directory (stack, external, or workspace)")
     .action((id: string) => {
       cmdSystemRemove(id);
     });
 
-  agentosCmd
+  instancesCmd
     .command("default")
     .argument(
       "[id]",
-      "System ID to set as the default; omit to show the current default",
+      "Instance ID to set as the default; omit to show the current default",
     )
-    .option("--clear", "Unset the default system")
+    .option("--clear", "Unset the default instance")
     .description(
-      "Set, show, or clear the default system used when 2+ are available and --system is omitted",
+      "Set, show, or clear the default instance used when 2+ are available and --instance is omitted",
     )
     .action((id: string | undefined, opts: { clear?: boolean }) => {
-      cmdAgentosDefault(id, opts);
+      cmdInstancesDefault(id, opts);
     });
 
   // All stack-management commands live under `ixora stack <cmd>`.
@@ -452,28 +453,35 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       await cmdInstall({ ...stackCmd.opts(), ...opts });
     });
 
+  // start/stop/restart accept a target that is EITHER a configured instance id
+  // (start just that instance's api-/mcp- services) OR a raw compose service
+  // name (legacy) OR omitted (all services). A configured id wins the dispatch;
+  // cmdSystem* validates the id is a lifecycle-manageable stack instance.
   stackCmd
     .command("start")
-    .argument("[service]", "Service to start (omit for all)")
-    .description("Start all services, or a specific service by name")
-    .action(async (service?: string) => {
-      await cmdStart(stackCmd.opts(), service);
+    .argument("[target]", "Instance id or service name (omit for all services)")
+    .description("Start an instance by id, a specific service, or all services")
+    .action(async (target?: string) => {
+      if (target && systemIdExists(target)) await cmdSystemStart(target);
+      else await cmdStart(stackCmd.opts(), target);
     });
 
   stackCmd
     .command("stop")
-    .argument("[service]", "Service to stop (omit for all)")
-    .description("Stop all services, or a specific service by name")
-    .action(async (service?: string) => {
-      await cmdStop(stackCmd.opts(), service);
+    .argument("[target]", "Instance id or service name (omit for all services)")
+    .description("Stop an instance by id, a specific service, or all services")
+    .action(async (target?: string) => {
+      if (target && systemIdExists(target)) await cmdSystemStop(target);
+      else await cmdStop(stackCmd.opts(), target);
     });
 
   stackCmd
     .command("restart")
-    .argument("[service]", "Service to restart (omit for all)")
-    .description("Restart all services, or a specific service by name")
-    .action(async (service?: string) => {
-      await cmdRestart(stackCmd.opts(), service);
+    .argument("[target]", "Instance id or service name (omit for all services)")
+    .description("Restart an instance by id, a specific service, or all services")
+    .action(async (target?: string) => {
+      if (target && systemIdExists(target)) await cmdSystemRestart(target);
+      else await cmdRestart(stackCmd.opts(), target);
     });
 
   stackCmd
@@ -579,96 +587,31 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       },
     );
 
-  // System subcommands
-  const systemCmd = stackCmd
-    .command("system")
-    .description("Manage managed (local) IBM i stacks (add, remove, list)");
-
-  systemCmd
+  // Instance provisioning lives directly under `stack` (a `stack` instance is
+  // one ixora-provisioned local compose stack). External/workspace instances
+  // are registered via `ixora instances add` / `ixora workspace create`.
+  stackCmd
     .command("add")
-    .description("Provision a new managed (local) ixora stack")
-    .option("--id <id>", "Pre-fill the system ID")
+    .description("Provision a new local stack instance")
+    .option("--id <id>", "Pre-fill the instance ID")
     .option("--name <name>", "Pre-fill the display name")
-    // Hidden back-compat guards: external endpoints moved to `ixora agentos
-    // add`. Kept (hidden) so the old `--kind external` / `--agentos-*` flags
-    // get a friendly redirect instead of a bare "unknown option" error.
-    .addOption(new Option("--kind <kind>").hideHelp())
-    .addOption(new Option("--agentos-url <url>").hideHelp())
-    .addOption(new Option("--agentos-key <key>").hideHelp())
-    .action(
-      async (opts: {
-        kind?: string;
-        id?: string;
-        name?: string;
-        agentosUrl?: string;
-        agentosKey?: string;
-      }) => {
-        if (
-          opts.kind === "external" ||
-          opts.agentosUrl != null ||
-          opts.agentosKey != null
-        ) {
-          die(
-            "External AgentOS endpoints are now added with `ixora agentos add`.",
-          );
-        }
-        if (opts.kind != null && opts.kind !== "managed") {
-          die(
-            `Invalid --kind '${opts.kind}'. \`ixora stack system add\` provisions managed stacks only; use \`ixora agentos add\` for external URLs.`,
-          );
-        }
-        await cmdSystemAdd({ id: opts.id, name: opts.name });
-      },
-    );
+    .action(async (opts: { id?: string; name?: string }) => {
+      await cmdSystemAdd({ id: opts.id, name: opts.name });
+    });
 
-  systemCmd
+  stackCmd
     .command("remove")
-    .argument("<id>", "System ID to remove")
-    .description("Remove a system by ID")
+    .argument("<id>", "Instance ID to remove")
+    .description("Remove a local stack instance by ID")
     .action((id: string) => {
       cmdSystemRemove(id);
     });
 
-  systemCmd
-    .command("list", { isDefault: true })
-    .description("List managed (local) stacks (see `ixora agentos` for all kinds)")
+  stackCmd
+    .command("list")
+    .description("List local stack instances (see `ixora instances` for all kinds)")
     .action(() => {
       cmdSystemList();
-    });
-
-  systemCmd
-    .command("start")
-    .argument("<id>", "System ID (from ixora stack system list)")
-    .description("Start a specific system's services")
-    .action(async (id: string) => {
-      await cmdSystemStart(id);
-    });
-
-  systemCmd
-    .command("stop")
-    .argument("<id>", "System ID (from ixora stack system list)")
-    .description("Stop a specific system's services")
-    .action(async (id: string) => {
-      await cmdSystemStop(id);
-    });
-
-  systemCmd
-    .command("restart")
-    .argument("<id>", "System ID (from ixora stack system list)")
-    .description("Restart a specific system's services")
-    .action(async (id: string) => {
-      await cmdSystemRestart(id);
-    });
-
-  // `default` moved to `ixora agentos default` (it sets the cross-kind target,
-  // not just a managed stack). Hidden redirect kept for muscle memory.
-  systemCmd
-    .command("default", { hidden: true })
-    .argument("[id]")
-    .option("--clear")
-    .allowUnknownOption(true)
-    .action(() => {
-      die("Setting the default target moved to `ixora agentos default`.");
     });
 
   // Models subcommands
@@ -695,7 +638,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     });
 
   // `ixora chat` — the interactive front door. Listed after stack
-  // (order: agentos, stack, chat, workspace, ...). It resolves its own target
+  // (order: instances, stack, chat, workspace, ...). It resolves its own target
   // inside its action, so the preAction hook skips it.
   program.addCommand(chatCommand);
 
@@ -813,7 +756,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   // hidden hint/stub shims never render, so their group is irrelevant. Any new
   // top-level command defaults to "Runtime:" unless added to the set below.
   const MANAGEMENT_COMMANDS = new Set([
-    "agentos",
+    "instances",
     "stack",
     "chat",
     "workspace",
@@ -863,13 +806,13 @@ function isUnderWorkspace(cmd: Command): boolean {
 }
 
 /**
- * Walk a command's parent chain looking for the `agentos` group. Used by the
+ * Walk a command's parent chain looking for the `instances` group. Used by the
  * preAction hook to skip AgentOS resolution for registry-management commands.
  */
-function isUnderAgentos(cmd: Command): boolean {
+function isUnderInstances(cmd: Command): boolean {
   let c: Command | null = cmd;
   while (c) {
-    if (c.name() === "agentos") return true;
+    if (c.name() === "instances") return true;
     c = c.parent;
   }
   return false;
