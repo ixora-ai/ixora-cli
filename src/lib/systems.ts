@@ -328,11 +328,14 @@ export function removeSystem(
   configFile: string = SYSTEMS_CONFIG,
 ): void {
   if (!existsSync(configFile)) {
-    throw new Error("No systems configured");
+    throw new Error("No instances configured");
   }
 
   if (!systemIdExists(id, configFile)) {
-    throw new Error(`System '${id}' not found`);
+    const known = readSystems(configFile)
+      .map((s) => s.id)
+      .join(", ");
+    throw new Error(`Instance '${id}' not found. Configured: ${known}`);
   }
 
   const content = readFileSync(configFile, "utf-8");

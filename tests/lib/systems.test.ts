@@ -473,14 +473,14 @@ describe("systems", () => {
 
     it("throws for missing file", () => {
       expect(() => removeSystem("test", envFile, configFile)).toThrow(
-        "No systems configured",
+        "No instances configured",
       );
     });
 
     it("throws for non-existing system", () => {
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
       expect(() => removeSystem("nonexistent", envFile, configFile)).toThrow(
-        "System 'nonexistent' not found",
+        /Instance 'nonexistent' not found\. Configured: .+/,
       );
     });
   });
