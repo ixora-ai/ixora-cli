@@ -135,7 +135,10 @@ agentsCommand
   .argument("<agent_id>", "Agent ID")
   .argument("<message>", "Message to send to the agent")
   .description("Run an agent with a message")
-  .option("--stream", "Stream the response via SSE")
+  .option(
+    "--stream",
+    "Stream the response via SSE; in a TTY, prompt to approve/reject inline when the run pauses",
+  )
   .option("--session-id <id>", "Session ID for conversation context")
   .option("--user-id <id>", "User ID for personalization")
   .option(
@@ -144,11 +147,7 @@ agentsCommand
   )
   .option(
     "--bypass-confirmations",
-    "Auto-approve any tool calls that require confirmation",
-  )
-  .option(
-    "-i, --interactive",
-    "Prompt for approve/reject inline when the run pauses (requires --stream and a TTY)",
+    "Auto-approve any tool calls that require confirmation (skips the inline prompt)",
   )
   .option(
     "--dry-run",
@@ -159,13 +158,6 @@ agentsCommand
       if (options.background && options.stream) {
         writeError(
           "--background and --stream are mutually exclusive — background runs are fire-and-forget.",
-        );
-        process.exitCode = 1;
-        return;
-      }
-      if (options.bypassConfirmations && options.interactive) {
-        writeError(
-          "--bypass-confirmations and --interactive cannot be combined — one auto-approves, the other prompts.",
         );
         process.exitCode = 1;
         return;
@@ -262,12 +254,7 @@ agentsCommand
           },
           { bypass: true, intervalMs: 3000 },
         );
-      } else if (
-        options.interactive &&
-        options.stream &&
-        result?.paused &&
-        result.runId
-      ) {
+      } else if (options.stream && result?.paused && result.runId) {
         await interactiveResume(client, cmd, {
           agentId,
           runId: result.runId,
@@ -330,7 +317,10 @@ agentsCommand
     "Tool results JSON (3-positional form). Optional with --confirm/--reject.",
   )
   .description("Continue an agent run")
-  .option("--stream", "Stream the response via SSE")
+  .option(
+    "--stream",
+    "Stream the response via SSE; in a TTY, re-prompt to approve/reject inline if the run re-pauses",
+  )
   .option(
     "--confirm",
     "Confirm the paused tool call (auto-reconstruct payload from cache)",
@@ -338,10 +328,6 @@ agentsCommand
   .option("--reject [note]", "Reject the paused tool call with optional note")
   .option("--session-id <id>", "Session ID")
   .option("--user-id <id>", "User ID")
-  .option(
-    "-i, --interactive",
-    "Re-prompt for approve/reject inline if the continued run re-pauses (requires --stream)",
-  )
   .action(
     async (
       arg1: string | undefined,
@@ -463,12 +449,7 @@ agentsCommand
           deletePausedRun(runId);
         }
 
-        if (
-          options.interactive &&
-          options.stream &&
-          rePaused &&
-          streamResult?.runId
-        ) {
+        if (options.stream && rePaused && streamResult?.runId) {
           await interactiveResume(client, cmd, {
             agentId,
             runId: streamResult.runId,
