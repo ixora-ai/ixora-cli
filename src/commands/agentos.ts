@@ -242,20 +242,27 @@ export async function cmdAgentosList(cmd?: Command): Promise<void> {
 
   console.log();
 
-  // Mechanics, grouped by action (aligned labels, not a wall of text).
-  const row = (label: string, body: string) =>
-    console.log(`  ${dim(label.padEnd(9))}${dim(body)}`);
-  row(
-    "Add",
-    "ixora agentos add (external) · ixora stack system add (managed) · ixora workspace create (workspace)",
-  );
+  // Mechanics, grouped by action — one command per line with an aligned
+  // annotation column. Pad plain text before colorizing (same ANSI-width
+  // caveat as the table columns above); the kind annotations reuse the KIND
+  // column colors so each add-command maps back to the table.
+  const row = (label: string, command: string, note = "") =>
+    console.log(`  ${dim(label.padEnd(9))}${dim(command.padEnd(32))}${note}`);
+  row("Add", "ixora agentos add", chalk.magenta("external"));
+  row("", "ixora stack system add", chalk.cyan("managed"));
+  row("", "ixora workspace create", chalk.yellow("workspace"));
   row(
     "Use",
-    "ixora --system <id> <command>   ·   omit --system to use the only one up (or the * default)",
+    "ixora --system <id> <command>",
+    dim("omit --system to use the only one up (or the * default)"),
   );
   row("Remove", "ixora agentos remove <id>");
   if (hasStoppedTemplate) {
-    row("", "A stopped workspace comes online with `ixora workspace up` in its workspace.");
+    row(
+      "Note",
+      "ixora workspace up",
+      dim("starts a stopped workspace (run in its workspace)"),
+    );
   }
   console.log();
 }
