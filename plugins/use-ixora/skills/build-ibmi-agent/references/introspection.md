@@ -8,7 +8,7 @@
 
 The **host** `ibmi` has its own `~/.ibmi` registry, independent of Ixora, that may point at a different box. SQL that passes the host `ibmi validate` can then fail at run time against the real system. So: introspect through the container; if you ever do use the host `ibmi`, first confirm it targets the same IBM i host the Ixora system uses.
 
-**Managed systems only.** The container exists only for managed systems. For an external / `--url` system there's no local container — introspect via that AgentOS's own agents, or build a toolset-only agent. `$AB resolve --system <id>` shows `kind` and `ibmi_via`; a managed system prints the `ibmi …` invocation, external/url prints `null`.
+**Stack instances only.** The container exists only for stack instances. For an external / `--url` instance there's no local container — introspect via that AgentOS's own agents, or build a toolset-only agent. `$AB resolve --system <id>` shows `kind` and `ibmi_via`; a stack instance prints the `ibmi …` invocation, external/url prints `null`.
 
 ## The introspection surface
 
@@ -28,7 +28,7 @@ uv run "$AB" ibmi --system <id> -- sql "<SELECT …>"       # ad-hoc query (it's
 
 ## Which `<id>`
 
-`<id>` is a configured system id from `~/.ixora/ixora-systems.yaml` — the same id the `ixora` CLI uses. Discover the valid ids with `ixora instances list` or `ixora stack list`; omit `--system` when only one system is configured. `$AB resolve --system <id>` confirms a selection (system id, kind, endpoint, `ibmi_via`) before you introspect.
+`<id>` is a configured instance id from `~/.ixora/ixora-systems.yaml` — the same id the `ixora` CLI uses. Discover the valid ids with `ixora instances list` or `ixora stack list`; omit `--system` when only one instance is configured. `$AB resolve --system <id>` confirms a selection (instance id, kind, endpoint, `ibmi_via`) before you introspect.
 
 ## Where the agent's tools live
 

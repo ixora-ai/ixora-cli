@@ -2,7 +2,7 @@
 # requires-python = ">=3.10"
 # dependencies = []
 # ///
-"""Run the `ibmi` CLI *inside* a running Ixora managed-system container.
+"""Run the `ibmi` CLI *inside* a running Ixora stack-instance container.
 
 A thin wrapper around the bundled `ibmi` binary in the stack's `api-<id>` container —
 nothing more. Agent *definition* (create / update / delete) is the `ixora agents`
@@ -14,7 +14,7 @@ Why the container `ibmi` and not the host one: the `api-<id>` container's bundle
 with — so what you introspect is what the agent queries. The host `ibmi` has its own
 `~/.ibmi` registry, independent of ixora, that may point at a different box.
 
-Resolution of which managed system / container to exec into mirrors
+Resolution of which stack instance / container to exec into mirrors
 ixora-cli/src/lib/agentos-resolver.ts and the `~/.ixora` layout in
 ixora-cli/src/lib/constants.ts — so it targets the same system your `ixora` commands do.
 
@@ -129,7 +129,7 @@ def _read_systems(ixora_dir: Path) -> list[dict[str, str]]:
     def commit() -> None:
         if not current or not current.get("id"):
             return
-        kind = current.get("kind", "managed")
+        kind = current.get("kind", "stack")
         if kind == "external":
             if not current.get("url"):
                 return  # skip malformed external entries
@@ -146,7 +146,7 @@ def _read_systems(ixora_dir: Path) -> list[dict[str, str]]:
                 {
                     "id": current["id"],
                     "name": current.get("name", current["id"]),
-                    "kind": "managed",
+                    "kind": "stack",
                     "mode": current.get("mode", "full"),
                 }
             )
@@ -176,16 +176,16 @@ def _read_systems(ixora_dir: Path) -> list[dict[str, str]]:
     return systems
 
 
-def _index_among_managed(systems: list[dict[str, str]], target_id: str) -> int:
-    managed = [s for s in systems if s.get("kind", "managed") == "managed"]
-    for i, s in enumerate(managed):
+def _index_among_stack(systems: list[dict[str, str]], target_id: str) -> int:
+    stack = [s for s in systems if s.get("kind", "stack") == "stack"]
+    for i, s in enumerate(stack):
         if s["id"] == target_id:
             return i
     return -1
 
 
 class Target:
-    """The managed system this invocation resolves to (+ informative endpoint)."""
+    """The stack instance this invocation resolves to (+ informative endpoint)."""
 
     def __init__(
         self,
@@ -196,7 +196,7 @@ class Target:
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.system_id = system_id
-        self.kind = kind  # "managed" | "external" | "url"
+        self.kind = kind  # "stack" | "external" | "url"
         self.user_tools_dir = user_tools_dir
 
     def describe(self) -> dict[str, Any]:
@@ -206,10 +206,10 @@ class Target:
             "kind": self.kind,
             "user_tools_dir": str(self.user_tools_dir) if self.user_tools_dir else None,
         }
-        # Managed systems carry a local api-<id> container whose bundled `ibmi`
+        # Stack instances carry a local api-<id> container whose bundled `ibmi`
         # binary targets the ixora-configured IBM i box (IBMI_* env). Introspect
         # through it via this script's `ibmi` subcommand — never the host `ibmi`.
-        if self.kind == "managed" and self.system_id:
+        if self.kind == "stack" and self.system_id:
             info["ibmi_via"] = f"container_ibmi.py ibmi --system {self.system_id} -- ..."
         else:
             info["ibmi_via"] = None  # external/url systems have no local container
@@ -262,15 +262,15 @@ def _resolve_target(args: argparse.Namespace) -> Target:
     if target["kind"] == "external":
         base_url = target["url"]
     else:
-        idx = _index_among_managed(systems, target["id"])
+        idx = _index_among_stack(systems, target["id"])
         base_url = f"http://localhost:{_api_port_base(ixora_dir) + max(idx, 0)}"
 
-    # 4. user_tools dir. Managed bind-mounts ~/.ixora/user_tools -> /data/user_tools
+    # 4. user_tools dir. Stack instances bind-mount ~/.ixora/user_tools -> /data/user_tools
     #    (where `ixora agents create` writes a custom-tool agent's tools). External
     #    systems read user_tools from a host/container we can't see → None.
     if user_tools_override:
         user_tools_dir: Path | None = Path(user_tools_override).expanduser()
-    elif target["kind"] == "managed":
+    elif target["kind"] == "stack":
         user_tools_dir = ixora_dir / "user_tools"
     else:
         user_tools_dir = None
@@ -305,7 +305,7 @@ def _detect_compose_cmd(override: str | None) -> list[str]:
 
 
 def cmd_ibmi(args: argparse.Namespace) -> None:
-    """Run the container's `ibmi` CLI against the resolved managed system.
+    """Run the container's `ibmi` CLI against the resolved stack instance.
 
     Execs `<compose> -f ~/.ixora/docker-compose.yml exec -T api-<id> ibmi <args>`,
     so introspection uses the IBM i creds the ixora stack is deployed with (the api
@@ -315,12 +315,12 @@ def cmd_ibmi(args: argparse.Namespace) -> None:
     JSON envelope); add `--raw` to the ibmi args for JSON.
     """
     target = _resolve_target(args)
-    if target.kind != "managed" or not target.system_id:
+    if target.kind != "stack" or not target.system_id:
         _emit(
             {
                 "ok": False,
                 "error": (
-                    f"container ibmi needs a managed system (resolved kind="
+                    f"container ibmi needs a stack instance (resolved kind="
                     f"{target.kind!r}); external/url systems have no local container. "
                     "Introspect via that AgentOS's own agents/tools, or build a "
                     "toolset-only agent."
@@ -408,7 +408,7 @@ def _add_target_flags(p: argparse.ArgumentParser) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="container_ibmi.py",
-        description="Run the container's `ibmi` CLI against a running Ixora managed system.",
+        description="Run the container's `ibmi` CLI against a running Ixora stack instance.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
