@@ -335,7 +335,7 @@ describe("ixora chat command surface", () => {
     resolveSpy.mockReset().mockImplementationOnce(() => {
       throw new ResolverError(
         "none-available",
-        "No systems are available. Start a managed system with `ixora stack system start <id>`.",
+        "No instances are available. Start a stack instance with `ixora stack start <id>`.",
       );
     });
 
@@ -344,7 +344,7 @@ describe("ixora chat command surface", () => {
     expect(process.exitCode).toBe(1);
     const err = stderr.join("");
     expect(err).toContain("Error:");
-    expect(err).toContain("No systems are available");
+    expect(err).toContain("No instances are available");
     expect(selectSpy).not.toHaveBeenCalled();
     expect(controllerCtorSpy).not.toHaveBeenCalled();
   });

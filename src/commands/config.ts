@@ -58,7 +58,7 @@ export function cmdConfigShow(): void {
   const systems = readSystems();
   if (systems.length === 0) {
     console.log(
-      `  ${dim("(no systems configured — run `ixora stack install` or `ixora agentos add`)")}`,
+      `  ${dim("(no instances configured — run `ixora stack install` or `ixora instances add`)")}`,
     );
   } else {
     for (const sys of systems) {
@@ -81,7 +81,7 @@ export function cmdConfigShow(): void {
         const user = envGet(`SYSTEM_${idUpper}_USER`);
         const pass = envGet(`SYSTEM_${idUpper}_PASS`);
         const port = envGet(`SYSTEM_${idUpper}_PORT`) || "8076";
-        console.log(`    ${cyan("kind")}      managed`);
+        console.log(`    ${cyan("kind")}      stack`);
         console.log(`    ${cyan("host")}      ${host || dim("(not set)")}`);
         console.log(`    ${cyan("user")}      ${user || dim("(not set)")}`);
         console.log(`    ${cyan("password")}  ${maskValue(pass)}`);
@@ -100,8 +100,8 @@ export function cmdConfigShow(): void {
     envGet("IXORA_DB_ISOLATION").trim().toLowerCase() || DEFAULT_DB_ISOLATION;
   const dbIsolationNote =
     dbIsolationMode === "shared"
-      ? `shared  ${dim("# all systems share the one `ai` database")}`
-      : `per-system  ${dim("# each IBM i system gets its own Postgres database")}`;
+      ? `shared  ${dim("# all instances share the one `ai` database")}`
+      : `per-system  ${dim("# each instance gets its own Postgres database")}`;
 
   console.log(
     `  ${cyan("IXORA_PROFILE")}        ${stackProfile}  ${dim("# stack shape (full|mcp)")}`,

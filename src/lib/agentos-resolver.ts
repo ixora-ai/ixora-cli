@@ -306,7 +306,7 @@ export async function resolveAgentOSTarget(
     if (!ep) {
       fail(
         "internal",
-        `Internal error: workspace system '${target.id}' resolved without a live endpoint.`,
+        `Internal error: workspace instance '${target.id}' resolved without a live endpoint.`,
       );
     }
     baseUrl = ep.baseUrl;
@@ -315,7 +315,7 @@ export async function resolveAgentOSTarget(
     if (idx === -1) {
       fail(
         "internal",
-        `Internal error: managed system '${target.id}' not found in managed subset.`,
+        `Internal error: stack instance '${target.id}' not found in stack subset.`,
       );
     }
     baseUrl = `http://localhost:${getApiPortBase() + idx}`;

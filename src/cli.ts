@@ -304,7 +304,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
 
   // The preAction hook fires before any subcommand's action. For commands
   // mounted directly under the root (the ported agno tree), we resolve the
-  // AgentOS target from --system / .env / running-container state and stash
+  // AgentOS target from --instance / .env / running-container state and stash
   // it on the process-level context. Stack commands skip this — they have
   // their own targeting (positional system IDs, etc).
   program.hook("preAction", async (thisCmd, actionCmd) => {

@@ -228,7 +228,7 @@ export function buildWorkspaceCommand(): Command {
     .option("-u, --url <url>", "URL of a starter template to clone")
     .option(
       "--port <port>",
-      "Container port your AgentOS listens on, used for `ixora agentos` URL discovery [default: 8000]",
+      "Container port your AgentOS listens on, used for `ixora instances` URL discovery [default: 8000]",
     )
     .option("-d, --debug", "Print debug logs")
     .action(

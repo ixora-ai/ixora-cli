@@ -47,8 +47,8 @@ export interface CreateInfraOptions {
 }
 
 /**
- * Register a cloned workspace as a `workspace` system so runtime commands can
- * target it (`ixora --system <id> agents list`). Idempotent: if a workspace
+ * Register a cloned workspace as a `workspace` instance so runtime commands
+ * can target it (`ixora --instance <id> agents list`). Idempotent: if a workspace
  * entry already points at this workspace, returns its id without duplicating.
  * `port` is the container port the workspace's AgentOS listens on (default
  * 8000), used to discover the published host URL. Best-effort — never throws
@@ -201,9 +201,9 @@ export async function createInfraFromTemplate(
     printInfo("2. Stop your AgentOS  -> `ixora workspace down`");
     if (systemId != null) {
       printInfo(
-        `\nRegistered as system '${systemId}'. Once started, target it with:`,
+        `\nRegistered as instance '${systemId}'. Once started, target it with:`,
       );
-      printInfo(`   ixora --system ${systemId} agents list`);
+      printInfo(`   ixora --instance ${systemId} agents list`);
     }
     printInfo("--------------------------------");
     return infraConfig;

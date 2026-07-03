@@ -28,26 +28,26 @@ async function resolveManagedSystem(
   const systems = getManagedSystems(readSystems());
   if (systems.length === 0) {
     die(
-      "No managed systems configured. Run `ixora stack install` first, or " +
-        "`ixora stack system add` to register one.",
+      "No stack instances configured. Run `ixora stack install` first, or " +
+        "`ixora stack add` to register one.",
     );
   }
   if (systemId) {
     if (!systems.some((s) => s.id === systemId)) {
       die(
-        `System '${systemId}' not found. Run \`ixora stack system list\` to see configured systems.`,
+        `Instance '${systemId}' not found. Run \`ixora stack list\` to see configured stack instances.`,
       );
     }
     return systemId;
   }
   if (systems.length === 1) {
     info(
-      `${action} the only configured system: ${bold(systems[0].id)} ${dim(`(${systems[0].name})`)}`,
+      `${action} the only configured instance: ${bold(systems[0].id)} ${dim(`(${systems[0].name})`)}`,
     );
     return systems[0].id;
   }
   return await select<string>({
-    message: `Which system do you want to ${action.toLowerCase()}?`,
+    message: `Which instance do you want to ${action.toLowerCase()}?`,
     choices: systems.map((s) => ({
       value: s.id,
       name: `${s.id.padEnd(14)} ${dim(s.name)}`,
@@ -149,7 +149,7 @@ export async function cmdPacksSelect(
       selectedPackIds(resolvedId, manifest),
     );
     if (!picker.selected) {
-      warn("No packs selected — leaving the system unchanged.");
+      warn("No packs selected — leaving the instance unchanged.");
       return;
     }
     selected = picker.packs;
@@ -161,8 +161,8 @@ export async function cmdPacksSelect(
       ? "all packs"
       : `${selected.length} pack(s): ${selected.join(", ")}`;
   success(
-    `System '${resolvedId}' set to ${summary}. Restart to apply: ${bold(
-      `ixora stack system restart ${resolvedId}`,
+    `Instance '${resolvedId}' set to ${summary}. Restart to apply: ${bold(
+      `ixora stack restart ${resolvedId}`,
     )}`,
   );
 }
