@@ -205,9 +205,12 @@ export async function cmdInstancesList(cmd?: Command): Promise<void> {
     return;
   }
 
-  // Header
+  // Header. The ID column grows with the longest id (min 14, +2 gap) —
+  // a fixed padEnd(14) is a no-op for ids of 14+ chars, gluing the id to
+  // the URL column.
+  const idWidth = Math.max(14, ...systems.map((s) => s.id.length + 2));
   console.log(
-    `     ${dim("ID".padEnd(14))}${dim("URL".padEnd(40))}${dim("KIND".padEnd(12))}${dim("NOTE")}`,
+    `     ${dim("ID".padEnd(idWidth))}${dim("URL".padEnd(40))}${dim("KIND".padEnd(12))}${dim("NOTE")}`,
   );
 
   let hasStoppedTemplate = false;
@@ -241,7 +244,9 @@ export async function cmdInstancesList(cmd?: Command): Promise<void> {
     const isDefault =
       defaultId.length > 0 ? sys.id === defaultId : sys.id === "default";
     const marker = isDefault ? cyan("*") : " ";
-    console.log(`  ${marker}  ${sys.id.padEnd(14)}${urlCell}${kindCell}${note}`);
+    console.log(
+      `  ${marker}  ${sys.id.padEnd(idWidth)}${urlCell}${kindCell}${note}`,
+    );
   }
 
   console.log();

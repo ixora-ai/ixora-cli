@@ -183,9 +183,8 @@ export function cmdSystemRemove(id: string): void {
     console.log(
       `  ${dim(`Workspace files and the workspace record remain. Remove the workspace too with: ${bold("ixora workspace delete")}`)}`,
     );
-  } else {
-    console.log(`  Restart to apply: ${bold("ixora stack restart")}`);
   }
+  // External entries are plain config records — nothing to restart.
 }
 
 function validateSystemId(id: string): SystemConfig {
@@ -342,9 +341,12 @@ export function cmdSystemList(): void {
     return;
   }
 
-  // Header
+  // Header. The ID column grows with the longest id (min 14, +2 gap) —
+  // a fixed padEnd(14) is a no-op for ids of 14+ chars, gluing the id to
+  // the URL column.
+  const idWidth = Math.max(14, ...managed.map((s) => s.id.length + 2));
   console.log(
-    `     ${dim("ID".padEnd(14))}${dim("URL".padEnd(40))}${dim("PACKS")}`,
+    `     ${dim("ID".padEnd(idWidth))}${dim("URL".padEnd(40))}${dim("PACKS")}`,
   );
 
   for (const sys of managed) {
@@ -355,7 +357,7 @@ export function cmdSystemList(): void {
     const profile = readUserProfile(sys.id);
     const packs = profile ? `${profile.packs.length} packs` : "all";
     console.log(
-      `  ${marker}  ${sys.id.padEnd(14)}${url.padEnd(40)}${dim(packs)}`,
+      `  ${marker}  ${sys.id.padEnd(idWidth)}${url.padEnd(40)}${dim(packs)}`,
     );
   }
 
