@@ -1,6 +1,5 @@
 import { Command, Option } from "commander";
 import {
-  getBaseUrl,
   getClient,
   urlContext,
 } from "../lib/agentos-client.js";
@@ -71,7 +70,7 @@ sessionsCommand
         meta,
       });
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
 
@@ -182,7 +181,7 @@ sessionsCommand
       );
       writeSuccess("Session created.");
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
 
@@ -303,7 +302,7 @@ sessionsCommand
       });
       writeSuccess("Sessions deleted.");
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
 

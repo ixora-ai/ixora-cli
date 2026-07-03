@@ -6,7 +6,6 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 import {
-  getBaseUrl,
   getClient,
   urlContext,
 } from "../lib/agentos-client.js";
@@ -84,7 +83,7 @@ agentsCommand
         meta,
       });
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
 

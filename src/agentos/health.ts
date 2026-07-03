@@ -1,6 +1,6 @@
 import chalk from "chalk";
 import { Command } from "commander";
-import { getBaseUrl, getClient } from "../lib/agentos-client.js";
+import { getBaseUrl, getClient, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
 import { getOutputFormat, printJson } from "../lib/agentos-output.js";
 import { getAgentOSContext } from "../lib/agentos-context.js";
@@ -17,7 +17,7 @@ interface HealthSummary {
 
 export const healthCommand = new Command("health")
   .description(
-    "Ping the AgentOS /health endpoint of the resolved system and report status + uptime + latency",
+    "Ping the AgentOS /health endpoint of the resolved instance and report status + uptime + latency",
   )
   .action(async (_options, cmd) => {
     const client = getClient(cmd);
@@ -54,7 +54,7 @@ export const healthCommand = new Command("health")
 
       if (!summary.ok) process.exit(1);
     } catch (err) {
-      handleError(err, { url });
+      handleError(err, urlContext(cmd));
     }
   });
 

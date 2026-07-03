@@ -1,6 +1,5 @@
 import { Command } from "commander";
 import {
-  getBaseUrl,
   getClient,
   urlContext,
 } from "../lib/agentos-client.js";
@@ -71,7 +70,7 @@ approvalsCommand
         },
       );
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
 

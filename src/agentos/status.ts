@@ -1,6 +1,6 @@
 import chalk from "chalk";
 import { Command } from "commander";
-import { getBaseUrl, getClient } from "../lib/agentos-client.js";
+import { getClient, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
 import {
   getOutputFormat,
@@ -89,7 +89,7 @@ export const statusCommand = new Command("status")
       renderKnowledge(cmd, config.knowledge?.knowledge_instances);
       renderInterfaces(cmd, config.interfaces);
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
 

@@ -1,6 +1,5 @@
 import { Command, Option } from "commander";
 import {
-  getBaseUrl,
   getClient,
   urlContext,
 } from "../lib/agentos-client.js";
@@ -78,7 +77,7 @@ memoriesCommand
         meta,
       });
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
 
@@ -193,7 +192,7 @@ memoriesCommand
       );
       writeSuccess("Memory created.");
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
 
@@ -280,7 +279,7 @@ memoriesCommand
       });
       writeSuccess("Memories deleted.");
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
 
@@ -317,7 +316,7 @@ memoriesCommand
         printJson(result);
       }
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
 
@@ -367,7 +366,7 @@ memoriesCommand
         printJson(result);
       }
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
 
@@ -400,6 +399,6 @@ memoriesCommand
       );
       printJson(result);
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });

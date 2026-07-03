@@ -61,14 +61,21 @@ export function isUrlOverridden(cmd?: Command): boolean {
 
 /**
  * Build the shared transport-level fields every `handleError` call site
- * passes: the resolved URL and whether it came from a --url override.
- * Spread into the rest of the ErrorContext at the call site.
+ * passes: the resolved URL, whether it came from a --url override, and the
+ * resolved instance kind (so connection hints don't point external/workspace
+ * users at `ixora stack status`). Spread into the rest of the ErrorContext
+ * at the call site.
  */
 export function urlContext(cmd?: Command): {
   url: string;
   viaOverrideUrl: boolean;
+  instanceKind?: "stack" | "external" | "workspace";
 } {
-  return { url: getBaseUrl(cmd), viaOverrideUrl: isUrlOverridden(cmd) };
+  return {
+    url: getBaseUrl(cmd),
+    viaOverrideUrl: isUrlOverridden(cmd),
+    instanceKind: getAgentOSContext().kind,
+  };
 }
 
 /**

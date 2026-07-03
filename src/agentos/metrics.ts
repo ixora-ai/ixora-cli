@@ -1,5 +1,5 @@
 import { Command } from "commander";
-import { getBaseUrl, getClient } from "../lib/agentos-client.js";
+import { getClient, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
 import {
   getOutputFormat,
@@ -56,7 +56,7 @@ metricsCommand
         },
       );
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
 
@@ -71,6 +71,6 @@ metricsCommand
       await client.metrics.refresh({ dbId: opts.dbId as string | undefined });
       writeSuccess("Metrics refresh triggered.");
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });

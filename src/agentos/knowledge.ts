@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { Command, Option } from "commander";
-import { getBaseUrl, getClient } from "../lib/agentos-client.js";
+import { getBaseUrl, getClient, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
 import {
   getOutputFormat,
@@ -108,7 +108,7 @@ knowledgeCommand
     } catch (err) {
       handleError(err, {
         resource: "Knowledge base",
-        url: getBaseUrl(cmd),
+        ...urlContext(cmd),
       });
     }
   });
@@ -159,7 +159,7 @@ knowledgeCommand
         meta,
       });
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
 
@@ -216,7 +216,7 @@ knowledgeCommand
         resource: "Knowledge content",
         identifier: contentId,
         listCommand: knowledgeListHint(opts),
-        url: getBaseUrl(cmd),
+        ...urlContext(cmd),
       });
     }
   });
@@ -291,7 +291,7 @@ knowledgeCommand
         },
       );
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
 
@@ -348,7 +348,7 @@ knowledgeCommand
         process.exitCode = 1;
       }
     } catch (err) {
-      handleError(err, { resource: "Knowledge base", url: getBaseUrl(cmd) });
+      handleError(err, { resource: "Knowledge base", ...urlContext(cmd) });
     }
   });
 
@@ -368,7 +368,7 @@ knowledgeCommand
       });
       writeSuccess("Knowledge content deleted.");
     } catch (err) {
-      handleError(err, { resource: "Knowledge base", url: getBaseUrl(cmd) });
+      handleError(err, { resource: "Knowledge base", ...urlContext(cmd) });
     }
   });
 
@@ -387,7 +387,7 @@ knowledgeCommand
       });
       writeSuccess("All knowledge content deleted.");
     } catch (err) {
-      handleError(err, { resource: "Knowledge base", url: getBaseUrl(cmd) });
+      handleError(err, { resource: "Knowledge base", ...urlContext(cmd) });
     }
   });
 
@@ -425,7 +425,7 @@ knowledgeCommand
         },
       );
     } catch (err) {
-      handleError(err, { resource: "Knowledge base", url: getBaseUrl(cmd) });
+      handleError(err, { resource: "Knowledge base", ...urlContext(cmd) });
     }
   });
 
@@ -459,6 +459,6 @@ knowledgeCommand
         },
       );
     } catch (err) {
-      handleError(err, { resource: "Knowledge base", url: getBaseUrl(cmd) });
+      handleError(err, { resource: "Knowledge base", ...urlContext(cmd) });
     }
   });

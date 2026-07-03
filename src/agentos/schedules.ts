@@ -67,7 +67,7 @@ schedulesCommand
         },
       );
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
 
@@ -212,7 +212,7 @@ schedulesCommand
       );
       writeSuccess("Schedule created.");
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
 
@@ -485,7 +485,7 @@ schedulesCommand
         },
       );
     } catch (err) {
-      handleError(err, { resource: "Schedule run", url: getBaseUrl(cmd) });
+      handleError(err, { resource: "Schedule run", ...urlContext(cmd) });
     }
   });
 

@@ -1,5 +1,5 @@
 import { Command } from "commander";
-import { getBaseUrl, getClient } from "../lib/agentos-client.js";
+import { getBaseUrl, getClient, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
 import {
   getOutputFormat,
@@ -106,7 +106,7 @@ docsCommand
         keys: ["method", "path", "operation_id", "tag", "summary"],
       });
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
 
@@ -206,7 +206,7 @@ docsCommand
         ],
       });
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
 
@@ -220,7 +220,7 @@ docsCommand
       const spec = await fetchSpec(cmd);
       process.stdout.write(`${JSON.stringify(spec, null, 2)}\n`);
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
 
