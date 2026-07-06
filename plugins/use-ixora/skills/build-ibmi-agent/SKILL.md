@@ -26,12 +26,12 @@ Build a custom IBM i agent on a running Ixora stack. You write a small `.agent.y
 | **`ibmi`** | IBM i CLI — introspect Db2 for i schema while designing **custom** SQL tools |
 | **`$AB`** | bundled `scripts/container_ibmi.py` — runs the **container's** `ibmi` so the schema you design against is the one the agent queries |
 
-Use `$AB` only for custom SQL tools, and only on **managed** systems. Never the host `ibmi` — its registry is independent of Ixora and may point at a different box ([introspection.md](references/introspection.md)). A toolset-only agent needs no introspection at all.
+Use `$AB` only for custom SQL tools, and only on **stack** instances — external and workspace instances have no local `api-<id>` container, so `$AB` rejects them. Never the host `ibmi` — its registry is independent of Ixora and may point at a different box ([introspection.md](references/introspection.md)). A toolset-only agent needs no introspection at all.
 
 ## Preflight
 
 ```bash
-ixora status                  # a running stack with a system to talk to
+ixora instances list          # every configured instance, its kind, and a live indicator
 ixora agents toolsets list    # the curated IBM i toolset catalog (JSON)
 ixora agents create --help    # the create surface
 ```
@@ -40,10 +40,10 @@ ixora agents create --help    # the create surface
 
 ```bash
 AB="<this skill's dir>/scripts/container_ibmi.py"
-uv run "$AB" resolve --system <id>    # confirm which container the ibmi passthrough hits
+uv run "$AB" resolve --instance <id>    # confirm which container the ibmi passthrough hits
 ```
 
-Pass `--system <id>` to target one of several configured systems; omit it when only one is configured.
+Pass `--instance <id>` to target one of several configured instances; omit it when only one is configured. The target must be a **stack** instance (`ixora instances list` shows each instance's kind).
 
 ## Build
 
@@ -67,8 +67,8 @@ Add `--dry-run` to print the resolved spec without touching the server. Use `ixo
 Introspect the **real** schema through `$AB ibmi` — Db2 for i names differ per system, so never guess. Run `-- --help` if you're unsure which subcommand exists.
 
 ```bash
-uv run "$AB" ibmi --system <id> -- tables <SCHEMA>                            # start here when the schema is named
-uv run "$AB" ibmi --system <id> -- validate "<the tool's exact statement>"    # syntax + objects, no execution
+uv run "$AB" ibmi --instance <id> -- tables <SCHEMA>                            # start here when the schema is named
+uv run "$AB" ibmi --instance <id> -- validate "<the tool's exact statement>"    # syntax + objects, no execution
 ```
 
 Then author **read-only, parameterized** tools. The shape is strict — SQL field is `statement` (not `sql`), every tool needs `source: default` + a `description`. Full shape, gotchas, and the introspection surface: [tool-yaml.md](references/tool-yaml.md), [introspection.md](references/introspection.md).

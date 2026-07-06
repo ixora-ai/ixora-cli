@@ -62,7 +62,7 @@ You don't write the top-level `sources:` block — the platform injects a defaul
 Neither the schema check nor `ibmi validate` **executes** the SQL, so prove each tool in this order:
 
 ```bash
-uv run "$AB" ibmi --system <id> -- validate "<the tool's exact statement>"   # syntax + objects, no execution
+uv run "$AB" ibmi --instance <id> -- validate "<the tool's exact statement>"   # syntax + objects, no execution
 ixora agents create -f <agent-id>.agent.yaml --dry-run                       # resolved spec, no server write
 ixora agents create -f <agent-id>.agent.yaml [--ibmi-tools <file>]           # server schema-checks every tool
 ```

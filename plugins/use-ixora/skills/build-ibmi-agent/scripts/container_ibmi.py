@@ -16,10 +16,12 @@ with — so what you introspect is what the agent queries. The host `ibmi` has i
 
 Resolution of which stack instance / container to exec into mirrors
 ixora-cli/src/lib/agentos-resolver.ts and the `~/.ixora` layout in
-ixora-cli/src/lib/constants.ts — so it targets the same system your `ixora` commands do.
+ixora-cli/src/lib/constants.ts — so it targets the same instance your `ixora`
+commands do. Only **stack** instances have that `api-<id>` container; external,
+workspace, and `--url` instances resolve informatively but are rejected by `ibmi`.
 
 Subcommands (stdlib only — no third-party deps):
-  resolve   Print the resolved system id, kind, endpoint, and the `ibmi` invocation.
+  resolve   Print the resolved instance id, kind, endpoint, and the `ibmi` invocation.
   ibmi      Exec the container's `ibmi` CLI; output passes through verbatim.
 
 Run with `uv run container_ibmi.py <subcommand> ...`, or plain `python3 container_ibmi.py`.
@@ -141,15 +143,30 @@ def _read_systems(ixora_dir: Path) -> list[dict[str, str]]:
                     "url": current["url"],
                 }
             )
+        elif kind == "workspace":
+            if not current.get("workspace"):
+                return  # skip malformed workspace entries
+            systems.append(
+                {
+                    "id": current["id"],
+                    "name": current.get("name", current["id"]),
+                    "kind": "workspace",
+                    "workspace": current["workspace"],
+                }
+            )
         else:
             systems.append(
                 {
                     "id": current["id"],
                     "name": current.get("name", current["id"]),
                     "kind": "stack",
-                    "mode": current.get("mode", "full"),
                 }
             )
+
+    # Legacy on-disk aliases accepted on read, same as the TS reader:
+    # `template` → `workspace`, `managed` → `stack`. A stale `mode:` line
+    # from a pre-pack install is ignored (no pattern for it).
+    _kind_aliases = {"template": "workspace", "managed": "stack"}
 
     for line in cfg.read_text().splitlines():
         m = re.match(r"^ {2}- id: (.+)$", line)
@@ -161,16 +178,16 @@ def _read_systems(ixora_dir: Path) -> list[dict[str, str]]:
             continue
         for field, pat in (
             ("name", r"^ {4}name: *'?([^']*)'?"),
-            # `stack` is the current on-disk kind for a local instance; the
-            # legacy `managed` is still accepted. Both resolve to a local
-            # container here (only `external` is handled separately below).
-            ("kind", r"^ {4}kind: *'?(managed|stack|external)'?"),
-            ("mode", r"^ {4}mode: *'?([^']*)'?"),
+            ("kind", r"^ {4}kind: *'?(managed|stack|external|template|workspace)'?"),
             ("url", r"^ {4}url: *'?([^']*)'?"),
+            ("workspace", r"^ {4}workspace: *'?([^']*)'?"),
         ):
             fm = re.match(pat, line)
             if fm:
-                current[field] = fm.group(1).strip()
+                val = fm.group(1).strip()
+                if field == "kind":
+                    val = _kind_aliases.get(val, val)
+                current[field] = val
                 break
     commit()
     return systems
@@ -185,43 +202,49 @@ def _index_among_stack(systems: list[dict[str, str]], target_id: str) -> int:
 
 
 class Target:
-    """The stack instance this invocation resolves to (+ informative endpoint)."""
+    """The instance this invocation resolves to (+ informative endpoint)."""
 
     def __init__(
         self,
-        base_url: str,
-        system_id: str | None,
+        base_url: str | None,
+        instance_id: str | None,
         kind: str,
         user_tools_dir: Path | None,
     ) -> None:
-        self.base_url = base_url.rstrip("/")
-        self.system_id = system_id
-        self.kind = kind  # "stack" | "external" | "url"
+        self.base_url = base_url.rstrip("/") if base_url else None
+        self.instance_id = instance_id
+        self.kind = kind  # "stack" | "external" | "workspace" | "url"
         self.user_tools_dir = user_tools_dir
 
     def describe(self) -> dict[str, Any]:
         info: dict[str, Any] = {
             "base_url": self.base_url,
-            "system_id": self.system_id,
+            "instance_id": self.instance_id,
             "kind": self.kind,
             "user_tools_dir": str(self.user_tools_dir) if self.user_tools_dir else None,
         }
-        # Stack instances carry a local api-<id> container whose bundled `ibmi`
-        # binary targets the ixora-configured IBM i box (IBMI_* env). Introspect
-        # through it via this script's `ibmi` subcommand — never the host `ibmi`.
-        if self.kind == "stack" and self.system_id:
-            info["ibmi_via"] = f"container_ibmi.py ibmi --system {self.system_id} -- ..."
+        # Only stack instances carry a local api-<id> container (in
+        # ~/.ixora/docker-compose.yml) whose bundled `ibmi` binary targets the
+        # ixora-configured IBM i box (IBMI_* env). Introspect through it via this
+        # script's `ibmi` subcommand — never the host `ibmi`. External/url
+        # instances have no local container at all; workspace instances run
+        # their own compose stack that this script does not manage.
+        if self.kind == "stack" and self.instance_id:
+            info["ibmi_via"] = (
+                f"container_ibmi.py ibmi --instance {self.instance_id} -- ..."
+            )
         else:
-            info["ibmi_via"] = None  # external/url systems have no local container
+            info["ibmi_via"] = None
         return info
 
 
 def _resolve_target(args: argparse.Namespace) -> Target:
     """Mirror ixora-cli/src/lib/agentos-resolver.ts (minus the docker-running check).
 
-    Precedence: --url > --system > single configured instance > IXORA_DEFAULT_INSTANCE.
-    We deliberately do NOT shell out to `docker compose ps`; if the picked local
-    instance isn't running, `ibmi` surfaces a clean exec error instead.
+    Precedence: --url > --instance > single configured instance >
+    IXORA_DEFAULT_INSTANCE. We deliberately do NOT shell out to
+    `docker compose ps`; if the picked local instance isn't running, `ibmi`
+    surfaces a clean exec error instead.
     """
     ixora_dir = _ixora_dir(args)
     user_tools_override = getattr(args, "user_tools_dir", None)
@@ -239,12 +262,15 @@ def _resolve_target(args: argparse.Namespace) -> Target:
         )
 
     # 2. Pick a target.
-    sys_flag = getattr(args, "system", None)
-    if sys_flag:
-        target = next((s for s in systems if s["id"] == sys_flag), None)
+    instance_flag = getattr(args, "instance", None)
+    if instance_flag:
+        target = next((s for s in systems if s["id"] == instance_flag), None)
         if target is None:
             ids = ", ".join(s["id"] for s in systems)
-            raise BuilderError(f"No such system '{sys_flag}'. Configured: {ids}")
+            raise BuilderError(
+                f"No such instance '{instance_flag}'. Configured: {ids} "
+                "(see `ixora instances list`)."
+            )
     elif len(systems) == 1:
         target = systems[0]
     else:
@@ -255,19 +281,25 @@ def _resolve_target(args: argparse.Namespace) -> Target:
         if target is None:
             ids = ", ".join(s["id"] for s in systems)
             raise BuilderError(
-                f"Multiple systems configured — specify --system <id>. Available: {ids}"
+                f"Multiple instances configured — specify --instance <id>. "
+                f"Available: {ids}"
             )
 
-    # 3. base URL (informative — shows which AgentOS the system maps to).
+    # 3. base URL (informative — shows which AgentOS the instance maps to).
+    #    A workspace instance's host port is discovered live by the CLI (its
+    #    recorded `port:` is the container port); this script doesn't probe → None.
     if target["kind"] == "external":
-        base_url = target["url"]
+        base_url: str | None = target["url"]
+    elif target["kind"] == "workspace":
+        base_url = None
     else:
         idx = _index_among_stack(systems, target["id"])
         base_url = f"http://localhost:{_api_port_base(ixora_dir) + max(idx, 0)}"
 
     # 4. user_tools dir. Stack instances bind-mount ~/.ixora/user_tools -> /data/user_tools
     #    (where `ixora agents create` writes a custom-tool agent's tools). External
-    #    systems read user_tools from a host/container we can't see → None.
+    #    and workspace instances read user_tools from a host/container we can't
+    #    see → None.
     if user_tools_override:
         user_tools_dir: Path | None = Path(user_tools_override).expanduser()
     elif target["kind"] == "stack":
@@ -315,14 +347,17 @@ def cmd_ibmi(args: argparse.Namespace) -> None:
     JSON envelope); add `--raw` to the ibmi args for JSON.
     """
     target = _resolve_target(args)
-    if target.kind != "stack" or not target.system_id:
+    if target.kind != "stack" or not target.instance_id:
         _emit(
             {
                 "ok": False,
                 "error": (
                     f"container ibmi needs a stack instance (resolved kind="
-                    f"{target.kind!r}); external/url systems have no local container. "
-                    "Introspect via that AgentOS's own agents/tools, or build a "
+                    f"{target.kind!r}). External/url instances have no local "
+                    "container, and a workspace instance runs its own compose "
+                    "stack with no api-<id> service in ~/.ixora/docker-compose.yml. "
+                    "Target a stack instance (`ixora instances list` shows kinds), "
+                    "introspect via that AgentOS's own agents/tools, or build a "
                     "toolset-only agent."
                 ),
             }
@@ -338,14 +373,14 @@ def cmd_ibmi(args: argparse.Namespace) -> None:
         _emit(
             {
                 "ok": False,
-                "error": "no ibmi args given — e.g. `ibmi --system <id> -- schemas`.",
+                "error": "no ibmi args given — e.g. `ibmi --instance <id> -- schemas`.",
             }
         )
     # argparse REMAINDER swallows everything after the first positional, so a target
     # flag placed AFTER the `--` lands here and would silently mis-target resolution.
     # Fail loudly instead — target flags must precede the `--`.
     _target_flags = {
-        "--system",
+        "--instance",
         "--url",
         "--user-tools-dir",
         "--ixora-dir",
@@ -359,7 +394,7 @@ def cmd_ibmi(args: argparse.Namespace) -> None:
                 "error": (
                     f"target flag(s) {leaked} appear after the '--' and would be passed "
                     "to the container ibmi (silently mis-targeting resolution). Put "
-                    "target flags BEFORE the '--': `ibmi --system <id> -- <ibmi args>`."
+                    "target flags BEFORE the '--': `ibmi --instance <id> -- <ibmi args>`."
                 ),
             }
         )
@@ -370,7 +405,7 @@ def cmd_ibmi(args: argparse.Namespace) -> None:
         str(compose_file),
         "exec",
         "-T",
-        f"api-{target.system_id}",
+        f"api-{target.instance_id}",
         "ibmi",
         *ibmi_args,
     ]
@@ -384,8 +419,8 @@ def cmd_ibmi(args: argparse.Namespace) -> None:
         # track ixora-cli/src/lib/constants.ts) so a mismatch isn't an opaque error.
         sys.stderr.write(
             f"(container ibmi exited {proc.returncode}; ran in service "
-            f"'api-{target.system_id}' via {compose_file}. If that service is missing, "
-            "check `ixora stack status`.)\n"
+            f"'api-{target.instance_id}' via {compose_file}. If that service is "
+            "missing, check `ixora stack status`.)\n"
         )
     raise SystemExit(proc.returncode)
 
@@ -396,7 +431,10 @@ def cmd_ibmi(args: argparse.Namespace) -> None:
 
 
 def _add_target_flags(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--system", help="Target a configured system by id")
+    p.add_argument(
+        "--instance",
+        help="Target a configured instance by id (same ids as `ixora instances list`)",
+    )
     p.add_argument("--url", help="Target this AgentOS URL directly (escape hatch)")
     p.add_argument(
         "--user-tools-dir",
@@ -413,14 +451,14 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser(
-        "resolve", help="Print the resolved system, endpoint, and `ibmi` invocation"
+        "resolve", help="Print the resolved instance, endpoint, and `ibmi` invocation"
     )
     _add_target_flags(p)
     p.set_defaults(func=cmd_resolve)
 
     p = sub.add_parser(
         "ibmi",
-        help="Run the container's ibmi CLI against the ixora-configured system",
+        help="Run the container's ibmi CLI against the resolved stack instance",
     )
     p.add_argument(
         "--compose-cmd", help="Override compose command (e.g. 'podman compose')"
