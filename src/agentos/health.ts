@@ -9,7 +9,7 @@ interface HealthSummary {
   ok: boolean;
   status: string;
   url: string;
-  system_id?: string;
+  instance_id?: string;
   instantiated_at: string;
   uptime_seconds: number;
   latency_ms: number;
@@ -22,7 +22,7 @@ export const healthCommand = new Command("health")
   .action(async (_options, cmd) => {
     const client = getClient(cmd);
     const url = getBaseUrl(cmd);
-    const systemId = getAgentOSContext().systemId;
+    const instanceId = getAgentOSContext().instanceId;
 
     const startedAt = Date.now();
     try {
@@ -40,7 +40,7 @@ export const healthCommand = new Command("health")
         ok: status === "ok",
         status,
         url,
-        system_id: systemId,
+        instance_id: instanceId,
         instantiated_at: instantiatedAt,
         uptime_seconds: uptimeSeconds(instantiatedAt),
         latency_ms: latencyMs,
@@ -76,8 +76,8 @@ function formatUptime(seconds: number): string {
 
 function renderHealth(s: HealthSummary): void {
   const mark = s.ok ? chalk.green("✓") : chalk.red("✗");
-  const targetLabel = s.system_id
-    ? `${chalk.bold(s.system_id)} ${chalk.dim(`(${s.url})`)}`
+  const targetLabel = s.instance_id
+    ? `${chalk.bold(s.instance_id)} ${chalk.dim(`(${s.url})`)}`
     : chalk.bold(s.url);
   process.stdout.write(`\n${mark} ${targetLabel}\n`);
   process.stdout.write(

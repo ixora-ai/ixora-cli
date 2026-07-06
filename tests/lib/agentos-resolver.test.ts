@@ -83,7 +83,7 @@ describe("resolveAgentOSTarget", () => {
       { discoverRunning: runningOf() },
     );
     expect(ctx.baseUrl).toBe("http://example:9000");
-    expect(ctx.systemId).toBeUndefined();
+    expect(ctx.instanceId).toBeUndefined();
   });
 
   it("picks the only running managed system implicitly", async () => {
@@ -100,7 +100,7 @@ describe("resolveAgentOSTarget", () => {
       {},
       { discoverRunning: runningOf("prod1") },
     );
-    expect(ctx.systemId).toBe("prod1");
+    expect(ctx.instanceId).toBe("prod1");
     expect(ctx.baseUrl).toBe("http://localhost:18000");
   });
 
@@ -118,7 +118,7 @@ describe("resolveAgentOSTarget", () => {
       {},
       { discoverRunning: runningOf() },
     );
-    expect(ctx.systemId).toBe("personal");
+    expect(ctx.instanceId).toBe("personal");
     expect(ctx.baseUrl).toBe("http://localhost:8080");
   });
 
@@ -198,7 +198,7 @@ describe("resolveAgentOSTarget", () => {
       { instance: "cloud" },
       { discoverRunning: runningOf("prod1") },
     );
-    expect(ctx.systemId).toBe("cloud");
+    expect(ctx.instanceId).toBe("cloud");
     expect(ctx.baseUrl).toBe("https://agentos.example.com");
   });
 
@@ -309,7 +309,7 @@ describe("resolveAgentOSTarget", () => {
       {},
       { discoverRunning: runningOf("prod1") },
     );
-    expect(ctx.systemId).toBe("cloud");
+    expect(ctx.instanceId).toBe("cloud");
   });
 
   it("honors the legacy IXORA_DEFAULT_SYSTEM when IXORA_DEFAULT_INSTANCE is absent (back-compat)", async () => {
@@ -331,7 +331,7 @@ describe("resolveAgentOSTarget", () => {
       {},
       { discoverRunning: runningOf("prod1") },
     );
-    expect(ctx.systemId).toBe("cloud");
+    expect(ctx.instanceId).toBe("cloud");
   });
 
   describe("resolveAgentOSTargetOrExit", () => {
@@ -388,7 +388,7 @@ describe("resolveAgentOSTarget", () => {
         {},
         { discoverRunning: runningOf() },
       );
-      expect(ctx.systemId).toBe("personal");
+      expect(ctx.instanceId).toBe("personal");
       expect(ctx.baseUrl).toBe("http://localhost:8080");
     });
   });
@@ -438,7 +438,7 @@ describe("resolveAgentOSTarget — workspace systems", () => {
         discoverWorkspace: endpointOf("http://localhost:18099"),
       },
     );
-    expect(ctx.systemId).toBe("cool-agent");
+    expect(ctx.instanceId).toBe("cool-agent");
     expect(ctx.baseUrl).toBe("http://localhost:18099");
   });
 
@@ -463,7 +463,7 @@ describe("resolveAgentOSTarget — workspace systems", () => {
         discoverWorkspace: endpointOf(null), // workspace stopped
       },
     );
-    expect(ctx.systemId).toBe("prod1");
+    expect(ctx.instanceId).toBe("prod1");
   });
 
   it("--instance on a stopped workspace fails with workspace-not-running + workspace up hint", async () => {
