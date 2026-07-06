@@ -34,12 +34,28 @@ export function getJsonFields(cmd: Command): string | undefined {
 
 /**
  * Select specific fields from a data object or array of objects.
+ *
+ * Per-row sparse projection stays silent (some rows legitimately lack a
+ * field), but a requested field that appears on zero rows of a non-empty
+ * result is almost certainly a wrong field name (e.g. `id` on traces,
+ * which use `trace_id`) — warn on stderr so scripts consuming stdout get
+ * a signal instead of silent `{}` rows.
  */
 export function selectFields(
   data: Record<string, unknown> | Record<string, unknown>[],
   fields: string,
 ): unknown {
   const fieldList = fields.split(",").map((f) => f.trim());
+  const rows = Array.isArray(data) ? data : [data];
+  if (rows.length > 0) {
+    for (const field of fieldList) {
+      if (!rows.some((row) => field in row)) {
+        writeWarning(
+          `Field "${field}" did not match any rows. Run without a field list (-o json) to see available field names.`,
+        );
+      }
+    }
+  }
   if (Array.isArray(data)) {
     return data.map((item) => pickFields(item, fieldList));
   }
