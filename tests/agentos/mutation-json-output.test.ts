@@ -139,6 +139,9 @@ describe("mutation verbs honor `-o json` (never downgrade to plain text)", () =>
   let stderrSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
+    // `schedules` is feature-gated (disabled by default in CI); enable it so
+    // the schedules subcommands mount.
+    process.env.IXORA_FEATURE_SCHEDULES = "1";
     resetClient();
     clearAgentOSContext();
     process.exitCode = 0;
@@ -153,6 +156,7 @@ describe("mutation verbs honor `-o json` (never downgrade to plain text)", () =>
   });
 
   afterEach(() => {
+    delete process.env.IXORA_FEATURE_SCHEDULES;
     vi.restoreAllMocks();
   });
 
