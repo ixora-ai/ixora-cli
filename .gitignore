@@ -3,6 +3,8 @@ dist/
 *.tgz
 .DS_Store
 .claude/
+# local skill installs (`npx skills add` target) — never part of the shipped bundle
+.agents/
 
 # Python tooling artifacts from the bundled build-ibmi-agent skill script
 __pycache__/
