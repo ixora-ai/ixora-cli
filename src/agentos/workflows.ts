@@ -12,7 +12,6 @@ import {
   outputDetail,
   outputList,
   writeError,
-  writeSuccess,
 } from "../lib/agentos-output.js";
 import { requestResumeStream } from "../lib/agentos-resume.js";
 import {
@@ -23,6 +22,7 @@ import {
 import { startBackgroundRun } from "../lib/agentos-background.js";
 import { writeBackgroundRun } from "../lib/agentos-background-runs.js";
 import {
+  cancelRun,
   emitBackgroundStart,
   pausedSummary,
   runsAction,
@@ -365,29 +365,46 @@ workflowsCommand
   .argument("<run_id>", "Run ID to cancel")
   .description("Cancel an in-progress workflow run")
   .option(
+    "--session-id <id>",
+    "Session ID of the run — needed to verify a run not started via this CLI",
+  )
+  .option(
     "--dry-run",
     "Verify the workflow exists and emit the plan as JSON without cancelling",
   )
-  .action(async (workflowId: string, runId: string, _options, cmd) => {
-    try {
-      const client = getClient(cmd);
-      if (isDryRun(cmd)) {
-        await client.workflows.get(workflowId);
-        emitDryRunPlan({
-          action: "workflows.cancel",
-          target: workflowId,
-          payload: { run_id: runId },
+  .action(
+    async (
+      workflowId: string,
+      runId: string,
+      options: { sessionId?: string },
+      cmd,
+    ) => {
+      try {
+        const client = getClient(cmd);
+        if (isDryRun(cmd)) {
+          await client.workflows.get(workflowId);
+          emitDryRunPlan({
+            action: "workflows.cancel",
+            target: workflowId,
+            payload: { run_id: runId },
+          });
+          return;
+        }
+        await cancelRun(
+          client,
+          cmd,
+          "workflow",
+          workflowId,
+          runId,
+          options.sessionId,
+        );
+      } catch (err) {
+        handleError(err, {
+          resource: "Workflow",
+          identifier: workflowId,
+          listCommand: "ixora workflows list",
+          ...urlContext(cmd),
         });
-        return;
       }
-      await client.workflows.cancel(workflowId, runId);
-      writeSuccess(`Cancelled run ${runId} for workflow ${workflowId}`);
-    } catch (err) {
-      handleError(err, {
-        resource: "Workflow",
-        identifier: workflowId,
-        listCommand: "ixora workflows list",
-        ...urlContext(cmd),
-      });
-    }
-  });
+    },
+  );
