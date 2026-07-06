@@ -1,5 +1,5 @@
 import { Command } from "commander";
-import { getBaseUrl, getClient } from "../lib/agentos-client.js";
+import { getClient, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
 import { outputList } from "../lib/agentos-output.js";
 
@@ -45,6 +45,6 @@ modelsCommand
         meta,
       });
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });

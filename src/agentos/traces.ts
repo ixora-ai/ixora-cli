@@ -1,6 +1,5 @@
 import { Command } from "commander";
 import {
-  getBaseUrl,
   getClient,
   urlContext,
 } from "../lib/agentos-client.js";
@@ -66,7 +65,7 @@ tracesCommand
         meta,
       });
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
 
@@ -187,7 +186,7 @@ tracesCommand
         outputDetail(cmd, r, { labels: [], keys: [] });
       }
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
 
@@ -261,6 +260,6 @@ tracesCommand
         outputDetail(cmd, r, { labels: [], keys: [] });
       }
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });

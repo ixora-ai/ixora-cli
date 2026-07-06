@@ -1,5 +1,5 @@
 import { Command } from "commander";
-import { getBaseUrl, getClient } from "../lib/agentos-client.js";
+import { getBaseUrl, getClient, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
 import {
   getOutputFormat,
@@ -52,7 +52,7 @@ componentsCommand
         meta,
       });
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
 
@@ -98,7 +98,7 @@ componentsCommand
         },
       );
     } catch (err) {
-      handleError(err, { resource: "Component", url: getBaseUrl(cmd) });
+      handleError(err, { resource: "Component", ...urlContext(cmd) });
     }
   });
 
@@ -159,7 +159,7 @@ componentsCommand
       );
       writeSuccess("Component created.");
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
 
@@ -219,7 +219,7 @@ componentsCommand
       );
       writeSuccess("Component updated.");
     } catch (err) {
-      handleError(err, { resource: "Component", url: getBaseUrl(cmd) });
+      handleError(err, { resource: "Component", ...urlContext(cmd) });
     }
   });
 
@@ -233,7 +233,7 @@ componentsCommand
       await client.components.delete(componentId);
       writeSuccess(`Component ${componentId} deleted.`);
     } catch (err) {
-      handleError(err, { resource: "Component", url: getBaseUrl(cmd) });
+      handleError(err, { resource: "Component", ...urlContext(cmd) });
     }
   });
 
@@ -274,7 +274,7 @@ configSubCommand
         },
       );
     } catch (err) {
-      handleError(err, { resource: "Component", url: getBaseUrl(cmd) });
+      handleError(err, { resource: "Component", ...urlContext(cmd) });
     }
   });
 
@@ -322,7 +322,7 @@ configSubCommand
       );
       writeSuccess("Configuration created.");
     } catch (err) {
-      handleError(err, { resource: "Component", url: getBaseUrl(cmd) });
+      handleError(err, { resource: "Component", ...urlContext(cmd) });
     }
   });
 
@@ -372,7 +372,7 @@ configSubCommand
       );
       writeSuccess("Configuration updated.");
     } catch (err) {
-      handleError(err, { resource: "Component", url: getBaseUrl(cmd) });
+      handleError(err, { resource: "Component", ...urlContext(cmd) });
     }
   });
 
@@ -390,7 +390,7 @@ configSubCommand
       );
       writeSuccess(`Configuration version ${version} deleted.`);
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
 

@@ -36,6 +36,12 @@ export interface ErrorContext {
    * configured systems, not arbitrary URLs).
    */
   viaOverrideUrl?: boolean;
+  /**
+   * Kind of the resolved instance (from `urlContext`). Connection-error
+   * hints branch on it: `ixora stack status` only diagnoses stack
+   * instances, so external/workspace targets get their own hint.
+   */
+  instanceKind?: "stack" | "external" | "workspace";
 }
 
 function isConnectionError(err: unknown): boolean {
@@ -98,16 +104,23 @@ function formatNotFound(ctx?: ErrorContext): string {
 }
 
 /**
- * Switch the connection-error hint based on whether the user passed --url.
- * `ixora stack status` only diagnoses managed systems, so it's misleading
- * when the user is pointing at an arbitrary URL.
+ * Switch the connection-error hint based on what the user is targeting.
+ * `ixora stack status` only diagnoses stack instances, so it's misleading
+ * for an arbitrary --url, an external instance, or a workspace.
  */
 function formatConnectionError(ctx?: ErrorContext): string {
   const target = ctx?.url ? ` to ${ctx.url}` : "";
   if (ctx?.viaOverrideUrl && ctx?.url) {
     return `Cannot connect${target} -- verify the URL is reachable (e.g. \`curl ${ctx.url}/health\`).`;
   }
-  return `Cannot connect${target} -- is the system running? Try \`ixora stack status\`.`;
+  if (ctx?.instanceKind === "external") {
+    const probe = ctx?.url ? ` (e.g. \`curl ${ctx.url}/health\`)` : "";
+    return `Cannot connect${target} -- the instance is external; verify its AgentOS is up${probe}.`;
+  }
+  if (ctx?.instanceKind === "workspace") {
+    return `Cannot connect${target} -- is the workspace up? Run \`ixora workspace up\` from its directory, or check \`ixora instances list\`.`;
+  }
+  return `Cannot connect${target} -- is the instance running? Try \`ixora stack status\`.`;
 }
 
 /**
@@ -196,7 +209,7 @@ export function describeError(err: unknown, ctx?: ErrorContext): DescribedError 
     return {
       message: detail
         ? `Server unavailable: ${detail}`
-        : "Server unavailable. Is the system running? `ixora stack status`",
+        : "Server unavailable. Is the instance running? `ixora stack status`",
       exitCode: 2,
     };
   }

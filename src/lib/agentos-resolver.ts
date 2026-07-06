@@ -174,6 +174,7 @@ export async function resolveAgentOSTarget(
       securityKey: flags.key && flags.key.length > 0 ? flags.key : undefined,
       timeout,
       systemId: undefined,
+      kind: undefined,
     };
   }
 
@@ -337,6 +338,7 @@ export async function resolveAgentOSTarget(
     securityKey,
     timeout,
     systemId: target.id,
+    kind: target.kind,
   };
 }
 

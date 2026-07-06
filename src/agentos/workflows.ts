@@ -1,7 +1,6 @@
 import type { AgentStream } from "@worksofadam/agentos-sdk";
 import { Command } from "commander";
 import {
-  getBaseUrl,
   getClient,
   urlContext,
 } from "../lib/agentos-client.js";
@@ -66,7 +65,7 @@ workflowsCommand
         meta,
       });
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
 

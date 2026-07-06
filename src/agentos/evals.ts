@@ -1,6 +1,5 @@
 import { Command, Option } from "commander";
 import {
-  getBaseUrl,
   getClient,
   urlContext,
 } from "../lib/agentos-client.js";
@@ -92,7 +91,7 @@ evalsCommand
         },
       );
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
 
@@ -378,6 +377,6 @@ evalsCommand
       await client.evals.delete({ ids: parsedIds, dbId: opts.dbId });
       writeSuccess("Eval runs deleted.");
     } catch (err) {
-      handleError(err, { url: getBaseUrl(cmd) });
+      handleError(err, urlContext(cmd));
     }
   });
