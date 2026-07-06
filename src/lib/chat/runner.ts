@@ -112,7 +112,7 @@ export class ChatController {
     private readonly cmd: Command,
   ) {
     const ctx = getAgentOSContext();
-    this.systemLabel = ctx.systemId ?? ctx.baseUrl;
+    this.systemLabel = ctx.instanceId ?? ctx.baseUrl;
   }
 
   /** Boot: discover entities, settle the active entity, optional resume. */
@@ -651,7 +651,7 @@ export class ChatController {
       }
       setAgentOSContext(ctx);
       resetClient();
-      this.systemLabel = ctx.systemId ?? ctx.baseUrl;
+      this.systemLabel = ctx.instanceId ?? ctx.baseUrl;
       this.startNewSession();
       this.app.setBusy("discovering entities...");
       await this.discoverEntities();

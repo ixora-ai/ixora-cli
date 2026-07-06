@@ -35,7 +35,7 @@ JSON form (`--json` or non-TTY):
   "ok": true,
   "status": "ok",
   "url": "http://localhost:18000",
-  "system_id": "default",
+  "instance_id": "default",
   "instantiated_at": "2026-05-15T08:11:04Z",
   "uptime_seconds": 13340,
   "latency_ms": 18
@@ -72,7 +72,7 @@ while :; do
 done
 ```
 
-Or wire into your existing monitoring stack — the JSON output is stable across versions.
+Or wire into your existing monitoring stack — the JSON keys mirror the CLI's current `--instance` vocabulary.
 
 ---
 

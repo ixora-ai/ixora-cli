@@ -30,11 +30,11 @@ Pings `/health`. Exits non-zero when unhealthy — wire into scripts and monitor
 
 ```bash
 ixora health                                                    # table form
-ixora --instance prod health --json                               # JSON; stable across versions
+ixora --instance prod health --json                               # JSON; keys mirror the --instance vocabulary
 ixora --instance prod health > /dev/null || echo "prod unhealthy"
 ```
 
-Output fields (`--json`): `ok`, `status`, `url`, `system_id`, `instantiated_at`, `uptime_seconds`, `latency_ms`.
+Output fields (`--json`): `ok`, `status`, `url`, `instance_id`, `instantiated_at`, `uptime_seconds`, `latency_ms`.
 
 Exit codes:
 

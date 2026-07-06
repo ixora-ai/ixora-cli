@@ -331,7 +331,7 @@ export function buildWorkspaceCommand(): Command {
           {
             workspace_name: settings?.infraName ?? null,
             workspace_root_path: active.infraRootPath,
-            system_id: sys?.id ?? null,
+            instance_id: sys?.id ?? null,
           },
           null,
           2,

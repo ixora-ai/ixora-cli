@@ -63,7 +63,7 @@ const CTX = {
   baseUrl: "http://localhost:18000",
   securityKey: undefined,
   timeout: 60,
-  systemId: "alpha",
+  instanceId: "alpha",
 };
 
 const SYS_ALPHA: SystemConfig = {
@@ -265,7 +265,7 @@ describe("ixora chat command surface", () => {
       baseUrl: "http://beta:8000",
       securityKey: undefined,
       timeout: 60,
-      systemId: "beta",
+      instanceId: "beta",
     };
     resolveSpy
       .mockReset()
