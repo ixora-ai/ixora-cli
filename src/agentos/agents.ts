@@ -44,6 +44,7 @@ import {
 } from "../lib/agentos-background.js";
 import { writeBackgroundRun } from "../lib/agentos-background-runs.js";
 import {
+  cancelRun,
   emitBackgroundStart,
   pausedSummary,
   runsAction,
@@ -582,32 +583,42 @@ agentsCommand
   .argument("<run_id>", "Run ID to cancel")
   .description("Cancel an in-progress agent run")
   .option(
+    "--session-id <id>",
+    "Session ID of the run — needed to verify a run not started via this CLI",
+  )
+  .option(
     "--dry-run",
     "Verify the agent exists and emit the plan as JSON without cancelling",
   )
-  .action(async (agentId: string, runId: string, _options, cmd) => {
-    try {
-      const client = getClient(cmd);
-      if (isDryRun(cmd)) {
-        await client.agents.get(agentId);
-        emitDryRunPlan({
-          action: "agents.cancel",
-          target: agentId,
-          payload: { run_id: runId },
+  .action(
+    async (
+      agentId: string,
+      runId: string,
+      options: { sessionId?: string },
+      cmd,
+    ) => {
+      try {
+        const client = getClient(cmd);
+        if (isDryRun(cmd)) {
+          await client.agents.get(agentId);
+          emitDryRunPlan({
+            action: "agents.cancel",
+            target: agentId,
+            payload: { run_id: runId },
+          });
+          return;
+        }
+        await cancelRun(client, cmd, "agent", agentId, runId, options.sessionId);
+      } catch (err) {
+        handleError(err, {
+          resource: "Agent",
+          identifier: agentId,
+          listCommand: "ixora agents list",
+          ...urlContext(cmd),
         });
-        return;
       }
-      await client.agents.cancel(agentId, runId);
-      writeSuccess(`Cancelled run ${runId} for agent ${agentId}`);
-    } catch (err) {
-      handleError(err, {
-        resource: "Agent",
-        identifier: agentId,
-        listCommand: "ixora agents list",
-        ...urlContext(cmd),
-      });
-    }
-  });
+    },
+  );
 
 const STAGES = ["published", "draft"] as const;
 

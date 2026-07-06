@@ -12,7 +12,6 @@ import {
   outputDetail,
   outputList,
   writeError,
-  writeSuccess,
 } from "../lib/agentos-output.js";
 import { requestResumeStream } from "../lib/agentos-resume.js";
 import {
@@ -23,6 +22,7 @@ import {
 import { startBackgroundRun } from "../lib/agentos-background.js";
 import { writeBackgroundRun } from "../lib/agentos-background-runs.js";
 import {
+  cancelRun,
   emitBackgroundStart,
   pausedSummary,
   runsAction,
@@ -355,29 +355,39 @@ teamsCommand
   .argument("<run_id>", "Run ID to cancel")
   .description("Cancel an in-progress team run")
   .option(
+    "--session-id <id>",
+    "Session ID of the run — needed to verify a run not started via this CLI",
+  )
+  .option(
     "--dry-run",
     "Verify the team exists and emit the plan as JSON without cancelling",
   )
-  .action(async (teamId: string, runId: string, _options, cmd) => {
-    try {
-      const client = getClient(cmd);
-      if (isDryRun(cmd)) {
-        await client.teams.get(teamId);
-        emitDryRunPlan({
-          action: "teams.cancel",
-          target: teamId,
-          payload: { run_id: runId },
+  .action(
+    async (
+      teamId: string,
+      runId: string,
+      options: { sessionId?: string },
+      cmd,
+    ) => {
+      try {
+        const client = getClient(cmd);
+        if (isDryRun(cmd)) {
+          await client.teams.get(teamId);
+          emitDryRunPlan({
+            action: "teams.cancel",
+            target: teamId,
+            payload: { run_id: runId },
+          });
+          return;
+        }
+        await cancelRun(client, cmd, "team", teamId, runId, options.sessionId);
+      } catch (err) {
+        handleError(err, {
+          resource: "Team",
+          identifier: teamId,
+          listCommand: "ixora teams list",
+          ...urlContext(cmd),
         });
-        return;
       }
-      await client.teams.cancel(teamId, runId);
-      writeSuccess(`Cancelled run ${runId} for team ${teamId}`);
-    } catch (err) {
-      handleError(err, {
-        resource: "Team",
-        identifier: teamId,
-        listCommand: "ixora teams list",
-        ...urlContext(cmd),
-      });
-    }
-  });
+    },
+  );

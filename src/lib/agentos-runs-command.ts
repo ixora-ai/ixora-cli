@@ -16,12 +16,13 @@ import {
   readBackgroundRun,
   updateBackgroundRunStatus,
 } from "./agentos-background-runs.js";
-import { handleError } from "./agentos-errors.js";
+import { handleError, isNotFoundError } from "./agentos-errors.js";
 import {
   getOutputFormat,
   outputList,
   printJson,
   writeError,
+  writeSuccess,
   writeWarning,
 } from "./agentos-output.js";
 import { mergePausedRun } from "./agentos-paused-runs.js";
@@ -392,4 +393,87 @@ export function runsAction(
       });
     }
   };
+}
+
+/** Issue the SDK cancel for the given resource kind. */
+async function issueCancel(
+  client: AgentOSClient,
+  kind: ResourceType,
+  resourceId: string,
+  runId: string,
+): Promise<void> {
+  if (kind === "agent") await client.agents.cancel(resourceId, runId);
+  else if (kind === "team") await client.teams.cancel(resourceId, runId);
+  else await client.workflows.cancel(resourceId, runId);
+}
+
+/**
+ * Cancel a run, but only after confirming it exists and is still cancellable.
+ *
+ * The AgentOS cancel endpoint records a cancellation *intent* and returns HTTP
+ * 200 unconditionally — even for a run_id that never existed — so the status
+ * code carries no success signal (issue #69). We first GET the run to verify
+ * it, which needs its session_id: taken from `--session-id`, else the
+ * background-run cache the CLI wrote when the run was started. The cancel is
+ * issued (and `Success:` printed) only when the run is real and not already in
+ * a terminal state; otherwise an actionable `Error:` is emitted with exit 1.
+ */
+export async function cancelRun(
+  client: AgentOSClient,
+  cmd: Command,
+  kind: ResourceType,
+  resourceId: string,
+  runId: string,
+  sessionIdOpt: string | undefined,
+): Promise<void> {
+  const plural = PATH_PREFIX[kind];
+
+  // Resolve the session_id the status lookup requires: an explicit flag wins,
+  // otherwise the background-run cache indexed when the run was started.
+  const cached = readBackgroundRun(runId);
+  const sessionId =
+    sessionIdOpt ??
+    (cached?.resource_type === kind
+      ? (cached.session_id ?? undefined)
+      : undefined);
+
+  if (!sessionId) {
+    writeError(
+      `Run '${runId}' not found for ${kind} '${resourceId}'. Run \`ixora ${plural} runs\` to list known runs, or pass --session-id to cancel a run started elsewhere.`,
+    );
+    process.exitCode = 1;
+    return;
+  }
+
+  // Verify existence + cancellable state BEFORE issuing the cancel.
+  let run: Record<string, unknown>;
+  try {
+    run = await pollBackgroundRun(client, kind, resourceId, runId, sessionId);
+  } catch (err) {
+    if (isNotFoundError(err)) {
+      writeError(
+        `Run '${runId}' not found for ${kind} '${resourceId}'. Run \`ixora ${plural} runs\` to list known runs.`,
+      );
+      process.exitCode = 1;
+      return;
+    }
+    handleError(err, {
+      resource: resourceLabel(kind),
+      identifier: runId,
+      listCommand: `ixora ${plural} runs`,
+      ...urlContext(cmd),
+    });
+  }
+
+  const status = String(run.status ?? "UNKNOWN").toUpperCase();
+  if (isFinishedStatus(status)) {
+    writeError(
+      `Run '${runId}' for ${kind} '${resourceId}' is already ${status}; nothing to cancel.`,
+    );
+    process.exitCode = 1;
+    return;
+  }
+
+  await issueCancel(client, kind, resourceId, runId);
+  writeSuccess(`Cancelled run ${runId} for ${kind} ${resourceId}`);
 }

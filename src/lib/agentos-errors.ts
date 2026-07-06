@@ -61,6 +61,20 @@ function isNetworkAPIError(err: unknown): boolean {
   );
 }
 
+/**
+ * True when an error represents an HTTP 404 — whether raised as a typed
+ * `NotFoundError`, a bare `APIError` with status 404, or the AgentOS backend's
+ * habit of wrapping a 404 inside a 500 body prefixed `404:`. Lets callers
+ * distinguish "resource genuinely missing" from other failures without
+ * re-deriving the SDK's error taxonomy.
+ */
+export function isNotFoundError(err: unknown): boolean {
+  if (err instanceof NotFoundError) return true;
+  if (err instanceof APIError && err.status === 404) return true;
+  if (err instanceof InternalServerError) return /^404:\s*/.test(err.message);
+  return false;
+}
+
 function formatValidationError(message: string): string {
   try {
     const parsed = JSON.parse(message);
