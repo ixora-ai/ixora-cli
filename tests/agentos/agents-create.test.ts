@@ -409,12 +409,16 @@ describe("agents create/apply/update/delete", () => {
 
   it("delete issues DELETE and reports success when the agent exists", async () => {
     const program = createProgram();
+    // `-o table` pins the human-facing path (tests run without a TTY, where the
+    // default output is JSON — asserted separately in mutation-json-output.test).
     await program.parseAsync([
       "node",
       "ixora",
       "agents",
       "delete",
       "demo-agent",
+      "-o",
+      "table",
       ...BASE,
     ]);
 

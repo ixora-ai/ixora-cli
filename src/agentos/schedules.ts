@@ -12,6 +12,7 @@ import {
   outputDetail,
   outputList,
   printJson,
+  reportMutation,
   writeError,
   writeSuccess,
 } from "../lib/agentos-output.js";
@@ -310,7 +311,11 @@ schedulesCommand
         return;
       }
       await client.schedules.delete(id);
-      writeSuccess(`Schedule ${id} deleted.`);
+      reportMutation(
+        cmd,
+        { schedule_id: id, action: "deleted" },
+        `Schedule ${id} deleted.`,
+      );
     } catch (err) {
       handleError(err, {
         resource: "Schedule",
@@ -329,7 +334,11 @@ schedulesCommand
     try {
       const client = getClient(cmd);
       await client.schedules.disable(id);
-      writeSuccess("Schedule paused.");
+      reportMutation(
+        cmd,
+        { schedule_id: id, action: "paused" },
+        "Schedule paused.",
+      );
     } catch (err) {
       handleError(err, {
         resource: "Schedule",
@@ -348,7 +357,11 @@ schedulesCommand
     try {
       const client = getClient(cmd);
       await client.schedules.enable(id);
-      writeSuccess("Schedule resumed.");
+      reportMutation(
+        cmd,
+        { schedule_id: id, action: "resumed" },
+        "Schedule resumed.",
+      );
     } catch (err) {
       handleError(err, {
         resource: "Schedule",

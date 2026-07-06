@@ -18,6 +18,7 @@ import {
   outputDetail,
   outputList,
   printJson,
+  reportMutation,
   writeError,
   writeSuccess,
   writeWarning,
@@ -972,7 +973,11 @@ agentsCommand
       }
 
       await client.request("DELETE", `/agents/${agentId}`);
-      writeSuccess(`Deleted agent '${agentId}'`);
+      reportMutation(
+        cmd,
+        { agent_id: agentId, action: "deleted" },
+        `Deleted agent '${agentId}'`,
+      );
     } catch (err) {
       handleError(err, {
         resource: "Agent",

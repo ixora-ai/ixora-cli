@@ -172,6 +172,29 @@ export function printJson(data: unknown): void {
   process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
 }
 
+/**
+ * Report a completed mutation (delete/update/pause/resume/…).
+ *
+ * When JSON output is requested (`-o json`, `--json`, or piped stdout), emit a
+ * stable, parseable result object on stdout. Otherwise write the human-readable
+ * success line to stderr. Mutation verbs must never silently downgrade `-o json`
+ * to the plain-text `Success:` line — that line goes to stderr, leaving stdout
+ * empty and breaking any `... -o json | jq` pipeline.
+ */
+export function reportMutation(
+  cmd: Command,
+  result: Record<string, unknown>,
+  successMessage: string,
+): void {
+  let format = getOutputFormat(cmd);
+  if (format === "compact") format = "json";
+  if (format === "json") {
+    printJson(result);
+    return;
+  }
+  writeSuccess(successMessage);
+}
+
 export function writeError(msg: string): void {
   process.stderr.write(`${chalk.red("Error:")} ${msg}\n`);
 }

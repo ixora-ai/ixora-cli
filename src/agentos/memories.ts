@@ -11,6 +11,7 @@ import {
   outputDetail,
   outputList,
   printJson,
+  reportMutation,
   writeSuccess,
 } from "../lib/agentos-output.js";
 
@@ -218,7 +219,11 @@ memoriesCommand
         dbId: opts.dbId,
       });
 
-      writeSuccess("Memory updated.");
+      reportMutation(
+        cmd,
+        { memory_id: memoryId, action: "updated" },
+        "Memory updated.",
+      );
     } catch (err) {
       handleError(err, {
         resource: "Memory",
@@ -248,7 +253,11 @@ memoriesCommand
         return;
       }
       await client.memories.delete(memoryId, { dbId: opts.dbId });
-      writeSuccess("Memory deleted.");
+      reportMutation(
+        cmd,
+        { memory_id: memoryId, action: "deleted" },
+        "Memory deleted.",
+      );
     } catch (err) {
       handleError(err, {
         resource: "Memory",
@@ -278,7 +287,11 @@ memoriesCommand
         userId: opts.userId,
         dbId: opts.dbId,
       });
-      writeSuccess("Memories deleted.");
+      reportMutation(
+        cmd,
+        { memory_ids: memoryIds, action: "deleted" },
+        "Memories deleted.",
+      );
     } catch (err) {
       handleError(err, urlContext(cmd));
     }
