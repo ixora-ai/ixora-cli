@@ -11,6 +11,7 @@ import {
   outputDetail,
   outputList,
   printJson,
+  reportMutation,
   writeError,
   writeSuccess,
 } from "../lib/agentos-output.js";
@@ -230,7 +231,11 @@ sessionsCommand
         dbId: opts.dbId,
       });
 
-      writeSuccess("Session updated.");
+      reportMutation(
+        cmd,
+        { session_id: sessionId, action: "updated" },
+        "Session updated.",
+      );
     } catch (err) {
       handleError(err, {
         resource: "Session",
@@ -263,7 +268,11 @@ sessionsCommand
         return;
       }
       await client.sessions.delete(sessionId, { dbId: opts.dbId });
-      writeSuccess("Session deleted.");
+      reportMutation(
+        cmd,
+        { session_id: sessionId, action: "deleted" },
+        "Session deleted.",
+      );
     } catch (err) {
       handleError(err, {
         resource: "Session",
@@ -301,7 +310,11 @@ sessionsCommand
         userId: opts.userId,
         dbId: opts.dbId,
       });
-      writeSuccess("Sessions deleted.");
+      reportMutation(
+        cmd,
+        { session_ids: sessionIds, action: "deleted" },
+        "Sessions deleted.",
+      );
     } catch (err) {
       handleError(err, urlContext(cmd));
     }

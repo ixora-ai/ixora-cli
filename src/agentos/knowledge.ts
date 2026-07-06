@@ -9,8 +9,8 @@ import {
   outputDetail,
   outputList,
   printJson,
+  reportMutation,
   writeError,
-  writeSuccess,
 } from "../lib/agentos-output.js";
 import type { ConfigShape, KnowledgeInstance } from "./status.js";
 
@@ -366,7 +366,11 @@ knowledgeCommand
         dbId: opts.dbId,
         knowledgeId: opts.knowledgeId,
       });
-      writeSuccess("Knowledge content deleted.");
+      reportMutation(
+        cmd,
+        { content_id: contentId, action: "deleted" },
+        "Knowledge content deleted.",
+      );
     } catch (err) {
       handleError(err, { resource: "Knowledge base", ...urlContext(cmd) });
     }
@@ -385,7 +389,11 @@ knowledgeCommand
         dbId: opts.dbId,
         knowledgeId: opts.knowledgeId,
       });
-      writeSuccess("All knowledge content deleted.");
+      reportMutation(
+        cmd,
+        { knowledge_id: opts.knowledgeId ?? null, action: "deleted", scope: "all" },
+        "All knowledge content deleted.",
+      );
     } catch (err) {
       handleError(err, { resource: "Knowledge base", ...urlContext(cmd) });
     }

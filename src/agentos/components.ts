@@ -7,6 +7,7 @@ import {
   outputDetail,
   outputList,
   printJson,
+  reportMutation,
   writeError,
   writeSuccess,
 } from "../lib/agentos-output.js";
@@ -232,7 +233,11 @@ componentsCommand
     try {
       const client = getClient(cmd);
       await client.components.delete(componentId);
-      writeSuccess(`Component ${componentId} deleted.`);
+      reportMutation(
+        cmd,
+        { component_id: componentId, action: "deleted" },
+        `Component ${componentId} deleted.`,
+      );
     } catch (err) {
       handleError(err, { resource: "Component", ...urlContext(cmd) });
     }
@@ -389,7 +394,15 @@ configSubCommand
         componentId,
         Number.parseInt(version, 10),
       );
-      writeSuccess(`Configuration version ${version} deleted.`);
+      reportMutation(
+        cmd,
+        {
+          component_id: componentId,
+          version: Number.parseInt(version, 10),
+          action: "deleted",
+        },
+        `Configuration version ${version} deleted.`,
+      );
     } catch (err) {
       handleError(err, urlContext(cmd));
     }
