@@ -551,41 +551,41 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       await cmdConfigEdit();
     });
 
-  // `ixora stack packs` — view and select which packs a system deploys.
+  // `ixora stack packs` — view and select which packs an instance deploys.
   const packsCmd = stackCmd
     .command("packs")
     .description("View and select which packs are enabled");
 
   packsCmd
     .command("list", { isDefault: true })
-    .argument("[system]", "System ID — mark which packs are enabled on it")
+    .argument("[instance]", "Instance ID — mark which packs are enabled on it")
     .option("--refresh", "Re-fetch the manifest from the image (ignore cache)")
     .option("--image <ref>", "Override the image reference used to fetch the manifest")
     .description("List available packs and which are enabled")
     .action(
       async (
-        system: string | undefined,
+        instance: string | undefined,
         opts: { refresh?: boolean; image?: string },
       ) => {
-        await cmdPacksList(system, opts);
+        await cmdPacksList(instance, opts);
       },
     );
 
   packsCmd
     .command("select")
-    .argument("[system]", "System ID — omit to pick interactively")
+    .argument("[instance]", "Instance ID — omit to pick interactively")
     .option(
       "--packs <ids>",
       "Non-interactive: comma-separated pack ids, or 'all'. Omit for the picker.",
     )
     .option("--image <ref>", "Override the image reference used to fetch the manifest")
-    .description("Choose which packs are enabled on a system")
+    .description("Choose which packs are enabled on an instance")
     .action(
       async (
-        system: string | undefined,
+        instance: string | undefined,
         opts: { packs?: string; image?: string },
       ) => {
-        await cmdPacksSelect(system, opts);
+        await cmdPacksSelect(instance, opts);
       },
     );
 
