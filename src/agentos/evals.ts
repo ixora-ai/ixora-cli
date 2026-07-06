@@ -1,3 +1,4 @@
+import { parseNonNegativeInt, parsePositiveInt } from "../lib/agentos-options.js";
 import { Command, Option } from "commander";
 import {
   getClient,
@@ -36,10 +37,10 @@ evalsCommand
   .option(
     "--limit <n>",
     "Results per page",
-    (v: string) => Number.parseInt(v, 10),
+    parsePositiveInt,
     20,
   )
-  .option("--page <n>", "Page number", (v: string) => Number.parseInt(v, 10), 1)
+  .option("--page <n>", "Page number", parsePositiveInt, 1)
   .option("--sort-by <field>", "Sort field")
   .addOption(
     new Option("--sort-order <order>", "Sort order").choices(["asc", "desc"]),
@@ -202,7 +203,7 @@ evalsCommand
   .option(
     "--warmup-runs <n>",
     "Number of warmup runs before measuring",
-    (v: string) => Number.parseInt(v, 10),
+    parseNonNegativeInt,
   )
   .option("--db-id <id>", "Database ID")
   .action(async (_options, cmd) => {

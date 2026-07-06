@@ -1,3 +1,4 @@
+import { parsePositiveInt } from "../lib/agentos-options.js";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { Command, Option } from "commander";
@@ -119,10 +120,10 @@ knowledgeCommand
   .option(
     "--limit <n>",
     "Results per page",
-    (v: string) => Number.parseInt(v, 10),
+    parsePositiveInt,
     20,
   )
-  .option("--page <n>", "Page number", (v: string) => Number.parseInt(v, 10), 1)
+  .option("--page <n>", "Page number", parsePositiveInt, 1)
   .option("--sort-by <field>", "Sort field")
   .addOption(
     new Option("--sort-order <order>", "Sort order").choices(["asc", "desc"]),
@@ -230,16 +231,15 @@ knowledgeCommand
     "Search type: vector, keyword, hybrid",
     "vector",
   )
-  .option("--max-results <n>", "Maximum results", (v: string) =>
-    Number.parseInt(v, 10),
+  .option("--max-results <n>", "Maximum results", parsePositiveInt,
   )
   .option(
     "--limit <n>",
     "Results per page",
-    (v: string) => Number.parseInt(v, 10),
+    parsePositiveInt,
     20,
   )
-  .option("--page <n>", "Page number", (v: string) => Number.parseInt(v, 10), 1)
+  .option("--page <n>", "Page number", parsePositiveInt, 1)
   .option("--db-id <id>", "Database ID")
   .option("--knowledge-id <id>", "Knowledge base ID")
   .action(async (query: string, _options, cmd) => {

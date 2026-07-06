@@ -1,3 +1,4 @@
+import { parsePositiveInt } from "../lib/agentos-options.js";
 import { Command } from "commander";
 import {
   getClient,
@@ -29,10 +30,10 @@ approvalsCommand
   .option(
     "--limit <n>",
     "Results per page",
-    (v: string) => Number.parseInt(v, 10),
+    parsePositiveInt,
     20,
   )
-  .option("--page <n>", "Page number", (v: string) => Number.parseInt(v, 10), 1)
+  .option("--page <n>", "Page number", parsePositiveInt, 1)
   .action(async (_options, cmd) => {
     try {
       const opts = cmd.optsWithGlobals();

@@ -47,7 +47,7 @@ describe("config commands", () => {
 
       const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
       expect(output).toContain("IXORA_AGENT_MODEL");
-      expect(output).toContain("IBM i Systems");
+      expect(output).toContain("Instances");
       // Per-system entry rendered from ixora-systems.yaml + SYSTEM_DEFAULT_*
       expect(output).toContain("default");
       expect(output).toContain("myibmi.example.com");
@@ -89,7 +89,7 @@ describe("config commands", () => {
       cmdConfigShow();
 
       const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
-      expect(output).toContain("IBM i Systems");
+      expect(output).toContain("Instances");
       expect(output).toContain("no instances configured");
     });
   });

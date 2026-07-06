@@ -28,6 +28,17 @@ export function isStackHintName(name: string): boolean {
 }
 
 function printStackHint(name: string): never {
+  // `system` no longer exists under `stack` — the group was renamed to the
+  // top-level `instances` (with stack provisioning at `stack add|remove|list`),
+  // so a `ixora stack system` suggestion would itself be a dead end.
+  if (name === "system") {
+    console.error(
+      `${chalk.yellow("Hint:")} \`system\` was renamed to ${chalk.bold("instances")}.`,
+    );
+    console.error(`  Try: ${chalk.bold("ixora instances")}`);
+    console.error(`  See: ${chalk.bold("ixora instances --help")}`);
+    process.exit(1);
+  }
   console.error(
     `${chalk.yellow("Hint:")} stack commands live under ${chalk.bold("ixora stack")}.`,
   );

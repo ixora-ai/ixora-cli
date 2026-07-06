@@ -1,3 +1,4 @@
+import { parseNonNegativeInt, parsePositiveInt } from "../lib/agentos-options.js";
 import { Command, Option } from "commander";
 import {
   getBaseUrl,
@@ -26,10 +27,10 @@ schedulesCommand
   .option(
     "--limit <n>",
     "Results per page",
-    (v: string) => Number.parseInt(v, 10),
+    parsePositiveInt,
     20,
   )
-  .option("--page <n>", "Page number", (v: string) => Number.parseInt(v, 10), 1)
+  .option("--page <n>", "Page number", parsePositiveInt, 1)
   .action(async (_options, cmd) => {
     try {
       const opts = cmd.optsWithGlobals();
@@ -152,14 +153,11 @@ schedulesCommand
   .option("--description <desc>", "Schedule description")
   .option("--payload <json>", "Request payload as JSON")
   .option("--timezone <tz>", "Timezone (default: UTC)")
-  .option("--timeout-seconds <n>", "Timeout in seconds", (v: string) =>
-    Number.parseInt(v, 10),
+  .option("--timeout-seconds <n>", "Timeout in seconds", parsePositiveInt,
   )
-  .option("--max-retries <n>", "Maximum retries", (v: string) =>
-    Number.parseInt(v, 10),
+  .option("--max-retries <n>", "Maximum retries", parseNonNegativeInt,
   )
-  .option("--retry-delay-seconds <n>", "Retry delay in seconds", (v: string) =>
-    Number.parseInt(v, 10),
+  .option("--retry-delay-seconds <n>", "Retry delay in seconds", parseNonNegativeInt,
   )
   .action(async (_options, cmd) => {
     try {
@@ -227,14 +225,11 @@ schedulesCommand
   .option("--description <desc>", "Schedule description")
   .option("--payload <json>", "Request payload as JSON")
   .option("--timezone <tz>", "Timezone")
-  .option("--timeout-seconds <n>", "Timeout in seconds", (v: string) =>
-    Number.parseInt(v, 10),
+  .option("--timeout-seconds <n>", "Timeout in seconds", parsePositiveInt,
   )
-  .option("--max-retries <n>", "Maximum retries", (v: string) =>
-    Number.parseInt(v, 10),
+  .option("--max-retries <n>", "Maximum retries", parseNonNegativeInt,
   )
-  .option("--retry-delay-seconds <n>", "Retry delay in seconds", (v: string) =>
-    Number.parseInt(v, 10),
+  .option("--retry-delay-seconds <n>", "Retry delay in seconds", parseNonNegativeInt,
   )
   .action(async (id: string, _options, cmd) => {
     try {

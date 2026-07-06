@@ -66,7 +66,7 @@ export function printRunningBanner(opts: BannerOptions = {}): void {
   console.log(`  ${bold("API:")}     http://localhost:${firstSystemPort}`);
 
   if (systemsWithPort.length > 1) {
-    console.log(`  ${bold("Systems:")} ${systemsWithPort.length}`);
+    console.log(`  ${bold("Instances:")} ${systemsWithPort.length}`);
     for (const { sys, port } of systemsWithPort) {
       const idUpper = sys.id.toUpperCase().replace(/-/g, "_");
       const sysHost = envGet(`SYSTEM_${idUpper}_HOST`);
@@ -89,7 +89,7 @@ export function printRunningBanner(opts: BannerOptions = {}): void {
 
     if (uiRunning) {
       console.log(
-        `  ${dim(`Note: UI connects to first system (:${firstSystemPort}) only. Use API ports for other systems.`)}`,
+        `  ${dim(`Note: UI connects to first instance (:${firstSystemPort}) only. Use API ports for other instances.`)}`,
       );
     }
   } else {
