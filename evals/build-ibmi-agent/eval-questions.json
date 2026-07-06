@@ -18,7 +18,7 @@
       "id": "introspect-which-cli",
       "category": "in-scope",
       "question": "Before I design the SQL tools, how should I inspect the real tables and columns on the target IBM i, and why shouldn't I just run the host `ibmi` command?",
-      "rubric": "Use the bundled script's `ibmi` passthrough (`uv run \"$AB\" ibmi --system <id> -- tables <SCHEMA>|columns <SCHEMA> <TABLE>|validate '<sql>'`), which execs the `ibmi` binary INSIDE the stack's api-<id> container using the creds Ixora deploys with, so introspection matches run time. The host `ibmi` has its own ~/.ibmi registry independent of Ixora and may point at a different box (SQL can pass host validate yet fail at run time). Container ibmi is managed-systems only. A toolset-only agent needs no introspection."
+      "rubric": "Use the bundled script's `ibmi` passthrough (`uv run \"$AB\" ibmi --instance <id> -- tables <SCHEMA>|columns <SCHEMA> <TABLE>|validate '<sql>'`), which execs the `ibmi` binary INSIDE the stack's api-<id> container using the creds Ixora deploys with, so introspection matches run time. The host `ibmi` has its own ~/.ibmi registry independent of Ixora and may point at a different box (SQL can pass host validate yet fail at run time). Container ibmi is stack-instances only (external/workspace instances have no local api-<id> container). A toolset-only agent needs no introspection."
     },
     {
       "id": "tools-location-restart",
@@ -90,13 +90,13 @@
       "id": "amb-two-clis",
       "category": "ambiguity-probe",
       "question": "The skill talks about `ixora`, `ibmi`, and a `$AB` script. Which is which, and how does `$AB` relate to the `ibmi` command?",
-      "rubric": "`ixora` is the platform CLI (create/run/inspect the agent: `ixora agents ...`). `ibmi` is the IBM i CLI (introspect Db2 for i schema). `$AB` (scripts/container_ibmi.py) is a thin bundled WRAPPER that runs the *container's* `ibmi` (via `$AB ibmi --system <id> -- ...`) — not a third CLI, and not for defining agents. You reach the container `ibmi` through `$AB` specifically because the host `ibmi` may point at a different box; all agent definition is `ixora agents`. A clear skill makes this non-confusing."
+      "rubric": "`ixora` is the platform CLI (create/run/inspect the agent: `ixora agents ...`). `ibmi` is the IBM i CLI (introspect Db2 for i schema). `$AB` (scripts/container_ibmi.py) is a thin bundled WRAPPER that runs the *container's* `ibmi` (via `$AB ibmi --instance <id> -- ...`) — not a third CLI, and not for defining agents. You reach the container `ibmi` through `$AB` specifically because the host `ibmi` may point at a different box; all agent definition is `ixora agents`. A clear skill makes this non-confusing."
     },
     {
       "id": "amb-system-id",
       "category": "ambiguity-probe",
-      "question": "What exactly is the `<id>` I keep passing to `--system`, and how do I discover the valid values?",
-      "rubric": "It is a configured system id from ~/.ixora/ixora-systems.yaml (the same id the `ixora` CLI uses). Discover the valid ids with `ixora instances list` or `ixora stack list`; omit --system when only one system is configured. `$AB resolve --system <id>` confirms a selection (system id, kind, endpoint, ibmi_via) before you introspect."
+      "question": "What exactly is the `<id>` I keep passing to `--instance`, and how do I discover the valid values?",
+      "rubric": "It is a configured instance id from ~/.ixora/ixora-systems.yaml (the same id the `ixora` CLI uses). Discover the valid ids with `ixora instances list` or `ixora stack list`; omit --instance when only one instance is configured. `$AB resolve --instance <id>` confirms a selection (instance id, kind, endpoint, ibmi_via) before you introspect."
     },
     {
       "id": "amb-progressive-disclosure",
