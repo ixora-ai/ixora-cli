@@ -47,20 +47,31 @@ export async function cmdInstancesAdd(
   );
   console.log();
 
+  // Prompts need an interactive stdin. In a non-TTY context (CI, scripts,
+  // piped input) an omitted prompt can't be answered, so fail fast with an
+  // actionable error for the required fields and default the optional key to
+  // blank — never hang on a prompt against a closed stdin (see #68).
+  const interactive = Boolean(process.stdin.isTTY);
+
   const id =
     opts.id ??
-    (await input({
-      message: "Instance ID (used as `ixora --instance <id>`)",
-      validate: (value) => {
-        const cleaned = value.toLowerCase().replace(/[^a-z0-9-]/g, "");
-        if (!cleaned)
-          return "Instance ID must contain alphanumeric characters";
-        if (systemIdExists(cleaned))
-          return `Instance '${cleaned}' already exists`;
-        return true;
-      },
-      transformer: (value) => value.toLowerCase().replace(/[^a-z0-9-]/g, ""),
-    }));
+    (interactive
+      ? await input({
+          message: "Instance ID (used as `ixora --instance <id>`)",
+          validate: (value) => {
+            const cleaned = value.toLowerCase().replace(/[^a-z0-9-]/g, "");
+            if (!cleaned)
+              return "Instance ID must contain alphanumeric characters";
+            if (systemIdExists(cleaned))
+              return `Instance '${cleaned}' already exists`;
+            return true;
+          },
+          transformer: (value) =>
+            value.toLowerCase().replace(/[^a-z0-9-]/g, ""),
+        })
+      : die(
+          "--id is required when stdin is not a TTY. Pass --id, --name, and --agentos-url to register non-interactively.",
+        ));
 
   const cleanId = id.toLowerCase().replace(/[^a-z0-9-]/g, "");
   // The inquirer `validate` above only runs on the prompt path; a bad `--id`
@@ -77,17 +88,23 @@ export async function cmdInstancesAdd(
 
   const name =
     opts.name ??
-    (await input({
-      message: "Display name",
-      default: cleanId,
-    }));
+    (interactive
+      ? await input({
+          message: "Display name",
+          default: cleanId,
+        })
+      : cleanId);
 
   const url =
     opts.url ??
-    (await input({
-      message: "AgentOS URL (e.g. http://localhost:8080)",
-      validate: validateUrl,
-    }));
+    (interactive
+      ? await input({
+          message: "AgentOS URL (e.g. http://localhost:8080)",
+          validate: validateUrl,
+        })
+      : die(
+          "--agentos-url is required when stdin is not a TTY. Pass --id, --name, and --agentos-url to register non-interactively.",
+        ));
 
   if (!validateUrlStrict(url)) {
     die(`Invalid URL: ${url}`);
@@ -95,10 +112,13 @@ export async function cmdInstancesAdd(
 
   const key =
     opts.key ??
-    (await password({
-      message: "AgentOS API key (optional, leave blank for unauthenticated):",
-      mask: "*",
-    }));
+    (interactive
+      ? await password({
+          message:
+            "AgentOS API key (optional, leave blank for unauthenticated):",
+          mask: "*",
+        })
+      : "");
 
   addSystem({
     id: cleanId,

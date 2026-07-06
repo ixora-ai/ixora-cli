@@ -198,6 +198,84 @@ describe("instances commands", () => {
       expect(env).toContain("SYSTEM_CLOUD_AGENTOS_KEY");
       expect(env).toContain("ixr_test-key-123");
     });
+
+    it("defaults the optional key to blank when stdin is not a TTY", async () => {
+      if (existsSync(SYSTEMS_CONFIG)) unlinkSync(SYSTEMS_CONFIG);
+      writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
+
+      const ttyDesc = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+      Object.defineProperty(process.stdin, "isTTY", {
+        value: false,
+        configurable: true,
+      });
+      try {
+        // No --agentos-key against a non-TTY stdin: the key must default to
+        // blank, not drop into the password prompt (the inquirer mock throws
+        // on any prompt, so reaching this at all proves there was no hang).
+        const { cmdInstancesAdd } = await import(
+          "../../src/commands/instances.js"
+        );
+        await cmdInstancesAdd({
+          id: "cloud",
+          name: "Cloud AgentOS",
+          url: "https://agentos.example.com",
+        });
+      } finally {
+        if (ttyDesc) Object.defineProperty(process.stdin, "isTTY", ttyDesc);
+        else delete (process.stdin as { isTTY?: boolean }).isTTY;
+      }
+
+      const { readSystems } = await import("../../src/lib/systems.js");
+      expect(readSystems().find((s) => s.id === "cloud")).toMatchObject({
+        id: "cloud",
+        kind: "external",
+        url: "https://agentos.example.com",
+      });
+      // Blank key → no credential written to .env.
+      expect(readFileSync(ENV_FILE, "utf-8")).not.toContain(
+        "SYSTEM_CLOUD_AGENTOS_KEY",
+      );
+    });
+
+    it("fails fast with an Error when a required flag is missing and stdin is not a TTY", async () => {
+      if (existsSync(SYSTEMS_CONFIG)) unlinkSync(SYSTEMS_CONFIG);
+      writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
+
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const exitSpy = vi.spyOn(process, "exit").mockImplementation(((): never => {
+        throw new Error("process.exit called");
+      }) as never);
+      const ttyDesc = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+      Object.defineProperty(process.stdin, "isTTY", {
+        value: false,
+        configurable: true,
+      });
+
+      try {
+        const { cmdInstancesAdd } = await import(
+          "../../src/commands/instances.js"
+        );
+        // Missing --agentos-url against a non-TTY stdin: must die with an
+        // actionable Error, never hang on a prompt against the closed stdin.
+        await expect(
+          cmdInstancesAdd({ id: "cloud", name: "Cloud AgentOS" }),
+        ).rejects.toThrow("process.exit called");
+
+        expect(exitSpy).toHaveBeenCalledWith(1);
+        const errOut = errSpy.mock.calls.map((c) => String(c[0])).join("\n");
+        expect(errOut).toContain("Error:");
+        expect(errOut).toContain("--agentos-url is required");
+
+        // Deterministic exit with nothing persisted.
+        const { readSystems } = await import("../../src/lib/systems.js");
+        expect(readSystems().find((s) => s.id === "cloud")).toBeUndefined();
+      } finally {
+        if (ttyDesc) Object.defineProperty(process.stdin, "isTTY", ttyDesc);
+        else delete (process.stdin as { isTTY?: boolean }).isTTY;
+        exitSpy.mockRestore();
+        errSpy.mockRestore();
+      }
+    });
   });
 
   describe("cmdInstancesDefault", () => {
