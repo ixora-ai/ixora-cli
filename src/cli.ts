@@ -686,7 +686,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   // no AgentOS target (the preAction hook skips it via isUnderFeatures).
   const featuresCmd = program
     .command("features")
-    .description("Enable or disable gated command groups")
+    .description("Enable or disable experimental command groups")
     .configureHelp(commandsFirstHelp);
 
   featuresCmd
