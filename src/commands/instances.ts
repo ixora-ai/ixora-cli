@@ -20,6 +20,7 @@ import {
 } from "../lib/agentos-output.js";
 import { info, success, die, bold, dim, cyan, warn } from "../lib/ui.js";
 import { readUserProfile } from "../lib/profiles.js";
+import { isFeatureEnabled } from "../lib/features.js";
 import { urlForSystem } from "./system.js";
 
 export interface AgentosAddOptions {
@@ -209,15 +210,20 @@ export async function cmdInstancesList(cmd?: Command): Promise<void> {
     return;
   }
 
+  // Workspace commands are a gated feature; when it's off they're hidden
+  // "enable it" stubs, so don't advertise them in the instances help.
+  const workspaceEnabled = isFeatureEnabled("workspace");
+
   console.log();
   console.log(`  ${chalk.bold("AgentOS instances")}`);
   console.log();
 
   if (systems.length === 0) {
     console.log(`  ${dim("No AgentOS configured.")}`);
-    console.log(
-      `  ${dim(`Provision a stack: ${bold("ixora stack install")}  |  New workspace: ${bold("ixora workspace create")}`)}`,
-    );
+    const provision = workspaceEnabled
+      ? `Provision a stack: ${bold("ixora stack install")}  |  New workspace: ${bold("ixora workspace create")}`
+      : `Provision a stack: ${bold("ixora stack install")}`;
+    console.log(`  ${dim(provision)}`);
     console.log(
       `  ${dim(`Register external: ${bold("ixora instances add")}`)}`,
     );
@@ -279,14 +285,16 @@ export async function cmdInstancesList(cmd?: Command): Promise<void> {
     console.log(`  ${dim(label.padEnd(9))}${dim(command.padEnd(32))}${note}`);
   row("Add", "ixora instances add", chalk.magenta("external"));
   row("", "ixora stack add", chalk.cyan("stack"));
-  row("", "ixora workspace create", chalk.yellow("workspace"));
+  if (workspaceEnabled) {
+    row("", "ixora workspace create", chalk.yellow("workspace"));
+  }
   row(
     "Use",
     "ixora --instance <id> <command>",
     dim("omit --instance to use the only one up (or the * default)"),
   );
   row("Remove", "ixora instances remove <id>");
-  if (hasStoppedTemplate) {
+  if (hasStoppedTemplate && workspaceEnabled) {
     row(
       "Note",
       "ixora workspace up",
