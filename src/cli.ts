@@ -80,6 +80,13 @@ import { die } from "./lib/ui.js";
  */
 const commandsFirstHelp: HelpConfiguration = {
   showGlobalOptions: true,
+  // Bold every section header (Usage:, the command groups, Options:, Global
+  // Options:, Arguments:) so the help reads like the gh CLI's. Commander strips
+  // these ANSI codes automatically when the output isn't a color TTY (piped,
+  // NO_COLOR, `--no-color`), so JSON and piped output stay plain.
+  styleTitle(str) {
+    return chalk.bold(str);
+  },
   // Hide the deprecated `infra` alias from the `workspace` entry in help
   // listings and from its own `Usage:` line (it still works as an alias).
   // Other aliases (e.g. `show-sys`) render normally.
@@ -281,6 +288,15 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   // help-after-error hint) is applied recursively after all commands are
   // mounted — see applyOutputConfig() at end of createProgram().
   program.addHelpCommand(false);
+
+  // `--help` renders during option parsing, before any command action runs, so
+  // the usual `handleNoColorFlag` (called inside actions) is too late to strip
+  // color from the now-bolded help headers. Set NO_COLOR the moment `--no-color`
+  // is parsed — commander's own help writer re-checks NO_COLOR each render and
+  // strips the ANSI codes. `ixora --no-color --help` therefore prints plain.
+  program.on("option:no-color", () => {
+    process.env.NO_COLOR = "1";
+  });
 
   // Gated commands (workflows/evals/approvals/schedules/workspace) are hidden
   // + disabled by default; each turns on via `ixora features enable <name>` or
@@ -778,6 +794,22 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
           : "Runtime:",
     );
   }
+
+  // Append an Examples section to the top-level `ixora --help` (gh-style). The
+  // `after` position scopes it to the root command; commander emits it through
+  // the same color-aware writer as the body, so the header is bold on a color
+  // TTY and stripped when piped / NO_COLOR. Three canonical entries: an agent
+  // run, a resource list, and server status.
+  program.addHelpText(
+    "after",
+    [
+      "",
+      chalk.bold("Examples:"),
+      "  ixora agents run <agent-id> 'What tables are in the SAMPLE library?'",
+      "  ixora sessions list",
+      "  ixora status",
+    ].join("\n"),
+  );
 
   // Propagate help layout + error normalization to every command in the tree.
   // Done last so subcommands added via .addCommand() are covered.

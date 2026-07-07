@@ -231,6 +231,26 @@ describe("CLI program", () => {
     expect(runtime).toBeGreaterThan(development);
   });
 
+  it("appends an Examples section to the top-level help", () => {
+    const program = createProgram();
+    let out = "";
+    program.configureOutput({ writeOut: (s) => (out += s) });
+    program.outputHelp();
+    expect(out).toContain("Examples:");
+    expect(out).toContain("ixora agents run");
+    expect(out).toContain("ixora sessions list");
+    expect(out).toContain("ixora status");
+  });
+
+  it("scopes the Examples section to the root — subcommands omit it", () => {
+    const program = createProgram();
+    const sessions = program.commands.find((c) => c.name() === "sessions")!;
+    let out = "";
+    sessions.configureOutput({ writeOut: (s) => (out += s) });
+    sessions.outputHelp();
+    expect(out).not.toContain("Examples:");
+  });
+
   it("parses --help without error", () => {
     const program = createProgram();
     program.exitOverride();
