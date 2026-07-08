@@ -4,6 +4,7 @@ import chalk from "chalk";
 import { envGet, getApiPortBase, updateEnvKey } from "../lib/env.js";
 import { DEFAULT_DB_ISOLATION, ENV_FILE } from "../lib/constants.js";
 import { readSystems } from "../lib/systems.js";
+import { effectiveAccess } from "./connection.js";
 import {
   die,
   success,
@@ -86,6 +87,10 @@ export function cmdConfigShow(): void {
         console.log(`    ${cyan("user")}      ${user || dim("(not set)")}`);
         console.log(`    ${cyan("password")}  ${maskValue(pass)}`);
         console.log(`    ${cyan("port")}      ${port}`);
+        const { access } = effectiveAccess(sys.id);
+        const rw =
+          access === "all" ? dim("(read/write)") : dim("(read-only)");
+        console.log(`    ${cyan("access")}    ${access}  ${rw}`);
       }
       console.log();
     }
@@ -139,7 +144,8 @@ export function cmdConfigShow(): void {
     const key = trimmed.split("=")[0];
     if (knownKeys.has(key)) return false;
     // Per-instance credentials are displayed under "Instances" above.
-    if (/^SYSTEM_[A-Z0-9_]+_(HOST|USER|PASS|PORT)$/.test(key)) return false;
+    if (/^SYSTEM_[A-Z0-9_]+_(HOST|USER|PASS|PORT|JDBC_OPTIONS)$/.test(key))
+      return false;
     return true;
   });
 
