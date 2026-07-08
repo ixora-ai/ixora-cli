@@ -142,6 +142,8 @@ By default each IBM i system gets its **own** `ai_<id>` Postgres database (and i
 | `stack packs list [system]` | List packs the deployed image declares and which are enabled on an instance |
 | `stack models show\|set` | View / switch model provider |
 | `stack packs select [system]` | Choose which packs are enabled on an instance (pack picker) |
+| `stack connection show [instance]` | Show an instance's IBM i JDBC options (read-only `access` by default) |
+| `stack connection set\|unset <instance> <key> [value]` | Set / remove a JDBC option (library list, naming, `access`, …) |
 
 ## AgentOS directory (`ixora instances`)
 

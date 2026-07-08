@@ -41,6 +41,7 @@ Before a release all three must exit 0: `npx tsc --noEmit`, `npm test`, `npm run
 
 - **Verify against the live local stack — not just the gate.** Build the binary (`npm run build`) and exercise the changed command against a real running AgentOS stack (`ixora stack start` / a configured instance) before claiming it works. A green `vitest`/`tsc` run is **not** end-to-end verification. The only exception is when the user explicitly asks for a sandbox.
 - **The CLI is how agents/teams/workflows get tested** — drive them through `ixora agents run` / `teams run` / `workflows run` against a live stack (this is what the `use-ixora` skill documents), not ad-hoc `curl` or the raw AgentOS API.
+- **Keep docs in lockstep with the command surface.** Any change to the command surface — a new/renamed/removed command, subcommand, flag, or argument — must update the docs in the **same PR**: the relevant `docs/stack/` or `docs/runtime/` page, the `docs/**/README.md` index/at-a-glance tables, and the top-level `README.md` command table. A command that isn't in the docs doesn't exist.
 - **Commit atomically.** One logical change per commit — never bundle an unrelated refactor with a behavior change. Use conventional-commit prefixes (`feat`/`fix`/`docs`/`chore`/`refactor`). The version bump is its own commit; `package.json` is the single source of truth and the release is driven by the `release-ixora-cli` skill.
 
 ## Skills ship in the public package
