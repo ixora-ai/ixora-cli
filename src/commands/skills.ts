@@ -8,7 +8,7 @@ import {
   IXORA_SKILLS_REPO,
   SKILLS_CLI_VERSION,
 } from "../lib/constants.js";
-import { die, error, info, success } from "../lib/ui.js";
+import { die, dim, error, info, success } from "../lib/ui.js";
 
 interface SkillsInstallOptions {
   global?: boolean;
@@ -129,6 +129,10 @@ async function promptSkillsToUpdate(
   const descriptions = new Map<string, string>(
     IXORA_SKILLS.map((skill) => [skill.name, skill.description]),
   );
+  // Fold each skill's description inline next to its name (dimmed, aligned)
+  // rather than into inquirer's separate description pane, which leaves a
+  // blank-line gap below the list when only a couple of skills are shown.
+  const width = Math.max(...names.map((name) => name.length)) + 2;
 
   if (process.stdin.isTTY) readline.emitKeypressEvents(process.stdin);
   const ac = new AbortController();
@@ -145,10 +149,12 @@ async function promptSkillsToUpdate(
       {
         message: "Select Ixora skills to update (Esc to cancel)",
         choices: names.map((name) => ({
-          name,
+          name: `${name.padEnd(width)}${dim(descriptions.get(name) ?? "")}`,
           value: name,
+          // Keep inquirer's post-submit echo compact (just the skill name)
+          // instead of the padded, dimmed row.
+          short: name,
           checked: true,
-          description: descriptions.get(name),
         })),
         loop: false,
       },
