@@ -139,6 +139,20 @@ ixora stack upgrade 0.1.3              # 'v' prefix optional
 
 Writes the new tag to `IXORA_VERSION` in `.env` and regenerates the compose file.
 
+### Pack changes
+
+If the new image ships different packs (bundles of agents/teams/workflows), `upgrade` prints a **pack changelog** — packs whose contents changed, brand-new packs, and packs the image dropped:
+
+```text
+Pack changes:
+  ~ ibmi-core   changed   (enabled on 'prod')
+      + agent     db2-tuning-advisor
+      - workflow  security-assessment-v2
+  + text2sql     NEW       3 agents · 1 team   (not enabled)
+```
+
+Changed and removed packs are applied automatically — the image is authoritative, so a pack always matches whatever the running image ships. New packs are opt-in: an instance with no pack subset picks them up automatically, while an instance with a subset profile keeps its explicit selection. When run in an interactive terminal (and exactly one instance has a subset), `upgrade` offers to enable each new pack; otherwise enable them later with `ixora stack packs select`. See [`profiles.md`](profiles.md#packs-on-upgrade).
+
 To roll back to a previous version:
 
 ```bash
