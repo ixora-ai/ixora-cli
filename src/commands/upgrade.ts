@@ -20,13 +20,23 @@ import {
   wasProfileExplicit,
 } from "../lib/profile.js";
 import { getManagedSystems, readSystems } from "../lib/systems.js";
-import { ensureManifest, manifestPackIds } from "../lib/manifest.js";
-import type { Manifest } from "../lib/manifest.js";
 import {
+  ensureManifest,
+  manifestPackIds,
+  readCachedManifest,
+  diffManifests,
+} from "../lib/manifest.js";
+import type { Manifest, ManifestDiff } from "../lib/manifest.js";
+import {
+  applyPackSelection,
   deleteUserProfile,
+  hasUserProfile,
   readUserProfile,
+  selectedPackIds,
   writeUserProfile,
 } from "../lib/profiles.js";
+import { formatPackChanges } from "../lib/pack-changes.js";
+import { confirmYesNo } from "../infra/console.js";
 
 interface UpgradeOptions {
   runtime?: string;
@@ -112,6 +122,9 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
   writeComposeFile();
   info("Wrote docker-compose.yml");
 
+  let packDiff: ManifestDiff | null = null;
+  let newManifest: Manifest | null = null;
+
   try {
     // Pull images -- if this fails, rollback .env
     if (opts.pull !== false) {
@@ -125,11 +138,15 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
     // truly-missing IDs at boot, surfacing the same error loudly.
     try {
       const imageRef = `ghcr.io/ibmi-agi/ixora-api:${targetVersion}`;
-      const manifest = await ensureManifest(imageRef, {
+      // Capture the outgoing manifest before the force-refresh overwrites the
+      // cache, so we can show what the new image changes at the pack level.
+      const prevManifest = readCachedManifest();
+      newManifest = await ensureManifest(imageRef, {
         force: true,
         composeCmd,
       });
-      await reconcileCustomProfiles(manifest);
+      if (prevManifest) packDiff = diffManifests(prevManifest, newManifest);
+      await reconcileCustomProfiles(newManifest, packDiff);
     } catch (e) {
       warn(
         `Could not refresh component manifest: ${(e as Error).message}. ` +
@@ -169,6 +186,12 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
     process.exit(1);
   }
 
+  if (packDiff?.hasChanges && newManifest) {
+    console.log();
+    console.log(formatPackChanges(packDiff, enabledByInstance(newManifest)));
+    console.log();
+  }
+
   printRunningBanner({
     title: "Upgrade complete!",
     version: targetVersion,
@@ -178,12 +201,17 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
 }
 
 /**
- * For each system with a pack subset, drop any pack ids the new image no
- * longer ships. We don't add new ones — a subset is opt-in, so a refresh
- * shouldn't silently grow it. New packs surface in `ixora stack packs list`.
+ * Reconcile each system's pack subset with the new image, then surface new packs.
+ *
+ * Removed packs are dropped from every subset (an image no longer shipping a
+ * pack is authoritative). New packs are NOT auto-added — a subset is opt-in, so
+ * a refresh shouldn't silently grow it; new packs are handled by `offerNewPacks`.
  * (Systems with no profile deploy all packs, including new ones, already.)
  */
-async function reconcileCustomProfiles(manifest: Manifest): Promise<void> {
+async function reconcileCustomProfiles(
+  manifest: Manifest,
+  diff: ManifestDiff | null,
+): Promise<void> {
   const known = new Set(manifestPackIds(manifest));
   for (const sys of getManagedSystems(readSystems())) {
     const profile = readUserProfile(sys.id);
@@ -203,4 +231,46 @@ async function reconcileCustomProfiles(manifest: Manifest): Promise<void> {
       writeUserProfile(sys.id, { packs: filtered });
     }
   }
+
+  await offerNewPacks(manifest, diff);
+}
+
+/**
+ * Offer to enable brand-new packs, but only in the unambiguous case: an
+ * interactive terminal with exactly one subset-profile instance. Anything else
+ * (no TTY, zero or multiple subsets) leaves the changelog to point the user at
+ * `ixora stack packs select`. Never auto-adopts a new pack into a subset.
+ */
+async function offerNewPacks(
+  manifest: Manifest,
+  diff: ManifestDiff | null,
+): Promise<void> {
+  const newPacks = diff?.added ?? [];
+  if (newPacks.length === 0 || !process.stdin.isTTY) return;
+
+  const subsets = getManagedSystems(readSystems())
+    .filter((s) => hasUserProfile(s.id))
+    .map((s) => s.id);
+  if (subsets.length !== 1) return;
+
+  const instanceId = subsets[0];
+  for (const pack of newPacks) {
+    const enable = await confirmYesNo(
+      `Enable new pack '${pack.id}' on '${instanceId}'?`,
+      false,
+    );
+    if (!enable) continue;
+    const current = selectedPackIds(instanceId, manifest);
+    applyPackSelection(instanceId, [...current, pack.id], manifest);
+    info(`Enabled '${pack.id}' on '${instanceId}'.`);
+  }
+}
+
+/** instance id -> set of pack ids currently enabled on it. */
+function enabledByInstance(manifest: Manifest): Map<string, Set<string>> {
+  const map = new Map<string, Set<string>>();
+  for (const sys of getManagedSystems(readSystems())) {
+    map.set(sys.id, new Set(selectedPackIds(sys.id, manifest)));
+  }
+  return map;
 }

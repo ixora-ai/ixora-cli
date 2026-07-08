@@ -75,7 +75,7 @@ export async function promptPackPicker(
 
 function renderRow(pack: ManifestPack): string {
   const contents = packContentsSummary(pack);
-  const meta = [`v${pack.version}`, contents].filter(Boolean).join(" · ");
+  const meta = [pack.version, contents].filter(Boolean).join(" · ");
   const deps =
     pack.depends_on.length > 0
       ? `  ${dim(`needs ${pack.depends_on.join(", ")}`)}`

@@ -142,6 +142,91 @@ describe("upgrade command", () => {
     expect(pullCalls).toHaveLength(0);
   });
 
+  describe("pack changes", () => {
+    const manifestPack = (
+      id: string,
+      version: string,
+      componentIds: [string, string][],
+    ) => ({
+      id,
+      name: id,
+      version,
+      description: "",
+      depends_on: [],
+      gated_by: null,
+      components: componentIds.map(([kind, cid]) => ({
+        id: cid,
+        kind,
+        label: cid,
+        description: "",
+        needs: [],
+        gated_by: null,
+      })),
+    });
+
+    const oldManifest = {
+      version: 2,
+      packs: [manifestPack("ibmi-core", "aaa", [["agents", "ibmi-agent"]])],
+    };
+    const newManifest = {
+      version: 2,
+      packs: [
+        manifestPack("ibmi-core", "bbb", [
+          ["agents", "ibmi-agent"],
+          ["agents", "db2-tuning"],
+        ]),
+        manifestPack("text2sql", "ccc", [["agents", "t2s-agent"]]),
+      ],
+    };
+
+    // The image manifest is read via `<runtime> run --rm --entrypoint cat`.
+    const returnNewManifestFromCat = () => {
+      execaMock.mockImplementation(async (_bin: string, args: string[]) => {
+        if (
+          Array.isArray(args) &&
+          args.includes("--entrypoint") &&
+          args.includes("cat")
+        ) {
+          return {
+            stdout: JSON.stringify(newManifest),
+            stderr: "",
+            exitCode: 0,
+          };
+        }
+        return { stdout: "", stderr: "", exitCode: 0 };
+      });
+    };
+
+    it("prints a changelog of changed and new packs after upgrade", async () => {
+      const { MANIFEST_CACHE } = await import("../../src/lib/manifest.js");
+      writeFileSync(MANIFEST_CACHE, JSON.stringify(oldManifest));
+      returnNewManifestFromCat();
+
+      const { cmdUpgrade } = await import("../../src/commands/upgrade.js");
+      await cmdUpgrade({ version: "v2.0.0" });
+
+      const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
+      expect(output).toContain("Pack changes:");
+      expect(output).toContain("changed"); // ibmi-core roster changed
+      expect(output).toContain("db2-tuning"); // added component
+      expect(output).toContain("text2sql"); // brand-new pack
+      expect(output).toContain("NEW");
+    });
+
+    it("does not prompt to enable new packs when non-interactive", async () => {
+      const { MANIFEST_CACHE } = await import("../../src/lib/manifest.js");
+      writeFileSync(MANIFEST_CACHE, JSON.stringify(oldManifest));
+      returnNewManifestFromCat();
+      const { confirm } = await import("@inquirer/prompts");
+
+      const { cmdUpgrade } = await import("../../src/commands/upgrade.js");
+      await cmdUpgrade({ version: "v2.0.0" });
+
+      // stdin.isTTY is falsy under vitest → offer path is skipped entirely.
+      expect(confirm).not.toHaveBeenCalled();
+    });
+  });
+
   describe("rollback behavior", () => {
     it("writes IXORA_PREVIOUS_VERSION before upgrade", async () => {
       const { cmdUpgrade } = await import("../../src/commands/upgrade.js");

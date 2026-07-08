@@ -137,6 +137,72 @@ export function manifestPackIds(manifest: Manifest): string[] {
   return manifest.packs.map((p) => p.id);
 }
 
+export interface ComponentDelta {
+  added: ManifestPackComponent[];
+  removed: ManifestPackComponent[];
+}
+
+export interface PackChange {
+  next: ManifestPack;
+  prev: ManifestPack;
+  delta: ComponentDelta;
+}
+
+export interface ManifestDiff {
+  /** Packs the new manifest adds. */
+  added: ManifestPack[];
+  /** Packs the new manifest drops. */
+  removed: ManifestPack[];
+  /** Packs in both whose version or component set changed. */
+  changed: PackChange[];
+  hasChanges: boolean;
+}
+
+function componentKey(c: ManifestPackComponent): string {
+  return `${c.kind}:${c.id}`;
+}
+
+function componentDelta(prev: ManifestPack, next: ManifestPack): ComponentDelta {
+  const prevKeys = new Set(prev.components.map(componentKey));
+  const nextKeys = new Set(next.components.map(componentKey));
+  return {
+    added: next.components.filter((c) => !prevKeys.has(componentKey(c))),
+    removed: prev.components.filter((c) => !nextKeys.has(componentKey(c))),
+  };
+}
+
+/**
+ * Compare two manifests at the pack level. A pack counts as "changed" when its
+ * `version` differs (the platform's content fingerprint) OR its component
+ * id/kind set differs — the union keeps this robust against both old
+ * hand-versioned (`"1.0"`) images and new fingerprinted ones.
+ */
+export function diffManifests(prev: Manifest, next: Manifest): ManifestDiff {
+  const prevById = new Map(prev.packs.map((p) => [p.id, p]));
+  const nextById = new Map(next.packs.map((p) => [p.id, p]));
+
+  const added = next.packs.filter((p) => !prevById.has(p.id));
+  const removed = prev.packs.filter((p) => !nextById.has(p.id));
+
+  const changed: PackChange[] = [];
+  for (const nextPack of next.packs) {
+    const prevPack = prevById.get(nextPack.id);
+    if (!prevPack) continue;
+    const delta = componentDelta(prevPack, nextPack);
+    const versionChanged = prevPack.version !== nextPack.version;
+    if (versionChanged || delta.added.length > 0 || delta.removed.length > 0) {
+      changed.push({ next: nextPack, prev: prevPack, delta });
+    }
+  }
+
+  return {
+    added,
+    removed,
+    changed,
+    hasChanges: added.length > 0 || removed.length > 0 || changed.length > 0,
+  };
+}
+
 /** Total component count across a pack, for a compact "4 agents · 2 teams" summary. */
 export function packContentsSummary(pack: ManifestPack): string {
   const counts: Record<ComponentKind, number> = {

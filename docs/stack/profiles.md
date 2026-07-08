@@ -95,6 +95,13 @@ To deploy every pack again (and remove the profile file):
 ixora stack packs select <system_id> --packs all
 ```
 
+### Packs on upgrade
+
+`ixora stack upgrade` reconciles every instance with the new image and prints a pack changelog (see [`lifecycle.md`](lifecycle.md#pack-changes)):
+
+- **Contents changed / pack removed** — applied automatically; the image is authoritative, so a pack can't stay at an older shape on a newer image.
+- **New pack** — an instance on all-packs picks it up automatically. An instance with a subset profile keeps its explicit selection; `upgrade` offers to enable each new pack when run interactively (with a single subset instance), otherwise enable it with `ixora stack packs select`.
+
 ---
 
 ## Per-system database isolation

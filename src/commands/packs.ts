@@ -94,7 +94,7 @@ export async function cmdPacksList(
     const mark = enabled ? (enabled.has(pack.id) ? cyan("● ") : dim("○ ")) : "";
     const gate = pack.gated_by ? `  ${dim(`(requires ${pack.gated_by})`)}` : "";
     console.log(
-      `  ${mark}${bold(pack.id)}  ${pack.name}  ${dim(`v${pack.version}`)}${gate}`,
+      `  ${mark}${bold(pack.id)}  ${pack.name}  ${dim(pack.version)}${gate}`,
     );
     if (pack.description) console.log(`      ${dim(truncate(pack.description, 100))}`);
     if (pack.depends_on.length > 0) {
