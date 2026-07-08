@@ -47,6 +47,11 @@ import {
 } from "./commands/config.js";
 import { cmdPacksList, cmdPacksSelect } from "./commands/packs.js";
 import {
+  cmdConnectionShow,
+  cmdConnectionSet,
+  cmdConnectionUnset,
+} from "./commands/connection.js";
+import {
   cmdSystemAdd,
   cmdSystemRemove,
   cmdSystemList,
@@ -604,6 +609,40 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
         await cmdPacksSelect(instance, opts);
       },
     );
+
+  // `ixora stack connection` — view/set per-instance IBM i JDBC connection
+  // options (library list, naming, date format, and the read-only `access`
+  // level). Read-only by default (access=read call).
+  const connectionCmd = stackCmd
+    .command("connection")
+    .description("View and set per-instance IBM i JDBC connection options");
+
+  connectionCmd
+    .command("show", { isDefault: true })
+    .argument("[instance]", "Instance ID — omit to show all stack instances")
+    .description("Show JDBC connection options (read-only access by default)")
+    .action((instance?: string) => {
+      cmdConnectionShow(instance);
+    });
+
+  connectionCmd
+    .command("set")
+    .argument("<instance>", "Instance ID")
+    .argument("<key>", "JDBC option (e.g. access, naming, libraries, 'date format')")
+    .argument("<value>", "Option value (e.g. 'read call', system, 'QGPL,MYLIB')")
+    .description("Set a JDBC connection option")
+    .action((instance: string, key: string, value: string) => {
+      cmdConnectionSet(instance, key, value);
+    });
+
+  connectionCmd
+    .command("unset")
+    .argument("<instance>", "Instance ID")
+    .argument("<key>", "JDBC option to remove (unset access reverts to read call)")
+    .description("Remove a JDBC connection option")
+    .action((instance: string, key: string) => {
+      cmdConnectionUnset(instance, key);
+    });
 
   // Instance provisioning lives directly under `stack` (a `stack` instance is
   // one ixora-provisioned local compose stack). External/workspace instances

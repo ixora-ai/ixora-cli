@@ -114,6 +114,10 @@ ${extensionLines}
       DB2i_USER: \${SYSTEM_${idUpper}_USER}
       DB2i_PASS: \${SYSTEM_${idUpper}_PASS}
       DB2_PORT: \${SYSTEM_${idUpper}_PORT:-8076}
+      # Read-only by default: read-call JDBC connection (SELECT + CALL, no direct
+      # writes). Managed per-instance by 'ixora stack connection'; this fallback
+      # keeps a never-configured instance read-only.
+      DB2i_JDBC_OPTIONS: \${SYSTEM_${idUpper}_JDBC_OPTIONS:-access=read call}
       MCP_TRANSPORT_TYPE: http
       MCP_SESSION_MODE: stateless
       YAML_AUTO_RELOAD: "true"

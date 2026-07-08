@@ -8,7 +8,7 @@ ixora stack config set <key> <value>
 ixora stack config edit
 ```
 
-`ixora stack config` is **`.env`-only** — it views and edits `~/.ixora/.env`. Choosing which packs an instance deploys lives in a separate command group, [`ixora stack packs`](#stack-packs) (`list` / `select`). **Container changes require `ixora stack restart` to take effect.**
+`ixora stack config` is **`.env`-only** — it views and edits `~/.ixora/.env`. Choosing which packs an instance deploys lives in a separate command group, [`ixora stack packs`](#stack-packs) (`list` / `select`); per-instance IBM i JDBC connection options live in [`ixora stack connection`](#stack-connection). **Container changes require `ixora stack restart` to take effect.**
 
 ---
 
@@ -118,6 +118,55 @@ Selecting a subset writes `~/.ixora/profiles/<id>.yaml`; selecting **all** remov
 
 ---
 
+## `stack connection`
+
+Per-instance IBM i **JDBC connection options** — the library list, naming
+convention, date format, and the read-only `access` level. These are passed to
+the MCP server as `DB2i_JDBC_OPTIONS` and applied to every SQL source at the
+JDBC/driver level, so they hold even when an agent calls `execute_sql`.
+
+```bash
+ixora stack connection show [instance]               # options for one instance, or all
+ixora stack connection set <instance> <key> <value>  # set one option
+ixora stack connection unset <instance> <key>        # remove one option
+```
+
+Options are stored per instance as `SYSTEM_<ID>_JDBC_OPTIONS` in `~/.ixora/.env`
+(a `;`-separated `key=value` string) and injected into that instance's MCP
+server. **Restart the instance after changing them** (`ixora stack restart <id>`).
+
+### Read-only by default
+
+Connections default to **`access=read call`** — SELECT and stored-procedure
+`CALL` only, no direct `INSERT`/`UPDATE`/`DELETE`. This is the safe default and
+is enforced by the driver, not by prompting.
+
+- **Sticky** — setting any other option (e.g. `naming`) keeps `access` intact;
+  it never silently re-enables writes.
+- **Fallback** — an instance you've never configured is still read-only (the
+  generated compose supplies `access=read call`).
+- Enabling writes is explicit: `ixora stack connection set <id> access all`
+  prints a warning before it takes effect. Revert with
+  `ixora stack connection unset <id> access`.
+
+`access` values: `read only` (SELECT only), `read call` (SELECT + CALL —
+default), `all` (read/write).
+
+```bash
+ixora stack connection set prod libraries "MYLIB,QGPL"   # library list
+ixora stack connection set prod naming system            # system vs sql naming
+ixora stack connection set prod "date format" iso        # quote keys with spaces
+ixora stack connection show prod
+```
+
+Any option the IBM i JDBC driver (Mapepire) accepts is forwarded as-is; only
+`libraries` is treated as a comma-separated list. **Stack instances only.**
+
+The effective `access` level for each instance also appears under
+`ixora stack config show`.
+
+---
+
 ## Keys you'll commonly set
 
 | Key | Purpose |
@@ -131,6 +180,7 @@ Selecting a subset writes `~/.ixora/profiles/<id>.yaml`; selecting **all** remov
 | `OLLAMA_URL` / `OLLAMA_MODEL` | Ollama endpoint and model |
 | `SYSTEM_<ID>_HOST` / `_USER` / `_PASS` / `_PORT` | IBM i credentials for a stack instance |
 | `SYSTEM_<ID>_AGENTOS_KEY` | External-system AgentOS API key |
+| `SYSTEM_<ID>_JDBC_OPTIONS` | Per-instance JDBC options (read-only `access`, `libraries`, `naming`, …) — set via [`ixora stack connection`](#stack-connection), not by hand |
 
 `ixora stack config show` lists everything currently set; use `ixora stack config set KEY VALUE` followed by `ixora stack restart` to change any of them.
 

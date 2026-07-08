@@ -10,7 +10,7 @@
 - [Lifecycle](lifecycle.md) — `start`, `stop`, `restart`, `status`, `logs`, `upgrade`, `uninstall`, `version`
 - [Systems](systems.md) — `ixora instances` (list/add/remove/default — all kinds) · `stack add | remove | list | start | stop | restart` (stack instances)
 - [Profiles & deployment shapes](profiles.md) — `--profile full|mcp`, pack selection, DB isolation
-- [Configuration](config.md) — `stack config show | set | edit`, `stack packs list | select`
+- [Configuration](config.md) — `stack config show | set | edit`, `stack packs list | select`, `stack connection show | set | unset`
 - [Model provider](models.md) — `stack models show | set`
 
 ---
@@ -34,6 +34,8 @@
 | `ixora stack start \| stop \| restart <id>` | Per-system lifecycle |
 | `ixora stack packs list [system]` | List the image's packs and which are enabled on an instance |
 | `ixora stack packs select [system]` | Choose which packs are enabled on an instance |
+| `ixora stack connection show [instance]` | Show an instance's IBM i JDBC options (read-only `access` by default) |
+| `ixora stack connection set \| unset <instance> <key> [value]` | Set / remove a JDBC option (library list, naming, `access`, …) |
 | `ixora stack models show \| set` | View / switch model provider |
 
 ---

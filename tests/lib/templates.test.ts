@@ -133,6 +133,10 @@ describe("templates", () => {
       expect(content).toContain("DB2i_HOST: ${SYSTEM_DEFAULT_HOST}");
       expect(content).toContain("DB2i_HOST: ${SYSTEM_DEV_HOST}");
       expect(content).toContain("DB2i_HOST: ${SYSTEM_PROD_HOST}");
+      // Read-only by default: per-system JDBC options with a read-call fallback
+      expect(content).toContain(
+        "DB2i_JDBC_OPTIONS: ${SYSTEM_DEFAULT_JDBC_OPTIONS:-access=read call}",
+      );
     });
 
     it("includes user_tools bind mount", () => {
