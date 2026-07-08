@@ -143,6 +143,7 @@ Install the skill bundle with the CLI (wraps the [`skills`](https://github.com/v
 
 ```bash
 ixora skills install          # add --global to install to your user directory
+ixora skills update           # pick installed skills to refresh (--yes updates all)
 ```
 
 Or via the Claude Code marketplace:

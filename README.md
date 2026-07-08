@@ -244,10 +244,14 @@ This repo doubles as a [Claude Code plugin marketplace](https://docs.anthropic.c
 
 ```sh
 ixora skills install          # add --global to install to your user directory
+ixora skills update           # pick which installed skills to refresh (--global for user dir)
 ```
 
 This wraps the [`skills`](https://github.com/vercel-labs/skills) installer, scoped
-to the Ixora bundle. `ixora skills list` shows what it installs.
+to the Ixora bundle. `ixora skills list` shows what it installs. `ixora skills
+update` shows a picker of the installed Ixora skills (all pre-selected) and
+refreshes the ones you keep checked — add `--yes` to update them all
+non-interactively.
 
 **Via the Claude Code marketplace:**
 
