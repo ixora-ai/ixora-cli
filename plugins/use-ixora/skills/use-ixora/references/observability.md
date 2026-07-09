@@ -52,7 +52,7 @@ Source: [`../docs/runtime/health.md`](../docs/runtime/health.md).
 ```bash
 ixora metrics get                                               # last window the server tracks
 ixora metrics get --start-date 2026-05-01 --end-date 2026-05-15
-ixora metrics get --start-date 2026-05-01 --json | jq '.data[]'
+ixora metrics get --start-date 2026-05-01 --json | jq '.metrics[]'
 ixora metrics refresh                                           # async server-side rebuild
 ```
 
@@ -182,7 +182,7 @@ ixora health --json | jq '.ok'                      # API responding?
 ixora status -o json | jq '.agents | length'        # agents loaded?
 ```
 
-### Find unhealthy systems across a multi-instance deployment
+### Find unhealthy instances across a multi-instance deployment
 
 ```bash
 ixora instances list --json | jq -r '.[].id' | while read id; do
@@ -203,7 +203,7 @@ done
 
 ```bash
 ixora metrics get --start-date 2026-05-08 --end-date 2026-05-15 --json \
-  | jq '[.data[] | .agent_runs + .team_runs + .workflow_runs] | add'
+  | jq '[.metrics[] | .agent_runs_count + .team_runs_count + .workflow_runs_count] | add'
 ```
 
 ---

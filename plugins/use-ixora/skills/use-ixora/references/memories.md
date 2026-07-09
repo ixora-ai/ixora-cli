@@ -106,7 +106,7 @@ ixora memories delete-all --ids "$ids" --user-id alice
 - **`update` replaces, doesn't merge.** Pass the full `--memory` text and the full `--topics` list every time.
 - **`optimize` is dry-run by default.** Without `--apply` it returns a plan, never mutates state. Easy to mistake the plan for an applied change.
 - **`--user-id` is required for `optimize`.** There's no global "optimize everything" sweep — that would be unsafe at scale.
-- **Memories are per-database under per-system DB isolation.** With `IXORA_DB_ISOLATION=per-system` (the default), `alice`'s memories on system `dev` are distinct from `alice`'s on system `prod`. Use `--db-id <db>` or `--instance <id>` to target the right one.
+- **Memories are per-database under per-system DB isolation.** With `IXORA_DB_ISOLATION=per-system` (the default), `alice`'s memories on instance `dev` are distinct from `alice`'s on instance `prod`. Use `--db-id <db>` or `--instance <id>` to target the right one.
 
 ---
 

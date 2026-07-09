@@ -101,7 +101,7 @@ Common keys (`config set <KEY> <VALUE>`):
 | `IXORA_VERSION` | Pin the image tag used on `start`/`upgrade` |
 | `IXORA_DEFAULT_INSTANCE` | Implicit `--instance` when 2+ are available |
 | `IXORA_API_PORT` / `DB_PORT` | Override host ports (`18000` / `15432`) |
-| `OLLAMA_URL` / `OLLAMA_MODEL` | Ollama endpoint + model |
+| `OLLAMA_HOST` | Ollama endpoint |
 | `SYSTEM_<ID>_HOST` / `_USER` / `_PASS` / `_PORT` | IBM i credentials for a stack instance |
 | `SYSTEM_<ID>_AGENTOS_KEY` | External-instance AgentOS API key |
 
@@ -117,11 +117,11 @@ ixora stack config set IXORA_DB_ISOLATION shared && ixora stack restart
 
 ```bash
 ixora stack packs list                            # list the image's packs
-ixora stack packs list <system>                   # mark which are enabled on <system> (● / ○)
+ixora stack packs list <instance>                 # mark which are enabled on <instance> (● / ○)
 ixora stack packs select                          # pick a stack instance, then the pack picker
-ixora stack packs select <system>                 # open the picker directly for that instance
-ixora stack packs select <system> --packs ibmi-core   # non-interactive subset
-ixora stack packs select <system> --packs all         # every pack (removes the profile file)
+ixora stack packs select <instance>               # open the picker directly for that instance
+ixora stack packs select <instance> --packs ibmi-core   # non-interactive subset
+ixora stack packs select <instance> --packs all         # every pack (removes the profile file)
 ```
 
 A pack bundles related agents, teams, workflows, and knowledge bases. A stack instance with **no** profile file deploys **every** pack (and future packs on upgrade); a **subset** is written to `~/.ixora/profiles/<system>.yaml` as a `packs:` list. Restart the instance after changing packs:

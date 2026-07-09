@@ -31,7 +31,7 @@ Mark PASS/FAIL on both axes: did the response match, and did the *right* tool fi
 | wrong behavior / tone / doesn't refuse | edit instructions → `ixora agents update "$AGENT" --instructions "…"` |
 | ad-hoc SQL when a named tool fits, or ignores a toolset | tighten instructions, or `ixora agents update "$AGENT" --toolsets a,b` |
 | a tool's description/params confuse the model | rewrite the tool in `<agent-id>.agent.yaml` (re-`validate` via `$AB ibmi`), then `ixora agents apply -f <agent-id>.agent.yaml` |
-| history/memory off | `ixora agents update "$AGENT" --options '{"num_history_runs":N}'` |
+| history/memory off | set `options:` in `<agent-id>.agent.yaml` → `ixora agents apply -f <agent-id>.agent.yaml` |
 | model too weak (last resort) | `ixora agents update "$AGENT" --model provider:model-id` |
 
 Prefer editing the `.agent.yaml` and `ixora agents apply` (keeps the repo source of truth in sync); use `ixora agents update --<field>` for a quick one-field tweak. Either publishes a new version immediately — no restart. Re-probe the failures plus a passing spot-check (edits can regress). **Cap ~5 rounds**; if a probe fails 3× on the same lever it's a tool gap or model limit, not a prompt fix.

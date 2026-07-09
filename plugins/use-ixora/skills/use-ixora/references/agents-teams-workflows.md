@@ -49,7 +49,7 @@ Single positional `<message>`; common options `--stream`, `--session-id <id>`, `
 # one-shot
 ixora agents run sql-agent "list largest tables in QSYS2"
 
-# stream live progress (SSE events: run.started, run.content, run.tool_call, run.tool_result, run.completed)
+# stream live progress (SSE events: RunStarted, RunContent, RunCompleted, RunError, RunPaused)
 ixora teams run ibmi-team "Audit security on the prod LPAR" --stream
 
 # continue a conversation by reusing the session ID
@@ -296,7 +296,7 @@ Terminates an in-progress run. Useful when a loop is stuck or a streaming call w
 
 ```bash
 # Cancel every running agent
-ixora traces list --status running --json run_id agent_id \
+ixora traces list --status running --json run_id,agent_id \
   | jq -r '.data[] | "\(.agent_id) \(.run_id)"' \
   | while read agent run; do
       ixora agents cancel "$agent" "$run"
