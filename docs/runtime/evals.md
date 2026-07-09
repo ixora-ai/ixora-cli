@@ -2,6 +2,8 @@
 
 Manage eval runs — automated correctness/performance tests over agents and teams.
 
+> **Experimental (gated).** The `evals` group is hidden from `ixora --help` by default. Enable it with `ixora features enable evals` (or set `IXORA_FEATURE_EVALS=1`); see `ixora features list`.
+
 ```bash
 ixora evals list
 ixora evals get <eval_run_id>

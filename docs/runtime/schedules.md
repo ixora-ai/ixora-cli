@@ -2,6 +2,8 @@
 
 Cron-based scheduled HTTP calls — typically used to trigger agent / team / workflow runs on a recurring basis.
 
+> **Experimental (gated).** The `schedules` group is hidden from `ixora --help` by default. Enable it with `ixora features enable schedules` (or set `IXORA_FEATURE_SCHEDULES=1`); see `ixora features list`.
+
 ```bash
 ixora schedules list
 ixora schedules get <id>

@@ -86,7 +86,7 @@ systems:
 |---|---|---|
 | `id` | string | Lowercase + hyphenated identifier. Used in container names (`api-<id>`, `mcp-<id>`) and credential env keys (`SYSTEM_<ID>_*`). |
 | `name` | string | Human-readable display name shown in lists and UI. |
-| `kind` | string | `stack` (default — ixora lifecycles it), `external` (AgentOS URL ixora only routes to), or `workspace` (created via `ixora workspace`). |
+| `kind` | string | `stack` (default — ixora lifecycles it), `external` (AgentOS URL ixora only routes to), or `workspace` (created via `ixora workspace`, an experimental group you must first enable with `ixora features enable workspace`). |
 | `url` | string | External instances only — AgentOS endpoint URL. |
 
 Stack instances carry no pack field in `ixora-systems.yaml`. An instance with no `~/.ixora/profiles/<id>.yaml` deploys **every** pack (and picks up new packs on upgrade); a subset is stored in that profile file as a `packs:` list. Manage it with `ixora stack packs select <id>` / `ixora stack packs list <id>`.

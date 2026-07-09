@@ -79,7 +79,7 @@ Regenerates `~/.ixora/docker-compose.yml` from current config before restarting 
 
 ## `status`
 
-Shows what's running, the active profile, and per-system service health.
+Shows what's running, the active profile, and per-instance service health.
 
 ```bash
 $ ixora stack status
@@ -113,7 +113,7 @@ Tail container logs. Omit the service for an aggregated view.
 ```bash
 ixora stack logs                       # all services in the active profile
 ixora stack logs api-default           # one service
-ixora stack logs mcp-prod              # per-system MCP server
+ixora stack logs mcp-prod              # per-instance MCP server
 ixora stack logs agentos-db
 ```
 
@@ -203,8 +203,8 @@ For single-service ops, the service name matches the container name:
 |---|---|---|
 | `agentos-db` | always | Shared Postgres (per-system DBs live inside this single container) |
 | `db-init` | per-system isolation with 2+ instances | One-shot; only relevant during startup |
-| `api-<id>` | always | One per system in `ixora-systems.yaml` |
-| `mcp-<id>` | profiles `full` / `mcp` | One per instance — skipped in `cli` profile |
+| `api-<id>` | always | One per instance in `ixora-systems.yaml` |
+| `mcp-<id>` | profiles `full` / `mcp` | One per instance — runs in both profiles |
 | `ui` | profile `full` only | First instance gets the bundled UI |
 
 `<id>` matches the `id:` in `~/.ixora/ixora-systems.yaml`.
@@ -215,5 +215,5 @@ For single-service ops, the service name matches the container name:
 
 - [`profiles.md`](profiles.md) — what each profile starts
 - [`config.md`](config.md) — config changes that need a restart
-- [`systems.md`](systems.md) — per-system lifecycle (`ixora stack start <id>`)
+- [`systems.md`](systems.md) — per-instance lifecycle (`ixora stack start <id>`)
 - [`../troubleshooting.md`](../troubleshooting.md) — failure modes

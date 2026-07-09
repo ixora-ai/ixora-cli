@@ -104,9 +104,8 @@ On success:
   UI:      http://localhost:13000
   API:     http://localhost:18000
   MCP:     http://localhost:18000/mcp
-  Mode:    full
 
-  Manage with: ixora stack start|stop|restart|status|upgrade|config|logs
+  Manage with:     ixora stack ...
   Talk to AgentOS: ixora agents|teams|workflows|traces|sessions|knowledge ...
   Config dir:  ~/.ixora
 ```
@@ -127,8 +126,8 @@ ixora stack uninstall --purge    # nuke containers + volumes; rm -rf ~/.ixora fo
 ```bash
 ixora stack install \
   --runtime docker \
-  --profile mcp \
   --image-version v0.1.2
+# install always provisions the full profile; switch with `ixora stack start --profile mcp` afterward
 ```
 
 Credentials and API keys still have to be present somewhere — pre-seed `~/.ixora/.env` before running, and the installer will use those values as defaults (so the prompts only ask for what's missing).
@@ -137,7 +136,7 @@ Credentials and API keys still have to be present somewhere — pre-seed `~/.ixo
 
 ## See also
 
-- [`profiles.md`](profiles.md) — pick `full` / `mcp` / `cli`
+- [`profiles.md`](profiles.md) — pick `full` / `mcp`
 - [`systems.md`](systems.md) — add more IBM i systems later
 - [`lifecycle.md`](lifecycle.md) — start, stop, restart after install
 - [`../troubleshooting.md`](../troubleshooting.md#installation) — failure modes during install

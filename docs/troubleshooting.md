@@ -41,7 +41,7 @@ Common causes:
 On Linux, containers cannot reach the host via `localhost`. Use the host IP:
 
 ```bash
-ixora stack config set OLLAMA_URL http://172.17.0.1:11434
+ixora stack config set OLLAMA_HOST http://172.17.0.1:11434
 ixora stack restart
 ```
 
@@ -161,7 +161,7 @@ The CLI parses these client-side. Test with `jq`:
 
 ```bash
 echo '{"foo": 1}' | jq .          # valid
-ixora schedules create ... --payload '{"foo": 1}'
+ixora traces search --filter '{"foo": 1}'
 
 # In zsh/bash, quote the JSON to keep braces/quotes intact:
 --payload '{"key":"value with spaces"}'

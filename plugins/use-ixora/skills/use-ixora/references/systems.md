@@ -10,6 +10,8 @@
 | `external` | An existing AgentOS-compatible URL (local or remote) ixora doesn't lifecycle-manage | No — runs at its own source |
 | `workspace` | A cloned AgentOS codebase (`ixora workspace create`) you develop and run | Yes — `ixora workspace up\|down` inside the workspace |
 
+> **Note:** `workspace` is an experimental command group, hidden by default. Enable it with `ixora features enable workspace` (or `IXORA_FEATURE_WORKSPACE=1`) before using any `ixora workspace …` command.
+
 Two command surfaces work over that registry:
 
 - **`ixora instances`** — the cross-kind **directory**: list every instance, register external URLs, remove any entry, and pick the default target.

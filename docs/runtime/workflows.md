@@ -2,6 +2,8 @@
 
 Manage and execute workflows — multi-step pipelines that may include deterministic steps as well as agent calls.
 
+> **Experimental (gated).** The `workflows` group is hidden from `ixora --help` by default. Enable it with `ixora features enable workflows` (or set `IXORA_FEATURE_WORKFLOWS=1`); see `ixora features list`.
+
 ```bash
 ixora workflows list
 ixora workflows get <workflow_id>

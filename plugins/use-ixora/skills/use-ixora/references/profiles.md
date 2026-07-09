@@ -6,7 +6,7 @@
 
 | Concept | Controls | Where it lives | Valid values | Set / changed by |
 |---|---|---|---|---|
-| **Stack profile** | Which *containers* run on the host | `IXORA_PROFILE` in `~/.ixora/.env` | `full` / `mcp` / `cli` | `--profile <name>` on `stack start\|stop\|restart\|status\|logs\|upgrade` |
+| **Stack profile** | Which *containers* run on the host | `IXORA_PROFILE` in `~/.ixora/.env` | `full` / `mcp` | `--profile <name>` on `stack start\|stop\|restart\|status\|logs\|upgrade` |
 | **Pack selection** | Which *packs* (bundles of agents / teams / workflows / knowledge) an instance's API container loads | absence/presence of `~/.ixora/profiles/<id>.yaml` (a `packs:` list) | all packs, or a subset of pack ids | `--packs <ids>` at install; `ixora stack packs select <id>` |
 
 `full` is a **stack profile** value (a container set) — it is not a pack-selection value. An instance deploys **all packs** by default (no profile file) or a **subset** (a `packs:` list). Read carefully.
@@ -72,10 +72,10 @@ A subset is for "I want most packs but not the knowledge pack" — pick packs a 
 ### Changing an instance's packs
 
 ```bash
-ixora stack packs list <system>              # list packs; mark which are enabled (● / ○)
-ixora stack packs select <system>            # pack picker, pre-checked from the current selection
-ixora stack packs select <system> --packs ibmi-core   # non-interactive subset
-ixora stack packs select <system> --packs all         # every pack (removes the profile file)
+ixora stack packs list <id>              # list packs; mark which are enabled (● / ○)
+ixora stack packs select <id>            # pack picker, pre-checked from the current selection
+ixora stack packs select <id> --packs ibmi-core   # non-interactive subset
+ixora stack packs select <id> --packs all         # every pack (removes the profile file)
 ```
 
 After any of these: `ixora stack restart` (or `ixora stack restart <id>`) for the API container to pick up changes.
@@ -104,9 +104,9 @@ ixora stack restart prod
 
 ## Gotchas
 
-- **`stack profile != pack selection`.** `IXORA_PROFILE` is the container set (`full` / `mcp` / `cli`); pack selection is the per-system set of packs (all packs, or a subset in `profiles/<id>.yaml`). Setting `IXORA_PROFILE=security` is not valid — `security` was an old agent profile, now removed; newer versions coerce it to `full`.
+- **`stack profile != pack selection`.** `IXORA_PROFILE` is the container set (`full` / `mcp`); pack selection is the per-system set of packs (all packs, or a subset in `profiles/<id>.yaml`). Setting `IXORA_PROFILE=security` is not valid — `security` was an old agent profile, now removed; newer versions coerce it to `full`.
 - **Changing an instance's packs requires a restart.** The API container reads its pack list at startup; in-flight runs are unaffected, new runs use the new set after `ixora stack restart` (or `ixora stack restart <id>`).
-- **A pack subset persists across restarts.** The profile file stays until you change it. Run `ixora stack packs select <system> --packs all` to drop the subset and deploy every pack again (removes the profile file).
+- **A pack subset persists across restarts.** The profile file stays until you change it. Run `ixora stack packs select <id> --packs all` to drop the subset and deploy every pack again (removes the profile file).
 - **Both `stack list` and `ixora instances` show a pack count for stack instances.** `stack list` shows stack instances only (ID, URL, PACKS columns); the cross-kind directory `ixora instances` shows every instance (stack/external/workspace) with a NOTE column — stack rows show the pack count (`all packs` / `N packs`), externals show `-`.
 
 ---

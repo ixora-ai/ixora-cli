@@ -126,8 +126,8 @@ Equivalent env-var form: `IXORA_DEFAULT_INSTANCE=prod`.
 
 Targeting resolution (full rules in [`../global-options.md`](../global-options.md)):
 
-1. Explicit `--instance <id>` wins.
-2. `--url` wins over both (skips system lookup).
+1. `--url <url>` set → use it directly (instance lookup skipped).
+2. `--instance <id>` set → resolve that instance.
 3. Configured default + currently available → use it.
 4. Exactly one available → use it.
 5. Otherwise → error.
@@ -284,7 +284,7 @@ ixora --url http://localhost:18099 agents list      # skips instance resolution 
 
 ## See also
 
-- [`profiles.md`](profiles.md) — stack shapes (`full` / `mcp` / `cli`) and per-system pack selection
+- [`profiles.md`](profiles.md) — stack shapes (`full` / `mcp`) and per-instance pack selection
 - [`config.md`](config.md) — `stack packs` and `.env` configuration
 - [`../workspace.md`](../workspace.md) — create and run workspaces
 - [`../runtime/README.md`](../runtime/README.md) — how runtime commands choose a target

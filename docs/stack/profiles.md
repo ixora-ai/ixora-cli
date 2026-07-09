@@ -64,7 +64,7 @@ Error: ui is not in the active stack profile (mcp); only 'full' includes the UI.
 
 ## Pack selection (per instance)
 
-Chosen during `ixora stack install` (or `ixora stack add` for additional systems) via a multi-select pack picker. The `ixora-systems.yaml` entry carries **no** pack field:
+Chosen during `ixora stack install` (or `ixora stack add` for additional instances) via a multi-select pack picker. The `ixora-systems.yaml` entry carries **no** pack field:
 
 ```yaml
 systems:
@@ -83,8 +83,8 @@ systems:
 Use the `stack packs` command group — the subset lives in `profiles/<id>.yaml`, managed by the CLI:
 
 ```bash
-ixora stack packs list <system_id>        # list packs; mark which are enabled
-ixora stack packs select <system_id>      # open the pack picker (or --packs a,b / --packs all)
+ixora stack packs list <instance_id>        # list packs; mark which are enabled
+ixora stack packs select <instance_id>      # open the pack picker (or --packs a,b / --packs all)
 ```
 
 Selecting a subset writes `~/.ixora/profiles/<id>.yaml` listing exactly which packs to enable on that instance. See [`config.md`](config.md#stack-packs) for details.
@@ -92,7 +92,7 @@ Selecting a subset writes `~/.ixora/profiles/<id>.yaml` listing exactly which pa
 To deploy every pack again (and remove the profile file):
 
 ```bash
-ixora stack packs select <system_id> --packs all
+ixora stack packs select <instance_id> --packs all
 ```
 
 ### Packs on upgrade
