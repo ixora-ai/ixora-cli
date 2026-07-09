@@ -18,7 +18,7 @@
     ".claude-plugin"
   ],
   "scripts": {
-    "build": "tsup",
+    "build": "tsup && node scripts/sync-plugin-docs.mjs",
     "dev": "tsx src/index.ts",
     "test": "vitest run",
     "test:watch": "vitest",
