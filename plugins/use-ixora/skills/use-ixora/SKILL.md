@@ -76,7 +76,7 @@ Full rules: [`docs/global-options.md`](docs/global-options.md) (see "AgentOS tar
 | **Stack profile** | Which *containers* run | `--profile` flag, `IXORA_PROFILE` in `.env` | `full` / `mcp` |
 | **Pack selection** | Which *packs* (bundles of agents / teams / workflows / knowledge) an instance loads inside its API container | `--packs` at install; `ixora stack packs select <id>` | all packs, or a subset of pack ids |
 
-When the user says "drop the UI," they mean **stack profile** (which containers run) — that maps to the `mcp` profile. (There is no `cli` profile anymore; a passed or stored `cli` value is coerced to `mcp` with a deprecation warning.) When they say "pick which agents/packs are enabled" / "trim the components," they mean **pack selection** (which packs load). (Older versions had a third "agent profile" with named values like `security`; it was removed — component selection is now pack selection.)
+When the user says "drop the UI," they mean **stack profile** (which containers run) — that maps to the `mcp` profile. When they say "pick which agents/packs are enabled" / "trim the components," they mean **pack selection** (which packs load). (Older versions had a third "agent profile" with named values like `security`; it was removed — component selection is now pack selection.)
 
 See [`references/profiles.md`](references/profiles.md) and [`docs/stack/profiles.md`](docs/stack/profiles.md) for the full breakdown.
 
