@@ -4,27 +4,44 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * Read the CLI version from package.json at runtime.
+ * Resolve the `@ibm/ixora` package root at runtime.
  *
  * Walks upward from this module's location looking for a package.json whose
  * `name` matches our package. Works in both the bundled dist/ layout
  * (dist/*.js → ../package.json) and the unbundled dev layout
  * (src/lib/constants.ts → ../../package.json) without needing build config.
+ * Returns null if not found (e.g. a corrupt install).
  */
-function readCliVersion(): string {
+function findPackageRoot(): string | null {
   let dir = dirname(fileURLToPath(import.meta.url));
   for (let i = 0; i < 5; i++) {
     try {
       const pkg = JSON.parse(
         readFileSync(join(dir, "package.json"), "utf8"),
-      ) as { name?: string; version?: string };
-      if (pkg.name === "@ibm/ixora" && pkg.version) return pkg.version;
+      ) as { name?: string };
+      if (pkg.name === "@ibm/ixora") return dir;
     } catch {
       // not here — keep walking up
     }
     const parent = dirname(dir);
     if (parent === dir) break;
     dir = parent;
+  }
+  return null;
+}
+
+/** Read the CLI version from the package.json at the package root. */
+function readCliVersion(): string {
+  const root = findPackageRoot();
+  if (root) {
+    try {
+      const pkg = JSON.parse(
+        readFileSync(join(root, "package.json"), "utf8"),
+      ) as { version?: string };
+      if (pkg.version) return pkg.version;
+    } catch {
+      // fall through to the sentinel below
+    }
   }
   return "unknown";
 }
@@ -43,14 +60,22 @@ export const COMPOSE_FILE = join(IXORA_DIR, "docker-compose.yml");
 export const SYSTEMS_CONFIG = join(IXORA_DIR, "ixora-systems.yaml");
 export const ENV_FILE = join(IXORA_DIR, ".env");
 
-// The Ixora skills bundle lives in this GitHub repo (owner/repo). `ixora skills`
-// hardcodes it so users can only ever install the Ixora skills, never an
-// arbitrary repo. Keep in sync with .claude-plugin/marketplace.json (owner+name).
-export const IXORA_SKILLS_REPO = "ibmi-agi/ixora-cli";
-
 // Pin the third-party `skills` CLI (vercel-labs/skills) so upstream changes
 // can't break `ixora skills`. Bump deliberately.
 export const SKILLS_CLI_VERSION = "1.5.13";
+
+/**
+ * Absolute path to the use-ixora plugin bundled with this package
+ * (plugins/use-ixora, a sibling of dist/). `ixora skills` installs from here so
+ * it never has to clone the source repo — the skills ship inside the public
+ * @ibm/ixora npm package, so any teammate who can run `ixora` already has them
+ * on disk. Falls back to a path off this module's dir when the package root
+ * can't be found; callers verify the path exists before shelling out.
+ */
+export function bundledSkillsDir(): string {
+  const root = findPackageRoot() ?? dirname(fileURLToPath(import.meta.url));
+  return join(root, "plugins", "use-ixora");
+}
 
 // The skills shipped in the use-ixora plugin (plugins/use-ixora/skills/*).
 // Used by `ixora skills list`. Keep in sync with the plugin directory.

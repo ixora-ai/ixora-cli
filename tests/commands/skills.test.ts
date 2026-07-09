@@ -9,18 +9,18 @@ const { buildSkillsArgv, buildSkillsUpdateArgv } = await import(
   "../../src/commands/skills.js"
 );
 const { createProgram } = await import("../../src/cli.js");
-const { IXORA_SKILLS_REPO, SKILLS_CLI_VERSION } = await import(
+const { bundledSkillsDir, SKILLS_CLI_VERSION } = await import(
   "../../src/lib/constants.js"
 );
 
 const mockedExeca = vi.mocked(execa);
 
 describe("buildSkillsArgv — scoping guarantee", () => {
-  it("defaults to `skills@<ver> add <repo>` with no flags", () => {
+  it("defaults to `skills@<ver> add <bundled plugin dir>` with no flags", () => {
     expect(buildSkillsArgv({})).toEqual([
       `skills@${SKILLS_CLI_VERSION}`,
       "add",
-      IXORA_SKILLS_REPO,
+      bundledSkillsDir(),
     ]);
   });
 
@@ -28,7 +28,7 @@ describe("buildSkillsArgv — scoping guarantee", () => {
     expect(buildSkillsArgv({ global: true })).toEqual([
       `skills@${SKILLS_CLI_VERSION}`,
       "add",
-      IXORA_SKILLS_REPO,
+      bundledSkillsDir(),
       "-g",
     ]);
   });
@@ -37,22 +37,37 @@ describe("buildSkillsArgv — scoping guarantee", () => {
     expect(buildSkillsArgv({ yes: true })).toEqual([
       `skills@${SKILLS_CLI_VERSION}`,
       "add",
-      IXORA_SKILLS_REPO,
+      bundledSkillsDir(),
       "-y",
     ]);
   });
 
-  it("appends both flags", () => {
-    expect(buildSkillsArgv({ global: true, yes: true })).toEqual([
+  it("appends --agent for targeted agents", () => {
+    expect(buildSkillsArgv({ agent: ["claude-code", "cursor"] })).toEqual([
       `skills@${SKILLS_CLI_VERSION}`,
       "add",
-      IXORA_SKILLS_REPO,
-      "-g",
-      "-y",
+      bundledSkillsDir(),
+      "--agent",
+      "claude-code",
+      "cursor",
     ]);
   });
 
-  it("always targets the Ixora repo and nothing else, for every flag combo", () => {
+  it("appends all flags", () => {
+    expect(
+      buildSkillsArgv({ global: true, yes: true, agent: ["claude-code"] }),
+    ).toEqual([
+      `skills@${SKILLS_CLI_VERSION}`,
+      "add",
+      bundledSkillsDir(),
+      "-g",
+      "-y",
+      "--agent",
+      "claude-code",
+    ]);
+  });
+
+  it("always targets the bundled plugin and nothing else, for every flag combo", () => {
     for (const opts of [
       {},
       { global: true },
@@ -60,13 +75,13 @@ describe("buildSkillsArgv — scoping guarantee", () => {
       { global: true, yes: true },
     ]) {
       const argv = buildSkillsArgv(opts);
-      // The source repo is always present, immediately after `add`, and is the
-      // only non-flag argument — there is no input that can redirect it.
+      // The bundled source path is always present, immediately after `add`, and
+      // is the only non-flag argument — there is no input that can redirect it.
       expect(argv[1]).toBe("add");
-      expect(argv[2]).toBe(IXORA_SKILLS_REPO);
+      expect(argv[2]).toBe(bundledSkillsDir());
       expect(argv.filter((a) => !a.startsWith("-") && a !== "add")).toEqual([
         `skills@${SKILLS_CLI_VERSION}`,
-        IXORA_SKILLS_REPO,
+        bundledSkillsDir(),
       ]);
     }
   });
@@ -84,7 +99,7 @@ describe("ixora skills install — spawns scoped npx", () => {
       .find((argv) => Array.isArray(argv) && argv.includes("add"));
   }
 
-  it("runs `npx skills add ibmi-agi/ixora-cli`", async () => {
+  it("runs `npx skills add <bundled plugin dir>`", async () => {
     await createProgram().parseAsync(["node", "ixora", "skills", "install"]);
 
     const addCall = mockedExeca.mock.calls.find(
@@ -94,12 +109,12 @@ describe("ixora skills install — spawns scoped npx", () => {
     expect(addCall?.[1]).toEqual([
       `skills@${SKILLS_CLI_VERSION}`,
       "add",
-      IXORA_SKILLS_REPO,
+      bundledSkillsDir(),
     ]);
     expect(addCall?.[2]).toMatchObject({ stdio: "inherit" });
   });
 
-  it("maps --global/--yes but never changes the repo", async () => {
+  it("maps --global/--yes but never changes the source", async () => {
     await createProgram().parseAsync([
       "node",
       "ixora",
@@ -110,9 +125,25 @@ describe("ixora skills install — spawns scoped npx", () => {
     ]);
 
     const argv = installArgv();
-    expect(argv?.[2]).toBe(IXORA_SKILLS_REPO);
+    expect(argv?.[2]).toBe(bundledSkillsDir());
     expect(argv).toContain("-g");
     expect(argv).toContain("-y");
+  });
+
+  it("forwards --agent to the spawned add", async () => {
+    await createProgram().parseAsync([
+      "node",
+      "ixora",
+      "skills",
+      "install",
+      "--agent",
+      "claude-code",
+    ]);
+
+    const argv = installArgv();
+    expect(argv?.[2]).toBe(bundledSkillsDir());
+    expect(argv).toContain("--agent");
+    expect(argv).toContain("claude-code");
   });
 });
 
@@ -188,12 +219,14 @@ describe("ixora skills list", () => {
 });
 
 describe("buildSkillsUpdateArgv — scoping guarantee", () => {
-  it("defaults to project scope (-p)", () => {
+  it("re-installs the named skills from the bundle, project-scoped", () => {
     expect(buildSkillsUpdateArgv(["use-ixora"], {})).toEqual([
       `skills@${SKILLS_CLI_VERSION}`,
-      "update",
+      "add",
+      bundledSkillsDir(),
+      "--skill",
       "use-ixora",
-      "-p",
+      "-y",
     ]);
   });
 
@@ -202,33 +235,41 @@ describe("buildSkillsUpdateArgv — scoping guarantee", () => {
       buildSkillsUpdateArgv(["use-ixora", "build-ibmi-agent"], { global: true }),
     ).toEqual([
       `skills@${SKILLS_CLI_VERSION}`,
-      "update",
+      "add",
+      bundledSkillsDir(),
+      "--skill",
       "use-ixora",
+      "--skill",
       "build-ibmi-agent",
       "-g",
-    ]);
-  });
-
-  it("appends -y for --yes", () => {
-    expect(buildSkillsUpdateArgv(["use-ixora"], { yes: true })).toEqual([
-      `skills@${SKILLS_CLI_VERSION}`,
-      "update",
-      "use-ixora",
-      "-p",
       "-y",
     ]);
   });
 
-  it("only ever contains `update` + the given names + mapped flags", () => {
-    const argv = buildSkillsUpdateArgv(["use-ixora"], {
-      global: true,
-      yes: true,
-    });
-    expect(argv[1]).toBe("update");
-    // No positional other than the version spec and the caller-supplied names —
-    // there is no bare `skills update` (which would touch every installed skill).
-    expect(argv.filter((a) => !a.startsWith("-") && a !== "update")).toEqual([
+  it("forwards --agent when targeting agents", () => {
+    expect(
+      buildSkillsUpdateArgv(["use-ixora"], { agent: ["claude-code"] }),
+    ).toEqual([
       `skills@${SKILLS_CLI_VERSION}`,
+      "add",
+      bundledSkillsDir(),
+      "--skill",
+      "use-ixora",
+      "-y",
+      "--agent",
+      "claude-code",
+    ]);
+  });
+
+  it("only ever re-installs the given names from the bundle", () => {
+    const argv = buildSkillsUpdateArgv(["use-ixora"], { global: true });
+    expect(argv[1]).toBe("add");
+    expect(argv[2]).toBe(bundledSkillsDir());
+    // The only non-flag args are the version spec, the bundle path, and the
+    // caller-supplied names — never every installed skill.
+    expect(argv.filter((a) => !a.startsWith("-") && a !== "add")).toEqual([
+      `skills@${SKILLS_CLI_VERSION}`,
+      bundledSkillsDir(),
       "use-ixora",
     ]);
   });
@@ -236,7 +277,7 @@ describe("buildSkillsUpdateArgv — scoping guarantee", () => {
 
 describe("ixora skills update — spawns scoped npx", () => {
   // Mock `npx skills list --json` to report both Ixora skills plus an unrelated
-  // one; everything else (npx --version, the update spawn) is a no-op success.
+  // one; everything else (npx --version, the re-install spawn) is a no-op success.
   function mockInstalled(names: string[]): void {
     mockedExeca.mockReset();
     mockedExeca.mockImplementation(((_cmd: string, argv?: string[]) => {
@@ -249,13 +290,14 @@ describe("ixora skills update — spawns scoped npx", () => {
     }) as never);
   }
 
-  function updateArgv(): string[] | undefined {
+  // The re-install is the only spawn carrying `add` in the update flow.
+  function resyncArgv(): string[] | undefined {
     return mockedExeca.mock.calls
       .map((c) => c[1] as string[])
-      .find((argv) => Array.isArray(argv) && argv.includes("update"));
+      .find((argv) => Array.isArray(argv) && argv.includes("add"));
   }
 
-  it("with --yes updates all installed Ixora skills, project-scoped", async () => {
+  it("with --yes re-installs all installed Ixora skills, project-scoped", async () => {
     mockInstalled(["use-ixora", "build-ibmi-agent", "some-other-skill"]);
 
     await createProgram().parseAsync([
@@ -272,18 +314,20 @@ describe("ixora skills update — spawns scoped npx", () => {
     );
     expect(listCall?.[1]).toContain("-p");
 
-    // Only the two Ixora skills are updated — the unrelated skill is filtered.
-    expect(updateArgv()).toEqual([
+    // Only the two Ixora skills are re-installed — the unrelated skill is filtered.
+    expect(resyncArgv()).toEqual([
       `skills@${SKILLS_CLI_VERSION}`,
-      "update",
+      "add",
+      bundledSkillsDir(),
+      "--skill",
       "use-ixora",
+      "--skill",
       "build-ibmi-agent",
-      "-p",
       "-y",
     ]);
   });
 
-  it("with --global lists and updates in global scope", async () => {
+  it("with --global lists and re-installs in global scope", async () => {
     mockInstalled(["use-ixora"]);
 
     await createProgram().parseAsync([
@@ -299,27 +343,50 @@ describe("ixora skills update — spawns scoped npx", () => {
       (c) => Array.isArray(c[1]) && (c[1] as string[]).includes("list"),
     );
     expect(listCall?.[1]).toContain("-g");
-    expect(updateArgv()).toEqual([
+    expect(resyncArgv()).toEqual([
       `skills@${SKILLS_CLI_VERSION}`,
-      "update",
+      "add",
+      bundledSkillsDir(),
+      "--skill",
       "use-ixora",
       "-g",
       "-y",
     ]);
   });
 
+  it("forwards --agent to the re-install", async () => {
+    mockInstalled(["use-ixora"]);
+
+    await createProgram().parseAsync([
+      "node",
+      "ixora",
+      "skills",
+      "update",
+      "--yes",
+      "--agent",
+      "claude-code",
+    ]);
+
+    const argv = resyncArgv();
+    expect(argv).toContain("--agent");
+    expect(argv).toContain("claude-code");
+  });
+
   it("skips the picker in a non-TTY even without --yes", async () => {
-    // vitest runs without a TTY, so `skills update` is non-interactive here.
+    // vitest runs without a TTY, so the update is non-interactive here.
     mockInstalled(["use-ixora", "build-ibmi-agent"]);
 
     await createProgram().parseAsync(["node", "ixora", "skills", "update"]);
 
-    expect(updateArgv()).toEqual([
+    expect(resyncArgv()).toEqual([
       `skills@${SKILLS_CLI_VERSION}`,
-      "update",
+      "add",
+      bundledSkillsDir(),
+      "--skill",
       "use-ixora",
+      "--skill",
       "build-ibmi-agent",
-      "-p",
+      "-y",
     ]);
   });
 });
@@ -349,7 +416,7 @@ describe("ixora skills update — errors when nothing is installed", () => {
     stderrSpy.mockRestore();
   });
 
-  it("exits 1 and never spawns an update", async () => {
+  it("exits 1 and never re-installs", async () => {
     await expect(
       createProgram().parseAsync([
         "node",
@@ -360,9 +427,9 @@ describe("ixora skills update — errors when nothing is installed", () => {
       ]),
     ).rejects.toThrow(/exit:1/);
 
-    const ranUpdate = mockedExeca.mock.calls.some(
-      (c) => Array.isArray(c[1]) && (c[1] as string[]).includes("update"),
+    const ranResync = mockedExeca.mock.calls.some(
+      (c) => Array.isArray(c[1]) && (c[1] as string[]).includes("add"),
     );
-    expect(ranUpdate).toBe(false);
+    expect(ranResync).toBe(false);
   });
 });

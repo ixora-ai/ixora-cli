@@ -246,26 +246,25 @@ This repo doubles as a [Claude Code plugin marketplace](https://docs.anthropic.c
 
 ```sh
 ixora skills install          # add --global to install to your user directory
+ixora skills install --agent claude-code cursor   # target specific coding agents
 ixora skills update           # pick which installed skills to refresh (--global for user dir)
 ```
 
-This wraps the [`skills`](https://github.com/vercel-labs/skills) installer, scoped
-to the Ixora bundle. `ixora skills list` shows what it installs. `ixora skills
-update` shows a picker of the installed Ixora skills (all pre-selected) and
-refreshes the ones you keep checked — add `--yes` to update them all
-non-interactively.
+The skills ship **inside the `@ibm/ixora` package**, so `ixora skills install`
+installs them from your local install using the
+[`skills`](https://github.com/vercel-labs/skills) installer — **no GitHub or repo
+access required**. By default it auto-detects your coding agents; pass `--agent`
+to target specific ones. `ixora skills list` shows what it installs. `ixora skills
+update` re-syncs the installed skills from your current `@ibm/ixora` (upgrade the
+CLI to get newer skills) — it shows a picker of the installed Ixora skills (all
+pre-selected) and refreshes the ones you keep checked; add `--yes` to update them
+all non-interactively.
 
-**Via the Claude Code marketplace:**
+**Via the Claude Code marketplace** (requires access to the private `ibmi-agi/ixora-cli` repo):
 
 ```sh
 claude plugin marketplace add ibmi-agi/ixora-cli
 claude plugin install use-ixora@ixora-cli
-```
-
-**Via `npx skills` directly** (what `ixora skills install` runs under the hood):
-
-```sh
-npx skills add ibmi-agi/ixora-cli
 ```
 
 Once installed, Claude activates the skill automatically based on context — e.g. "install ixora", "add a new ixora instance", "run an agent on prod", "inspect that trace" — or you can invoke it explicitly as `/ixora-cli:use-ixora`.

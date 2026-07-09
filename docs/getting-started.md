@@ -139,24 +139,21 @@ See [`stack/systems.md`](stack/systems.md) and [`runtime/README.md`](runtime/REA
 
 This repo doubles as a [Claude Code plugin marketplace](https://docs.anthropic.com/en/docs/claude-code/plugins) exposing the `use-ixora` skill, which teaches Claude how to drive the CLI for you.
 
-Install the skill bundle with the CLI (wraps the [`skills`](https://github.com/vercel-labs/skills) installer, scoped to Ixora):
+The skills ship inside the `@ibm/ixora` package, so the CLI installs them from your
+local install (via the [`skills`](https://github.com/vercel-labs/skills) installer) —
+**no GitHub or repo access required**:
 
 ```bash
 ixora skills install          # add --global to install to your user directory
-ixora skills update           # pick installed skills to refresh (--yes updates all)
+ixora skills install --agent claude-code cursor   # target specific coding agents
+ixora skills update           # re-sync installed skills from your @ibm/ixora (--yes updates all)
 ```
 
-Or via the Claude Code marketplace:
+Or via the Claude Code marketplace (requires access to the private `ibmi-agi/ixora-cli` repo):
 
 ```bash
 claude plugin marketplace add ibmi-agi/ixora-cli
 claude plugin install use-ixora@ixora-cli
-```
-
-Or via `npx skills` directly (what `ixora skills install` runs under the hood):
-
-```bash
-npx skills add ibmi-agi/ixora-cli
 ```
 
 Claude activates the skill automatically (e.g. "install ixora", "run an agent on prod") or you can call it explicitly as `/ixora-cli:use-ixora`.
