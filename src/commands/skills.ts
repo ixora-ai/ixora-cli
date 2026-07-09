@@ -1,11 +1,12 @@
+import { existsSync } from "node:fs";
 import readline from "node:readline";
 import { checkbox } from "@inquirer/prompts";
 import { Command } from "commander";
 import { execa } from "execa";
 import { outputList } from "../lib/agentos-output.js";
 import {
+  bundledSkillsDir,
   IXORA_SKILLS,
-  IXORA_SKILLS_REPO,
   SKILLS_CLI_VERSION,
 } from "../lib/constants.js";
 import { die, dim, error, info, success } from "../lib/ui.js";
@@ -13,41 +14,60 @@ import { die, dim, error, info, success } from "../lib/ui.js";
 interface SkillsInstallOptions {
   global?: boolean;
   yes?: boolean;
+  agent?: string[];
 }
 
 interface SkillsUpdateOptions {
   global?: boolean;
   yes?: boolean;
+  agent?: string[];
+}
+
+/**
+ * Reject blank `--agent` values before shelling out. The underlying `skills`
+ * CLI owns the list of valid agent identifiers (and prints the valid set on a
+ * bad value), so we don't duplicate it here — we only guard against empty
+ * names, which the CLI would otherwise silently accept.
+ */
+function assertValidAgents(agents: string[] | undefined): void {
+  if (agents?.some((a) => !a.trim())) {
+    die("Invalid --agent value: agent names cannot be empty.");
+  }
 }
 
 /**
  * Build the argv for `npx`, scoped so it can only ever install the Ixora
- * bundle. The source repo (`IXORA_SKILLS_REPO`) is hardcoded — there is no
- * input path that can change it — and only the two mapped flags can be
- * appended. Pure and unit-tested: this is the scoping guarantee.
+ * bundle. The source is the bundled plugin path (`bundledSkillsDir()`) — a
+ * fixed local directory, not a repo — so there is no input that can redirect
+ * it. Only mapped flags (`-g`/`-y`) and the `--agent` target pass-through can
+ * be appended. Unit-tested: this is the scoping guarantee.
  */
 export function buildSkillsArgv(opts: SkillsInstallOptions): string[] {
-  const argv = [`skills@${SKILLS_CLI_VERSION}`, "add", IXORA_SKILLS_REPO];
+  const argv = [`skills@${SKILLS_CLI_VERSION}`, "add", bundledSkillsDir()];
   if (opts.global) argv.push("-g");
   if (opts.yes) argv.push("-y");
+  if (opts.agent?.length) argv.push("--agent", ...opts.agent);
   return argv;
 }
 
 /**
- * Build the argv for `npx skills update`, scoped so it can only ever touch the
- * given Ixora skill names — never a bare `skills update` (which would update
- * every skill the user has installed, Ixora or not). Callers only ever pass a
- * subset of IXORA_SKILLS, so this stays as tightly scoped as buildSkillsArgv.
- * An explicit scope (`-g`/`-p`) is always appended so the child never falls
- * back to its own interactive scope prompt. Pure and unit-tested.
+ * Build the argv to refresh installed skills. In the bundled-plugin model an
+ * "update" re-installs the named skills from `bundledSkillsDir()` — the skills
+ * CLI's own refresh idiom is `add <source> -y`, and it will NOT re-sync a
+ * locally-sourced skill via `update`. `--skill <name>` scopes it to exactly the
+ * caller's names (never every installed skill); `-y` overwrites without
+ * prompting and skips the scope prompt. `add` has no `-p`, so project scope is
+ * the default (omit `-g`). Unit-tested: same scoping guarantee as install.
  */
 export function buildSkillsUpdateArgv(
   names: string[],
   opts: SkillsUpdateOptions,
 ): string[] {
-  const argv = [`skills@${SKILLS_CLI_VERSION}`, "update", ...names];
-  argv.push(opts.global ? "-g" : "-p");
-  if (opts.yes) argv.push("-y");
+  const argv = [`skills@${SKILLS_CLI_VERSION}`, "add", bundledSkillsDir()];
+  for (const name of names) argv.push("--skill", name);
+  if (opts.global) argv.push("-g");
+  argv.push("-y");
+  if (opts.agent?.length) argv.push("--agent", ...opts.agent);
   return argv;
 }
 
@@ -72,7 +92,15 @@ async function runSkillsInstall(opts: SkillsInstallOptions): Promise<void> {
     die((e as Error).message);
   }
 
-  info(`Installing Ixora skills from ${IXORA_SKILLS_REPO} …`);
+  const skillsDir = bundledSkillsDir();
+  if (!existsSync(skillsDir)) {
+    die(
+      `Bundled Ixora skills not found at ${skillsDir}. ` +
+        "Reinstall @ibm/ixora and try again.",
+    );
+  }
+
+  info("Installing Ixora skills from the bundled @ibm/ixora package …");
 
   try {
     await execa("npx", buildSkillsArgv(opts), { stdio: "inherit" });
@@ -175,6 +203,14 @@ async function runSkillsUpdate(opts: SkillsUpdateOptions): Promise<void> {
     die((e as Error).message);
   }
 
+  const skillsDir = bundledSkillsDir();
+  if (!existsSync(skillsDir)) {
+    die(
+      `Bundled Ixora skills not found at ${skillsDir}. ` +
+        "Reinstall @ibm/ixora and try again.",
+    );
+  }
+
   const scopeLabel = opts.global ? "global" : "project";
 
   let installed: string[];
@@ -204,7 +240,7 @@ async function runSkillsUpdate(opts: SkillsUpdateOptions): Promise<void> {
     return;
   }
 
-  info(`Updating Ixora skills (${scopeLabel}): ${selected.join(", ")} …`);
+  info(`Re-syncing Ixora skills (${scopeLabel}): ${selected.join(", ")} …`);
 
   try {
     await execa("npx", buildSkillsUpdateArgv(selected, opts), {
@@ -235,11 +271,16 @@ skillsCommand
     "Install to your user directory instead of the current project",
   )
   .option("-y, --yes", "Skip confirmation prompts (non-interactive)")
+  .option(
+    "--agent <agents...>",
+    "Coding agents to install to (e.g. claude-code cursor; default: auto-detect)",
+  )
   // Takes no positional arguments — the install target is hardcoded. Reject
   // stray args (e.g. `ixora skills install other/repo`) instead of silently
   // installing the Ixora bundle and misleading the user.
   .allowExcessArguments(false)
   .action(async (opts: SkillsInstallOptions) => {
+    assertValidAgents(opts.agent);
     await runSkillsInstall(opts);
   });
 
@@ -258,7 +299,7 @@ skillsCommand
 skillsCommand
   .command("update")
   .alias("upgrade")
-  .description("Update installed Ixora skills to the latest version")
+  .description("Re-sync installed Ixora skills from the bundled @ibm/ixora package")
   .option(
     "-g, --global",
     "Update skills in your user directory instead of the current project",
@@ -267,9 +308,14 @@ skillsCommand
     "-y, --yes",
     "Skip the picker and update every installed Ixora skill (non-interactive)",
   )
+  .option(
+    "--agent <agents...>",
+    "Coding agents to re-sync (e.g. claude-code cursor; default: auto-detect)",
+  )
   // Takes no positional arguments — the skill set is derived from what's
   // installed, never user-supplied (same scoping guarantee as `install`).
   .allowExcessArguments(false)
   .action(async (opts: SkillsUpdateOptions) => {
+    assertValidAgents(opts.agent);
     await runSkillsUpdate(opts);
   });
