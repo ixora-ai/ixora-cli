@@ -25,7 +25,7 @@ Runtime verbs are **plural** (`ixora agents list`, not `ixora agent list`). CRUD
 
 ## Ground-truth docs
 
-The repo's `docs/` tree is mirrored into this skill as [`docs/`](docs/) (symlinked at install). It is the **authoritative flag reference** — every command, every flag, every output column. Use it whenever the exact flag set matters, instead of guessing or running `--help` in a loop.
+The CLI's `docs/` tree is bundled into this skill as [`docs/`](docs/). It is the **authoritative flag reference** — every command, every flag, every output column. Use it whenever the exact flag set matters, instead of guessing or running `--help` in a loop.
 
 | You need | Read |
 |---|---|
