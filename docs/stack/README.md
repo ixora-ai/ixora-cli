@@ -31,9 +31,9 @@
 | `ixora stack config show \| set \| edit` | View / mutate `~/.ixora/.env` |
 | `ixora instances list \| add \| remove \| default` | Directory of every AgentOS (stack/external/workspace) |
 | `ixora stack add \| remove \| list` | Manage local stack IBM i stacks |
-| `ixora stack start \| stop \| restart <id>` | Per-system lifecycle |
-| `ixora stack packs list [system]` | List the image's packs and which are enabled on an instance |
-| `ixora stack packs select [system]` | Choose which packs are enabled on an instance |
+| `ixora stack start \| stop \| restart <id>` | Per-instance lifecycle |
+| `ixora stack packs list [instance]` | List the image's packs and which are enabled on an instance |
+| `ixora stack packs select [instance]` | Choose which packs are enabled on an instance |
 | `ixora stack connection show [instance]` | Show an instance's IBM i JDBC options (read-only `access` by default) |
 | `ixora stack connection set \| unset <instance> <key> [value]` | Set / remove a JDBC option (library list, naming, `access`, …) |
 | `ixora stack models show \| set` | View / switch model provider |
@@ -44,7 +44,7 @@
 
 | Flag | Effect |
 |---|---|
-| `--profile <name>` | Pick the stack shape (`full` / `mcp` / `cli`). Persisted as `IXORA_PROFILE` in `.env`. |
+| `--profile <name>` | Pick the stack shape (`full` / `mcp`). Persisted as `IXORA_PROFILE` in `.env`. |
 | `--packs <ids>` | Packs to enable at install: comma-separated pack ids, or `all`. Omit for the interactive picker. |
 | `--image-version <tag>` | Pin a specific image version. |
 | `--no-pull` | Skip `docker pull`. |
@@ -62,7 +62,7 @@ See [`../global-options.md`](../global-options.md) for the complete list.
   .env                   ← edit with: ixora stack config edit / set
   ixora-systems.yaml     ← managed by: ixora instances (list/add/remove/default) · ixora stack add (stack) · ixora workspace (templates)
   docker-compose.yml     ← auto-generated on every start; do not edit
-  profiles/<id>.yaml     ← per-system pack subset (managed by: ixora stack packs select)
+  profiles/<id>.yaml     ← per-instance pack subset (managed by: ixora stack packs select)
   user_tools/            ← custom tool definitions mounted into api-<id>
 ```
 

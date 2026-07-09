@@ -5,6 +5,8 @@ declare Docker resources in TypeScript/JavaScript and bring them up or down with
 single command. It is a TypeScript port of [`agno infra`](https://docs.agno.com),
 adapted to the ixora CLI.
 
+> **Experimental (gated).** The `workspace` group is hidden from `ixora --help` by default. Enable it with `ixora features enable workspace` (or set `IXORA_FEATURE_WORKSPACE=1`); see `ixora features list`.
+
 > **Not the same as `ixora stack`.** `ixora stack` manages *your* ixora deployment
 > (the AgentOS containers under `~/.ixora`). `ixora workspace` manages *arbitrary*
 > workspaces you author — each with its own resources, network, and lifecycle.

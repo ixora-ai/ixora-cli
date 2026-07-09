@@ -23,10 +23,10 @@ fallbacks, or invariant violations that leak as user-facing errors.
 | B2  | `ixora sessions delete <bogus-id>`               | 🐛 Prints `Success: Session deleted.` and exits 0 — the server is silent on misses. Data integrity risk for scripts.  | `src/agentos/sessions.ts:227-241`                                 |
 | B3  | `ixora agents continue <agent> <bad-run> "[]" --session-id <x>` | 🐛 Server replies `status: "ERROR"` but `handleNonStreamRun` only checks `status: "paused"`, so output is printed and exit is 0. | `src/lib/agentos-stream.ts:468-540`                              |
 | B4  | `ixora agents get ""` (and teams/workflows)      | 🐛 Empty-string positional satisfies the required arg, then list endpoint is hit. User thinks they got one agent, got the fleet. | `src/agentos/agents.ts:73`, `teams.ts:57`, `workflows.ts:59`      |
-| B5  | `ixora stack components list --image bogus/x`    | 🐛 Header says "Components from bogus/x" but body is the cached manifest from the installed image. Active misinformation. | `src/commands/components.ts:29-31`                                |
+| B5  | `ixora stack packs list --image bogus/x`         | 🐛 Header says "Packs from bogus/x" but body is the cached manifest from the installed image. Active misinformation. | `src/commands/packs.ts`                                          |
 | B6  | `ixora models list --limit=-1`                   | 🐛 Returns `meta: { limit: -1, total_pages: -2 }` exit 0. Only `models` paginates client-side without validation.    | `src/agentos/models.ts:25-50`                                     |
 | B7  | `ixora stack start --image-version garbage`      | 🐛 Silently restarts the stack — option is only read by `install`/`upgrade` but accepted everywhere. Risk of unintended restart. | `src/cli.ts:214` (option), `src/commands/start.ts`               |
-| B8  | `ixora stack start --mode bogus`                 | 🐛 Silently accepted and dropped. User thinks they switched mode.                                                    | `src/cli.ts:210-213`                                              |
+| B8  | `ixora stack start --profile bogus`              | 🐛 `--profile` is validated against `full`/`mcp`, so a bogus value is rejected rather than silently dropped.          | `src/cli.ts:210-213`                                              |
 | B9  | `ixora stack config set BAD.KEY value`           | 🐛 Writes an invalid env-var identifier into `~/.ixora/.env`; compose will choke later.                              | `src/commands/config.ts:187-195`, `src/lib/env.ts:132`            |
 | B10 | `ixora components config list <bogus-component>` | 🐛 Returns `[]` exit 0 — script can't tell "no configs" from "no such component".                                    | `src/agentos/components.ts:244-279`                               |
 
@@ -61,7 +61,7 @@ swallows the input). Reject locally with a clear message.
 | V4  | `--start-time=garbage` / `--end-time=garbage` on `traces stats`        | Server-side `Invalid isoformat` masquerading as 500                       | `Error: --start-time 'garbage' is not a valid ISO 8601 timestamp.`  |
 | V5  | `--status=garbage` on `approvals resolve`                              | SDK double-stringify bug → `Validation error: - : Input should be a valid dictionary` | `Error: --status must be one of: approved, rejected, expired, cancelled.` |
 | V6  | `--type=bogus` on `components create/update`                           | Same garbled validation error                                             | `Error: Invalid --type 'bogus'. Allowed: agent, team, workflow.`    |
-| V7  | `--image ''` on `stack components list`                                | Falls back to default silently                                            | `Error: --image requires a non-empty image reference.`              |
+| V7  | `--image ''` on `stack packs list`                                     | Falls back to default silently                                            | `Error: --image requires a non-empty image reference.`              |
 | V8  | `--image-version garbage`                                              | Accepted; pull fails downstream                                           | `Error: Invalid --image-version: garbage (expected vX.Y.Z, X.Y.Z, or 'latest').` |
 | V9  | `knowledge upload /tmp` (directory)                                    | Server-side Python class repr leak                                        | `Error: /tmp is a directory, not a file. Upload a single file…`     |
 | V10 | `<resource> update` with no fields (memories/schedules/components)     | `Validation error: - : Input should be a valid dictionary…`               | `Error: Nothing to update — pass at least one of --name, --description, ….` |
@@ -87,8 +87,6 @@ passed through. The table tells the fixer what to put in each.
 | `ixora knowledge get` (content)      | content id            | `ixora knowledge list --db-id <db>`                    |
 | `ixora metrics get --db-id <x>`      | `--db-id`             | (no list command — surface this honestly)              |
 | `ixora stack <start/stop/restart/remove> <id>` | positional id | `ixora instances`                              |
-| `ixora stack config <show-system/reset/edit> <id>`            | positional id | `ixora instances`                              |
-| `ixora stack agents <id>`            | positional id         | `ixora instances`                              |
 
 ---
 

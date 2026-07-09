@@ -53,7 +53,7 @@ Everything is written to `~/.ixora/`:
 ```
 ~/.ixora/
   .env                  # secrets + settings (mode 0600)
-  ixora-systems.yaml    # IBM i system list
+  ixora-systems.yaml    # configured instances (stack + external)
   docker-compose.yml    # auto-generated; do not edit
   user_tools/           # custom tool definitions (mounted into the API container)
 ```

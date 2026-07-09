@@ -70,7 +70,7 @@ Type `/` at the start of the input line to autocomplete these:
 | `/sessions [id]` | List sessions, or resume one |
 | `/new` | Start a new session |
 | `/clear` | Clear the screen and start a new session |
-| `/system [id]` | Show or switch the target instance |
+| `/instance [name]` | Show or switch the target instance |
 | `/status` | Show instance, entity, and session status |
 | `/tools` | List the active entity's tools (confirmation-gated tools flagged) |
 | `/help` | Show available commands |

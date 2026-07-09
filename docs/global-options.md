@@ -24,7 +24,7 @@ ixora agents run --help      # subcommand help
 
 | Flag | Default | Purpose |
 |---|---|---|
-| `--profile <name>` | `full` | Stack shape: `full` (DB + API + MCP + UI), `mcp` (DB + API + MCP, no UI), `cli` (DB + API only, no MCP container). See [`stack/profiles.md`](stack/profiles.md). |
+| `--profile <name>` | `full` | Stack shape: `full` (DB + API + MCP + UI), `mcp` (DB + API + MCP, no UI). See [`stack/profiles.md`](stack/profiles.md). |
 | `--packs <ids>` | (interactive picker) | Which packs to enable at install: comma-separated pack ids, or `all`. Omit for the interactive pack picker. Used at install time; change later with `ixora stack packs select`. |
 | `--image-version <tag>` | latest registry tag | Pin a specific image version, e.g. `v0.1.2`. |
 | `--no-pull` | off | Skip `docker pull` on `stack start`/`upgrade`. Useful in CI/offline scenarios. |

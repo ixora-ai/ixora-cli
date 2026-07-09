@@ -8,7 +8,9 @@ The CLI exposes two distinct command trees:
 |---|---|---|
 | **Stack** | `ixora stack <cmd>` | Manage the local ixora deployment — install, start/stop containers, configure instances, switch models |
 | **Runtime** | `ixora <cmd>` (top-level groups) | Talk to a running AgentOS — list/run agents, browse traces, query the knowledge base, manage schedules |
-| **Workspace** | `ixora workspace <cmd>` | Create and manage infrastructure workspaces — declare Docker resources in TypeScript and bring them up/down |
+| **Workspace** | `ixora workspace <cmd>` | Create and manage infrastructure workspaces — declare Docker resources in TypeScript and bring them up/down (experimental — enable with `ixora features enable workspace`) |
+| **Skills** | `ixora skills <cmd>` | Install/list/update the Ixora skills bundle (use-ixora, build-ibmi-agent) for your coding agent |
+| **Features** | `ixora features <cmd>` | Enable or disable experimental command groups (workflows, evals, approvals, schedules, workspace) |
 
 ---
 
@@ -19,6 +21,8 @@ The CLI exposes two distinct command trees:
 - [Global Options](global-options.md) — every top-level flag (`--instance`, `--json`, `--output`, …)
 - [Output Formats](output-formats.md) — `--output table|json|compact`, `--json id,name`, scripting tips
 - [Troubleshooting](troubleshooting.md) — common installation and connection errors
+- [Skills](skills.md) — `ixora skills install|list|update`
+- [Features](features.md) — `ixora features list|enable|disable`; the `IXORA_FEATURE_<NAME>` env override
 
 ---
 
@@ -40,6 +44,8 @@ Local-machine operations: provisioning, lifecycle, configuration.
 
 Author and manage infrastructure workspaces that declare Docker resources in code.
 
+> **Experimental (gated).** The `workspace` group is hidden from `ixora --help` by default. Enable it with `ixora features enable workspace` (or set `IXORA_FEATURE_WORKSPACE=1`); see `ixora features list`.
+
 - [Workspace overview](workspace.md) — `create`, `up`, `down`, `patch`, `restart`, `config`, `delete`; defining workspaces, resource types, filtering
 
 ---
@@ -52,14 +58,14 @@ Direct calls into the AgentOS API on the targeted instance.
 - [`chat`](runtime/chat.md) — interactive chat TUI (REPL) for agents, teams, and workflows, with inline confirmations (TTY only)
 - [`agents`](runtime/agents.md) — list, get, run (streaming or one-shot), continue paused runs, resume SSE, cancel
 - [`teams`](runtime/teams.md) — list, get, run, continue, resume, cancel
-- [`workflows`](runtime/workflows.md) — list, get, run, continue, resume, cancel
+- [`workflows`](runtime/workflows.md) — list, get, run, continue, resume, cancel — experimental; enable with `ixora features enable workflows`
 - [`sessions`](runtime/sessions.md) — list, get, create, update, delete, runs
 - [`traces`](runtime/traces.md) — list, get, stats, search
 - [`memories`](runtime/memories.md) — list, get, create, update, delete, topics, stats, optimize
 - [`knowledge`](runtime/knowledge.md) — upload, list, get, search, status, delete, config
-- [`evals`](runtime/evals.md) — list, get, run, delete
-- [`approvals`](runtime/approvals.md) — list, get, resolve
-- [`schedules`](runtime/schedules.md) — list, get, create, update, delete, pause, resume, runs, get-run, trigger
+- [`evals`](runtime/evals.md) — list, get, run, delete — experimental; enable with `ixora features enable evals`
+- [`approvals`](runtime/approvals.md) — list, get, resolve — experimental; enable with `ixora features enable approvals`
+- [`schedules`](runtime/schedules.md) — list, get, create, update, delete, pause, resume, runs, get-run, trigger — experimental; enable with `ixora features enable schedules`
 - [`metrics`](runtime/metrics.md) — get, refresh
 - [`databases`](runtime/databases.md) — migrate
 - [`registries`](runtime/registries.md) — list

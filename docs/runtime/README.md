@@ -6,7 +6,7 @@ Talk directly to the AgentOS server running on the targeted instance. Every comm
 ixora agents list
 ixora traces get <id>
 ixora knowledge search "..."
-ixora schedules trigger <id>
+ixora sessions list
 ```
 
 ---
@@ -42,7 +42,7 @@ See [`../global-options.md`](../global-options.md) and [`../stack/systems.md`](.
 - [`chat`](chat.md) — interactive chat TUI: streamed runs, entity picker, slash commands, inline tool confirmations (TTY only)
 - [`agents`](agents.md) — list, get, run, continue (with `--confirm`/`--reject`), resume SSE, cancel; plus create / apply / update / delete (manage the agent definition itself)
 - [`teams`](teams.md) — list, get, run, continue, resume, cancel
-- [`workflows`](workflows.md) — list, get, run, continue, resume, cancel
+- [`workflows`](workflows.md) — list, get, run, continue, resume, cancel — experimental; enable with `ixora features enable workflows`
 
 ### Observability
 
@@ -59,12 +59,12 @@ See [`../global-options.md`](../global-options.md) and [`../stack/systems.md`](.
 
 ### Governance
 
-- [`approvals`](approvals.md) — list, get, resolve (approve/reject)
-- [`evals`](evals.md) — list, get, run, delete
+- [`approvals`](approvals.md) — list, get, resolve (approve/reject) — experimental; enable with `ixora features enable approvals`
+- [`evals`](evals.md) — list, get, run, delete — experimental; enable with `ixora features enable evals`
 
 ### Scheduling
 
-- [`schedules`](schedules.md) — list, get, create, update, pause, resume, runs, get-run, trigger
+- [`schedules`](schedules.md) — list, get, create, update, pause, resume, runs, get-run, trigger — experimental; enable with `ixora features enable schedules`
 
 ### Infrastructure
 

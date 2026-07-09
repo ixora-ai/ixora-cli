@@ -1,5 +1,7 @@
 # `ixora approvals`
 
+> **Experimental (gated).** The `approvals` group is hidden from `ixora --help` by default. Enable it with `ixora features enable approvals` (or set `IXORA_FEATURE_APPROVALS=1`); see `ixora features list`.
+
 Out-of-band approval workflow. Use this when an agent has flagged an action that needs human sign-off — distinct from the inline `agents continue --confirm` pause flow, which auto-caches the paused run.
 
 ```bash

@@ -50,7 +50,7 @@ JSON form (`--json` or non-TTY):
 |---|---|
 | `status == "ok"` | `0` |
 | anything else | `1` |
-| HTTP/network error reaching the endpoint | `1` (via the standard error handler) |
+| Network/connection failure reaching the endpoint (server down/unreachable) | `2` (via the standard error handler) |
 
 So you can chain:
 

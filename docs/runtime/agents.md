@@ -372,7 +372,7 @@ Manifest keys: `kind`, `id`, `name`, `description`, `model`, `db`, `stage`,
 **Any other top-level key is rejected** (not silently dropped):
 
 ```text
-Error: Unknown field(s) in manifest: instructionz. Valid keys: kind, id, name, description, model, db, stage, instructions, toolsets, ibmiTools, knowledge, options, metadata.
+Error: Unknown field(s) in manifest: instructionz. Valid keys: kind, id, name, description, model, db, knowledge, stage, instructions, toolsets, ibmiTools, options, metadata.
 ```
 
 `--model` must be `provider:id` with both halves non-empty (e.g.
@@ -448,7 +448,7 @@ ixora agents update docs-helper --knowledge "IBM i Security Knowledge"
 
 ```yaml
 # Manifest form
-kind: agent
+kind: Agent
 id: docs-helper
 name: Docs Helper
 model: anthropic:claude-sonnet-4-6

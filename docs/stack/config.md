@@ -14,28 +14,32 @@ ixora stack config edit
 
 ## `config show`
 
-Pretty-prints the active config table. Groups values by category (Model, Deployment, Per-system credentials, etc.) and notes the source file for each section.
+Pretty-prints the active config. Groups values by category (Model, Instances, Deployment) and shows the active `.env` path in the header.
 
 ```bash
 $ ixora stack config show
 
+  Configuration  ~/.ixora/.env
+
   Model
-    IXORA_AGENT_MODEL           anthropic:claude-sonnet-4-6
-    IXORA_TEAM_MODEL            anthropic:claude-haiku-4-5
-    Provider                    Anthropic
+    IXORA_AGENT_MODEL      anthropic:claude-sonnet-4-6
+    IXORA_TEAM_MODEL       anthropic:claude-haiku-4-5
+    ANTHROPIC_API_KEY      sk-a…xxxx
+
+  Instances
+    default  Dev system
+      kind      stack
+      host      pub400.com
+      user      MYUSER
+      password  ••••…
+      port      8076
+      access    read call  (read-only)
 
   Deployment
-    IXORA_PROFILE               full
-    IXORA_VERSION               v0.1.2
-    IXORA_DB_ISOLATION          per-system
-
-  Systems
-    default   stack
-    prod      stack
-
-  Files
-    .env                ~/.ixora/.env
-    ixora-systems.yaml  ~/.ixora/ixora-systems.yaml
+    IXORA_PROFILE        full  # stack shape (full|mcp)
+    IXORA_VERSION        v0.1.2
+    IXORA_API_PORT       18000
+    IXORA_DB_ISOLATION   per-system  # each instance gets its own Postgres database
 ```
 
 Default subcommand — running `ixora stack config` is the same as `ixora stack config show`. To see which packs each instance deploys, use [`ixora stack packs list`](#stack-packs).
@@ -76,15 +80,15 @@ Always `ixora stack restart` after exiting the editor.
 Which packs an instance deploys lives in its own command group — `ixora stack config` no longer touches per-system selection. A pack bundles related agents, teams, workflows, and knowledge bases.
 
 ```bash
-ixora stack packs list [system]        # list the image's packs; mark which are enabled on <system>
-ixora stack packs select [system]      # choose which packs are enabled on <system>
+ixora stack packs list [instance]        # list the image's packs; mark which are enabled on <instance>
+ixora stack packs select [instance]      # choose which packs are enabled on <instance>
 ```
 
 A stack instance with **no** profile file deploys **every** pack (the in-image `full.yaml`), so packs added on future upgrades appear automatically. Selecting a **subset** writes `~/.ixora/profiles/<id>.yaml` as a `packs:` list; only those packs load. **Restart the instance after changing packs** (`ixora stack restart <id>`).
 
-### `stack packs list [system]`
+### `stack packs list [instance]`
 
-List every pack the deployed image declares. When an instance is resolved (an explicit `[system]`, or the sole stack instance), a marker column shows which packs are enabled on it — `●` enabled, `○` not.
+List every pack the deployed image declares. When an instance is resolved (an explicit `[instance]`, or the sole stack instance), a marker column shows which packs are enabled on it — `●` enabled, `○` not.
 
 ```bash
 ixora stack packs list                 # available packs (no instance column)
@@ -98,7 +102,7 @@ ixora stack packs list --image ghcr.io/ibmi-agi/ixora-api:v0.1.3
 | `--refresh` | Bypass the cached manifest and re-fetch from the image. |
 | `--image <ref>` | Inspect a different image (e.g. a pre-release tag) without changing the active deployment. |
 
-### `stack packs select [system]`
+### `stack packs select [instance]`
 
 Choose which packs are enabled on an instance. With no `--packs`, it opens an interactive multi-select pre-checked from the current selection.
 
@@ -177,7 +181,7 @@ The effective `access` level for each instance also appears under
 | `IXORA_VERSION` | Image tag — usually set via `stack upgrade <version>` |
 | `IXORA_DB_ISOLATION` | `shared` for one big DB; unset for per-system DBs |
 | `IXORA_API_PORT` / `DB_PORT` | Override default host ports (`18000` / `15432`) |
-| `OLLAMA_URL` / `OLLAMA_MODEL` | Ollama endpoint and model |
+| `OLLAMA_HOST` | Ollama endpoint (model is set via the `ollama:<model>` string in `IXORA_AGENT_MODEL`/`IXORA_TEAM_MODEL`) |
 | `SYSTEM_<ID>_HOST` / `_USER` / `_PASS` / `_PORT` | IBM i credentials for a stack instance |
 | `SYSTEM_<ID>_AGENTOS_KEY` | External-system AgentOS API key |
 | `SYSTEM_<ID>_JDBC_OPTIONS` | Per-instance JDBC options (read-only `access`, `libraries`, `naming`, …) — set via [`ixora stack connection`](#stack-connection), not by hand |
