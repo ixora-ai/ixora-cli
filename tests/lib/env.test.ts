@@ -6,6 +6,7 @@ import {
   envGet,
   writeEnvFile,
   updateEnvKey,
+  writeApiEnvFile,
   getApiPortBase,
   type EnvConfig,
 } from "../../src/lib/env.js";
@@ -321,6 +322,91 @@ SYSTEM_DEFAULT_PORT='8076'
     it("does nothing when file does not exist", async () => {
       const { removeEnvKey } = await import("../../src/lib/env.js");
       removeEnvKey("SOME_KEY", join(tmpDir, "nonexistent", ".env"));
+    });
+  });
+
+  describe("writeApiEnvFile", () => {
+    let outFile: string;
+
+    beforeEach(() => {
+      outFile = join(tmpDir, "api.env");
+    });
+
+    it("passes app-level keys through unquoted", () => {
+      writeFileSync(envFile, SAMPLE_ENV);
+      writeApiEnvFile(envFile, outFile);
+
+      const content = readFileSync(outFile, "utf-8");
+      expect(content).toContain(
+        "IXORA_AGENT_MODEL=anthropic:claude-sonnet-4-6",
+      );
+      expect(content).toContain(
+        "ANTHROPIC_API_KEY=sk-ant-api03-test1234567890",
+      );
+    });
+
+    it("passes unknown user-set keys through (the headline feature)", () => {
+      writeFileSync(envFile, SAMPLE_ENV);
+      updateEnvKey("IXORA_BRAND_NEW_OPTION", "hello", envFile);
+      writeApiEnvFile(envFile, outFile);
+
+      const content = readFileSync(outFile, "utf-8");
+      expect(content).toContain("IXORA_BRAND_NEW_OPTION=hello");
+    });
+
+    it("excludes SYSTEM_* credentials (per-system isolation)", () => {
+      writeFileSync(envFile, SAMPLE_ENV);
+      writeApiEnvFile(envFile, outFile);
+
+      const content = readFileSync(outFile, "utf-8");
+      expect(content).not.toContain("SYSTEM_DEFAULT_HOST");
+      expect(content).not.toContain("SYSTEM_DEFAULT_PASS");
+      expect(content).not.toContain("secret123");
+    });
+
+    it("excludes CLI-internal keys", () => {
+      writeFileSync(envFile, SAMPLE_ENV);
+      writeApiEnvFile(envFile, outFile);
+
+      const content = readFileSync(outFile, "utf-8");
+      expect(content).not.toContain("IXORA_PROFILE");
+      expect(content).not.toContain("IXORA_VERSION");
+    });
+
+    it("recovers raw values from shell-style single-quote escaping", () => {
+      updateEnvKey("MY_PASS", "it's$weird #value", envFile);
+      writeApiEnvFile(envFile, outFile);
+
+      const content = readFileSync(outFile, "utf-8");
+      expect(content).toContain("MY_PASS=it's$weird #value");
+    });
+
+    it("skips comments and blank lines, writes header + trailing newline", () => {
+      writeFileSync(envFile, SAMPLE_ENV);
+      writeApiEnvFile(envFile, outFile);
+
+      const content = readFileSync(outFile, "utf-8");
+      expect(content.startsWith("# Auto-generated from .env")).toBe(true);
+      expect(content.endsWith("\n")).toBe(true);
+      expect(content).not.toContain("# Model provider");
+      expect(content).not.toMatch(/\n\n.*=/);
+    });
+
+    it("writes an empty (header-only) file when .env is missing", () => {
+      writeApiEnvFile(join(tmpDir, "nonexistent", ".env"), outFile);
+
+      const content = readFileSync(outFile, "utf-8");
+      expect(content).toContain("# Auto-generated from .env");
+      expect(content).not.toMatch(/^[^#\n]+=/m);
+    });
+
+    it("sets file permissions to 600", () => {
+      writeFileSync(envFile, SAMPLE_ENV);
+      writeApiEnvFile(envFile, outFile);
+
+      const { statSync } = require("node:fs");
+      const stats = statSync(outFile);
+      expect(stats.mode & 0o777).toBe(0o600);
     });
   });
 

@@ -59,6 +59,8 @@ ixora stack restart
 
 `set` adds the key if missing or updates it in place; quoting is preserved. After mutating runtime settings, restart the stack so the API container picks them up.
 
+**Any key you set reaches every API container** — the generated `~/.ixora/api.env` passes the whole `.env` through (minus `SYSTEM_<ID>_*` credentials, which stay per-instance), so new backend settings need no CLI update. See [How settings reach the containers](../configuration.md#how-settings-reach-the-containers).
+
 ---
 
 ## `config edit`

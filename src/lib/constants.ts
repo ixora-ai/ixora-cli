@@ -59,6 +59,9 @@ export const IXORA_DIR = join(homedir(), ".ixora");
 export const COMPOSE_FILE = join(IXORA_DIR, "docker-compose.yml");
 export const SYSTEMS_CONFIG = join(IXORA_DIR, "ixora-systems.yaml");
 export const ENV_FILE = join(IXORA_DIR, ".env");
+// App-level env passthrough for api-<id> containers: .env minus SYSTEM_*
+// credentials and CLI-internal keys. Regenerated alongside the compose file.
+export const API_ENV_FILE = join(IXORA_DIR, "api.env");
 
 // Pin the third-party `skills` CLI (vercel-labs/skills) so upstream changes
 // can't break `ixora skills`. Bump deliberately.

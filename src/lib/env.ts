@@ -6,7 +6,12 @@ import {
   chmodSync,
 } from "node:fs";
 import { dirname } from "node:path";
-import { DEFAULT_API_PORT, ENV_FILE, IXORA_DIR } from "./constants.js";
+import {
+  API_ENV_FILE,
+  DEFAULT_API_PORT,
+  ENV_FILE,
+  IXORA_DIR,
+} from "./constants.js";
 
 function sqEscape(value: string): string {
   return value.replace(/'/g, "'\\''");
@@ -191,4 +196,60 @@ export function removeEnvKey(
   const lines = content.split("\n").filter((line) => !line.startsWith(`${key}=`));
   writeFileSync(envFile, lines.join("\n"), "utf-8");
   chmodSync(envFile, 0o600);
+}
+
+// Consumed by the CLI at compose-generation time only — kept out of api.env
+// so container envs stay free of stack-management noise.
+const CLI_ONLY_KEYS = [
+  "IXORA_VERSION",
+  "IXORA_PREVIOUS_VERSION",
+  "IXORA_PROFILE",
+  "IXORA_API_PORT",
+  "IXORA_DB_ISOLATION",
+  "IXORA_DB_IMAGE",
+];
+
+/**
+ * Generate the app-level env file the api-<id> services load via `env_file:`.
+ *
+ * Every key in ~/.ixora/.env flows through verbatim EXCEPT `SYSTEM_<ID>_*`
+ * credentials (per-system isolation — each api container gets only its own
+ * system's creds, remapped explicitly in the compose template) and
+ * CLI_ONLY_KEYS. Values are written unquoted: docker compose and
+ * podman-compose env-file parsers treat that form identically, and compose
+ * never interpolates inside an env_file, so `$` in values is safe.
+ */
+export function writeApiEnvFile(
+  envFile: string = ENV_FILE,
+  outFile: string = API_ENV_FILE,
+): void {
+  const passthrough: string[] = [];
+  if (existsSync(envFile)) {
+    for (const line of readFileSync(envFile, "utf-8").split("\n")) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const eq = trimmed.indexOf("=");
+      if (eq <= 0) continue;
+      const key = trimmed.slice(0, eq);
+      if (key.startsWith("SYSTEM_") || CLI_ONLY_KEYS.includes(key)) continue;
+      let val = trimmed.slice(eq + 1);
+      if (val.startsWith("'") && val.endsWith("'") && val.length >= 2) {
+        // Invert updateEnvKey's shell-style quoting ('…' with '\'' escapes)
+        // to recover the raw value.
+        val = val.slice(1, -1).replace(/'\\''/g, "'");
+      } else if (val.startsWith('"') && val.endsWith('"') && val.length >= 2) {
+        val = val.slice(1, -1);
+      }
+      passthrough.push(`${key}=${val}`);
+    }
+  }
+
+  const content = `# Auto-generated from .env on every start — do not edit.
+# App-level config for api-<id> containers. Change values with
+# \`ixora stack config set <KEY> <value>\` and restart.
+${passthrough.join("\n")}${passthrough.length > 0 ? "\n" : ""}`;
+
+  mkdirSync(dirname(outFile), { recursive: true });
+  writeFileSync(outFile, content, "utf-8");
+  chmodSync(outFile, 0o600);
 }

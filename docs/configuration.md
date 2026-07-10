@@ -7,6 +7,7 @@ All ixora state lives under `~/.ixora/`. Two files are user-editable; everything
   .env                    # secrets & settings (mode 0600)
   ixora-systems.yaml      # IBM i system definitions
   docker-compose.yml      # auto-generated — do not edit
+  api.env                 # auto-generated from .env — do not edit
   profiles/<id>.yaml      # per-system pack selection (only when a subset is chosen)
   user_tools/             # custom tool definitions mounted into the API container
 ```
@@ -63,6 +64,15 @@ ixora stack config edit                  # open .env in $EDITOR
 ixora stack config set IXORA_DB_ISOLATION shared
 ixora stack restart                      # regenerate the compose, apply changes
 ```
+
+### How settings reach the containers
+
+On every start/restart the CLI regenerates `~/.ixora/api.env` from `.env` and each `api-<id>` container loads it via `env_file:`. **Every key you set flows through to every API container** — there is no allowlist, so new backend settings work without a CLI update; keys the backend doesn't know are ignored, and unset keys fall back to the backend's own defaults.
+
+Two exceptions:
+
+- `SYSTEM_<ID>_*` credentials are excluded from `api.env` and instead mapped per container, so each instance only ever sees its **own** IBM i credentials.
+- Values the CLI computes per instance (database name, MCP URL, instance identity) or that define the local stack's shape (`AUTH_ENABLED`, `MCP_AUTH_MODE`) are set explicitly in the generated compose and can't be overridden from `.env`.
 
 ---
 

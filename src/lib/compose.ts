@@ -9,6 +9,7 @@ import {
   detectComposeCmd,
   getComposeParts,
 } from "./platform.js";
+import { writeApiEnvFile } from "./env.js";
 import { generateMultiCompose } from "./templates/multi-compose.js";
 import { error, bold } from "./ui.js";
 
@@ -85,6 +86,8 @@ export async function runComposeCapture(
 
 export function writeComposeFile(envFile: string = ENV_FILE): void {
   mkdirSync(IXORA_DIR, { recursive: true });
+  // api.env must exist before compose parses the file's `env_file:` entries.
+  writeApiEnvFile(envFile);
   const content = generateMultiCompose(envFile);
   writeFileSync(COMPOSE_FILE, content, "utf-8");
 }
