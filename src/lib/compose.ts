@@ -9,13 +9,50 @@ import {
   detectComposeCmd,
   getComposeParts,
 } from "./platform.js";
-import { writeApiEnvFile } from "./env.js";
+import { readEnvEntries, writeApiEnvFile } from "./env.js";
+import { isRef, resolveEnvSecrets } from "./secrets.js";
 import { generateMultiCompose } from "./templates/multi-compose.js";
-import { error, bold } from "./ui.js";
+import { error, bold, warn } from "./ui.js";
 
 interface RunComposeOptions extends ExecaOptions {
   throwOnError?: boolean;
   profile?: StackProfile;
+}
+
+/**
+ * Resolve secret references from .env into an env map for the compose
+ * subprocess. Compose's ${VAR} interpolation reads process env with higher
+ * precedence than --env-file, so injected values win over the on-disk refs
+ * and plaintext never touches disk.
+ *
+ * Failures are fatal only for `up` (starting containers with blank
+ * credentials is worse than stopping); read-only/teardown commands (ps, logs,
+ * down) proceed with a warning so a broken keyring can't wedge the stack.
+ */
+function resolveSecretEnv(args: string[]): Record<string, string> {
+  const refs: Record<string, string> = {};
+  for (const { key, value } of readEnvEntries()) {
+    if (isRef(value)) refs[key] = value;
+  }
+  if (Object.keys(refs).length === 0) return {};
+
+  const { resolved, failures } = resolveEnvSecrets(refs);
+  if (failures.length > 0) {
+    const lines = failures.map((f) => `  ${f.key}  (${f.ref})  ${f.message}`);
+    if (args.includes("up")) {
+      error(`Cannot resolve ${failures.length} secret reference(s):`);
+      for (const line of lines) console.error(line);
+      console.error(`\n  Diagnose with: ${bold("ixora stack secrets status")}`);
+      console.error(
+        `  Or revert a key to plaintext: ${bold("ixora stack config set <KEY> '<value>'")}`,
+      );
+      process.exit(1);
+    }
+    warn(
+      `${failures.length} secret reference(s) could not be resolved (continuing — not needed for this command)`,
+    );
+  }
+  return resolved;
 }
 
 function buildComposeArgv(
@@ -45,10 +82,12 @@ export async function runCompose(
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   const { throwOnError, profile, ...execaOpts } = options;
   const { bin, argv } = buildComposeArgv(composeCmd, args, profile);
+  const secretEnv = resolveSecretEnv(args);
 
   try {
     const result = await execa(bin, argv, {
       stdio: "inherit",
+      env: secretEnv,
       ...execaOpts,
     });
     return {
@@ -80,7 +119,8 @@ export async function runComposeCapture(
   options: { profile?: StackProfile } = {},
 ): Promise<string> {
   const { bin, argv } = buildComposeArgv(composeCmd, args, options.profile);
-  const result = await execa(bin, argv, { stdio: "pipe" });
+  const secretEnv = resolveSecretEnv(args);
+  const result = await execa(bin, argv, { stdio: "pipe", env: secretEnv });
   return result.stdout;
 }
 

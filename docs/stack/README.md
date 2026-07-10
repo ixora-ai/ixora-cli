@@ -11,6 +11,7 @@
 - [Systems](systems.md) — `ixora instances` (list/add/remove/default — all kinds) · `stack add | remove | list | start | stop | restart` (stack instances)
 - [Profiles & deployment shapes](profiles.md) — `--profile full|mcp`, pack selection, DB isolation
 - [Configuration](config.md) — `stack config show | set | edit`, `stack packs list | select`, `stack connection show | set | unset`
+- [Secrets](secrets.md) — `stack secrets status | migrate`: IBM i credentials in the OS keyring
 - [Model provider](models.md) — `stack models show | set`
 
 ---
@@ -28,7 +29,8 @@
 | `ixora stack upgrade [version]` | Pull latest images and restart |
 | `ixora stack uninstall` | Stop services, remove images (add `--purge` to wipe volumes) |
 | `ixora stack version` | CLI version + image version |
-| `ixora stack config show \| set \| edit` | View / mutate `~/.ixora/.env` |
+| `ixora stack config show \| set \| edit` | View / mutate `~/.ixora/.env` (`set --secret` stores the value in the OS keyring) |
+| `ixora stack secrets status \| migrate` | OS-keyring storage for IBM i credentials |
 | `ixora instances list \| add \| remove \| default` | Directory of every AgentOS (stack/external/workspace) |
 | `ixora stack add \| remove \| list` | Manage local stack IBM i stacks |
 | `ixora stack start \| stop \| restart <id>` | Per-instance lifecycle |
@@ -62,6 +64,7 @@ See [`../global-options.md`](../global-options.md) for the complete list.
   .env                   ← edit with: ixora stack config edit / set
   ixora-systems.yaml     ← managed by: ixora instances (list/add/remove/default) · ixora stack add (stack) · ixora workspace (templates)
   docker-compose.yml     ← auto-generated on every start; do not edit
+  api.env                ← auto-generated on every start; do not edit
   profiles/<id>.yaml     ← per-instance pack subset (managed by: ixora stack packs select)
   user_tools/            ← custom tool definitions mounted into api-<id>
 ```

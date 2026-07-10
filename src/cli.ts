@@ -45,6 +45,7 @@ import {
   cmdConfigSet,
   cmdConfigEdit,
 } from "./commands/config.js";
+import { cmdSecretsStatus, cmdSecretsMigrate } from "./commands/secrets.js";
 import { cmdPacksList, cmdPacksSelect } from "./commands/packs.js";
 import {
   cmdConnectionShow,
@@ -560,9 +561,13 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     .command("set")
     .argument("<key>", "Configuration key")
     .argument("<value>", "Configuration value")
+    .option(
+      "--secret",
+      "Store the value in the OS keyring; .env holds only a reference",
+    )
     .description("Set a configuration value")
-    .action((key: string, value: string) => {
-      cmdConfigSet(key, value);
+    .action((key: string, value: string, opts: { secret?: boolean }) => {
+      cmdConfigSet(key, value, opts);
     });
 
   configCmd
@@ -570,6 +575,26 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     .description("Open the .env configuration in your editor")
     .action(async () => {
       await cmdConfigEdit();
+    });
+
+  // `ixora stack secrets` — OS-keyring secret storage.
+  const secretsCmd = stackCmd
+    .command("secrets")
+    .description("Manage secret storage (OS keyring)");
+
+  secretsCmd
+    .command("status", { isDefault: true })
+    .description("Show keyring availability and which keys are references")
+    .action(() => {
+      cmdSecretsStatus();
+    });
+
+  secretsCmd
+    .command("migrate")
+    .option("--yes", "Migrate every candidate without per-key confirmation")
+    .description("Move plaintext secrets from .env into the OS keyring")
+    .action(async (opts: { yes?: boolean }) => {
+      await cmdSecretsMigrate(opts);
     });
 
   // `ixora stack packs` — view and select which packs an instance deploys.

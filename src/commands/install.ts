@@ -3,6 +3,7 @@ import { input, password, select } from "@inquirer/prompts";
 import { envGet, writeEnvFile, type EnvConfig } from "../lib/env.js";
 import { writeComposeFile, runCompose } from "../lib/compose.js";
 import { addSystem, systemIdExists } from "../lib/systems.js";
+import { sealIfAvailable } from "../lib/secrets.js";
 import {
   detectComposeCmd,
   verifyRuntimeRunning,
@@ -231,7 +232,10 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
     host,
     port,
     user: user,
-    pass,
+    // IBM i password goes to the OS keyring when available; .env then holds
+    // only a ref+keyring:// reference (plaintext fallback keeps installs
+    // unblocked). Keyring storage is for IBM i credentials only.
+    pass: sealIfAvailable("SYSTEM_DEFAULT_PASS", pass),
   });
   success("Wrote ixora-systems.yaml");
 

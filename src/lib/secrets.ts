@@ -1,0 +1,252 @@
+import { execaSync } from "execa";
+import { createRequire } from "node:module";
+
+// Native modules can't be static-imported from bundled ESM without making the
+// dependency load-bearing for every command; createRequire keeps it lazy.
+const requireNative = createRequire(import.meta.url);
+
+/**
+ * Secret references — `.env` values of the form `ref+<backend>://<path>`
+ * that resolve to a secret at use time instead of resting as plaintext.
+ *
+ * Backends:
+ *   ref+keyring://<account>   OS credential store (macOS Keychain, Windows
+ *                             Credential Manager, Linux Secret Service) via
+ *                             @napi-rs/keyring. Service is always "ixora";
+ *                             the account is conventionally the env key name.
+ *   ref+cmd://<command>       Run <command> via the shell; trimmed stdout is
+ *                             the secret. NOT URI-parsed — everything after
+ *                             the scheme is the raw command line. Covers
+ *                             1Password (`op read`), Vault, SOPS, etc.
+ *
+ * This module is import-free within lib/ (no env.ts dependency) so env.ts
+ * can depend on it without a cycle.
+ */
+
+export const KEYRING_SERVICE = "ixora";
+
+const REF_PREFIX = "ref+";
+
+export function isRef(value: string): boolean {
+  return value.startsWith(REF_PREFIX);
+}
+
+export interface ParsedRef {
+  backend: string;
+  path: string;
+}
+
+export function parseRef(value: string): ParsedRef {
+  const m = value.match(/^ref\+([a-z0-9-]+):\/\/([\s\S]*)$/);
+  if (!m) {
+    throw new Error(
+      `malformed secret reference '${value}' (expected ref+<backend>://<path>)`,
+    );
+  }
+  return { backend: m[1], path: m[2] };
+}
+
+/** Human label for config show ("keyring", "cmd"). */
+export function refBackend(value: string): string {
+  try {
+    return parseRef(value).backend;
+  } catch {
+    return "unknown";
+  }
+}
+
+// --- keyring backend -------------------------------------------------------
+
+// @napi-rs/keyring is the CLI's only native dependency. Import lazily so a
+// missing platform prebuild (or npm i --no-optional) degrades to "keyring
+// backend unavailable" instead of breaking every CLI invocation.
+interface KeyringEntry {
+  getPassword(): string | undefined | null;
+  setPassword(password: string): void;
+  deletePassword(): boolean;
+}
+type EntryCtor = new (service: string, username: string) => KeyringEntry;
+
+let entryCtor: EntryCtor | null | undefined; // undefined = untried
+let loadError = "";
+
+function loadKeyring(): EntryCtor | null {
+  if (entryCtor !== undefined) return entryCtor;
+  try {
+    const mod = requireNative("@napi-rs/keyring") as { Entry: EntryCtor };
+    entryCtor = mod.Entry;
+  } catch (err) {
+    loadError = err instanceof Error ? err.message : String(err);
+    entryCtor = null;
+  }
+  return entryCtor;
+}
+
+export interface KeyringStatus {
+  available: boolean;
+  /** Why it isn't, when available=false. */
+  reason?: string;
+}
+
+// Probe result is cached per CLI invocation only — daemon/keychain state can
+// change between sessions (SSH vs desktop), so never persist it.
+let probeStatus: KeyringStatus | undefined;
+
+export function keyringStatus(): KeyringStatus {
+  if (probeStatus) return probeStatus;
+  const Entry = loadKeyring();
+  if (!Entry) {
+    probeStatus = {
+      available: false,
+      reason: `@napi-rs/keyring failed to load (no prebuild for this platform?): ${loadError}`,
+    };
+    return probeStatus;
+  }
+  try {
+    const probe = new Entry(KEYRING_SERVICE, "__ixora_probe__");
+    probe.setPassword("probe");
+    probe.getPassword();
+    probe.deletePassword();
+    probeStatus = { available: true };
+  } catch (err) {
+    probeStatus = {
+      available: false,
+      reason: `platform credential store not usable (no Secret Service daemon / locked keychain?): ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+    };
+  }
+  return probeStatus;
+}
+
+export function keyringAvailable(): boolean {
+  return keyringStatus().available;
+}
+
+/** Test hook: clear the cached load/probe state. */
+export function resetKeyringCache(): void {
+  entryCtor = undefined;
+  probeStatus = undefined;
+  loadError = "";
+}
+
+function keyringGet(account: string): string {
+  const Entry = loadKeyring();
+  if (!Entry) {
+    throw new Error(
+      `keyring backend unavailable (${loadError}). Revert to plaintext with: ixora stack config set ${account} '<value>'`,
+    );
+  }
+  let value: string | undefined | null;
+  try {
+    value = new Entry(KEYRING_SERVICE, account).getPassword();
+  } catch (err) {
+    throw new Error(
+      `keyring read failed for '${account}': ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+  if (value == null) {
+    throw new Error(
+      `entry '${account}' not found in the OS keyring — was ~/.ixora copied from another machine? ` +
+        `Re-store with: ixora stack config set ${account} '<value>' --secret`,
+    );
+  }
+  return value;
+}
+
+export function keyringSet(account: string, value: string): void {
+  const Entry = loadKeyring();
+  if (!Entry) {
+    throw new Error(`keyring backend unavailable: ${loadError}`);
+  }
+  new Entry(KEYRING_SERVICE, account).setPassword(value);
+}
+
+/** Delete an entry; missing entries and unavailable backends are no-ops. */
+export function keyringDelete(account: string): void {
+  const Entry = loadKeyring();
+  if (!Entry) return;
+  try {
+    new Entry(KEYRING_SERVICE, account).deletePassword();
+  } catch {
+    // NoEntry / locked store — nothing to clean up.
+  }
+}
+
+// --- resolution ------------------------------------------------------------
+
+export function resolveRef(value: string): string {
+  const { backend, path } = parseRef(value);
+  switch (backend) {
+    case "keyring":
+      return keyringGet(path);
+    case "cmd": {
+      if (!path.trim()) throw new Error("ref+cmd:// has an empty command");
+      try {
+        const result = execaSync(path, { shell: true, stdio: "pipe" });
+        return String(result.stdout ?? "").replace(/\n+$/, "");
+      } catch (err) {
+        const e = err as { exitCode?: number; stderr?: string; message?: string };
+        const detail =
+          e.stderr?.toString().trim().split("\n")[0] ||
+          e.message?.split("\n")[0] ||
+          "unknown error";
+        throw new Error(
+          `command exited ${e.exitCode ?? "?"}: ${detail}`,
+        );
+      }
+    }
+    default:
+      throw new Error(
+        `unknown secret backend '${backend}' (supported: keyring, cmd)`,
+      );
+  }
+}
+
+export interface ResolveFailure {
+  key: string;
+  ref: string;
+  message: string;
+}
+
+/**
+ * Resolve every ref-valued entry. Never throws — failures are collected so
+ * callers can report all of them at once instead of one per run.
+ */
+export function resolveEnvSecrets(refs: Record<string, string>): {
+  resolved: Record<string, string>;
+  failures: ResolveFailure[];
+} {
+  const resolved: Record<string, string> = {};
+  const failures: ResolveFailure[] = [];
+  for (const [key, ref] of Object.entries(refs)) {
+    try {
+      resolved[key] = resolveRef(ref);
+    } catch (err) {
+      failures.push({
+        key,
+        ref,
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+  return { resolved, failures };
+}
+
+// --- write helpers ---------------------------------------------------------
+
+/** Store a value in the keyring and return the ref string to persist. */
+export function sealSecret(account: string, value: string): string {
+  keyringSet(account, value);
+  return `ref+keyring://${account}`;
+}
+
+/**
+ * Store in the keyring when available, else return the value unchanged
+ * (plaintext fallback — today's behavior). Write paths use this so a missing
+ * keyring never blocks install/system-add flows.
+ */
+export function sealIfAvailable(account: string, value: string): string {
+  if (!value || isRef(value) || !keyringAvailable()) return value;
+  return sealSecret(account, value);
+}

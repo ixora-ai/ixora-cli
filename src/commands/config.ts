@@ -3,6 +3,12 @@ import { execa } from "execa";
 import chalk from "chalk";
 import { envGet, getApiPortBase, updateEnvKey } from "../lib/env.js";
 import { DEFAULT_DB_ISOLATION, ENV_FILE } from "../lib/constants.js";
+import {
+  isRef,
+  keyringStatus,
+  refBackend,
+  sealSecret,
+} from "../lib/secrets.js";
 import { readSystems } from "../lib/systems.js";
 import { effectiveAccess } from "./connection.js";
 import {
@@ -16,6 +22,14 @@ import {
   cyan,
   section,
 } from "../lib/ui.js";
+
+/** Mask a secret for display; references render as their backend instead. */
+function displaySecret(value: string | undefined): string {
+  if (value && isRef(value)) {
+    return chalk.dim(`[${refBackend(value)} ref]`) + " " + chalk.green("✓");
+  }
+  return maskValue(value);
+}
 
 export function cmdConfigShow(): void {
   if (!existsSync(ENV_FILE)) {
@@ -45,11 +59,11 @@ export function cmdConfigShow(): void {
   if (openaiBaseUrl)
     console.log(`  ${cyan("IXORA_OPENAI_BASE_URL")}  ${openaiBaseUrl}`);
   if (anthKey)
-    console.log(`  ${cyan("ANTHROPIC_API_KEY")}      ${maskValue(anthKey)}`);
+    console.log(`  ${cyan("ANTHROPIC_API_KEY")}      ${displaySecret(anthKey)}`);
   if (oaiKey)
-    console.log(`  ${cyan("OPENAI_API_KEY")}         ${maskValue(oaiKey)}`);
+    console.log(`  ${cyan("OPENAI_API_KEY")}         ${displaySecret(oaiKey)}`);
   if (googKey)
-    console.log(`  ${cyan("GOOGLE_API_KEY")}         ${maskValue(googKey)}`);
+    console.log(`  ${cyan("GOOGLE_API_KEY")}         ${displaySecret(googKey)}`);
   if (ollamaHost)
     console.log(`  ${cyan("OLLAMA_HOST")}            ${ollamaHost}`);
   console.log();
@@ -69,13 +83,13 @@ export function cmdConfigShow(): void {
         const key = envGet(`SYSTEM_${idUpper}_AGENTOS_KEY`);
         console.log(`    ${cyan("kind")}      external`);
         console.log(`    ${cyan("url")}       ${sys.url}`);
-        console.log(`    ${cyan("key")}       ${maskValue(key)}`);
+        console.log(`    ${cyan("key")}       ${displaySecret(key)}`);
       } else if (sys.kind === "workspace") {
         const idUpper = sys.id.toUpperCase().replace(/-/g, "_");
         const key = envGet(`SYSTEM_${idUpper}_AGENTOS_KEY`);
         console.log(`    ${cyan("kind")}      workspace`);
         console.log(`    ${cyan("workspace")} ${sys.workspace}`);
-        if (key) console.log(`    ${cyan("key")}       ${maskValue(key)}`);
+        if (key) console.log(`    ${cyan("key")}       ${displaySecret(key)}`);
       } else {
         const idUpper = sys.id.toUpperCase().replace(/-/g, "_");
         const host = envGet(`SYSTEM_${idUpper}_HOST`);
@@ -85,7 +99,7 @@ export function cmdConfigShow(): void {
         console.log(`    ${cyan("kind")}      stack`);
         console.log(`    ${cyan("host")}      ${host || dim("(not set)")}`);
         console.log(`    ${cyan("user")}      ${user || dim("(not set)")}`);
-        console.log(`    ${cyan("password")}  ${maskValue(pass)}`);
+        console.log(`    ${cyan("password")}  ${displaySecret(pass)}`);
         console.log(`    ${cyan("port")}      ${port}`);
         const { access } = effectiveAccess(sys.id);
         const rw =
@@ -155,7 +169,7 @@ export function cmdConfigShow(): void {
       const [key, ...rest] = line.split("=");
       let val = rest.join("=").replace(/^['"]|['"]$/g, "");
       if (isSensitiveKey(key)) {
-        console.log(`  ${cyan(key)}  ${maskValue(val)}`);
+        console.log(`  ${cyan(key)}  ${displaySecret(val)}`);
       } else {
         console.log(`  ${cyan(key)}  ${val}`);
       }
@@ -169,9 +183,30 @@ export function cmdConfigShow(): void {
   console.log();
 }
 
-export function cmdConfigSet(key: string, value: string): void {
+export function cmdConfigSet(
+  key: string,
+  value: string,
+  opts: { secret?: boolean } = {},
+): void {
   if (!existsSync(ENV_FILE)) {
     die("ixora is not installed. Run: ixora stack install");
+  }
+
+  // Explicit opt-in only — nothing is auto-routed to the keyring here.
+  // (IBM i credentials are sealed automatically by `stack add`/`install`.)
+  if (opts.secret) {
+    const status = keyringStatus();
+    if (!status.available) {
+      die(
+        `Keyring unavailable — cannot store ${key} as a secret. ${status.reason ?? ""}\n` +
+          `  Store as plaintext instead: ixora stack config set ${key} '<value>'`,
+      );
+    }
+    const ref = sealSecret(key, value);
+    updateEnvKey(key, ref);
+    success(`Set ${key} ${dim(`(value in OS keyring — .env holds ${ref})`)}`);
+    console.log(`  Restart to apply: ${bold("ixora stack restart")}`);
+    return;
   }
 
   updateEnvKey(key, value);

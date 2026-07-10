@@ -125,6 +125,30 @@ describe("templates", () => {
       expect(mcpBlock).not.toContain("env_file");
     });
 
+    it("delivers secret-reference keys via interpolation lines", () => {
+      writeFileSync(
+        envFile,
+        SAMPLE_ENV_WITH_SYSTEM +
+          "MY_TOKEN='ref+keyring://MY_TOKEN'\n" +
+          // Collides with a locked explicit key — must NOT be duplicated.
+          "AUTH_ENABLED='ref+keyring://AUTH_ENABLED'\n" +
+          // SYSTEM_* refs are delivered via the existing DB2i_* remap.
+          "SYSTEM_DEFAULT_PASS='ref+keyring://SYSTEM_DEFAULT_PASS'\n",
+      );
+      writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
+
+      const content = generateMultiCompose(envFile, configFile);
+      // One ${MY_TOKEN:-} line per api service (3 systems).
+      expect(content.match(/ {6}MY_TOKEN: \$\{MY_TOKEN:-\}/g)).toHaveLength(3);
+      // The resolved ref value must never appear as a literal.
+      expect(content).not.toContain("ref+keyring");
+      // Locked key stays single and locked (line-anchored: the MCP service's
+      // IBMI_HTTP_AUTH_ENABLED must not count).
+      expect(content.match(/^ {6}AUTH_ENABLED:/gm)).toHaveLength(3);
+      expect(content).toContain('AUTH_ENABLED: "false"');
+      expect(content).not.toContain("AUTH_ENABLED: ${AUTH_ENABLED");
+    });
+
     it("keeps locked auth posture and per-system creds explicit", () => {
       writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);

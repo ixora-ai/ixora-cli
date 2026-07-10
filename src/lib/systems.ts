@@ -7,8 +7,9 @@ import {
 } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { SYSTEMS_CONFIG } from "./constants.js";
-import { updateEnvKey } from "./env.js";
+import { readEnvEntries, updateEnvKey } from "./env.js";
 import { ENV_FILE } from "./constants.js";
+import { isRef, keyringDelete, parseRef } from "./secrets.js";
 
 export type SystemKind = "stack" | "external" | "workspace";
 
@@ -369,9 +370,20 @@ export function removeSystem(
 
   // Remove credentials from .env (works for both managed and external —
   // external entries only have SYSTEM_<ID>_AGENTOS_KEY, which this filter
-  // covers along with the managed HOST/PORT/USER/PASS quad).
+  // covers along with the managed HOST/PORT/USER/PASS quad). Ref-valued
+  // credentials also get their OS-keyring entry deleted — checked before
+  // filtering so the ref is still readable.
   if (existsSync(envFile)) {
     const idUpper = id.toUpperCase().replace(/-/g, "_");
+    for (const entry of readEnvEntries(envFile)) {
+      if (entry.key.startsWith(`SYSTEM_${idUpper}_`) && isRef(entry.value)) {
+        try {
+          keyringDelete(parseRef(entry.value).path);
+        } catch {
+          // Malformed ref — nothing to delete.
+        }
+      }
+    }
     const envContent = readFileSync(envFile, "utf-8");
     const filtered = envContent
       .split("\n")
