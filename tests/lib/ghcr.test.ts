@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 
 const tmpDir = mkdtempSync(join(tmpdir(), "ixora-ghcr-"));
 
@@ -76,6 +76,9 @@ describe("ghcr", () => {
     passwordMock.mockReset();
     // performRegistration's best-effort expiry lookup uses global fetch.
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+    // Point the docker config at the tmp dir (ghcr.ts honors $DOCKER_CONFIG)
+    // so hasGhcrCredential never reads the developer machine's real login.
+    process.env.DOCKER_CONFIG = tmpDir;
   });
 
   afterEach(() => {
@@ -83,6 +86,7 @@ describe("ghcr", () => {
     consoleErrorSpy.mockRestore();
     exitSpy.mockRestore();
     vi.unstubAllGlobals();
+    delete process.env.DOCKER_CONFIG;
   });
 
   describe("engineLogin", () => {
@@ -111,11 +115,17 @@ describe("ghcr", () => {
       const { engineLogin } = await import("../../src/lib/ghcr.js");
       await engineLogin("podman compose", "ghp_secret");
 
-      const [bin, argv] = execaMock.mock.calls[0] as [string, string[]];
+      // Two logins: native store first (so a stale credential there can't
+      // shadow the authfile), then the persistent docker-config authfile.
+      expect(execaMock).toHaveBeenCalledTimes(2);
+      const [bin, nativeArgv] = execaMock.mock.calls[0] as [string, string[]];
       expect(bin).toBe("podman");
-      expect(argv.slice(-2)).toEqual([
+      expect(nativeArgv).not.toContain("--authfile");
+      const [bin2, authfileArgv] = execaMock.mock.calls[1] as [string, string[]];
+      expect(bin2).toBe("podman");
+      expect(authfileArgv.slice(-2)).toEqual([
         "--authfile",
-        join(homedir(), ".docker", "config.json"),
+        join(tmpDir, "config.json"), // $DOCKER_CONFIG in tests
       ]);
     });
   });
@@ -276,9 +286,8 @@ describe("ghcr", () => {
   describe("hasGhcrCredential", () => {
     it("is false when Docker's config has no ghcr.io entry", async () => {
       const { hasGhcrCredential } = await import("../../src/lib/ghcr.js");
-      // Reads the real ~/.docker/config.json; regardless of its content this
-      // must never throw.
-      expect(typeof hasGhcrCredential()).toBe("boolean");
+      // $DOCKER_CONFIG points at the tmp dir, which has no config.json.
+      expect(hasGhcrCredential()).toBe(false);
     });
   });
 

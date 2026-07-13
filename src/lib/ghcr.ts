@@ -1,14 +1,14 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { execa } from "execa";
-import { password } from "@inquirer/prompts";
+import { confirm, password } from "@inquirer/prompts";
 import { COMPOSE_FILE } from "./constants.js";
-import { envGetResolved, updateEnvKey } from "./env.js";
+import { envGetResolved, removeEnvKey, updateEnvKey } from "./env.js";
 import { isRef, sealIfAvailable } from "./secrets.js";
 import { type ComposeCmd, getRuntimeBin } from "./platform.js";
 import { fetchImageTags, RegistryAuthError } from "./registry.js";
-import { bold, die, error, info, success } from "./ui.js";
+import { bold, die, error, info, success, warn } from "./ui.js";
 
 /**
  * Private-preview registry access.
@@ -36,8 +36,13 @@ export const PREVIEW_PROBE_IMAGE = "ibmi-agi/ixora-api";
 // `podman compose` may delegate to (which resolves credentials client-side
 // from ONLY this file), and podman-compose. It is also persistent — podman's
 // default authfile lives under $XDG_RUNTIME_DIR (tmpfs on Linux) and is lost
-// on reboot.
-const DOCKER_CONFIG_FILE = join(homedir(), ".docker", "config.json");
+// on reboot. Honors $DOCKER_CONFIG like the engine CLIs do.
+function dockerConfigFile(): string {
+  return join(
+    process.env.DOCKER_CONFIG || join(homedir(), ".docker"),
+    "config.json",
+  );
+}
 
 /**
  * The stored preview token, resolved from the keyring when sealed.
@@ -66,8 +71,18 @@ export async function engineLogin(
   const runtime = getRuntimeBin(composeCmd);
   const args = ["login", GHCR_REGISTRY, "-u", GHCR_LOGIN_USER, "--password-stdin"];
   if (runtime === "podman") {
-    mkdirSync(join(homedir(), ".docker"), { recursive: true });
-    args.push("--authfile", DOCKER_CONFIG_FILE);
+    // Podman consults its native store (tmpfs on Linux) BEFORE the docker
+    // config written below — refresh it first so a stale `podman login
+    // ghcr.io` can't shadow the new credential. Best-effort: the authfile
+    // login below is the durable, authoritative one.
+    try {
+      await execa(runtime, [...args], { input: token });
+    } catch {
+      // ignore — the authfile login decides success
+    }
+    const authfile = dockerConfigFile();
+    mkdirSync(dirname(authfile), { recursive: true });
+    args.push("--authfile", authfile);
   }
   await execa(runtime, args, { input: token });
 }
@@ -75,7 +90,7 @@ export async function engineLogin(
 /** True when an auth store already holds a ghcr.io credential. */
 export function hasGhcrCredential(): boolean {
   try {
-    const cfg = JSON.parse(readFileSync(DOCKER_CONFIG_FILE, "utf-8")) as {
+    const cfg = JSON.parse(readFileSync(dockerConfigFile(), "utf-8")) as {
       auths?: Record<string, unknown>;
       credHelpers?: Record<string, string>;
       credsStore?: string;
@@ -121,6 +136,21 @@ function firstStderrLine(err: unknown): string {
 }
 
 /**
+ * True when a `<runtime> login` rejection looks like a credential problem.
+ * Only those implicate the stored token — a daemon or network failure must
+ * not (matching the anonymous-probe path, which never gates on them).
+ */
+function isAuthFailure(err: unknown): boolean {
+  const e = err as { stderr?: unknown; message?: unknown };
+  const text = [e.stderr, e.message]
+    .filter((v): v is string => typeof v === "string")
+    .join("\n");
+  return /denied|unauthorized|authentication required|invalid username|incorrect username/i.test(
+    text,
+  );
+}
+
+/**
  * Shared registration core: validate the token against the registry BEFORE
  * persisting (a failed re-register must not clobber a working stored token),
  * then store it, log the engine in, and print a summary. Exits on failure.
@@ -147,6 +177,8 @@ export async function performRegistration(
   const persisted = storeGhcrToken(token);
   const expiry = await fetchTokenExpiration(token);
   if (expiry) updateEnvKey(GHCR_TOKEN_EXPIRES_KEY, expiry);
+  // A re-register must not inherit the previous token's expiry date.
+  else removeEnvKey(GHCR_TOKEN_EXPIRES_KEY);
 
   const runtime = getRuntimeBin(composeCmd);
   try {
@@ -200,7 +232,13 @@ export async function ensureRegistryAuth(
   if (token) {
     try {
       await engineLogin(composeCmd, token);
-    } catch {
+    } catch (err) {
+      if (!isAuthFailure(err)) {
+        // Engine/daemon/network hiccup, not a rejected credential — let the
+        // pull report reality (it works offline with cached images).
+        warn(`ghcr.io login failed (${firstStderrLine(err)}); continuing`);
+        return token;
+      }
       die(
         `ghcr.io login failed — the stored preview token may have expired or been revoked.\n  Get a current token from your preview contact, then run: ${bold("ixora stack register")}`,
       );
@@ -226,6 +264,19 @@ export async function ensureRegistryAuth(
   info(
     "Ixora is in private preview — a registry access token is required to pull images.",
   );
+  // Same guard as `stack register`: a ghcr.io login we didn't create may be
+  // a personal push-capable credential — don't replace it without asking.
+  if (hasGhcrCredential()) {
+    warn(
+      "An existing ghcr.io login was found; registering replaces it for this user.",
+    );
+    const proceed = await confirm({ message: "Replace it?", default: true });
+    if (!proceed) {
+      die(
+        `The preview images can't be pulled without registering. Run ${bold("ixora stack register")} when ready.`,
+      );
+    }
+  }
   const entered = await password({
     message: "Preview access token:",
     mask: "*",
