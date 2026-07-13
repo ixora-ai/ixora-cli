@@ -39,7 +39,9 @@ token, or to repair a machine whose engine login was lost.
 - **podman** — the CLI passes `--authfile ~/.docker/config.json` so the
   credential lands in the one file podman (as a documented fallback), the
   docker-compose provider, and podman-compose all read — and which survives
-  reboots (podman's default authfile is on tmpfs on Linux).
+  reboots (podman's default authfile is on tmpfs on Linux). Podman's native
+  store is refreshed too, so a stale `podman login ghcr.io` can't shadow the
+  registered token.
 
 If a pull still fails with "denied"/"unauthorized" after registering under
 podman, log the docker CLI in once too: your compose provider may resolve
@@ -51,7 +53,7 @@ credentials on its own.
 |---|---|---|
 | `ghcr.io rejected the token` at register | Token mistyped, expired, or revoked | Get the current token from your preview contact and re-run `ixora stack register` |
 | `Registry denied access` during install/upgrade with a stored token | Token expired or was rotated | Same — re-register with the current token |
-| `private preview — registration required` (no TTY) | Automation hit the gate | Pipe the token: `ixora stack register --with-token < token.txt` |
+| `pulling images requires a registered access token` (no TTY) | Automation hit the gate | Pipe the token: `ixora stack register --with-token < token.txt` |
 | Pull works on docker but not `podman compose` | Compose provider reads a different auth store | `docker login ghcr.io` once, or re-run `ixora stack register` |
 
 Registering replaces any existing `ghcr.io` login for this OS user (you are
