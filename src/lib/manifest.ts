@@ -66,15 +66,28 @@ export async function fetchManifest(
   composeCmd?: ComposeCmd,
 ): Promise<Manifest> {
   const runtime = getRuntimeBin(composeCmd ?? (await detectComposeCmd()));
-  const { stdout } = await execa(runtime, [
-    "run",
-    "--rm",
-    "--entrypoint",
-    "cat",
-    image,
-    MANIFEST_PATH_IN_IMAGE,
-  ]);
-  return parseManifest(stdout);
+  try {
+    const { stdout } = await execa(runtime, [
+      "run",
+      "--rm",
+      "--entrypoint",
+      "cat",
+      image,
+      MANIFEST_PATH_IN_IMAGE,
+    ]);
+    return parseManifest(stdout);
+  } catch (err) {
+    // `run` implicitly pulls the image when absent; translate a registry
+    // denial into the recovery command instead of a raw engine error.
+    const e = err as { stderr?: unknown };
+    const stderr = typeof e.stderr === "string" ? e.stderr : "";
+    if (/denied|unauthorized|authentication required/i.test(stderr)) {
+      throw new Error(
+        `pulling ${image} was denied by the registry — preview registration is missing or expired. Run: ixora stack register`,
+      );
+    }
+    throw err;
+  }
 }
 
 function parseManifest(raw: string): Manifest {
