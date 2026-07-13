@@ -41,10 +41,27 @@ vi.mock("execa", () => ({
   execa: (...args: unknown[]) => execaMock(...args),
 }));
 
-vi.mock("../../src/lib/registry.js", () => ({
-  fetchImageTags: vi.fn().mockResolvedValue(["v0.0.11", "v0.0.10", "v0.0.9"]),
-  normalizeVersion: vi.fn((v: string) => (v.startsWith("v") ? v : `v${v}`)),
-}));
+vi.mock("../../src/lib/registry.js", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../src/lib/registry.js")
+  >("../../src/lib/registry.js");
+  return {
+    ...actual,
+    fetchImageTags: vi.fn().mockResolvedValue(["v0.0.11", "v0.0.10", "v0.0.9"]),
+    normalizeVersion: vi.fn((v: string) => (v.startsWith("v") ? v : `v${v}`)),
+  };
+});
+
+const ensureRegistryAuthMock = vi.fn().mockResolvedValue("");
+vi.mock("../../src/lib/ghcr.js", async () => {
+  const actual = await vi.importActual<typeof import("../../src/lib/ghcr.js")>(
+    "../../src/lib/ghcr.js",
+  );
+  return {
+    ...actual,
+    ensureRegistryAuth: (...args: unknown[]) => ensureRegistryAuthMock(...args),
+  };
+});
 
 vi.mock("@inquirer/prompts", () => ({
   select: vi.fn().mockResolvedValue("v0.0.11"),
@@ -70,6 +87,7 @@ describe("upgrade command", () => {
       stderr: "",
       exitCode: 0,
     });
+    ensureRegistryAuthMock.mockClear();
     writeFileSync(ENV_FILE, SAMPLE_ENV);
     writeFileSync(
       join(tmpDir, "ixora-systems.yaml"),
@@ -140,6 +158,67 @@ describe("upgrade command", () => {
       (c[1] as string[])?.includes("pull"),
     );
     expect(pullCalls).toHaveLength(0);
+    // --no-pull means no registry contact at all — including the preflight.
+    expect(ensureRegistryAuthMock).not.toHaveBeenCalled();
+  });
+
+  it("runs the registry preflight before touching the stack", async () => {
+    const { cmdUpgrade } = await import("../../src/commands/upgrade.js");
+    await cmdUpgrade({ runtime: undefined, version: "v0.0.10" });
+
+    expect(ensureRegistryAuthMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("pulls BEFORE stopping services (auth failure must not down a healthy stack)", async () => {
+    const { cmdUpgrade } = await import("../../src/commands/upgrade.js");
+    await cmdUpgrade({ runtime: undefined, version: "v0.0.10" });
+
+    const argvOf = (c: unknown[]) => (c[1] as string[]) ?? [];
+    const pullIndex = execaMock.mock.calls.findIndex((c: unknown[]) =>
+      argvOf(c).includes("pull"),
+    );
+    const downIndex = execaMock.mock.calls.findIndex((c: unknown[]) =>
+      argvOf(c).includes("down"),
+    );
+    expect(pullIndex).toBeGreaterThanOrEqual(0);
+    expect(downIndex).toBeGreaterThanOrEqual(0);
+    expect(pullIndex).toBeLessThan(downIndex);
+  });
+
+  it("a failed pull rolls back the version and never stops the stack", async () => {
+    execaMock.mockImplementation((...args: unknown[]) => {
+      const argv = (args[1] as string[]) ?? [];
+      if (argv.includes("pull")) {
+        return Promise.reject(
+          Object.assign(new Error("pull denied"), { exitCode: 1 }),
+        );
+      }
+      return Promise.resolve({ stdout: "", stderr: "", exitCode: 0 });
+    });
+    const exitSpy = vi
+      .spyOn(process, "exit")
+      .mockImplementation(((code?: number) => {
+        throw new Error(`process.exit(${code})`);
+      }) as never);
+
+    try {
+      const { cmdUpgrade } = await import("../../src/commands/upgrade.js");
+      await expect(
+        cmdUpgrade({ runtime: undefined, version: "v9.9.9" }),
+      ).rejects.toThrow("process.exit(1)");
+
+      // Version rolled back to the pre-upgrade value from SAMPLE_ENV.
+      const content = readFileSync(ENV_FILE, "utf-8");
+      expect(content).not.toContain("IXORA_VERSION='v9.9.9'");
+
+      // The running stack was never stopped.
+      const downCalls = execaMock.mock.calls.filter((c: unknown[]) =>
+        ((c[1] as string[]) ?? []).includes("down"),
+      );
+      expect(downCalls).toHaveLength(0);
+    } finally {
+      exitSpy.mockRestore();
+    }
   });
 
   describe("pack changes", () => {

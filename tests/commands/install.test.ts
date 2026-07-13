@@ -36,10 +36,27 @@ vi.mock("execa", () => ({
   execa: vi.fn().mockResolvedValue({ stdout: "", stderr: "", exitCode: 0 }),
 }));
 
-vi.mock("../../src/lib/registry.js", () => ({
-  fetchImageTags: vi.fn().mockResolvedValue(["v0.0.11", "v0.0.10", "v0.0.9"]),
-  normalizeVersion: vi.fn((v: string) => (v.startsWith("v") ? v : `v${v}`)),
-}));
+vi.mock("../../src/lib/registry.js", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../src/lib/registry.js")
+  >("../../src/lib/registry.js");
+  return {
+    ...actual,
+    fetchImageTags: vi.fn().mockResolvedValue(["v0.0.11", "v0.0.10", "v0.0.9"]),
+    normalizeVersion: vi.fn((v: string) => (v.startsWith("v") ? v : `v${v}`)),
+  };
+});
+
+const ensureRegistryAuthMock = vi.fn().mockResolvedValue("");
+vi.mock("../../src/lib/ghcr.js", async () => {
+  const actual = await vi.importActual<typeof import("../../src/lib/ghcr.js")>(
+    "../../src/lib/ghcr.js",
+  );
+  return {
+    ...actual,
+    ensureRegistryAuth: (...args: unknown[]) => ensureRegistryAuthMock(...args),
+  };
+});
 
 vi.mock("../../src/lib/manifest.js", async () => {
   const actual =
@@ -101,6 +118,9 @@ describe("install command", () => {
 
     const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
     expect(output).toContain("ixora is running");
+
+    // The private-preview registry preflight ran before any pulls.
+    expect(ensureRegistryAuthMock).toHaveBeenCalledTimes(1);
 
     // Verify files were created
     expect(existsSync(join(tmpDir, ".env"))).toBe(true);

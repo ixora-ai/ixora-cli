@@ -13,7 +13,12 @@ import {
 import { waitForHealthy } from "../lib/health.js";
 import { info, warn, error, die, bold } from "../lib/ui.js";
 import { printRunningBanner } from "../lib/banner.js";
-import { fetchImageTags, normalizeVersion } from "../lib/registry.js";
+import { ensureRegistryAuth } from "../lib/ghcr.js";
+import {
+  fetchImageTags,
+  normalizeVersion,
+  RegistryAuthError,
+} from "../lib/registry.js";
 import {
   resolveStackProfile,
   persistStackProfile,
@@ -69,6 +74,13 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
   }
   detectPlatform();
 
+  // Private-preview gate — a hard stop here, before anything is torn down,
+  // beats an auth failure halfway through the upgrade.
+  let ghcrToken = "";
+  if (opts.pull !== false) {
+    ghcrToken = await ensureRegistryAuth(composeCmd);
+  }
+
   const profile = resolveStackProfile(opts);
   if (wasProfileExplicit(opts)) {
     info(`Setting stack profile: ${profile}`);
@@ -87,8 +99,15 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
     // Fetch available versions and prompt
     let tags: string[];
     try {
-      tags = await fetchImageTags("ibmi-agi/ixora-api");
-    } catch {
+      tags = await fetchImageTags("ibmi-agi/ixora-api", ghcrToken || undefined);
+    } catch (err) {
+      if (err instanceof RegistryAuthError) {
+        die(
+          ghcrToken
+            ? `Registry denied access — the preview token may have expired or been revoked. Get a current token, then run: ${bold("ixora stack register")}`
+            : `This Ixora release is a private preview. Register your access token first: ${bold("ixora stack register")}`,
+        );
+      }
       warn("Could not fetch available versions from registry");
       die("Specify a version: ixora stack upgrade <version>");
     }
@@ -111,27 +130,37 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
   // Persist previous version for rollback support
   updateEnvKey("IXORA_PREVIOUS_VERSION", previousVersion);
 
+  // Write new version to .env so compose pull resolves correct image tags
+  updateEnvKey("IXORA_VERSION", targetVersion);
+  writeComposeFile();
+  info("Wrote docker-compose.yml");
+
+  // Pull BEFORE stopping anything: a pull failure (network, expired preview
+  // token) must leave the running stack untouched instead of down.
+  if (opts.pull !== false) {
+    try {
+      info("Pulling images...");
+      await runCompose(composeCmd, ["pull"], { throwOnError: true, profile });
+    } catch (err) {
+      rollback(previousVersion);
+      error((err as Error).message);
+      info(
+        `The running stack was left untouched. If images failed to pull ("denied"/"unauthorized"), run ${bold("ixora stack register")}, then retry with ${bold(`ixora stack upgrade ${targetVersion}`)}`,
+      );
+      process.exit(1);
+    }
+  }
+
   // Stop services -- downtime is acceptable. Profile-scoped so a co-resident
   // container outside the active profile (e.g. UI when profile=api) is left
   // alone.
   info("Stopping services...");
   await runCompose(composeCmd, ["down", "--remove-orphans"], { profile });
 
-  // Write new version to .env so compose pull resolves correct image tags
-  updateEnvKey("IXORA_VERSION", targetVersion);
-  writeComposeFile();
-  info("Wrote docker-compose.yml");
-
   let packDiff: ManifestDiff | null = null;
   let newManifest: Manifest | null = null;
 
   try {
-    // Pull images -- if this fails, rollback .env
-    if (opts.pull !== false) {
-      info("Pulling images...");
-      await runCompose(composeCmd, ["pull"], { throwOnError: true, profile });
-    }
-
     // Refresh manifest from the freshly-pulled image and reconcile each
     // system's custom profile with what the new image actually exposes.
     // Failures here are non-fatal — the API container will reject any
