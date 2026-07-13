@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+  existsSync,
+  rmSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -47,11 +53,12 @@ vi.mock("../../src/lib/registry.js", async () => {
 });
 
 const passwordMock = vi.fn();
+const confirmMock = vi.fn();
 vi.mock("@inquirer/prompts", () => ({
   password: (...args: unknown[]) => passwordMock(...args),
   input: vi.fn(),
   select: vi.fn(),
-  confirm: vi.fn(),
+  confirm: (...args: unknown[]) => confirmMock(...args),
 }));
 
 import { RegistryAuthError } from "../../src/lib/registry.js";
@@ -74,11 +81,14 @@ describe("ghcr", () => {
     execaMock.mockReset().mockResolvedValue({ stdout: "", stderr: "", exitCode: 0 });
     fetchImageTagsMock.mockReset();
     passwordMock.mockReset();
+    confirmMock.mockReset();
     // performRegistration's best-effort expiry lookup uses global fetch.
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
     // Point the docker config at the tmp dir (ghcr.ts honors $DOCKER_CONFIG)
     // so hasGhcrCredential never reads the developer machine's real login.
     process.env.DOCKER_CONFIG = tmpDir;
+    // Start every test with no auth store — fixture tests write their own.
+    rmSync(join(tmpDir, "config.json"), { force: true });
   });
 
   afterEach(() => {
@@ -188,6 +198,38 @@ describe("ghcr", () => {
       ).rejects.toThrow("process.exit(2)");
       expect(readFileSync(ENV_FILE, "utf-8")).toContain("GHCR_TOKEN='ghp_tok'");
     });
+
+    it("records the token expiry when GitHub reports it", async () => {
+      fetchImageTagsMock.mockResolvedValue(["v1.0.0"]);
+      // api.github.com surfaces a classic PAT's expiry in a response header.
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue({
+          headers: { get: () => "2026-10-31 00:00:00 UTC" },
+        }),
+      );
+      const { performRegistration } = await import("../../src/lib/ghcr.js");
+      await performRegistration("ghp_valid", "docker compose");
+
+      expect(readFileSync(ENV_FILE, "utf-8")).toContain(
+        "GHCR_TOKEN_EXPIRES='2026-10-31 00:00:00 UTC'",
+      );
+      const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
+      expect(output).toContain("Expires:");
+    });
+
+    it("clears a stale expiry when the lookup fails on re-register", async () => {
+      // A previous registration left an expiry behind; this one can't reach
+      // GitHub (default fetch rejects), so the old date must not linger.
+      writeFileSync(ENV_FILE, "GHCR_TOKEN_EXPIRES='old-date'\n");
+      fetchImageTagsMock.mockResolvedValue(["v1.0.0"]);
+      const { performRegistration } = await import("../../src/lib/ghcr.js");
+      await performRegistration("ghp_valid", "docker compose");
+
+      expect(readFileSync(ENV_FILE, "utf-8")).not.toContain(
+        "GHCR_TOKEN_EXPIRES",
+      );
+    });
   });
 
   describe("ensureRegistryAuth", () => {
@@ -209,6 +251,43 @@ describe("ghcr", () => {
       );
       storeGhcrToken("ghp_expired");
       execaMock.mockRejectedValue(new Error("login denied"));
+
+      await expect(ensureRegistryAuth("docker compose")).rejects.toThrow(
+        "process.exit(1)",
+      );
+      const errOutput = consoleErrorSpy.mock.calls
+        .map((c) => String(c[0]))
+        .join("\n");
+      expect(errOutput).toContain("expired or been revoked");
+    });
+
+    it("with a stored token and a non-auth engine error: warns and returns it", async () => {
+      // A daemon/network hiccup must not implicate the stored credential —
+      // it warns and keeps going so cached images can still start offline.
+      const { storeGhcrToken, ensureRegistryAuth } = await import(
+        "../../src/lib/ghcr.js"
+      );
+      storeGhcrToken("ghp_stored");
+      execaMock.mockRejectedValue(
+        Object.assign(new Error("login failed"), {
+          stderr: "Cannot connect to the Docker daemon",
+        }),
+      );
+
+      const token = await ensureRegistryAuth("docker compose");
+      expect(token).toBe("ghp_stored");
+      const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
+      expect(output).toContain("continuing");
+    });
+
+    it("with a stored token the engine reports unauthorized on stderr: dies", async () => {
+      const { storeGhcrToken, ensureRegistryAuth } = await import(
+        "../../src/lib/ghcr.js"
+      );
+      storeGhcrToken("ghp_revoked");
+      execaMock.mockRejectedValue(
+        Object.assign(new Error("login failed"), { stderr: "unauthorized" }),
+      );
 
       await expect(ensureRegistryAuth("docker compose")).rejects.toThrow(
         "process.exit(1)",
@@ -281,12 +360,95 @@ describe("ghcr", () => {
         if (original) Object.defineProperty(process.stdin, "isTTY", original);
       }
     });
+
+    it("with a foreign ghcr.io login and a declined replace prompt: dies", async () => {
+      writeFileSync(
+        join(tmpDir, "config.json"),
+        JSON.stringify({ auths: { "ghcr.io": {} } }),
+      );
+      fetchImageTagsMock.mockRejectedValue(new RegistryAuthError(403));
+      confirmMock.mockResolvedValue(false);
+      const original = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+      Object.defineProperty(process.stdin, "isTTY", {
+        value: true,
+        configurable: true,
+      });
+      try {
+        const { ensureRegistryAuth } = await import("../../src/lib/ghcr.js");
+        await expect(ensureRegistryAuth("docker compose")).rejects.toThrow(
+          "process.exit(1)",
+        );
+        expect(confirmMock).toHaveBeenCalled();
+        expect(passwordMock).not.toHaveBeenCalled();
+        const errOutput = consoleErrorSpy.mock.calls
+          .map((c) => String(c[0]))
+          .join("\n");
+        expect(errOutput).toContain("ixora stack register");
+      } finally {
+        if (original) Object.defineProperty(process.stdin, "isTTY", original);
+      }
+    });
+
+    it("with a foreign ghcr.io login and an accepted replace prompt: registers", async () => {
+      writeFileSync(
+        join(tmpDir, "config.json"),
+        JSON.stringify({ auths: { "ghcr.io": {} } }),
+      );
+      // Anonymous probe 403s; the authenticated validation then succeeds.
+      fetchImageTagsMock
+        .mockRejectedValueOnce(new RegistryAuthError(403))
+        .mockResolvedValueOnce(["v1.0.0"]);
+      confirmMock.mockResolvedValue(true);
+      passwordMock.mockResolvedValue("ghp_replaced");
+      const original = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+      Object.defineProperty(process.stdin, "isTTY", {
+        value: true,
+        configurable: true,
+      });
+      try {
+        const { ensureRegistryAuth } = await import("../../src/lib/ghcr.js");
+        const token = await ensureRegistryAuth("docker compose");
+        expect(token).toBe("ghp_replaced");
+        expect(confirmMock).toHaveBeenCalled();
+        expect(readFileSync(ENV_FILE, "utf-8")).toContain(
+          "GHCR_TOKEN='ghp_replaced'",
+        );
+      } finally {
+        if (original) Object.defineProperty(process.stdin, "isTTY", original);
+      }
+    });
   });
 
   describe("hasGhcrCredential", () => {
+    const configPath = join(tmpDir, "config.json");
+
     it("is false when Docker's config has no ghcr.io entry", async () => {
       const { hasGhcrCredential } = await import("../../src/lib/ghcr.js");
       // $DOCKER_CONFIG points at the tmp dir, which has no config.json.
+      expect(hasGhcrCredential()).toBe(false);
+    });
+
+    it("is true when auths holds a ghcr.io entry", async () => {
+      writeFileSync(configPath, JSON.stringify({ auths: { "ghcr.io": {} } }));
+      const { hasGhcrCredential } = await import("../../src/lib/ghcr.js");
+      expect(hasGhcrCredential()).toBe(true);
+    });
+
+    it("is true when a credential helper is configured for ghcr.io", async () => {
+      writeFileSync(
+        configPath,
+        JSON.stringify({ credHelpers: { "ghcr.io": "osxkeychain" } }),
+      );
+      const { hasGhcrCredential } = await import("../../src/lib/ghcr.js");
+      expect(hasGhcrCredential()).toBe(true);
+    });
+
+    it("is false when only unrelated registries are present", async () => {
+      writeFileSync(
+        configPath,
+        JSON.stringify({ auths: { "docker.io": {} } }),
+      );
+      const { hasGhcrCredential } = await import("../../src/lib/ghcr.js");
       expect(hasGhcrCredential()).toBe(false);
     });
   });

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { Readable } from "node:stream";
 
 const tmpDir = mkdtempSync(join(tmpdir(), "ixora-register-"));
 
@@ -53,6 +54,37 @@ function setTty(value: boolean): () => void {
   Object.defineProperty(process.stdin, "isTTY", { value, configurable: true });
   return () => {
     if (original) Object.defineProperty(process.stdin, "isTTY", original);
+  };
+}
+
+/**
+ * Replace process.stdin's async iterator so `for await (const chunk of
+ * process.stdin)` yields the given chunks instead of reading the real
+ * stream. `chunks === null` makes the iterator throw if it's ever consumed
+ * — used to prove a code path never reads stdin at all.
+ */
+function mockStdin(chunks: string[] | null): () => void {
+  const original = Object.getOwnPropertyDescriptor(
+    process.stdin,
+    Symbol.asyncIterator,
+  );
+  const factory = chunks
+    ? () => Readable.from(chunks)[Symbol.asyncIterator]()
+    : () => {
+        throw new Error("stdin should not be read");
+      };
+  Object.defineProperty(process.stdin, Symbol.asyncIterator, {
+    value: factory,
+    configurable: true,
+  });
+  return () => {
+    if (original) {
+      Object.defineProperty(process.stdin, Symbol.asyncIterator, original);
+    } else {
+      delete (process.stdin as unknown as Record<PropertyKey, unknown>)[
+        Symbol.asyncIterator
+      ];
+    }
   };
 }
 
@@ -152,6 +184,64 @@ describe("register command", () => {
       );
     } finally {
       restore();
+    }
+  });
+
+  it("--with-token registers with the trimmed token read from piped stdin", async () => {
+    const restoreTty = setTty(false);
+    const restoreStdin = mockStdin(["  ghp_tok\n"]);
+    try {
+      const { cmdRegister } = await import("../../src/commands/register.js");
+      await cmdRegister({ withToken: true });
+
+      expect(passwordMock).not.toHaveBeenCalled();
+      expect(performRegistrationMock).toHaveBeenCalledWith(
+        "ghp_tok",
+        "docker compose",
+      );
+    } finally {
+      restoreStdin();
+      restoreTty();
+    }
+  });
+
+  it("--with-token dies with usage guidance when stdin is empty/whitespace-only", async () => {
+    const restoreTty = setTty(false);
+    const restoreStdin = mockStdin(["   \n"]);
+    try {
+      const { cmdRegister } = await import("../../src/commands/register.js");
+      await expect(cmdRegister({ withToken: true })).rejects.toThrow(
+        "process.exit(1)",
+      );
+
+      const errOutput = consoleErrorSpy.mock.calls
+        .map((c) => String(c[0]))
+        .join("\n");
+      expect(errOutput).toContain("No token on stdin");
+      expect(performRegistrationMock).not.toHaveBeenCalled();
+    } finally {
+      restoreStdin();
+      restoreTty();
+    }
+  });
+
+  it("--with-token on a TTY dies immediately without reading stdin", async () => {
+    const restoreTty = setTty(true);
+    const restoreStdin = mockStdin(null); // throws if the code ever reads it
+    try {
+      const { cmdRegister } = await import("../../src/commands/register.js");
+      await expect(cmdRegister({ withToken: true })).rejects.toThrow(
+        "process.exit(1)",
+      );
+
+      const errOutput = consoleErrorSpy.mock.calls
+        .map((c) => String(c[0]))
+        .join("\n");
+      expect(errOutput).toContain("reads the token from stdin. Pipe it");
+      expect(performRegistrationMock).not.toHaveBeenCalled();
+    } finally {
+      restoreStdin();
+      restoreTty();
     }
   });
 });

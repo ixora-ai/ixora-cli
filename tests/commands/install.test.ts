@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, existsSync, readFileSync, statSync } from "node:fs";
+import {
+  mkdtempSync,
+  existsSync,
+  readFileSync,
+  statSync,
+  rmSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -147,5 +153,104 @@ describe("install command", () => {
     // Compose file should be valid
     const composeContent = readFileSync(composePath, "utf-8");
     expect(composeContent).toContain("services:");
+  });
+});
+
+describe("install command - registry auth error classification", () => {
+  let consoleSpy: ReturnType<typeof vi.spyOn>;
+  let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
+  let exitSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    // Start from a clean, non-reconfigure install each time regardless of
+    // what the prior describe block left behind.
+    if (existsSync(tmpDir)) rmSync(tmpDir, { recursive: true, force: true });
+    consoleSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    exitSpy = vi
+      .spyOn(process, "exit")
+      .mockImplementation(((code?: number) => {
+        throw new Error(`process.exit(${code})`);
+      }) as never);
+    ensureRegistryAuthMock.mockClear();
+  });
+
+  afterEach(() => {
+    consoleSpy.mockRestore();
+    consoleErrorSpy.mockRestore();
+    exitSpy.mockRestore();
+  });
+
+  // Queues just enough prompt answers to carry cmdInstall from the top of
+  // the flow through to the version-selection fetchImageTags() call.
+  async function queuePromptsThroughVersionSelect() {
+    const { select, input, password } = await import("@inquirer/prompts");
+    vi.mocked(select).mockResolvedValueOnce("anthropic");
+    vi.mocked(password)
+      .mockResolvedValueOnce("sk-ant-test123") // API key
+      .mockResolvedValueOnce("mypassword"); // IBM i password
+    vi.mocked(input)
+      .mockResolvedValueOnce("myibmi.com") // host
+      .mockResolvedValueOnce("QSECOFR") // user
+      .mockResolvedValueOnce("8076") // port
+      .mockResolvedValueOnce("myibmi.com"); // display name
+  }
+
+  it("dies with the private-preview message when no token is stored", async () => {
+    const { fetchImageTags, RegistryAuthError } = await import(
+      "../../src/lib/registry.js"
+    );
+    vi.mocked(fetchImageTags).mockRejectedValueOnce(new RegistryAuthError(403));
+    await queuePromptsThroughVersionSelect();
+
+    const { cmdInstall } = await import("../../src/commands/install.js");
+    await expect(
+      cmdInstall({ runtime: undefined, packs: "all" }),
+    ).rejects.toThrow("process.exit(1)");
+
+    const errOutput = consoleErrorSpy.mock.calls
+      .map((c) => String(c[0]))
+      .join("\n");
+    expect(errOutput).toContain("private preview");
+    expect(errOutput).toContain("Register your access token first");
+    expect(errOutput).toContain("ixora stack register");
+  });
+
+  it("dies with the registry-denied message when a stored token is rejected", async () => {
+    ensureRegistryAuthMock.mockResolvedValueOnce("expired-token");
+    const { fetchImageTags, RegistryAuthError } = await import(
+      "../../src/lib/registry.js"
+    );
+    vi.mocked(fetchImageTags).mockRejectedValueOnce(new RegistryAuthError(403));
+    await queuePromptsThroughVersionSelect();
+
+    const { cmdInstall } = await import("../../src/commands/install.js");
+    await expect(
+      cmdInstall({ runtime: undefined, packs: "all" }),
+    ).rejects.toThrow("process.exit(1)");
+
+    const errOutput = consoleErrorSpy.mock.calls
+      .map((c) => String(c[0]))
+      .join("\n");
+    expect(errOutput).toContain("Registry denied access");
+    expect(errOutput).toContain("preview token may have expired");
+  });
+
+  it("falls back with a warning instead of dying when --no-pull is set", async () => {
+    const { fetchImageTags, RegistryAuthError } = await import(
+      "../../src/lib/registry.js"
+    );
+    vi.mocked(fetchImageTags).mockRejectedValueOnce(new RegistryAuthError(403));
+    await queuePromptsThroughVersionSelect();
+
+    const { cmdInstall } = await import("../../src/commands/install.js");
+    await cmdInstall({ runtime: undefined, packs: "all", pull: false });
+
+    // --no-pull means no registry contact at all -- including the preflight.
+    expect(ensureRegistryAuthMock).not.toHaveBeenCalled();
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
+
+    const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
+    expect(output).toContain("Could not fetch available versions");
   });
 });

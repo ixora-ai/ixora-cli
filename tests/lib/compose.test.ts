@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
   discoverWorkspaceEndpoint,
   parseComposeImages,
   parseComposePs,
+  requireInstalled,
   resolveService,
   runCompose,
 } from "../../src/lib/compose.js";
@@ -16,6 +17,26 @@ import {
   SAMPLE_ENV_WITH_SYSTEM,
   SAMPLE_SYSTEMS_YAML_SINGLE,
 } from "../helpers/fixtures.js";
+
+// Redirect the ~/.ixora paths at a throwaway dir so requireInstalled() never
+// reads the developer's real install. Hoisted so the value exists before
+// compose.js (and thus constants.js) is eagerly imported.
+const { CONSTANTS_DIR } = vi.hoisted(() => ({
+  CONSTANTS_DIR: `${(process.env.TMPDIR || "/tmp").replace(/\/$/, "")}/ixora-compose-const-${process.pid}`,
+}));
+
+vi.mock("../../src/lib/constants.js", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../src/lib/constants.js")
+  >("../../src/lib/constants.js");
+  return {
+    ...actual,
+    IXORA_DIR: CONSTANTS_DIR,
+    ENV_FILE: join(CONSTANTS_DIR, ".env"),
+    COMPOSE_FILE: join(CONSTANTS_DIR, "docker-compose.yml"),
+    SYSTEMS_CONFIG: join(CONSTANTS_DIR, "ixora-systems.yaml"),
+  };
+});
 
 vi.mock("execa", () => ({
   execa: vi.fn(),
@@ -294,6 +315,29 @@ describe("compose", () => {
           throwOnError: true,
         }),
       ).rejects.toThrow("up -d --remove-orphans");
+    });
+
+    it("prints the registry auth hint when a pull command fails", async () => {
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      mockExeca.mockRejectedValueOnce({ exitCode: 1 });
+
+      await runCompose("docker compose", ["pull"]);
+
+      const output = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
+      expect(output).toContain("ixora stack register");
+    });
+  });
+
+  describe("requireInstalled", () => {
+    it("throws when .env exists but no system is configured (register-before-install)", async () => {
+      const { ENV_FILE, SYSTEMS_CONFIG } = await import(
+        "../../src/lib/constants.js"
+      );
+      mkdirSync(CONSTANTS_DIR, { recursive: true });
+      writeFileSync(ENV_FILE, "GHCR_TOKEN='ghp_early'\n");
+      rmSync(SYSTEMS_CONFIG, { force: true });
+
+      expect(() => requireInstalled()).toThrow("not installed");
     });
   });
 

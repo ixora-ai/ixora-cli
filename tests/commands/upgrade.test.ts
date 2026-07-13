@@ -221,6 +221,90 @@ describe("upgrade command", () => {
     }
   });
 
+  describe("registry auth error classification", () => {
+    let exitSpy: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      exitSpy = vi
+        .spyOn(process, "exit")
+        .mockImplementation(((code?: number) => {
+          throw new Error(`process.exit(${code})`);
+        }) as never);
+    });
+
+    afterEach(() => {
+      exitSpy.mockRestore();
+    });
+
+    it("dies with the private-preview message when no token is stored", async () => {
+      const { fetchImageTags, RegistryAuthError } = await import(
+        "../../src/lib/registry.js"
+      );
+      vi.mocked(fetchImageTags).mockRejectedValueOnce(
+        new RegistryAuthError(403),
+      );
+
+      const { cmdUpgrade } = await import("../../src/commands/upgrade.js");
+      await expect(cmdUpgrade({ runtime: undefined })).rejects.toThrow(
+        "process.exit(1)",
+      );
+
+      const errOutput = consoleErrorSpy.mock.calls
+        .map((c) => String(c[0]))
+        .join("\n");
+      expect(errOutput).toContain("private preview");
+      expect(errOutput).toContain("Register your access token first");
+    });
+
+    it("dies with the registry-denied message when a stored token is rejected", async () => {
+      ensureRegistryAuthMock.mockResolvedValueOnce("expired-token");
+      const { fetchImageTags, RegistryAuthError } = await import(
+        "../../src/lib/registry.js"
+      );
+      vi.mocked(fetchImageTags).mockRejectedValueOnce(
+        new RegistryAuthError(403),
+      );
+
+      const { cmdUpgrade } = await import("../../src/commands/upgrade.js");
+      await expect(cmdUpgrade({ runtime: undefined })).rejects.toThrow(
+        "process.exit(1)",
+      );
+
+      const errOutput = consoleErrorSpy.mock.calls
+        .map((c) => String(c[0]))
+        .join("\n");
+      expect(errOutput).toContain("Registry denied access");
+      expect(errOutput).toContain("preview token may have expired");
+    });
+
+    it("with --no-pull, skips the registry messages and dies asking for an explicit version", async () => {
+      const { fetchImageTags, RegistryAuthError } = await import(
+        "../../src/lib/registry.js"
+      );
+      vi.mocked(fetchImageTags).mockRejectedValueOnce(
+        new RegistryAuthError(403),
+      );
+
+      const { cmdUpgrade } = await import("../../src/commands/upgrade.js");
+      await expect(
+        cmdUpgrade({ runtime: undefined, pull: false }),
+      ).rejects.toThrow("process.exit(1)");
+
+      // --no-pull means no registry contact at all -- including the preflight.
+      expect(ensureRegistryAuthMock).not.toHaveBeenCalled();
+
+      const errOutput = consoleErrorSpy.mock.calls
+        .map((c) => String(c[0]))
+        .join("\n");
+      expect(errOutput).not.toContain("private preview");
+      expect(errOutput).not.toContain("Registry denied access");
+      expect(errOutput).toContain("Specify a version: ixora stack upgrade");
+
+      const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
+      expect(output).toContain("Could not fetch available versions");
+    });
+  });
+
   describe("pack changes", () => {
     const manifestPack = (
       id: string,
@@ -404,6 +488,43 @@ describe("upgrade command", () => {
       const content = readFileSync(ENV_FILE, "utf-8");
       expect(content).toContain("IXORA_VERSION='latest'");
       expect(exitSpy).toHaveBeenCalledWith(1);
+
+      exitSpy.mockRestore();
+    });
+
+    it("reverts IXORA_VERSION when the down step fails and exits", async () => {
+      execaMock.mockImplementation(async (_bin: string, args: string[]) => {
+        if (args.includes("down")) {
+          const err = new Error("down failed") as Error & {
+            exitCode: number;
+          };
+          err.exitCode = 1;
+          throw err;
+        }
+        return { stdout: "", stderr: "", exitCode: 0 };
+      });
+
+      const exitSpy = vi
+        .spyOn(process, "exit")
+        .mockImplementation((() => {
+          throw new Error("EXIT");
+        }) as never);
+
+      const { cmdUpgrade } = await import("../../src/commands/upgrade.js");
+      try {
+        await cmdUpgrade({ version: "v1.0.0" });
+      } catch {
+        // Expected -- process.exit mock throws
+      }
+
+      const content = readFileSync(ENV_FILE, "utf-8");
+      expect(content).toContain("IXORA_VERSION='latest'");
+      expect(exitSpy).toHaveBeenCalledWith(1);
+
+      const output = [...consoleSpy.mock.calls, ...consoleErrorSpy.mock.calls]
+        .map((c) => String(c[0]))
+        .join("\n");
+      expect(output.toLowerCase()).toContain("rolled back");
 
       exitSpy.mockRestore();
     });

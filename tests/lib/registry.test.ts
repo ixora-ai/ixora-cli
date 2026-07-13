@@ -85,6 +85,38 @@ describe("registry", () => {
         /Failed to get registry token: 500/,
       );
     });
+
+    it("throws RegistryAuthError when the tags/list page returns 401", async () => {
+      // Token exchange succeeds, but the tags/list call is rejected — a
+      // separate throw site from the token-endpoint denial above.
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn()
+          .mockResolvedValueOnce(jsonResponse(200, { token: "bearer-tok" }))
+          .mockResolvedValueOnce(jsonResponse(401, {})),
+      );
+      const err = await fetchImageTags("ibmi-agi/ixora-api", "ghp_tok").catch(
+        (e) => e,
+      );
+      expect(err).toBeInstanceOf(RegistryAuthError);
+      expect((err as RegistryAuthError).status).toBe(401);
+    });
+
+    it("throws RegistryAuthError when the tags/list page returns 403", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn()
+          .mockResolvedValueOnce(jsonResponse(200, { token: "bearer-tok" }))
+          .mockResolvedValueOnce(jsonResponse(403, {})),
+      );
+      const err = await fetchImageTags("ibmi-agi/ixora-api", "ghp_tok").catch(
+        (e) => e,
+      );
+      expect(err).toBeInstanceOf(RegistryAuthError);
+      expect((err as RegistryAuthError).status).toBe(403);
+    });
   });
 
   describe("normalizeVersion", () => {

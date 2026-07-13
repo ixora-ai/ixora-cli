@@ -75,3 +75,80 @@ describe("status command", () => {
     errSpy.mockRestore();
   });
 });
+
+describe("warnOnTokenExpiry (via cmdStatus)", () => {
+  let consoleSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    consoleSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    writeFileSync(join(tmpDir, "docker-compose.yml"), "services: {}");
+  });
+
+  afterEach(() => {
+    consoleSpy.mockRestore();
+  });
+
+  function envWithExpiry(rawExpires: string): string {
+    return `${SAMPLE_ENV}GHCR_TOKEN_EXPIRES='${rawExpires}'\n`;
+  }
+
+  function daysFromNow(days: number): string {
+    return new Date(Date.now() + days * 86_400_000).toISOString();
+  }
+
+  it("prints no warning when GHCR_TOKEN_EXPIRES is unset", async () => {
+    writeFileSync(join(tmpDir, ".env"), SAMPLE_ENV);
+
+    const { cmdStatus } = await import("../../src/commands/status.js");
+    await cmdStatus({ runtime: undefined });
+
+    const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
+    expect(output).not.toContain("Preview registry token");
+  });
+
+  it("prints no warning and does not crash on an unparseable date", async () => {
+    writeFileSync(join(tmpDir, ".env"), envWithExpiry("not-a-date"));
+
+    const { cmdStatus } = await import("../../src/commands/status.js");
+    await expect(cmdStatus({ runtime: undefined })).resolves.not.toThrow();
+
+    const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
+    expect(output).not.toContain("Preview registry token");
+  });
+
+  it("warns that the token expired when the expiry is in the past", async () => {
+    writeFileSync(join(tmpDir, ".env"), envWithExpiry(daysFromNow(-5)));
+
+    const { cmdStatus } = await import("../../src/commands/status.js");
+    await cmdStatus({ runtime: undefined });
+
+    const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
+    expect(output).toContain("Preview registry token expired on");
+    expect(output).toContain("image pulls will fail");
+  });
+
+  it("warns with the day count when expiry is 5 days out", async () => {
+    // +12h buffer so test execution time can't tip the floor()'d day count
+    // from 5 down to 4.
+    const expires = new Date(
+      Date.now() + 5 * 86_400_000 + 12 * 3_600_000,
+    ).toISOString();
+    writeFileSync(join(tmpDir, ".env"), envWithExpiry(expires));
+
+    const { cmdStatus } = await import("../../src/commands/status.js");
+    await cmdStatus({ runtime: undefined });
+
+    const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
+    expect(output).toContain("Preview registry token expires in 5 day(s)");
+  });
+
+  it("prints no warning when expiry is 60 days out", async () => {
+    writeFileSync(join(tmpDir, ".env"), envWithExpiry(daysFromNow(60)));
+
+    const { cmdStatus } = await import("../../src/commands/status.js");
+    await cmdStatus({ runtime: undefined });
+
+    const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
+    expect(output).not.toContain("Preview registry token");
+  });
+});
