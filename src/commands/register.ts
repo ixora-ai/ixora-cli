@@ -38,6 +38,12 @@ export async function cmdRegister(opts: RegisterOptions): Promise<void> {
 
   let token: string;
   if (opts.withToken) {
+    if (process.stdin.isTTY) {
+      // Reading a TTY stdin would block forever waiting for Ctrl-D.
+      die(
+        `--with-token reads the token from stdin. Pipe it: ${bold("ixora stack register --with-token < token.txt")}`,
+      );
+    }
     token = await readStdinToken();
     if (!token) {
       die(
