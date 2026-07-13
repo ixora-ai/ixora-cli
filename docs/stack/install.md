@@ -12,6 +12,11 @@ If `~/.ixora/` already exists, you're offered **Reconfigure** (re-run the prompt
 
 ## What it asks
 
+### 0. Preview registration (when needed)
+If the images require a private-preview access token and this machine has not
+registered one, install prompts for it inline (see [`register.md`](register.md)).
+Skipped with `--no-pull`.
+
 ### 1. Container runtime
 Auto-detected from PATH. Checks in order:
 1. `docker compose` (v2)
