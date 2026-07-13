@@ -8,7 +8,7 @@ import {
   detectPlatform,
   getRuntimeBin,
 } from "../lib/platform.js";
-import { GHCR_TOKEN_KEY } from "../lib/ghcr.js";
+import { GHCR_TOKEN_KEY, hasGhcrCredential } from "../lib/ghcr.js";
 import { keyringDelete } from "../lib/secrets.js";
 import { IXORA_DIR, COMPOSE_FILE } from "../lib/constants.js";
 import { info, success, die, bold, dim } from "../lib/ui.js";
@@ -88,11 +88,13 @@ export async function cmdUninstall(opts: UninstallOptions): Promise<void> {
     // is deliberately left alone (it may be the user's own credential now) —
     // removing it is suggested, not done.
     keyringDelete(GHCR_TOKEN_KEY);
-    console.log(
-      `  Container-engine login for ghcr.io was left in place. Remove with: ${bold(
-        `${getRuntimeBin(composeCmd)} logout ghcr.io`,
-      )}`,
-    );
+    if (hasGhcrCredential()) {
+      console.log(
+        `  Container-engine login for ghcr.io was left in place. Remove with: ${bold(
+          `${getRuntimeBin(composeCmd)} logout ghcr.io`,
+        )}`,
+      );
+    }
   }
 
   success("ixora has been uninstalled");
