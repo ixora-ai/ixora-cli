@@ -40,6 +40,7 @@ import { cmdLogs } from "./commands/logs.js";
 import { cmdUpgrade } from "./commands/upgrade.js";
 import { cmdUninstall } from "./commands/uninstall.js";
 import { cmdInstall } from "./commands/install.js";
+import { cmdRegister } from "./commands/register.js";
 import {
   cmdConfigShow,
   cmdConfigSet,
@@ -475,6 +476,16 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     .description("First-time setup (interactive)")
     .action(async (opts: { packs?: string }) => {
       await cmdInstall({ ...stackCmd.opts(), ...opts });
+    });
+
+  stackCmd
+    .command("register")
+    .option("--with-token", "Read the token from stdin instead of prompting")
+    .description(
+      "Register the private-preview access token and log in to ghcr.io",
+    )
+    .action(async (opts: { withToken?: boolean }) => {
+      await cmdRegister({ ...stackCmd.opts(), ...opts });
     });
 
   // start/stop/restart accept a target that is EITHER a configured instance id

@@ -420,6 +420,17 @@ SYSTEM_DEFAULT_PORT='8076'
       expect(content).not.toContain("MY_TOKEN");
       expect(content).not.toContain("ref+keyring");
     });
+
+    it("excludes the GHCR pull token even in plaintext form", () => {
+      writeFileSync(envFile, SAMPLE_ENV);
+      updateEnvKey("GHCR_TOKEN", "ghp_plaintextsecret", envFile);
+      updateEnvKey("GHCR_TOKEN_EXPIRES", "2026-10-31", envFile);
+      writeApiEnvFile(envFile, outFile);
+
+      const content = readFileSync(outFile, "utf-8");
+      expect(content).not.toContain("GHCR_TOKEN");
+      expect(content).not.toContain("ghp_plaintextsecret");
+    });
   });
 
   describe("envGetResolved", () => {
@@ -458,6 +469,12 @@ SYSTEM_DEFAULT_PORT='8076'
         "WEIRD KEY='ref+keyring://x'\nOK_KEY='ref+keyring://y'\n",
       );
       expect(getSecretPassthroughKeys(envFile)).toEqual(["OK_KEY"]);
+    });
+
+    it("never passes the GHCR pull token through to compose interpolation", () => {
+      writeFileSync(envFile, SAMPLE_ENV);
+      updateEnvKey("GHCR_TOKEN", "ref+keyring://GHCR_TOKEN", envFile);
+      expect(getSecretPassthroughKeys(envFile)).toEqual([]);
     });
   });
 

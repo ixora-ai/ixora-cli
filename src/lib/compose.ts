@@ -2,14 +2,19 @@ import { execa, type Options as ExecaOptions } from "execa";
 import { existsSync, mkdirSync } from "node:fs";
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { COMPOSE_FILE, ENV_FILE, IXORA_DIR } from "./constants.js";
+import {
+  COMPOSE_FILE,
+  ENV_FILE,
+  IXORA_DIR,
+  SYSTEMS_CONFIG,
+} from "./constants.js";
 import type { StackProfile } from "./constants.js";
 import {
   type ComposeCmd,
   detectComposeCmd,
   getComposeParts,
 } from "./platform.js";
-import { readEnvEntries, writeApiEnvFile } from "./env.js";
+import { isCliOnlyKey, readEnvEntries, writeApiEnvFile } from "./env.js";
 import { isRef, resolveEnvSecrets } from "./secrets.js";
 import { generateMultiCompose } from "./templates/multi-compose.js";
 import { error, bold, warn } from "./ui.js";
@@ -32,7 +37,10 @@ interface RunComposeOptions extends ExecaOptions {
 function resolveSecretEnv(args: string[]): Record<string, string> {
   const refs: Record<string, string> = {};
   for (const { key, value } of readEnvEntries()) {
-    if (isRef(value)) refs[key] = value;
+    // CLI-only keys (e.g. the GHCR pull token) are never consumed by compose:
+    // resolving them here would inject them into container envs and let a
+    // broken keyring wedge `up` over a credential it doesn't need.
+    if (isRef(value) && !isCliOnlyKey(key)) refs[key] = value;
   }
   if (Object.keys(refs).length === 0) return {};
 
@@ -109,6 +117,11 @@ export async function runCompose(
 
     error(`Command failed: ${composeCmd} ${args.join(" ")}`);
     console.log(`  Check ${bold("ixora stack logs")} for details.`);
+    if (args.includes("pull") || args.includes("up")) {
+      console.log(
+        `  If images failed to pull ("denied"/"unauthorized"): registry auth is missing or expired — run ${bold("ixora stack register")}`,
+      );
+    }
     process.exit(exitCode);
   }
 }
@@ -133,7 +146,10 @@ export function writeComposeFile(envFile: string = ENV_FILE): void {
 }
 
 export function requireInstalled(): void {
-  if (!existsSync(ENV_FILE)) {
+  // .env alone can exist from a pre-install `ixora stack register` and does
+  // not mean "installed" — a configured system does. (The compose file is
+  // NOT required: start/restart regenerate it from these two files.)
+  if (!existsSync(ENV_FILE) || !existsSync(SYSTEMS_CONFIG)) {
     throw new Error("ixora is not installed. Run: ixora stack install");
   }
 }

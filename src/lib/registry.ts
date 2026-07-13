@@ -8,11 +8,40 @@ const RELEASE_TAG = /^v\d+\.\d+\.\d+$/;
 // upgrade picker stays in sync with the registry without paginating.
 const TAGS_PAGE_SIZE = 500;
 
-export async function fetchImageTags(image: string): Promise<string[]> {
+/**
+ * The registry denied access (401/403). GHCR returns 403 DENIED from the
+ * token endpoint both for anonymous requests against a private package and
+ * for invalid credentials — callers must classify by whether a token was
+ * stored locally, not by status code.
+ */
+export class RegistryAuthError extends Error {
+  readonly status: number;
+  constructor(status: number) {
+    super(`Registry denied access (HTTP ${status})`);
+    this.name = "RegistryAuthError";
+    this.status = status;
+  }
+}
+
+export async function fetchImageTags(
+  image: string,
+  authToken?: string,
+): Promise<string[]> {
+  // Private packages need HTTP Basic on the token exchange; GHCR ignores the
+  // username when the password is a PAT.
+  const authHeaders: Record<string, string> = authToken
+    ? {
+        Authorization: `Basic ${Buffer.from(`token:${authToken}`).toString("base64")}`,
+      }
+    : {};
   const tokenRes = await fetch(
     `${GHCR_TOKEN_URL}?scope=repository:${image}:pull`,
+    { headers: authHeaders },
   );
   if (!tokenRes.ok) {
+    if (tokenRes.status === 401 || tokenRes.status === 403) {
+      throw new RegistryAuthError(tokenRes.status);
+    }
     throw new Error(`Failed to get registry token: ${tokenRes.status}`);
   }
   const { token } = (await tokenRes.json()) as { token: string };
@@ -28,6 +57,9 @@ export async function fetchImageTags(image: string): Promise<string[]> {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!tagsRes.ok) {
+      if (tagsRes.status === 401 || tagsRes.status === 403) {
+        throw new RegistryAuthError(tagsRes.status);
+      }
       throw new Error(`Failed to fetch tags: ${tagsRes.status}`);
     }
     const { tags } = (await tagsRes.json()) as { tags?: string[] };

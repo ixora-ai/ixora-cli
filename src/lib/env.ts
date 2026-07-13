@@ -200,7 +200,9 @@ export function removeEnvKey(
 }
 
 // Consumed by the CLI at compose-generation time only — kept out of api.env
-// so container envs stay free of stack-management noise.
+// so container envs stay free of stack-management noise. GHCR_TOKEN is the
+// registry pull credential (the private-preview access token): it must never
+// reach a container env in either its plaintext or resolved form.
 const CLI_ONLY_KEYS = [
   "IXORA_VERSION",
   "IXORA_PREVIOUS_VERSION",
@@ -208,7 +210,14 @@ const CLI_ONLY_KEYS = [
   "IXORA_API_PORT",
   "IXORA_DB_ISOLATION",
   "IXORA_DB_IMAGE",
+  "GHCR_TOKEN",
+  "GHCR_TOKEN_EXPIRES",
 ];
+
+/** True for keys the CLI consumes itself — excluded from every container env. */
+export function isCliOnlyKey(key: string): boolean {
+  return CLI_ONLY_KEYS.includes(key);
+}
 
 export interface EnvEntry {
   key: string;
