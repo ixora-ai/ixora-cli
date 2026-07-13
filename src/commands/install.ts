@@ -131,7 +131,8 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
 
   // Private-preview gate: the ghcr.io images may require a registered access
   // token. Resolved before the setup prompts so a user who can't pull isn't
-  // asked to configure a stack first. `--no-pull` skips all registry contact.
+  // asked to configure a stack first. `--no-pull` skips this preflight
+  // (version listing and the manifest refresh may still touch the registry).
   let ghcrToken = "";
   if (opts.pull !== false) {
     ghcrToken = await ensureRegistryAuth(composeCmd);

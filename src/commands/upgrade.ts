@@ -101,7 +101,9 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
     try {
       tags = await fetchImageTags("ibmi-agi/ixora-api", ghcrToken || undefined);
     } catch (err) {
-      if (err instanceof RegistryAuthError) {
+      // With --no-pull no registry contact was promised (matching install) —
+      // fall through to the "specify a version" guidance instead of gating.
+      if (err instanceof RegistryAuthError && opts.pull !== false) {
         die(
           ghcrToken
             ? `Registry denied access — the preview token may have expired or been revoked. Get a current token, then run: ${bold("ixora stack register")}`
@@ -155,7 +157,21 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
   // container outside the active profile (e.g. UI when profile=api) is left
   // alone.
   info("Stopping services...");
-  await runCompose(composeCmd, ["down", "--remove-orphans"], { profile });
+  try {
+    await runCompose(composeCmd, ["down", "--remove-orphans"], {
+      throwOnError: true,
+      profile,
+    });
+  } catch (err) {
+    // A failed stop must not leave .env/compose pointing at the new version
+    // while the old containers are still (partially) up.
+    rollback(previousVersion);
+    error((err as Error).message);
+    info(
+      `Could not stop the running stack — the version change was rolled back. Check ${bold("ixora stack status")}, then retry.`,
+    );
+    process.exit(1);
+  }
 
   let packDiff: ManifestDiff | null = null;
   let newManifest: Manifest | null = null;
