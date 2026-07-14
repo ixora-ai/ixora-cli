@@ -4,10 +4,6 @@ dist/
 .DS_Store
 .claude/
 
-# materialized by scripts/sync-plugin-docs.mjs at build time (a real copy of
-# docs/ — a symlink here would be dropped by npm pack)
-plugins/use-ixora/skills/use-ixora/docs/
-
 # Python tooling artifacts from the bundled build-ibmi-agent skill script
 __pycache__/
 *.pyc

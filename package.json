@@ -18,13 +18,15 @@
     ".claude-plugin"
   ],
   "scripts": {
-    "build": "tsup && node scripts/sync-plugin-docs.mjs",
+    "build": "tsup",
     "dev": "tsx src/index.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "lint": "tsc --noEmit",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "prepack": "node scripts/sync-plugin-docs.mjs",
+    "postpack": "node scripts/sync-plugin-docs.mjs --restore"
   },
   "keywords": [
     "ibm-i",
