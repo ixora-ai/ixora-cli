@@ -73,6 +73,14 @@ import {
   cmdModelsAdd,
   cmdModelsSet,
 } from "./commands/models.js";
+import {
+  cmdModelsDiscover,
+  cmdModelsEndpointAdd,
+  cmdModelsEndpointList,
+  cmdModelsEndpointRemove,
+  cmdModelsEndpointShow,
+  cmdModelsMigrate,
+} from "./commands/models-endpoints.js";
 import { buildWorkspaceCommand } from "./commands/workspace/index.js";
 import { skillsCommand } from "./commands/skills.js";
 import {
@@ -721,8 +729,8 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     .command("list", { isDefault: true })
     .description("List configured models")
     .option("--json", "Output as JSON")
-    .action((options: { json?: boolean }) => {
-      cmdModelsList(options);
+    .action(async (options: { json?: boolean }) => {
+      await cmdModelsList(options);
     });
 
   modelsCmd
@@ -738,22 +746,106 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       "[model]",
       "Model in provider:model-id form (interactive when omitted)",
     )
+    .option("--force", "Skip the runnable-provider check")
     .description("Add a model to the registry")
-    .action(async (model?: string) => {
-      await cmdModelsAdd(model);
+    .action(async (model: string | undefined, options: { force?: boolean }) => {
+      await cmdModelsAdd(model, options);
     });
 
   modelsCmd
     .command("set")
     .argument(
       "[model]",
-      "Model (provider:model-id) or provider name (interactive picker when omitted)",
+      "Model (provider:model-id), endpoint, or provider name (interactive picker when omitted)",
     )
     .option("--team", "Set the team model instead of the agent model")
+    .option("--force", "Skip the runnable-provider check")
     .description("Set the active agent (or team) model")
-    .action(async (model: string | undefined, options: { team?: boolean }) => {
-      await cmdModelsSet(model, options);
+    .action(
+      async (
+        model: string | undefined,
+        options: { team?: boolean; force?: boolean },
+      ) => {
+        await cmdModelsSet(model, options);
+      },
+    );
+
+  modelsCmd
+    .command("discover")
+    .argument("[endpoint]", "Endpoint name (implicit when only one exists)")
+    .option("--json", "Output as JSON")
+    .description("List the models an OpenAI-compatible endpoint serves")
+    .action(async (endpoint: string | undefined, options: { json?: boolean }) => {
+      await cmdModelsDiscover(endpoint, options);
     });
+
+  modelsCmd
+    .command("migrate")
+    .option("--name <name>", "Endpoint name for the migrated config", "compat")
+    .option("--yes", "Apply without the interactive confirmation")
+    .description(
+      "Migrate the legacy IXORA_OPENAI_BASE_URL config to a named endpoint",
+    )
+    .action(async (options: { name?: string; yes?: boolean }) => {
+      await cmdModelsMigrate(options);
+    });
+
+  // Named OpenAI-compatible endpoints (IXORA_ENDPOINTS)
+  const endpointCmd = modelsCmd
+    .command("endpoint")
+    .description("Manage named OpenAI-compatible endpoints (vLLM, LiteLLM, ...)");
+
+  endpointCmd
+    .command("add")
+    .argument("[name]", "Endpoint name — becomes the model prefix")
+    // --base-url, not --url: the global AgentOS-targeting --url would
+    // swallow a same-named subcommand flag.
+    .option("--base-url <url>", "Endpoint base URL (include the /v1 path)")
+    .option("--api-key <key>", "Bearer token (omit for no-auth endpoints)")
+    .option("--discover", "Catalog every model the endpoint serves")
+    .description("Add or update a named endpoint")
+    .action(
+      async (
+        name: string | undefined,
+        options: { baseUrl?: string; apiKey?: string; discover?: boolean },
+      ) => {
+        await cmdModelsEndpointAdd(name, { ...options, url: options.baseUrl });
+      },
+    );
+
+  endpointCmd
+    .command("list", { isDefault: true })
+    .option("--json", "Output as JSON")
+    .description("List named endpoints")
+    .action((options: { json?: boolean }) => {
+      cmdModelsEndpointList(options);
+    });
+
+  endpointCmd
+    .command("show")
+    .argument("<name>", "Endpoint name")
+    .description("Show one endpoint's configuration and referencing models")
+    .action((name: string) => {
+      cmdModelsEndpointShow(name);
+    });
+
+  endpointCmd
+    .command("remove")
+    .argument("<name>", "Endpoint name")
+    .option("--prune", "Also remove catalog entries referencing the endpoint")
+    .option(
+      "--keep-models",
+      "Leave referencing catalog entries in place (they stop resolving)",
+    )
+    .description("Remove a named endpoint")
+    .action(
+      async (
+        name: string,
+        options: { prune?: boolean; keepModels?: boolean },
+      ) => {
+        await cmdModelsEndpointRemove(name, options);
+      },
+    );
 
   // `ixora workspace <cmd>` — create/manage AgentOS workspaces (alias:
   // `infra`). Gated off by default. Mounted here (before the agno tree) so

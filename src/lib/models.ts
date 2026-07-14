@@ -72,6 +72,22 @@ export function addCatalogModel(modelId: string): boolean {
   return true;
 }
 
+/**
+ * Drop a model from the IXORA_MODELS catalog. Returns false (no write) when
+ * it wasn't a catalog entry.
+ */
+export function removeCatalogModel(modelId: string): boolean {
+  const catalog = getCatalogModels();
+  if (!catalog.includes(modelId)) return false;
+  const next = catalog.filter((entry) => entry !== modelId);
+  if (next.length === 0) {
+    removeEnvKey("IXORA_MODELS");
+  } else {
+    updateEnvKey("IXORA_MODELS", next.join(","));
+  }
+  return true;
+}
+
 /** API key env var for a provider prefix (undefined when none is known). */
 export function apiKeyVarForPrefix(prefix: string): string | undefined {
   return PROVIDERS[prefix]?.apiKeyVar || undefined;
@@ -98,7 +114,9 @@ export function detectCurrentProvider(): ProviderName {
   return "anthropic";
 }
 
-export async function promptModelProvider(): Promise<ModelProviderResult> {
+export async function promptModelProvider(
+  preselected?: ProviderName,
+): Promise<ModelProviderResult> {
   const curAgentModel = envGet("IXORA_AGENT_MODEL");
 
   // Detect current provider. The sentinel takes precedence over prefix
@@ -110,7 +128,10 @@ export async function promptModelProvider(): Promise<ModelProviderResult> {
   else if (curAgentModel.startsWith("google:")) defaultProvider = "google";
   else if (curAgentModel.startsWith("ollama:")) defaultProvider = "ollama";
 
-  const provider = await select<ProviderName>({
+  // A provider already named on the command line skips the redundant picker.
+  const provider =
+    preselected ??
+    (await select<ProviderName>({
     message: "Select a model provider",
     choices: [
       {
@@ -138,8 +159,8 @@ export async function promptModelProvider(): Promise<ModelProviderResult> {
         value: "custom" as const,
       },
     ],
-    default: defaultProvider,
-  });
+      default: defaultProvider,
+    }));
 
   const providerDef = PROVIDERS[provider];
   let agentModel = providerDef.agentModel;

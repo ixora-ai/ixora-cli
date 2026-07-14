@@ -310,7 +310,7 @@ IXORA_VERSION='latest'
       });
       try {
         const { cmdModelsList } = await import("../../src/commands/models.js");
-        cmdModelsList({});
+        await cmdModelsList({});
 
         const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
         expect(output).toContain("Configured Models");
