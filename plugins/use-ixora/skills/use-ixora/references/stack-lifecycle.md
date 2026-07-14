@@ -136,24 +136,24 @@ ixora stack restart <id>
 
 ---
 
-## models — view / switch model provider
+## models — the model registry
 
 ```bash
-ixora stack models show                                       # current provider + agent/team models
-ixora stack models set                                        # interactive picker
-ixora stack models set anthropic                              # non-interactive
-ixora stack models set openai
-ixora stack models set google
-ixora stack models set ollama
-ixora stack models set openai-compatible                      # any OpenAI-API-compatible endpoint
-ixora stack models set custom                                 # raw provider + base URL
+ixora stack models                                            # list (default): active models + catalog
+ixora stack models add anthropic:claude-opus-4-6              # add a model to the registry (interactive when no arg)
+ixora stack models set anthropic:claude-opus-4-6              # set the active agent model (interactive picker when no arg)
+ixora stack models set openai:gpt-4o --team                   # set the team model
+ixora stack models set anthropic                              # legacy: switch provider defaults wholesale
+ixora stack models show                                       # provider-centric summary
 ```
 
-`set` prompts for the API key (unless `ollama`, which is keyless). For OpenAI-compatible, it also prompts for the base URL. The API container needs a restart to pick up provider changes:
+The catalog lives in `IXORA_MODELS` in the env file; added models are registered with AgentOS at the next restart (they then appear in `ixora models list`). Interactive `set` (no arg) opens a picker over the configured models; a bare provider name keeps the old provider-switch flow (prompts for the API key unless `ollama`; OpenAI-compatible also prompts for the base URL). The API container needs a restart to pick up changes:
 
 ```bash
-ixora stack models set anthropic && ixora stack restart
+ixora stack models set anthropic:claude-opus-4-6 && ixora stack restart
 ```
+
+To switch a single **live** agent/team member without a restart (model A/B testing), use the runtime commands `ixora agents set-model <id> [model]` and `ixora teams set-model <id> [model] [--member <agent_id>]` — those changes last until the stack restarts.
 
 Not to be confused with `ixora models list` (runtime), which queries the AgentOS server for what models it can load. See [`../docs/runtime/models.md`](../docs/runtime/models.md).
 
