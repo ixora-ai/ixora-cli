@@ -25,7 +25,7 @@ ixora models list --json
 | `--limit <n>` | `20` | Page size |
 | `--page <n>` | `1` | Page number |
 
-Output columns: `ID`, `PROVIDER`.
+Output columns: `ID` (the bare model ID, no provider prefix), `PROVIDER` (the display name). Combine them as `<provider>:<id>` (lowercased provider) when a command wants a `provider:model-id`.
 
 Example:
 
@@ -35,10 +35,10 @@ $ ixora models list
 ┌──────────────────────────────────┬───────────┐
 │ ID                               │ PROVIDER  │
 ├──────────────────────────────────┼───────────┤
-│ anthropic:claude-sonnet-4-6      │ anthropic │
-│ anthropic:claude-haiku-4-5       │ anthropic │
-│ openai:gpt-4o                    │ openai    │
-│ openai:gpt-4o-mini               │ openai    │
+│ claude-sonnet-4-6                │ Anthropic │
+│ claude-haiku-4-5                 │ Anthropic │
+│ gpt-4o                           │ OpenAI    │
+│ gpt-4o-mini                      │ OpenAI    │
 └──────────────────────────────────┴───────────┘
 Page 1 of 1 — 4 results
 ```

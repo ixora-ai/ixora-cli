@@ -129,7 +129,7 @@ ixora models list
 ixora models list --limit 50
 ```
 
-Output columns: `ID` (e.g. `anthropic:claude-sonnet-4-6`), `PROVIDER`.
+Output columns: `ID` (the bare model ID, e.g. `claude-sonnet-4-6`), `PROVIDER` (display name, e.g. `Anthropic`). Combine as `<provider>:<id>` (lowercased provider) when a command wants a `provider:model-id`.
 
 Use these IDs in `agents set-model` / `teams set-model` (live model switch), `evals run --model-id ...`, `components create/update --config '{"model":"..."}'`, or `IXORA_AGENT_MODEL` / `IXORA_TEAM_MODEL` env vars (set via `ixora stack models set`).
 
