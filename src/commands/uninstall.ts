@@ -6,7 +6,10 @@ import {
   detectComposeCmd,
   verifyRuntimeRunning,
   detectPlatform,
+  getRuntimeBin,
 } from "../lib/platform.js";
+import { GHCR_TOKEN_KEY, hasGhcrCredential } from "../lib/ghcr.js";
+import { keyringDelete } from "../lib/secrets.js";
 import { IXORA_DIR, COMPOSE_FILE } from "../lib/constants.js";
 import { info, success, die, bold, dim } from "../lib/ui.js";
 import { homedir } from "node:os";
@@ -80,6 +83,18 @@ export async function cmdUninstall(opts: UninstallOptions): Promise<void> {
   if (opts.purge) {
     info(`Removing ${IXORA_DIR}...`);
     rmSync(IXORA_DIR, { recursive: true, force: true });
+    // The .env reference to the preview token just went away with the dir;
+    // drop the keyring entry it pointed at too. The engine's ghcr.io login
+    // is deliberately left alone (it may be the user's own credential now) —
+    // removing it is suggested, not done.
+    keyringDelete(GHCR_TOKEN_KEY);
+    if (hasGhcrCredential()) {
+      console.log(
+        `  Container-engine login for ghcr.io was left in place. Remove with: ${bold(
+          `${getRuntimeBin(composeCmd)} logout ghcr.io`,
+        )}`,
+      );
+    }
   }
 
   success("ixora has been uninstalled");

@@ -13,7 +13,8 @@ import {
   detectPlatform,
 } from "../lib/platform.js";
 import { IXORA_DIR } from "../lib/constants.js";
-import { die, dim } from "../lib/ui.js";
+import { GHCR_TOKEN_EXPIRES_KEY } from "../lib/ghcr.js";
+import { die, dim, warn } from "../lib/ui.js";
 import { printRunningBanner } from "../lib/banner.js";
 import { resolveStackProfile } from "../lib/profile.js";
 
@@ -67,6 +68,8 @@ export async function cmdStatus(opts: StatusOptions): Promise<void> {
       ? chalk.green("http://localhost:13000")
       : chalk.yellow("stopped");
 
+  warnOnTokenExpiry();
+
   console.log();
   console.log(`  ${chalk.bold("Profile:")}  ${profile}`);
   console.log(`  ${chalk.bold("Version:")}  ${version}`);
@@ -108,6 +111,29 @@ export async function cmdStatus(opts: StatusOptions): Promise<void> {
 
   if (runningServices.size > 0) {
     printRunningBanner({ runningServices, profile });
+  }
+}
+
+/**
+ * Surface the private-preview token's expiry (recorded at register time)
+ * when it is near or past — pulls stop working the day it lapses.
+ */
+function warnOnTokenExpiry(): void {
+  const raw = envGet(GHCR_TOKEN_EXPIRES_KEY);
+  if (!raw) return;
+  const expires = new Date(raw);
+  if (Number.isNaN(expires.getTime())) return;
+
+  const day = expires.toISOString().slice(0, 10);
+  const daysLeft = Math.floor((expires.getTime() - Date.now()) / 86_400_000);
+  if (daysLeft < 0) {
+    warn(
+      `Preview registry token expired on ${day} — image pulls will fail. Get a current token, then run: ixora stack register`,
+    );
+  } else if (daysLeft <= 14) {
+    warn(
+      `Preview registry token expires in ${daysLeft} day(s) (${day}). Request a renewal, then run: ixora stack register`,
+    );
   }
 }
 

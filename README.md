@@ -124,6 +124,7 @@ By default each IBM i system gets its **own** `ai_<id>` Postgres database (and i
 | Command | Description |
 |---------|-------------|
 | `stack install` | First-time setup (interactive) |
+| `stack register` | Store the private-preview access token and log in to ghcr.io |
 | `stack start` | Start services |
 | `stack stop` | Stop services |
 | `stack restart [service]` | Restart all or a specific service |

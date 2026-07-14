@@ -6,11 +6,16 @@ First-time interactive setup. Detects your container runtime, collects credentia
 ixora stack install
 ```
 
-If `~/.ixora/` already exists, you're offered **Reconfigure** (re-run the prompts with current values as defaults) or **Cancel**.
+If a previous install's `~/.ixora/docker-compose.yml` exists, you're offered **Reconfigure** (re-run the prompts with current values as defaults) or **Cancel**. Running [`ixora stack register`](register.md) first doesn't trigger this — it creates `~/.ixora/` without installing.
 
 ---
 
 ## What it asks
+
+### 0. Preview registration (when needed)
+If the images require a private-preview access token and this machine has not
+registered one, install prompts for it inline (see [`register.md`](register.md)).
+Skipped with `--no-pull`.
 
 ### 1. Container runtime
 Auto-detected from PATH. Checks in order:

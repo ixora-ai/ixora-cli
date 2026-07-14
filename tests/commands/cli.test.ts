@@ -23,6 +23,7 @@ describe("CLI program", () => {
     const stackSubNames = stackCmd!.commands.map((c) => c.name());
 
     expect(stackSubNames).toContain("install");
+    expect(stackSubNames).toContain("register");
     expect(stackSubNames).toContain("start");
     expect(stackSubNames).toContain("stop");
     expect(stackSubNames).toContain("restart");
@@ -101,6 +102,7 @@ describe("CLI program", () => {
     const program = createProgram();
     const hintNames = [
       "install",
+      "register",
       "start",
       "stop",
       "restart",

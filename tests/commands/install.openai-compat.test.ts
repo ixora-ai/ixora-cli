@@ -35,10 +35,26 @@ vi.mock("execa", () => ({
   execa: vi.fn().mockResolvedValue({ stdout: "", stderr: "", exitCode: 0 }),
 }));
 
-vi.mock("../../src/lib/registry.js", () => ({
-  fetchImageTags: vi.fn().mockResolvedValue(["v0.0.11", "v0.0.10"]),
-  normalizeVersion: vi.fn((v: string) => (v.startsWith("v") ? v : `v${v}`)),
-}));
+vi.mock("../../src/lib/registry.js", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../src/lib/registry.js")
+  >("../../src/lib/registry.js");
+  return {
+    ...actual,
+    fetchImageTags: vi.fn().mockResolvedValue(["v0.0.11", "v0.0.10"]),
+    normalizeVersion: vi.fn((v: string) => (v.startsWith("v") ? v : `v${v}`)),
+  };
+});
+
+vi.mock("../../src/lib/ghcr.js", async () => {
+  const actual = await vi.importActual<typeof import("../../src/lib/ghcr.js")>(
+    "../../src/lib/ghcr.js",
+  );
+  return {
+    ...actual,
+    ensureRegistryAuth: vi.fn().mockResolvedValue(""),
+  };
+});
 
 vi.mock("../../src/lib/manifest.js", async () => {
   const actual =

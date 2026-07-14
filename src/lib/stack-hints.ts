@@ -12,6 +12,7 @@ import chalk from "chalk";
  */
 export const STACK_HINT_NAMES = [
   "install",
+  "register",
   "start",
   "stop",
   "restart",

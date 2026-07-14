@@ -1,11 +1,16 @@
-import { describe, it, expect } from "vitest";
-import { diffManifests } from "../../src/lib/manifest.js";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { diffManifests, fetchManifest } from "../../src/lib/manifest.js";
 import type {
   ComponentKind,
   Manifest,
   ManifestPack,
   ManifestPackComponent,
 } from "../../src/lib/manifest.js";
+
+const execaMock = vi.fn();
+vi.mock("execa", () => ({
+  execa: (...args: unknown[]) => execaMock(...args),
+}));
 
 function comp(
   kind: ComponentKind,
@@ -106,5 +111,36 @@ describe("diffManifests", () => {
     const diff = diffManifests(prev, next);
     expect(diff.changed[0].delta.added.map((c) => c.kind)).toEqual(["teams"]);
     expect(diff.changed[0].delta.removed.map((c) => c.kind)).toEqual(["agents"]);
+  });
+});
+
+describe("fetchManifest", () => {
+  beforeEach(() => {
+    execaMock.mockReset();
+  });
+
+  it("translates a registry denial into the register hint", async () => {
+    // `run` implicitly pulls when the image is absent; a denied pull must
+    // surface the recovery command, not a raw engine error.
+    execaMock.mockRejectedValue(
+      Object.assign(new Error("exited"), {
+        stderr: "Error: denied: requested access to the resource is denied",
+      }),
+    );
+
+    await expect(
+      fetchManifest("ghcr.io/ibmi-agi/ixora-api:v1", "docker compose"),
+    ).rejects.toThrow("ixora stack register");
+  });
+
+  it("propagates a non-registry engine error unchanged", async () => {
+    const original = Object.assign(new Error("run failed"), {
+      stderr: "no space left on device",
+    });
+    execaMock.mockRejectedValue(original);
+
+    await expect(
+      fetchManifest("ghcr.io/ibmi-agi/ixora-api:v1", "docker compose"),
+    ).rejects.toBe(original);
   });
 });

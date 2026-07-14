@@ -138,6 +138,10 @@ ixora stack upgrade 0.1.3              # 'v' prefix optional
 ```
 
 Writes the new tag to `IXORA_VERSION` in `.env` and regenerates the compose file.
+Images are pulled **before** services stop, so a pull failure (network, expired
+preview token) leaves the running stack untouched. A missing preview
+registration is detected up front and prompted for inline (see
+[`register.md`](register.md)).
 
 ### Pack changes
 

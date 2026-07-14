@@ -10,10 +10,15 @@ import {
   detectPlatform,
 } from "../lib/platform.js";
 import { waitForHealthy } from "../lib/health.js";
-import { SCRIPT_VERSION, IXORA_DIR } from "../lib/constants.js";
+import { SCRIPT_VERSION, IXORA_DIR, COMPOSE_FILE } from "../lib/constants.js";
 import { info, success, warn, die, bold, dim } from "../lib/ui.js";
 import { printRunningBanner, printUsageBanner } from "../lib/banner.js";
-import { fetchImageTags, normalizeVersion } from "../lib/registry.js";
+import { ensureRegistryAuth } from "../lib/ghcr.js";
+import {
+  fetchImageTags,
+  normalizeVersion,
+  RegistryAuthError,
+} from "../lib/registry.js";
 import { promptModelProvider } from "../lib/models.js";
 import { ensureManifest, manifestPackIds } from "../lib/manifest.js";
 import { promptPackPicker } from "../lib/picker.js";
@@ -84,8 +89,9 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
   // Detect existing install first so the banner accurately announces
   // "Installing" vs "Reconfiguring" — previously the banner said
   // "Installing" even in reconfigure flows, which contradicted the
-  // next prompt the user saw.
-  const isReconfigure = existsSync(IXORA_DIR);
+  // next prompt the user saw. Keyed on the compose file, not IXORA_DIR:
+  // a pre-install `ixora stack register` already creates the dir + .env.
+  const isReconfigure = existsSync(COMPOSE_FILE);
   info(
     `${isReconfigure ? "Reconfiguring" : "Installing"} ixora (CLI v${SCRIPT_VERSION})`,
   );
@@ -123,6 +129,15 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
     console.log();
   }
 
+  // Private-preview gate: the ghcr.io images may require a registered access
+  // token. Resolved before the setup prompts so a user who can't pull isn't
+  // asked to configure a stack first. `--no-pull` skips this preflight
+  // (version listing and the manifest refresh may still touch the registry).
+  let ghcrToken = "";
+  if (opts.pull !== false) {
+    ghcrToken = await ensureRegistryAuth(composeCmd);
+  }
+
   const {
     agentModel,
     teamModel,
@@ -148,8 +163,19 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
   } else {
     let tags: string[] = [];
     try {
-      tags = await fetchImageTags("ibmi-agi/ixora-api");
-    } catch {
+      tags = await fetchImageTags("ibmi-agi/ixora-api", ghcrToken || undefined);
+    } catch (err) {
+      // With --no-pull there is no registration preflight, so an auth error
+      // here keeps the old warn-and-fall-back behavior (no registry contact
+      // was promised). Otherwise it is fatal: the pull would fail the same
+      // way, after the user answered every prompt.
+      if (err instanceof RegistryAuthError && opts.pull !== false) {
+        die(
+          ghcrToken
+            ? `Registry denied access — the preview token may have expired or been revoked. Get a current token, then run: ${bold("ixora stack register")}`
+            : `This Ixora release is a private preview. Register your access token first: ${bold("ixora stack register")}`,
+        );
+      }
       warn("Could not fetch available versions from registry");
     }
 

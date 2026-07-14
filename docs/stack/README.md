@@ -7,6 +7,7 @@
 ## Pages
 
 - [Install](install.md) — `ixora stack install` walkthrough
+- [Register](register.md) — `ixora stack register`: private-preview registry access token
 - [Lifecycle](lifecycle.md) — `start`, `stop`, `restart`, `status`, `logs`, `upgrade`, `uninstall`, `version`
 - [Systems](systems.md) — `ixora instances` (list/add/remove/default — all kinds) · `stack add | remove | list | start | stop | restart` (stack instances)
 - [Profiles & deployment shapes](profiles.md) — `--profile full|mcp`, pack selection, DB isolation
@@ -21,6 +22,7 @@
 | Command | What it does |
 |---|---|
 | `ixora stack install` | First-time interactive setup |
+| `ixora stack register` | Store the private-preview access token and log in to ghcr.io |
 | `ixora stack start [target]` | Start everything, an instance (by id), or one service |
 | `ixora stack stop [target]` | Stop everything, an instance, or one service |
 | `ixora stack restart [target]` | Restart everything, an instance, or one service |
