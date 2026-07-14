@@ -31,6 +31,10 @@ import {
 import type { PausedRunState } from "../lib/agentos-paused-runs.js";
 import { requestResumeStream } from "../lib/agentos-resume.js";
 import {
+  resolveModelChoice,
+  type SetModelResponse,
+} from "../lib/agentos-set-model.js";
+import {
   displayPausedToolInfo,
   EXIT_CODE_PAUSED,
   handleNonStreamRun,
@@ -939,6 +943,56 @@ agentsCommand
         if (err instanceof APIError && err.status === 404) {
           writeError(
             `Agent '${agentId}' not found. Run \`ixora agents list\` to see available IDs.`,
+          );
+          process.exitCode = 1;
+          return;
+        }
+        throw err;
+      }
+    } catch (err) {
+      handleError(err, {
+        resource: "Agent",
+        identifier: agentId,
+        listCommand: "ixora agents list",
+        ...urlContext(cmd),
+      });
+    }
+  });
+
+agentsCommand
+  .command("set-model")
+  .argument("<agent_id>", "Agent ID")
+  .argument(
+    "[model]",
+    "Model in provider:model-id form (interactive picker when omitted)",
+  )
+  .description("Switch a live agent's model (applies until restart)")
+  .action(async (agentId: string, model: string | undefined, _options, cmd) => {
+    try {
+      const client = getClient(cmd);
+      const chosen = await resolveModelChoice(client, model);
+      if (chosen === null) return;
+
+      try {
+        const response = await client.request<SetModelResponse>(
+          "PATCH",
+          `/agents/${encodeURIComponent(agentId)}/model`,
+          {
+            // Raw object — the SDK's request() stringifies the body itself
+            // (passing a string double-encodes → server 422; see evals.ts).
+            body: { model: chosen } as unknown as BodyInit,
+            headers: { "Content-Type": "application/json" },
+          },
+        );
+        reportMutation(
+          cmd,
+          response as unknown as Record<string, unknown>,
+          `Agent '${agentId}' model set to ${chosen} (until restart; persist defaults with \`ixora stack models set\`)`,
+        );
+      } catch (err) {
+        if (err instanceof APIError && err.status === 404) {
+          writeError(
+            `Agent '${agentId}' not found among code-defined agents. Run \`ixora agents list\` for IDs; for builder-created agents use \`ixora agents update ${agentId} --model <model>\`.`,
           );
           process.exitCode = 1;
           return;
