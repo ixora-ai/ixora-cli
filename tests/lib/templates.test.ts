@@ -98,37 +98,42 @@ describe("templates", () => {
       expect(content).toContain('MCP_POOL_QUERY_TIMEOUT_MS: "120000"');
     });
 
-    it("includes agent feature flags with .env passthrough + defaults", () => {
+    it("routes app-level config through the api.env env_file", () => {
       writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
 
       const content = generateMultiCompose(envFile, configFile);
-      // Opt-out (default true) — user can disable via
-      // `ixora config set IXORA_ENABLE_BUILDER false && ixora restart`
-      expect(content).toContain(
-        "IXORA_ENABLE_BUILDER: ${IXORA_ENABLE_BUILDER:-true}",
+      // Every api-<id> service loads api.env (resolved relative to the
+      // compose file, i.e. ~/.ixora/api.env).
+      expect(content.match(/env_file:\n {6}- api\.env/g)).toHaveLength(3);
+      // App-level keys are no longer hand-mapped in the template — they flow
+      // through api.env, and unset keys fall back to backend defaults.
+      expect(content).not.toContain("ANTHROPIC_API_KEY:");
+      expect(content).not.toContain("IXORA_AGENT_MODEL:");
+      expect(content).not.toContain("IXORA_EMBEDDING_MODEL:");
+      expect(content).not.toContain("IXORA_ENABLE_BUILDER:");
+      expect(content).not.toContain("MCP_TOOL_TIMEOUT_SECONDS:");
+      expect(content).not.toContain("RAG_API_URL:");
+      expect(content).not.toContain("CORS_ORIGINS:");
+      // Dead flag (no platform consumer) is gone outright.
+      expect(content).not.toContain("IXORA_ENABLE_EXPERIMENTAL");
+      // The MCP service keeps its own explicit env — no api.env there.
+      const mcpBlock = content.slice(
+        content.indexOf("  mcp-default:"),
+        content.indexOf("  api-default:"),
       );
-      // Opt-in (default false) — user enables via
-      // `ixora config set IXORA_ENABLE_EXPERIMENTAL true && ixora restart`
-      expect(content).toContain(
-        "IXORA_ENABLE_EXPERIMENTAL: ${IXORA_ENABLE_EXPERIMENTAL:-false}",
-      );
-      // RAG API passthrough — empty default means the api container skips
-      // RAG tools unless the user sets RAG_API_URL in ~/.ixora/.env
-      expect(content).toContain("RAG_API_URL: ${RAG_API_URL:-}");
-      expect(content).toContain("RAG_API_TIMEOUT: ${RAG_API_TIMEOUT:-120}");
-      // Per-call MCP tool timeout passthrough — default 30s, raised via
-      // `ixora stack config set MCP_TOOL_TIMEOUT_SECONDS 60 && ixora stack restart`
-      expect(content).toContain(
-        "MCP_TOOL_TIMEOUT_SECONDS: ${MCP_TOOL_TIMEOUT_SECONDS:-30}",
-      );
-      // Embedding model/provider passthrough — empty defaults let the API fall
-      // back to text-embedding-3-small/openai unless the user overrides via
-      // `ixora stack config set IXORA_EMBEDDING_MODEL <id> && ixora stack restart`
-      expect(content).toContain("IXORA_EMBEDDING_MODEL: ${IXORA_EMBEDDING_MODEL:-}");
-      expect(content).toContain(
-        "IXORA_EMBEDDING_PROVIDER: ${IXORA_EMBEDDING_PROVIDER:-}",
-      );
+      expect(mcpBlock).not.toContain("env_file");
+    });
+
+    it("keeps locked auth posture and per-system creds explicit", () => {
+      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
+      writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
+
+      const content = generateMultiCompose(envFile, configFile);
+      // Explicit environment: wins over api.env, so a stray
+      // `config set AUTH_ENABLED true` can't flip the local auth posture.
+      expect(content).toContain('AUTH_ENABLED: "false"');
+      expect(content).toContain('MCP_AUTH_MODE: "none"');
       // Per-system creds still resolve via compose interpolation
       expect(content).toContain("DB2i_HOST: ${SYSTEM_DEFAULT_HOST}");
       expect(content).toContain("DB2i_HOST: ${SYSTEM_DEV_HOST}");
@@ -137,6 +142,11 @@ describe("templates", () => {
       expect(content).toContain(
         "DB2i_JDBC_OPTIONS: ${SYSTEM_DEFAULT_JDBC_OPTIONS:-access=read call}",
       );
+      // Docker-context wiring that the backend can't default itself.
+      expect(content).toContain(
+        "OLLAMA_HOST: ${OLLAMA_HOST:-http://host.docker.internal:11434}",
+      );
+      expect(content).toContain("RUNTIME_ENV: docker");
     });
 
     it("includes user_tools bind mount", () => {

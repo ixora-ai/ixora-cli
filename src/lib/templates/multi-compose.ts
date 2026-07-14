@@ -41,7 +41,7 @@ export function generateMultiCompose(
   const needsDbInit = perSystemDb && systems.length > 1;
 
   let content = `# Auto-generated compose file
-# Regenerated on every start. Edit ixora-systems.yaml instead.
+# Regenerated on every start (together with api.env). Edit ixora-systems.yaml instead.
 services:
   agentos-db:
     image: \${IXORA_DB_IMAGE:-agnohq/pgvector:18}
@@ -174,18 +174,16 @@ ${extensionLines}
     restart: unless-stopped
     ports:
       - "${apiPort}:8000"
+    # App-level config (API keys, IXORA_* settings, anything set via
+    # \`ixora stack config set\`) flows in generically via api.env — regenerated
+    # from .env on every start, minus SYSTEM_* credentials. Unset keys fall
+    # back to the backend's own defaults.
+    env_file:
+      - api.env
     environment:
-      ANTHROPIC_API_KEY: \${ANTHROPIC_API_KEY:-}
-      OPENAI_API_KEY: \${OPENAI_API_KEY:-}
-      GOOGLE_API_KEY: \${GOOGLE_API_KEY:-}
+      # Explicit entries override api.env (compose precedence): only computed,
+      # per-system, and docker-wiring values live here.
       OLLAMA_HOST: \${OLLAMA_HOST:-http://host.docker.internal:11434}
-      IXORA_OPENAI_BASE_URL: \${IXORA_OPENAI_BASE_URL:-}
-      IXORA_MODEL_PROVIDER: \${IXORA_MODEL_PROVIDER:-}
-      IXORA_AGENT_MODEL: \${IXORA_AGENT_MODEL:-anthropic:claude-sonnet-4-6}
-      IXORA_TEAM_MODEL: \${IXORA_TEAM_MODEL:-anthropic:claude-haiku-4-5}
-      IXORA_CONTEXT_PROVIDER_MODEL: \${IXORA_CONTEXT_PROVIDER_MODEL:-}
-      IXORA_EMBEDDING_MODEL: \${IXORA_EMBEDDING_MODEL:-}
-      IXORA_EMBEDDING_PROVIDER: \${IXORA_EMBEDDING_PROVIDER:-}
       DB_HOST: agentos-db
       DB_PORT: "5432"
       DB_USER: \${DB_USER:-ai}
@@ -198,15 +196,10 @@ ${apiBackendEnv}
       DATA_DIR: /data
       RUNTIME_ENV: docker
       WAIT_FOR_DB: "True"
-      CORS_ORIGINS: \${CORS_ORIGINS:-*}
+      # Locked local-stack auth posture — deliberately not overridable via
+      # config set (explicit environment wins over env_file).
       AUTH_ENABLED: "false"
       MCP_AUTH_MODE: "none"
-      MCP_TOOL_TIMEOUT_SECONDS: \${MCP_TOOL_TIMEOUT_SECONDS:-30}
-      IXORA_ENABLE_BUILDER: \${IXORA_ENABLE_BUILDER:-true}
-      IXORA_ENABLE_EXPERIMENTAL: \${IXORA_ENABLE_EXPERIMENTAL:-false}
-      A2A_INTERFACE: \${A2A_INTERFACE:-false}
-      RAG_API_URL: \${RAG_API_URL:-}
-      RAG_API_TIMEOUT: \${RAG_API_TIMEOUT:-120}
       DB2i_HOST: \${SYSTEM_${idUpper}_HOST}
       DB2i_USER: \${SYSTEM_${idUpper}_USER}
       DB2i_PASS: \${SYSTEM_${idUpper}_PASS}
