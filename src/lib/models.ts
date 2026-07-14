@@ -3,6 +3,80 @@ import { envGet, updateEnvKey, removeEnvKey } from "./env.js";
 import { PROVIDERS, type ProviderName } from "./constants.js";
 import { info, success, warn, dim } from "./ui.js";
 
+export interface ConfiguredModel {
+  model: string;
+  provider: string;
+  roles: ("agent" | "team")[];
+}
+
+/** Split a `provider:model-id` string; null when it isn't that shape.
+ * Commas are rejected — they're the IXORA_MODELS catalog separator. */
+export function parseModelId(
+  modelId: string,
+): { provider: string; id: string } | null {
+  if (modelId.includes(",")) return null;
+  const idx = modelId.indexOf(":");
+  if (idx <= 0 || idx === modelId.length - 1) return null;
+  return { provider: modelId.slice(0, idx), id: modelId.slice(idx + 1) };
+}
+
+/** Catalog entries from IXORA_MODELS (comma-separated provider:model-id). */
+export function getCatalogModels(): string[] {
+  const raw = envGet("IXORA_MODELS");
+  return raw
+    ? raw
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter(Boolean)
+    : [];
+}
+
+export function getActiveAgentModel(): string {
+  return envGet("IXORA_AGENT_MODEL") || PROVIDERS.anthropic.agentModel;
+}
+
+export function getActiveTeamModel(): string {
+  return envGet("IXORA_TEAM_MODEL") || PROVIDERS.anthropic.teamModel;
+}
+
+/**
+ * The full configured model registry: active agent/team models first, then
+ * the IXORA_MODELS catalog, deduped in stable order.
+ */
+export function getConfiguredModels(): ConfiguredModel[] {
+  const agentModel = getActiveAgentModel();
+  const teamModel = getActiveTeamModel();
+  const ordered: string[] = [];
+  const push = (model: string): void => {
+    if (model && !ordered.includes(model)) ordered.push(model);
+  };
+  push(agentModel);
+  push(teamModel);
+  for (const model of getCatalogModels()) push(model);
+  return ordered.map((model) => {
+    const roles: ("agent" | "team")[] = [];
+    if (model === agentModel) roles.push("agent");
+    if (model === teamModel) roles.push("team");
+    return { model, provider: parseModelId(model)?.provider ?? "", roles };
+  });
+}
+
+/**
+ * Append a model to the IXORA_MODELS catalog. Returns false (no write) when
+ * it's already a catalog entry.
+ */
+export function addCatalogModel(modelId: string): boolean {
+  const catalog = getCatalogModels();
+  if (catalog.includes(modelId)) return false;
+  updateEnvKey("IXORA_MODELS", [...catalog, modelId].join(","));
+  return true;
+}
+
+/** API key env var for a provider prefix (undefined when none is known). */
+export function apiKeyVarForPrefix(prefix: string): string | undefined {
+  return PROVIDERS[prefix]?.apiKeyVar || undefined;
+}
+
 export interface ModelProviderResult {
   provider: ProviderName;
   agentModel: string;

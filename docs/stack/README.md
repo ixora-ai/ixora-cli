@@ -13,7 +13,7 @@
 - [Profiles & deployment shapes](profiles.md) — `--profile full|mcp`, pack selection, DB isolation
 - [Configuration](config.md) — `stack config show | set | edit`, `stack packs list | select`, `stack connection show | set | unset`
 - [Secrets](secrets.md) — `stack secrets status | migrate`: IBM i credentials in the OS keyring
-- [Model provider](models.md) — `stack models show | set`
+- [Model registry](models.md) — `stack models list | add | set | show`
 
 ---
 
@@ -40,7 +40,7 @@
 | `ixora stack packs select [instance]` | Choose which packs are enabled on an instance |
 | `ixora stack connection show [instance]` | Show an instance's IBM i JDBC options (read-only `access` by default) |
 | `ixora stack connection set \| unset <instance> <key> [value]` | Set / remove a JDBC option (library list, naming, `access`, …) |
-| `ixora stack models show \| set` | View / switch model provider |
+| `ixora stack models list \| add \| set \| show` | Model registry: list configured models, add one, set the active agent/team model |
 
 ---
 

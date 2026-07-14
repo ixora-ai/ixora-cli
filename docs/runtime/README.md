@@ -40,8 +40,8 @@ See [`../global-options.md`](../global-options.md) and [`../stack/systems.md`](.
 ### Agent execution
 
 - [`chat`](chat.md) — interactive chat TUI: streamed runs, entity picker, slash commands, inline tool confirmations (TTY only)
-- [`agents`](agents.md) — list, get, run, continue (with `--confirm`/`--reject`), resume SSE, cancel; plus create / apply / update / delete (manage the agent definition itself)
-- [`teams`](teams.md) — list, get, run, continue, resume, cancel
+- [`agents`](agents.md) — list, get, run, continue (with `--confirm`/`--reject`), resume SSE, cancel; set-model (live model switch); plus create / apply / update / delete (manage the agent definition itself)
+- [`teams`](teams.md) — list, get, run, continue, resume, cancel, set-model (leader or `--member`)
 - [`workflows`](workflows.md) — list, get, run, continue, resume, cancel — experimental; enable with `ixora features enable workflows`
 
 ### Observability
@@ -69,7 +69,7 @@ See [`../global-options.md`](../global-options.md) and [`../stack/systems.md`](.
 ### Infrastructure
 
 - [`components`](components.md) — list, get, create, update, delete, config (agents/teams/workflows as data)
-- [`models`](models.md) — list available models in AgentOS
+- [`models`](models.md) — list available models in AgentOS (agents, team members, configured catalog)
 - [`databases`](databases.md) — migrate
 - [`registries`](registries.md) — list registry items
 - [`docs`](docs.md) — inspect the raw HTTP API via `/openapi.json`

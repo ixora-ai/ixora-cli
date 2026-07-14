@@ -36,7 +36,7 @@ Local-machine operations: provisioning, lifecycle, configuration.
 - [Systems](stack/systems.md) — manage multiple IBM i targets (`ixora instances` list/add/remove/default — all kinds; `stack add|remove|list|start|stop|restart` — stack instances)
 - [Profiles & deployment shapes](stack/profiles.md) — `--profile full|mcp`, pack selection, DB isolation
 - [Configuration commands](stack/config.md) — `stack config`, `stack packs`, `stack connection`
-- [Model provider](stack/models.md) — `stack models show|set`
+- [Model registry](stack/models.md) — `stack models list|add|set|show`
 
 ---
 
@@ -56,8 +56,8 @@ Direct calls into the AgentOS API on the targeted instance.
 
 - [Runtime overview](runtime/README.md) — instance targeting (`--instance`, `--url`), default instance, externals
 - [`chat`](runtime/chat.md) — interactive chat TUI (REPL) for agents, teams, and workflows, with inline confirmations (TTY only)
-- [`agents`](runtime/agents.md) — list, get, run (streaming or one-shot), continue paused runs, resume SSE, cancel
-- [`teams`](runtime/teams.md) — list, get, run, continue, resume, cancel
+- [`agents`](runtime/agents.md) — list, get, run (streaming or one-shot), continue paused runs, resume SSE, cancel, set-model
+- [`teams`](runtime/teams.md) — list, get, run, continue, resume, cancel, set-model
 - [`workflows`](runtime/workflows.md) — list, get, run, continue, resume, cancel — experimental; enable with `ixora features enable workflows`
 - [`sessions`](runtime/sessions.md) — list, get, create, update, delete, runs
 - [`traces`](runtime/traces.md) — list, get, stats, search
@@ -70,7 +70,7 @@ Direct calls into the AgentOS API on the targeted instance.
 - [`databases`](runtime/databases.md) — migrate
 - [`registries`](runtime/registries.md) — list
 - [`components`](runtime/components.md) — list, get, create, update, delete, config
-- [`models`](runtime/models.md) — list available models in AgentOS
+- [`models`](runtime/models.md) — list available models in AgentOS (agents, team members, configured catalog)
 - [`status`](runtime/status.md) — AgentOS resource overview
 - [`health`](runtime/health.md) — ping `/health`, report uptime and latency
 - [`docs`](runtime/docs.md) — inspect the raw HTTP API (`/openapi.json`)

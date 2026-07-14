@@ -1,0 +1,287 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+
+// Asserts the `agents set-model` / `teams set-model` subcommands:
+//   * PATCH /agents/{id}/model with {model} via client.request
+//   * PATCH /teams/{id}/model with {model, member_id} for --member
+//   * invalid provider:model-id shapes error client-side (no request)
+//   * missing model in non-interactive mode errors (no request)
+//   * 404 maps to an actionable error (exit 1)
+
+const requestFn = vi.fn();
+const modelsListFn = vi.fn();
+const selectFn = vi.fn();
+
+vi.mock("@inquirer/prompts", async () => {
+  const actual =
+    await vi.importActual<typeof import("@inquirer/prompts")>(
+      "@inquirer/prompts",
+    );
+  return { ...actual, select: selectFn };
+});
+
+vi.mock("@worksofadam/agentos-sdk", () => {
+  class AgentOSClient {
+    request = requestFn;
+    models = { list: modelsListFn };
+  }
+  class StubError extends Error {}
+  class APIError extends Error {
+    status: number;
+    constructor(status: number, message = "") {
+      super(message);
+      this.status = status;
+    }
+  }
+  return {
+    AgentOSClient,
+    APIError,
+    AuthenticationError: StubError,
+    BadRequestError: StubError,
+    InternalServerError: StubError,
+    NotFoundError: StubError,
+    RateLimitError: StubError,
+    RemoteServerUnavailableError: StubError,
+    UnprocessableEntityError: StubError,
+  };
+});
+
+const { createProgram } = await import("../../src/cli.js");
+const { resetClient } = await import("../../src/lib/agentos-client.js");
+const { clearAgentOSContext } = await import(
+  "../../src/lib/agentos-context.js"
+);
+const { APIError } = await import("@worksofadam/agentos-sdk");
+
+const BASE = ["--url", "http://test"];
+const RESULT = {
+  component_id: "ibmi-agent",
+  model: { id: "claude-opus-4-6", provider: "Anthropic" },
+};
+
+async function run(args: string[]): Promise<void> {
+  const program = createProgram();
+  program.exitOverride();
+  await program.parseAsync(["node", "ixora", ...args, ...BASE]);
+}
+
+describe("set-model commands", () => {
+  let errSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetClient();
+    clearAgentOSContext();
+    process.exitCode = 0;
+    errSpy = vi
+      .spyOn(process.stderr, "write")
+      .mockImplementation((() => true) as never);
+  });
+
+  it("agents set-model PATCHes the agent model route", async () => {
+    requestFn.mockResolvedValueOnce(RESULT);
+
+    await run([
+      "agents",
+      "set-model",
+      "ibmi-agent",
+      "anthropic:claude-opus-4-6",
+    ]);
+
+    expect(requestFn).toHaveBeenCalledWith(
+      "PATCH",
+      "/agents/ibmi-agent/model",
+      expect.objectContaining({
+        body: { model: "anthropic:claude-opus-4-6" },
+      }),
+    );
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("agents set-model rejects an invalid model shape client-side", async () => {
+    await run(["agents", "set-model", "ibmi-agent", "not-a-model"]);
+
+    expect(requestFn).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+    const stderr = errSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(stderr).toContain("provider:model-id");
+  });
+
+  it("agents set-model requires a model in non-interactive mode", async () => {
+    await run(["agents", "set-model", "ibmi-agent"]);
+
+    expect(requestFn).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+    const stderr = errSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(stderr).toContain("non-interactive");
+  });
+
+  it("agents set-model maps 404 to an actionable error", async () => {
+    requestFn.mockRejectedValueOnce(new APIError(404, "not found"));
+
+    await run([
+      "agents",
+      "set-model",
+      "ghost-agent",
+      "anthropic:claude-opus-4-6",
+    ]);
+
+    expect(process.exitCode).toBe(1);
+    const stderr = errSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(stderr).toContain("ghost-agent");
+    expect(stderr).toContain("ixora agents update");
+  });
+
+  it("teams set-model PATCHes the team model route", async () => {
+    requestFn.mockResolvedValueOnce({
+      component_id: "ibmi-team",
+      model: { id: "claude-opus-4-6", provider: "Anthropic" },
+    });
+
+    await run([
+      "teams",
+      "set-model",
+      "ibmi-team",
+      "anthropic:claude-opus-4-6",
+    ]);
+
+    expect(requestFn).toHaveBeenCalledWith(
+      "PATCH",
+      "/teams/ibmi-team/model",
+      expect.objectContaining({
+        body: { model: "anthropic:claude-opus-4-6" },
+      }),
+    );
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("teams set-model targets a member with --member", async () => {
+    requestFn.mockResolvedValueOnce({
+      component_id: "ibmi-team",
+      member_id: "ibmi-agent",
+      model: { id: "claude-opus-4-6", provider: "Anthropic" },
+    });
+
+    await run([
+      "teams",
+      "set-model",
+      "ibmi-team",
+      "anthropic:claude-opus-4-6",
+      "--member",
+      "ibmi-agent",
+    ]);
+
+    expect(requestFn).toHaveBeenCalledWith(
+      "PATCH",
+      "/teams/ibmi-team/model",
+      expect.objectContaining({
+        body: {
+          model: "anthropic:claude-opus-4-6",
+          member_id: "ibmi-agent",
+        },
+      }),
+    );
+  });
+
+  it("teams set-model maps a member 404 to an actionable error", async () => {
+    requestFn.mockRejectedValueOnce(new APIError(404, "not found"));
+
+    await run([
+      "teams",
+      "set-model",
+      "ibmi-team",
+      "anthropic:claude-opus-4-6",
+      "--member",
+      "ghost",
+    ]);
+
+    expect(process.exitCode).toBe(1);
+    const stderr = errSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(stderr).toContain("ghost");
+    expect(stderr).toContain("ixora teams get ibmi-team");
+  });
+
+  it("teams set-model maps a leader 404 to an actionable error", async () => {
+    requestFn.mockRejectedValueOnce(new APIError(404, "not found"));
+
+    await run([
+      "teams",
+      "set-model",
+      "ghost-team",
+      "anthropic:claude-opus-4-6",
+    ]);
+
+    expect(process.exitCode).toBe(1);
+    const stderr = errSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(stderr).toContain("Team 'ghost-team' not found");
+    expect(stderr).toContain("ixora teams list");
+  });
+
+  it("teams set-model rejects an empty --member value", async () => {
+    await run([
+      "teams",
+      "set-model",
+      "ibmi-team",
+      "anthropic:claude-opus-4-6",
+      "--member",
+      "",
+    ]);
+
+    expect(requestFn).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+    const stderr = errSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(stderr).toContain("--member requires a non-empty agent ID");
+  });
+
+  describe("interactive picker (TTY)", () => {
+    beforeEach(() => {
+      Object.defineProperty(process.stdin, "isTTY", {
+        value: true,
+        configurable: true,
+      });
+    });
+
+    afterEach(() => {
+      Object.defineProperty(process.stdin, "isTTY", {
+        value: undefined,
+        configurable: true,
+      });
+    });
+
+    it("offers lowercase provider:id choices from GET /models", async () => {
+      modelsListFn.mockResolvedValueOnce([
+        { id: "claude-opus-4-6", provider: "Anthropic" },
+        { id: "gpt-4o", provider: "OpenAI" },
+      ]);
+      selectFn.mockResolvedValueOnce("openai:gpt-4o");
+      requestFn.mockResolvedValueOnce(RESULT);
+
+      await run(["agents", "set-model", "ibmi-agent"]);
+
+      expect(selectFn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          choices: [
+            { name: "anthropic:claude-opus-4-6", value: "anthropic:claude-opus-4-6" },
+            { name: "openai:gpt-4o", value: "openai:gpt-4o" },
+          ],
+        }),
+      );
+      expect(requestFn).toHaveBeenCalledWith(
+        "PATCH",
+        "/agents/ibmi-agent/model",
+        expect.objectContaining({ body: { model: "openai:gpt-4o" } }),
+      );
+    });
+
+    it("errors when the instance reports no models", async () => {
+      modelsListFn.mockResolvedValueOnce([]);
+
+      await run(["agents", "set-model", "ibmi-agent"]);
+
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
+      const stderr = errSpy.mock.calls.map((c) => String(c[0])).join("");
+      expect(stderr).toContain("No models reported");
+    });
+  });
+});

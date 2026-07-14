@@ -1,8 +1,10 @@
 # `ixora models`
 
-List the models the targeted AgentOS knows how to load.
+List the models the targeted AgentOS knows how to load: every model in use by
+agents and teams (team members included) plus the configured catalog
+(`IXORA_MODELS`, managed by [`ixora stack models add`](../stack/models.md)).
 
-> Not to be confused with [`ixora stack models show|set`](../stack/models.md), which manages the **provider** configuration for the local deployment. This page covers the **runtime** model registry.
+> Not to be confused with [`ixora stack models`](../stack/models.md), which manages the **local deployment's** model registry (env-driven). This page covers the **runtime** view of that registry.
 
 ```bash
 ixora models list
@@ -43,6 +45,7 @@ Page 1 of 1 — 4 results
 
 Use these IDs in:
 
+- `agents set-model <agent_id> <provider:id>` / `teams set-model <team_id> <provider:id>` (live model switch)
 - `agents create/update --model <provider:id>`
 - `evals run --model-id ...` (the `evals` group is experimental — enable with `ixora features enable evals`)
 - `components create/update --config '{"model":"..."}'`

@@ -1,4 +1,5 @@
 import { parseNonNegativeInt, parsePositiveInt } from "../lib/agentos-options.js";
+import { APIError } from "@worksofadam/agentos-sdk";
 import type { AgentStream } from "@worksofadam/agentos-sdk";
 import { Command } from "commander";
 import {
@@ -11,8 +12,13 @@ import {
   getOutputFormat,
   outputDetail,
   outputList,
+  reportMutation,
   writeError,
 } from "../lib/agentos-output.js";
+import {
+  resolveModelChoice,
+  type SetModelResponse,
+} from "../lib/agentos-set-model.js";
 import { requestResumeStream } from "../lib/agentos-resume.js";
 import {
   handleNonStreamRun,
@@ -111,6 +117,84 @@ teamsCommand
       });
     }
   });
+
+teamsCommand
+  .command("set-model")
+  .argument("<team_id>", "Team ID")
+  .argument(
+    "[model]",
+    "Model in provider:model-id form (interactive picker when omitted)",
+  )
+  .option(
+    "--member <agent_id>",
+    "Retarget a team member instead of the leader",
+  )
+  .description(
+    "Switch a live team's (or member's) model (applies until restart)",
+  )
+  .action(
+    async (
+      teamId: string,
+      model: string | undefined,
+      options: { member?: string },
+      cmd,
+    ) => {
+      try {
+        if (options.member !== undefined && !options.member.trim()) {
+          writeError(
+            "--member requires a non-empty agent ID (an empty value would retarget the leader).",
+          );
+          process.exitCode = 1;
+          return;
+        }
+        const client = getClient(cmd);
+        const chosen = await resolveModelChoice(client, model);
+        if (chosen === null) return;
+
+        const body: Record<string, string> = { model: chosen };
+        if (options.member) body.member_id = options.member;
+
+        try {
+          const response = await client.request<SetModelResponse>(
+            "PATCH",
+            `/teams/${encodeURIComponent(teamId)}/model`,
+            {
+              // Raw object — the SDK's request() stringifies the body itself
+              // (passing a string double-encodes → server 422; see evals.ts).
+              body: body as unknown as BodyInit,
+              headers: { "Content-Type": "application/json" },
+            },
+          );
+          const target = options.member
+            ? `Team '${teamId}' member '${options.member}'`
+            : `Team '${teamId}'`;
+          reportMutation(
+            cmd,
+            response as unknown as Record<string, unknown>,
+            `${target} model set to ${chosen} (until restart; persist defaults with \`ixora stack models set --team\`)`,
+          );
+        } catch (err) {
+          if (err instanceof APIError && err.status === 404) {
+            writeError(
+              options.member
+                ? `Team '${teamId}' or member '${options.member}' not found. Run \`ixora teams get ${teamId}\` to see members.`
+                : `Team '${teamId}' not found. Run \`ixora teams list\` to see available IDs.`,
+            );
+            process.exitCode = 1;
+            return;
+          }
+          throw err;
+        }
+      } catch (err) {
+        handleError(err, {
+          resource: "Team",
+          identifier: teamId,
+          listCommand: "ixora teams list",
+          ...urlContext(cmd),
+        });
+      }
+    },
+  );
 
 teamsCommand
   .command("run")

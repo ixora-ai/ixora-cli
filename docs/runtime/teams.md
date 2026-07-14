@@ -5,6 +5,7 @@ Manage and execute teams — coordinated groups of agents.
 ```bash
 ixora teams list
 ixora teams get <team_id>
+ixora teams set-model <team_id> [<provider:model-id>] [--member <agent_id>]
 ixora teams run <team_id> "<message>" [--background] [--bypass-confirmations]
 ixora teams runs [<run_id>] [--watch]
 ixora teams continue <team_id> <run_id> "<message>"
@@ -40,6 +41,26 @@ ixora teams get security-team --json
 ```
 
 Default fields: `ID`, `Name`, `Mode`, `Description`, `Model`.
+
+---
+
+## `set-model <team_id> [<model>] [--member <agent_id>]`
+
+Switch a **live** team's leader model — or one member's with `--member` — for
+model A/B testing. Applies to the next run; lasts until the stack restarts
+(persist defaults with [`ixora stack models set --team`](../stack/models.md)).
+
+```bash
+ixora teams set-model ibmi-team anthropic:claude-opus-4-6
+ixora teams set-model ibmi-team openai:gpt-4o --member ibmi-agent
+ixora teams set-model ibmi-team            # interactive picker over GET /models
+```
+
+| Argument / flag | Purpose |
+|---|---|
+| `<team_id>` | Team to retarget |
+| `[model]` | `provider:model-id`; omitted in a TTY → picker over the instance's model catalog |
+| `--member <agent_id>` | Retarget this member (nested members included) instead of the leader |
 
 ---
 
