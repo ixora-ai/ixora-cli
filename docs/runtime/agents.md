@@ -16,6 +16,7 @@ ixora agents cancel <agent_id> <run_id>
 ixora agents create [-f <file> | --name … --model …] [--dry-run]
 ixora agents apply -f <file|dir> [-R] [--dry-run]
 ixora agents update <agent_id> [-f <file> | --name … …] [--dry-run]
+ixora agents set-model <agent_id> [<provider:model-id>]
 ixora agents delete <agent_id> [--dry-run]
 ixora agents toolsets list
 ixora agents toolsets get <name>
@@ -358,6 +359,28 @@ ixora traces list --status running --json run_id \
       ixora agents cancel sql-agent "$id"
     done
 ```
+
+---
+
+## `set-model <agent_id> [<model>]`
+
+Switch a **live** agent's model in place — the fast path for testing multiple
+models against the same agent. Applies to the next run; lasts until the stack
+restarts (persist defaults with [`ixora stack models set`](../stack/models.md)).
+
+```bash
+ixora agents set-model ibmi-agent anthropic:claude-opus-4-6
+ixora agents set-model ibmi-agent            # interactive picker over GET /models
+```
+
+| Argument / flag | Purpose |
+|---|---|
+| `<agent_id>` | Agent to retarget |
+| `[model]` | `provider:model-id`; omitted in a TTY → picker over the instance's model catalog |
+
+Targets **code-defined** agents (the built-in IBM i agents). For
+builder-created (DB-backed) agents use `ixora agents update <id> --model`,
+which persists a new component version instead.
 
 ---
 

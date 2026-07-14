@@ -141,7 +141,7 @@ By default each IBM i system gets its **own** `ai_<id>` Postgres database (and i
 | `stack list` | List **stack** instances with URL + PACKS columns (see `ixora instances` for all kinds) |
 | `stack start\|stop\|restart <id>` | Manage one stack instance's containers (errors with a hint if `<id>` is external) |
 | `stack packs list [instance]` | List packs the deployed image declares and which are enabled on an instance |
-| `stack models show\|set` | View / switch model provider |
+| `stack models list\|add\|set\|show` | Manage the model registry: list configured models, add one, set the active agent/team model |
 | `stack packs select [instance]` | Choose which packs are enabled on an instance (pack picker) |
 | `stack connection show [instance]` | Show an instance's IBM i JDBC options (read-only `access` by default) |
 | `stack connection set\|unset <instance> <key> [value]` | Set / remove a JDBC option (library list, naming, `access`, …) |
@@ -176,8 +176,8 @@ Scaffold, run, and tear down standalone AgentOS workspaces (cloned starter templ
 | Command | Description |
 |---------|-------------|
 | `chat [--agent\|--team\|--workflow <id>]` | Interactive chat TUI: streamed runs, tool rendering, inline confirmations (TTY only) |
-| `agents list\|get\|run\|continue\|cancel\|create\|apply\|update\|delete` | Manage agents (including the agent definition itself) |
-| `teams list\|get\|run\|continue\|cancel` | Manage teams |
+| `agents list\|get\|run\|continue\|cancel\|create\|apply\|update\|set-model\|delete` | Manage agents (including the agent definition itself) |
+| `teams list\|get\|run\|continue\|cancel\|set-model` | Manage teams |
 | `workflows list\|get\|run\|continue\|cancel` | Manage workflows **(gated — off by default)** |
 | `traces list\|get\|stats\|search` | Inspect traces |
 | `sessions list\|get\|create\|update\|delete\|delete-all\|runs` | Manage sessions |
@@ -190,7 +190,7 @@ Scaffold, run, and tear down standalone AgentOS workspaces (cloned starter templ
 | `databases migrate <db_id>` | Run database migrations |
 | `registries list` | List registry items |
 | `components list\|get\|create\|update\|delete\|config ...` | Manage components in AgentOS |
-| `models list` | List available models in AgentOS |
+| `models list` | List available models in AgentOS (agents, team members, and the configured catalog) |
 | `status` | Show AgentOS server status and resource overview |
 | `health` | Ping `/health` on the resolved instance; reports status + uptime + latency (exits non-zero when unhealthy) |
 | `docs` | Inspect the AgentOS server's raw HTTP API via `/openapi.json` |
