@@ -49,3 +49,7 @@ export function section(title: string): void {
     `  ${chalk.dim(`── ${title} ${"─".repeat(Math.max(0, 49 - title.length))}`)}`,
   );
 }
+
+export function yellow(message: string): string {
+  return chalk.yellow(message);
+}

@@ -196,3 +196,81 @@ export const PROVIDERS: Record<string, ProviderDef> = {
 };
 
 export type ProviderName = keyof typeof PROVIDERS;
+
+/** Providers whose SDKs actually ship in the ixora image — the only
+ * non-endpoint model prefixes that can run. */
+export const BUNDLED_PROVIDERS = ["anthropic", "openai", "google", "ollama"];
+
+/** Names an endpoint may never take: bundled providers (shadowing would break
+ * real routing) plus the CLI's own pseudo-provider names. */
+export const RESERVED_ENDPOINT_NAMES = [
+  ...BUNDLED_PROVIDERS,
+  "custom",
+  "openai-compatible",
+];
+
+/** agno's model-factory prefixes (vendored from agno.models.utils). Shadowing
+ * one with an endpoint is ALLOWED — the platform resolver gives endpoints
+ * precedence, and unbundled providers can't run in the image anyway — but the
+ * CLI notes the shadowing at creation time. Sync when agno adds providers. */
+export const AGNO_PROVIDER_PREFIXES = [
+  "aimlapi",
+  "anthropic",
+  "aws-bedrock",
+  "aws-claude",
+  "awsbedrock",
+  "azure",
+  "azure-ai-foundry",
+  "azure-foundry-claude",
+  "azure-openai",
+  "cerebras",
+  "cerebras-openai",
+  "cloudflare",
+  "cohere",
+  "cometapi",
+  "dashscope",
+  "deepinfra",
+  "deepseek",
+  "fireworks",
+  "google",
+  "google-interactions",
+  "groq",
+  "huggingface",
+  "ibm",
+  "inception",
+  "internlm",
+  "langdb",
+  "litellm",
+  "litellm-openai",
+  "llama-cpp",
+  "llama-openai",
+  "lmstudio",
+  "meta",
+  "minimax",
+  "mistral",
+  "moonshot",
+  "nebius",
+  "neosantara",
+  "nexus",
+  "nvidia",
+  "ollama",
+  "ollama-responses",
+  "open-responses",
+  "openai",
+  "openai-chat",
+  "openai-responses",
+  "openrouter",
+  "openrouter-responses",
+  "perplexity",
+  "portkey",
+  "requesty",
+  "sambanova",
+  "siliconflow",
+  "together",
+  "tuning-engines",
+  "vercel",
+  "vertexai-claude",
+  "vllm",
+  "xai",
+  "xiaomi",
+];
