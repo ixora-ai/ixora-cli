@@ -157,6 +157,109 @@ IXORA_VERSION='latest'
       exitSpy.mockRestore();
       errorSpy.mockRestore();
     });
+
+    it("rejects --team on the legacy provider-switch path", async () => {
+      writeFileSync(ENV_FILE, SAMPLE_ENV);
+      const exitSpy = vi.spyOn(process, "exit").mockImplementation(() => {
+        throw new Error("process.exit");
+      });
+      const errorSpy = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+
+      const { cmdModelsSet } = await import("../../src/commands/models.js");
+      await expect(cmdModelsSet("anthropic", { team: true })).rejects.toThrow(
+        "process.exit",
+      );
+
+      const errorOutput = errorSpy.mock.calls.map((c) => c[0]).join("\n");
+      expect(errorOutput).toContain("--team only applies");
+      // Nothing written
+      const env = readFileSync(ENV_FILE, "utf-8");
+      expect(env).toContain("IXORA_AGENT_MODEL='anthropic:claude-sonnet-4-6'");
+
+      exitSpy.mockRestore();
+      errorSpy.mockRestore();
+    });
+
+    it("rejects a malformed colon-form model", async () => {
+      writeFileSync(ENV_FILE, SAMPLE_ENV);
+      const exitSpy = vi.spyOn(process, "exit").mockImplementation(() => {
+        throw new Error("process.exit");
+      });
+      const errorSpy = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+
+      const { cmdModelsSet } = await import("../../src/commands/models.js");
+      await expect(cmdModelsSet("anthropic:")).rejects.toThrow("process.exit");
+
+      const errorOutput = errorSpy.mock.calls.map((c) => c[0]).join("\n");
+      expect(errorOutput).toContain("provider:model-id");
+
+      exitSpy.mockRestore();
+      errorSpy.mockRestore();
+    });
+
+    it("rejects a model containing a comma (catalog separator)", async () => {
+      writeFileSync(ENV_FILE, SAMPLE_ENV);
+      const exitSpy = vi.spyOn(process, "exit").mockImplementation(() => {
+        throw new Error("process.exit");
+      });
+      const errorSpy = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+
+      const { cmdModelsSet } = await import("../../src/commands/models.js");
+      await expect(
+        cmdModelsSet("anthropic:claude-sonnet,latest"),
+      ).rejects.toThrow("process.exit");
+
+      exitSpy.mockRestore();
+      errorSpy.mockRestore();
+    });
+
+    it("treats setting the already-active model as a no-op", async () => {
+      writeFileSync(ENV_FILE, SAMPLE_ENV);
+      const { cmdModelsSet } = await import("../../src/commands/models.js");
+      await cmdModelsSet("anthropic:claude-sonnet-4-6");
+
+      const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
+      expect(output).toContain("already the active agent model");
+      // No catalog write for a no-op
+      const env = readFileSync(ENV_FILE, "utf-8");
+      expect(env).not.toContain("IXORA_MODELS");
+    });
+
+    it("errors on the provider path when the API key is missing (non-TTY)", async () => {
+      writeFileSync(ENV_FILE, SAMPLE_ENV); // no OPENAI_API_KEY
+      const exitSpy = vi.spyOn(process, "exit").mockImplementation(() => {
+        throw new Error("process.exit");
+      });
+      const errorSpy = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+
+      const { cmdModelsSet } = await import("../../src/commands/models.js");
+      await expect(cmdModelsSet("openai")).rejects.toThrow("process.exit");
+
+      const errorOutput = errorSpy.mock.calls.map((c) => c[0]).join("\n");
+      expect(errorOutput).toContain("OPENAI_API_KEY");
+      expect(errorOutput).toContain("ixora stack config set");
+
+      exitSpy.mockRestore();
+      errorSpy.mockRestore();
+    });
+
+    it("switches provider defaults when the key already exists (non-TTY)", async () => {
+      writeFileSync(ENV_FILE, `${SAMPLE_ENV}OPENAI_API_KEY='sk-test'\n`);
+      const { cmdModelsSet } = await import("../../src/commands/models.js");
+      await cmdModelsSet("openai");
+
+      const env = readFileSync(ENV_FILE, "utf-8");
+      expect(env).toContain("IXORA_AGENT_MODEL='openai:gpt-4o'");
+      expect(env).toContain("IXORA_TEAM_MODEL='openai:gpt-4o-mini'");
+    });
   });
 
   describe("cmdModelsList", () => {
@@ -197,6 +300,28 @@ IXORA_VERSION='latest'
       const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
       const models = JSON.parse(output) as { model: string }[];
       expect(models).toHaveLength(2);
+    });
+
+    it("renders a table in a TTY without --json", async () => {
+      writeFileSync(ENV_FILE, SAMPLE_ENV);
+      Object.defineProperty(process.stdout, "isTTY", {
+        value: true,
+        configurable: true,
+      });
+      try {
+        const { cmdModelsList } = await import("../../src/commands/models.js");
+        cmdModelsList({});
+
+        const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
+        expect(output).toContain("Configured Models");
+        expect(output).toContain("anthropic:claude-sonnet-4-6");
+        expect(() => JSON.parse(output)).toThrow();
+      } finally {
+        Object.defineProperty(process.stdout, "isTTY", {
+          value: undefined,
+          configurable: true,
+        });
+      }
     });
   });
 
@@ -252,6 +377,43 @@ IXORA_VERSION='latest'
 
       const errorOutput = errorSpy.mock.calls.map((c) => c[0]).join("\n");
       expect(errorOutput).toContain("provider:model-id");
+
+      exitSpy.mockRestore();
+      errorSpy.mockRestore();
+    });
+
+    it("errors without a model argument in non-interactive mode", async () => {
+      writeFileSync(ENV_FILE, SAMPLE_ENV);
+      const exitSpy = vi.spyOn(process, "exit").mockImplementation(() => {
+        throw new Error("process.exit");
+      });
+      const errorSpy = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+
+      const { cmdModelsAdd } = await import("../../src/commands/models.js");
+      await expect(cmdModelsAdd(undefined)).rejects.toThrow("process.exit");
+
+      const errorOutput = errorSpy.mock.calls.map((c) => c[0]).join("\n");
+      expect(errorOutput).toContain("non-interactive");
+
+      exitSpy.mockRestore();
+      errorSpy.mockRestore();
+    });
+
+    it("rejects a model containing a comma (catalog separator)", async () => {
+      writeFileSync(ENV_FILE, SAMPLE_ENV);
+      const exitSpy = vi.spyOn(process, "exit").mockImplementation(() => {
+        throw new Error("process.exit");
+      });
+      const errorSpy = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+
+      const { cmdModelsAdd } = await import("../../src/commands/models.js");
+      await expect(
+        cmdModelsAdd("anthropic:claude-sonnet,latest"),
+      ).rejects.toThrow("process.exit");
 
       exitSpy.mockRestore();
       errorSpy.mockRestore();

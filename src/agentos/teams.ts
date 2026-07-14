@@ -140,6 +140,13 @@ teamsCommand
       cmd,
     ) => {
       try {
+        if (options.member !== undefined && !options.member.trim()) {
+          writeError(
+            "--member requires a non-empty agent ID (an empty value would retarget the leader).",
+          );
+          process.exitCode = 1;
+          return;
+        }
         const client = getClient(cmd);
         const chosen = await resolveModelChoice(client, model);
         if (chosen === null) return;

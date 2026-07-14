@@ -220,9 +220,16 @@ export async function cmdModelsSet(
 
   // Legacy surface: a bare provider name switches provider defaults.
   if (arg && !arg.includes(":")) {
+    if (options.team) {
+      die(
+        "--team only applies when setting a model. Usage: ixora stack models set <provider:model-id> --team",
+      );
+    }
     await setProvider(arg);
     return;
   }
+
+  const active = options.team ? getActiveTeamModel() : getActiveAgentModel();
 
   let modelId = arg ?? "";
   if (!modelId) {
@@ -232,7 +239,6 @@ export async function cmdModelsSet(
       );
     }
     const models = getConfiguredModels();
-    const active = options.team ? getActiveTeamModel() : getActiveAgentModel();
     modelId = await select<string>({
       message: `Select the active ${options.team ? "team" : "agent"} model`,
       choices: models.map((entry) => ({
@@ -252,11 +258,18 @@ export async function cmdModelsSet(
     );
   }
 
+  if (modelId === active) {
+    info(
+      `${modelId} is already the active ${options.team ? "team" : "agent"} model.`,
+    );
+    return;
+  }
+
   await ensureApiKey(modelId);
 
   // Keep the registry monotonic: both the outgoing active model and the new
   // one stay listed, so switching back never loses a picker entry.
-  addCatalogModel(options.team ? getActiveTeamModel() : getActiveAgentModel());
+  addCatalogModel(active);
   addCatalogModel(modelId);
   const targetVar = options.team ? "IXORA_TEAM_MODEL" : "IXORA_AGENT_MODEL";
   updateEnvKey(targetVar, modelId);
