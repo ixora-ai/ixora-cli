@@ -113,5 +113,148 @@ IXORA_VERSION='latest'
       exitSpy.mockRestore();
       errorSpy.mockRestore();
     });
+
+    it("sets the agent model from a provider:model argument and adds it to the catalog", async () => {
+      writeFileSync(ENV_FILE, SAMPLE_ENV);
+      const { cmdModelsSet } = await import("../../src/commands/models.js");
+      await cmdModelsSet("anthropic:claude-opus-4-6");
+
+      const env = readFileSync(ENV_FILE, "utf-8");
+      expect(env).toContain("IXORA_AGENT_MODEL='anthropic:claude-opus-4-6'");
+      // Both the outgoing active model and the new one land in the catalog
+      expect(env).toContain(
+        "IXORA_MODELS='anthropic:claude-sonnet-4-6,anthropic:claude-opus-4-6'",
+      );
+      // Team model untouched
+      expect(env).toContain("IXORA_TEAM_MODEL='anthropic:claude-haiku-4-5'");
+    });
+
+    it("sets the team model with --team", async () => {
+      writeFileSync(ENV_FILE, SAMPLE_ENV);
+      const { cmdModelsSet } = await import("../../src/commands/models.js");
+      await cmdModelsSet("anthropic:claude-opus-4-6", { team: true });
+
+      const env = readFileSync(ENV_FILE, "utf-8");
+      expect(env).toContain("IXORA_TEAM_MODEL='anthropic:claude-opus-4-6'");
+      expect(env).toContain("IXORA_AGENT_MODEL='anthropic:claude-sonnet-4-6'");
+    });
+
+    it("errors without a model argument in non-interactive mode", async () => {
+      writeFileSync(ENV_FILE, SAMPLE_ENV);
+      const exitSpy = vi.spyOn(process, "exit").mockImplementation(() => {
+        throw new Error("process.exit");
+      });
+      const errorSpy = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+
+      const { cmdModelsSet } = await import("../../src/commands/models.js");
+      await expect(cmdModelsSet(undefined)).rejects.toThrow("process.exit");
+
+      const errorOutput = errorSpy.mock.calls.map((c) => c[0]).join("\n");
+      expect(errorOutput).toContain("non-interactive");
+
+      exitSpy.mockRestore();
+      errorSpy.mockRestore();
+    });
+  });
+
+  describe("cmdModelsList", () => {
+    it("lists defaults plus catalog entries with roles (JSON)", async () => {
+      writeFileSync(
+        ENV_FILE,
+        `${SAMPLE_ENV}IXORA_MODELS='openai:gpt-4o,anthropic:claude-opus-4-6'\n`,
+      );
+      const { cmdModelsList } = await import("../../src/commands/models.js");
+      cmdModelsList({ json: true });
+
+      const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
+      const models = JSON.parse(output) as {
+        model: string;
+        provider: string;
+        roles: string[];
+      }[];
+      expect(models.map((m) => m.model)).toEqual([
+        "anthropic:claude-sonnet-4-6",
+        "anthropic:claude-haiku-4-5",
+        "openai:gpt-4o",
+        "anthropic:claude-opus-4-6",
+      ]);
+      expect(models[0].roles).toEqual(["agent"]);
+      expect(models[1].roles).toEqual(["team"]);
+      expect(models[2].provider).toBe("openai");
+      expect(models[2].roles).toEqual([]);
+    });
+
+    it("dedupes catalog entries that match the active models", async () => {
+      writeFileSync(
+        ENV_FILE,
+        `${SAMPLE_ENV}IXORA_MODELS='anthropic:claude-sonnet-4-6'\n`,
+      );
+      const { cmdModelsList } = await import("../../src/commands/models.js");
+      cmdModelsList({ json: true });
+
+      const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
+      const models = JSON.parse(output) as { model: string }[];
+      expect(models).toHaveLength(2);
+    });
+  });
+
+  describe("cmdModelsAdd", () => {
+    it("appends a model to IXORA_MODELS", async () => {
+      writeFileSync(ENV_FILE, SAMPLE_ENV);
+      const { cmdModelsAdd } = await import("../../src/commands/models.js");
+      await cmdModelsAdd("openai:gpt-4o");
+
+      const env = readFileSync(ENV_FILE, "utf-8");
+      expect(env).toContain("IXORA_MODELS='openai:gpt-4o'");
+      // Active models untouched
+      expect(env).toContain("IXORA_AGENT_MODEL='anthropic:claude-sonnet-4-6'");
+    });
+
+    it("warns about a missing API key without blocking the add", async () => {
+      writeFileSync(ENV_FILE, SAMPLE_ENV);
+      const { cmdModelsAdd } = await import("../../src/commands/models.js");
+      await cmdModelsAdd("openai:gpt-4o");
+
+      const env = readFileSync(ENV_FILE, "utf-8");
+      expect(env).toContain("IXORA_MODELS='openai:gpt-4o'");
+      const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
+      expect(output).toContain("OPENAI_API_KEY");
+    });
+
+    it("is a no-op when the model is already configured", async () => {
+      writeFileSync(
+        ENV_FILE,
+        `${SAMPLE_ENV}IXORA_MODELS='openai:gpt-4o'\nOPENAI_API_KEY='sk-test'\n`,
+      );
+      const { cmdModelsAdd } = await import("../../src/commands/models.js");
+      await cmdModelsAdd("openai:gpt-4o");
+
+      const env = readFileSync(ENV_FILE, "utf-8");
+      expect(env).toContain("IXORA_MODELS='openai:gpt-4o'");
+      expect(env).not.toContain("openai:gpt-4o,openai:gpt-4o");
+      const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
+      expect(output).toContain("already configured");
+    });
+
+    it("rejects a model without a provider prefix", async () => {
+      writeFileSync(ENV_FILE, SAMPLE_ENV);
+      const exitSpy = vi.spyOn(process, "exit").mockImplementation(() => {
+        throw new Error("process.exit");
+      });
+      const errorSpy = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+
+      const { cmdModelsAdd } = await import("../../src/commands/models.js");
+      await expect(cmdModelsAdd("gpt-4o")).rejects.toThrow("process.exit");
+
+      const errorOutput = errorSpy.mock.calls.map((c) => c[0]).join("\n");
+      expect(errorOutput).toContain("provider:model-id");
+
+      exitSpy.mockRestore();
+      errorSpy.mockRestore();
+    });
   });
 });

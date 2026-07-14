@@ -67,7 +67,12 @@ import {
   cmdInstancesList,
   cmdInstancesDefault,
 } from "./commands/instances.js";
-import { cmdModelsShow, cmdModelsSet } from "./commands/models.js";
+import {
+  cmdModelsShow,
+  cmdModelsList,
+  cmdModelsAdd,
+  cmdModelsSet,
+} from "./commands/models.js";
 import { buildWorkspaceCommand } from "./commands/workspace/index.js";
 import { skillsCommand } from "./commands/skills.js";
 import {
@@ -707,27 +712,47 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       cmdSystemList();
     });
 
-  // Models subcommands
+  // Models subcommands — the local model registry
   const modelsCmd = stackCmd
     .command("models")
-    .description("View and switch AI model configuration");
+    .description("Manage the model registry: list, add, and set models");
 
   modelsCmd
-    .command("show", { isDefault: true })
-    .description("Show current model and provider")
+    .command("list", { isDefault: true })
+    .description("List configured models")
+    .option("--json", "Output as JSON")
+    .action((options: { json?: boolean }) => {
+      cmdModelsList(options);
+    });
+
+  modelsCmd
+    .command("show")
+    .description("Show current provider configuration")
     .action(() => {
       cmdModelsShow();
     });
 
   modelsCmd
+    .command("add")
+    .argument(
+      "[model]",
+      "Model in provider:model-id form (interactive when omitted)",
+    )
+    .description("Add a model to the registry")
+    .action(async (model?: string) => {
+      await cmdModelsAdd(model);
+    });
+
+  modelsCmd
     .command("set")
     .argument(
-      "[provider]",
-      "Provider name (anthropic, openai, google, ollama, openai-compatible, custom)",
+      "[model]",
+      "Model (provider:model-id) or provider name (interactive picker when omitted)",
     )
-    .description("Switch model provider")
-    .action(async (provider?: string) => {
-      await cmdModelsSet(provider);
+    .option("--team", "Set the team model instead of the agent model")
+    .description("Set the active agent (or team) model")
+    .action(async (model: string | undefined, options: { team?: boolean }) => {
+      await cmdModelsSet(model, options);
     });
 
   // `ixora workspace <cmd>` — create/manage AgentOS workspaces (alias:
