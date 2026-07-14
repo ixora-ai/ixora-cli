@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
   envGet,
+  envGetResolved,
+  getSecretPassthroughKeys,
   writeEnvFile,
   updateEnvKey,
   writeApiEnvFile,
@@ -407,6 +409,55 @@ SYSTEM_DEFAULT_PORT='8076'
       const { statSync } = require("node:fs");
       const stats = statSync(outFile);
       expect(stats.mode & 0o777).toBe(0o600);
+    });
+
+    it("excludes secret references (delivered via interpolation, not disk)", () => {
+      writeFileSync(envFile, SAMPLE_ENV);
+      updateEnvKey("MY_TOKEN", "ref+keyring://MY_TOKEN", envFile);
+      writeApiEnvFile(envFile, outFile);
+
+      const content = readFileSync(outFile, "utf-8");
+      expect(content).not.toContain("MY_TOKEN");
+      expect(content).not.toContain("ref+keyring");
+    });
+  });
+
+  describe("envGetResolved", () => {
+    it("returns plaintext values unchanged", () => {
+      writeFileSync(envFile, SAMPLE_ENV);
+      expect(envGetResolved("IXORA_PROFILE", envFile)).toBe("full");
+      expect(envGetResolved("MISSING", envFile)).toBe("");
+    });
+
+    it("resolves references through their backend", () => {
+      updateEnvKey("MY_KEY", "ref+cmd://echo resolved-value", envFile);
+      expect(envGetResolved("MY_KEY", envFile)).toBe("resolved-value");
+    });
+
+    it("throws an actionable error naming the key and ref", () => {
+      updateEnvKey("MY_KEY", "ref+cmd://exit 7", envFile);
+      expect(() => envGetResolved("MY_KEY", envFile)).toThrow(
+        /cannot resolve MY_KEY \(ref\+cmd:\/\/exit 7\)/,
+      );
+    });
+  });
+
+  describe("getSecretPassthroughKeys", () => {
+    it("returns ref-valued app keys, excluding SYSTEM_* and CLI-only keys", () => {
+      writeFileSync(envFile, SAMPLE_ENV);
+      updateEnvKey("MY_TOKEN", "ref+keyring://MY_TOKEN", envFile);
+      updateEnvKey("SYSTEM_PROD_PASS", "ref+keyring://SYSTEM_PROD_PASS", envFile);
+      updateEnvKey("IXORA_VERSION", "ref+keyring://nope", envFile);
+
+      expect(getSecretPassthroughKeys(envFile)).toEqual(["MY_TOKEN"]);
+    });
+
+    it("drops keys that are not valid env identifiers", () => {
+      writeFileSync(
+        envFile,
+        "WEIRD KEY='ref+keyring://x'\nOK_KEY='ref+keyring://y'\n",
+      );
+      expect(getSecretPassthroughKeys(envFile)).toEqual(["OK_KEY"]);
     });
   });
 

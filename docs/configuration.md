@@ -4,7 +4,7 @@ All ixora state lives under `~/.ixora/`. Two files are user-editable; everything
 
 ```
 ~/.ixora/
-  .env                    # secrets & settings (mode 0600)
+  .env                    # settings + secret references (mode 0600)
   ixora-systems.yaml      # IBM i system definitions
   docker-compose.yml      # auto-generated — do not edit
   api.env                 # auto-generated from .env — do not edit
@@ -48,13 +48,17 @@ For every stack instance added with `ixora stack add` (or external endpoint regi
 SYSTEM_PROD_HOST='ibmi-prod.example.com'
 SYSTEM_PROD_PORT='8076'
 SYSTEM_PROD_USER='PRODUSER'
-SYSTEM_PROD_PASS='...'
+SYSTEM_PROD_PASS='ref+keyring://SYSTEM_PROD_PASS'
 
 # External-only — AgentOS API key for the external endpoint
 SYSTEM_PERSONAL_AGENTOS_KEY='sk-xxx'
 ```
 
-`ixora stack remove <id>` cleans these up automatically.
+`ixora stack remove <id>` cleans these up automatically (including the keyring entry).
+
+### Secret references
+
+When an OS keyring is available (macOS Keychain, Windows Credential Manager, Linux Secret Service), the IBM i password is stored there and `.env` holds only a `ref+keyring://…` **reference** — the CLI resolves it in memory at start time, so the plaintext never rests on disk. Without a keyring, credentials are stored plaintext in `.env` (mode 0600) exactly as before. See [`stack/secrets.md`](stack/secrets.md) for `ixora stack secrets status | migrate`, the `ref+cmd://` backend for external secret managers, and `config set --secret` for opting other keys in.
 
 ### Read / write from the CLI
 

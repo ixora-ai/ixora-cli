@@ -30,7 +30,7 @@ import {
   type WorkspaceEndpoint,
 } from "./compose.js";
 import { COMPOSE_FILE } from "./constants.js";
-import { envGet, getApiPortBase } from "./env.js";
+import { envGet, envGetResolved, getApiPortBase } from "./env.js";
 import { detectComposeCmd } from "./platform.js";
 import {
   DEFAULT_WORKSPACE_PORT,
@@ -322,9 +322,19 @@ export async function resolveAgentOSTarget(
     baseUrl = `http://localhost:${getApiPortBase() + idx}`;
   }
 
-  // 6. Per-system auth key (empty string → undefined)
+  // 6. Per-system auth key (empty string → undefined). May be a secret
+  // reference (ref+keyring://…) — resolve it; an unresolvable ref is a hard
+  // failure since silently sending no key would just yield a confusing 401.
   const idUpper = target.id.toUpperCase().replace(/-/g, "_");
-  const envKey = envGet(`SYSTEM_${idUpper}_AGENTOS_KEY`);
+  let envKey: string;
+  try {
+    envKey = envGetResolved(`SYSTEM_${idUpper}_AGENTOS_KEY`);
+  } catch (err) {
+    fail(
+      "internal",
+      `${err instanceof Error ? err.message : String(err)}. Diagnose with: ixora stack secrets status`,
+    );
+  }
   const flagKey = flags.key;
   const securityKey =
     flagKey && flagKey.length > 0

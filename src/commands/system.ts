@@ -23,6 +23,7 @@ import {
 } from "../lib/platform.js";
 import { waitForHealthy } from "../lib/health.js";
 import { ENV_FILE } from "../lib/constants.js";
+import { isRef, sealIfAvailable } from "../lib/secrets.js";
 import { info, success, die, bold, dim, cyan, warn } from "../lib/ui.js";
 import { readUserProfile } from "../lib/profiles.js";
 
@@ -114,6 +115,13 @@ async function addManaged(opts: SystemAddOptions): Promise<void> {
     mask: "*",
   });
 
+  // The IBM i password goes to the OS keyring when available — .env then
+  // holds only a ref+keyring:// reference. Unavailable keyring → plaintext
+  // (0600 .env). Keyring storage is for IBM i credentials only; other
+  // settings (API keys, AgentOS keys) stay in .env as-is.
+  const idUpper = cleanId.toUpperCase().replace(/-/g, "_");
+  const sealedPass = sealIfAvailable(`SYSTEM_${idUpper}_PASS`, pass);
+
   // New instances deploy every pack. Customize afterwards with
   // `ixora stack packs select <id>`.
   addSystem({
@@ -123,13 +131,15 @@ async function addManaged(opts: SystemAddOptions): Promise<void> {
     host: host.trim(),
     port: port.trim(),
     user: user.trim(),
-    pass,
+    pass: sealedPass,
   });
 
   const trimmedAgentosKey = agentosKey.trim();
   if (trimmedAgentosKey.length > 0) {
-    const idUpper = cleanId.toUpperCase().replace(/-/g, "_");
     updateEnvKey(`SYSTEM_${idUpper}_AGENTOS_KEY`, trimmedAgentosKey);
+  }
+  if (isRef(sealedPass)) {
+    info("IBM i password stored in the OS keyring (.env holds a reference)");
   }
 
   console.log();

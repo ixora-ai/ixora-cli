@@ -61,6 +61,17 @@ ixora stack restart
 
 **Any key you set reaches every API container** — the generated `~/.ixora/api.env` passes the whole `.env` through (minus `SYSTEM_<ID>_*` credentials, which stay per-instance), so new backend settings need no CLI update. See [How settings reach the containers](../configuration.md#how-settings-reach-the-containers).
 
+With `--secret`, the value is stored in the OS keyring and `.env` gets only a
+`ref+keyring://<KEY>` reference — the value never rests on disk:
+
+```bash
+ixora stack config set MY_SERVICE_TOKEN 'tok-123' --secret
+```
+
+This is an explicit opt-in for any key. IBM i credentials don't need it —
+`ixora stack install` / `ixora stack add` store them in the keyring
+automatically when one is available. See [`secrets.md`](secrets.md).
+
 ---
 
 ## `config edit`

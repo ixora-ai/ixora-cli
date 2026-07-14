@@ -12,6 +12,7 @@ import {
   ENV_FILE,
   IXORA_DIR,
 } from "./constants.js";
+import { isRef, resolveRef } from "./secrets.js";
 
 function sqEscape(value: string): string {
   return value.replace(/'/g, "'\\''");
@@ -209,39 +210,93 @@ const CLI_ONLY_KEYS = [
   "IXORA_DB_IMAGE",
 ];
 
+export interface EnvEntry {
+  key: string;
+  /** Raw value with surrounding quotes stripped and quote-escapes inverted. */
+  value: string;
+}
+
+/** Parse every KEY=value line of an env file (comments/blanks skipped). */
+export function readEnvEntries(envFile: string = ENV_FILE): EnvEntry[] {
+  if (!existsSync(envFile)) return [];
+  const entries: EnvEntry[] = [];
+  for (const line of readFileSync(envFile, "utf-8").split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq <= 0) continue;
+    const key = trimmed.slice(0, eq);
+    let val = trimmed.slice(eq + 1);
+    if (val.startsWith("'") && val.endsWith("'") && val.length >= 2) {
+      // Invert updateEnvKey's shell-style quoting ('…' with '\'' escapes)
+      // to recover the raw value.
+      val = val.slice(1, -1).replace(/'\\''/g, "'");
+    } else if (val.startsWith('"') && val.endsWith('"') && val.length >= 2) {
+      val = val.slice(1, -1);
+    }
+    entries.push({ key, value: val });
+  }
+  return entries;
+}
+
+/**
+ * Like envGet, but secret references resolve to their value. Throws with an
+ * actionable message when a reference cannot be resolved.
+ */
+export function envGetResolved(
+  key: string,
+  envFile: string = ENV_FILE,
+): string {
+  const raw = envGet(key, envFile);
+  if (!isRef(raw)) return raw;
+  try {
+    return resolveRef(raw);
+  } catch (err) {
+    throw new Error(
+      `cannot resolve ${key} (${raw}): ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+}
+
+/**
+ * Ref-valued app-level keys that must be delivered to the api containers via
+ * compose interpolation instead of api.env (which they are excluded from).
+ * Same exclusions as writeApiEnvFile, plus a strict identifier check so a
+ * malformed .env key can't inject YAML into the generated compose file.
+ */
+export function getSecretPassthroughKeys(envFile: string = ENV_FILE): string[] {
+  return readEnvEntries(envFile)
+    .filter(
+      (e) =>
+        isRef(e.value) &&
+        !e.key.startsWith("SYSTEM_") &&
+        !CLI_ONLY_KEYS.includes(e.key) &&
+        /^[A-Za-z_][A-Za-z0-9_]*$/.test(e.key),
+    )
+    .map((e) => e.key);
+}
+
 /**
  * Generate the app-level env file the api-<id> services load via `env_file:`.
  *
  * Every key in ~/.ixora/.env flows through verbatim EXCEPT `SYSTEM_<ID>_*`
  * credentials (per-system isolation — each api container gets only its own
- * system's creds, remapped explicitly in the compose template) and
- * CLI_ONLY_KEYS. Values are written unquoted: docker compose and
- * podman-compose env-file parsers treat that form identically, and compose
- * never interpolates inside an env_file, so `$` in values is safe.
+ * system's creds, remapped explicitly in the compose template), CLI_ONLY_KEYS,
+ * and secret references (resolved values must never rest on disk — those keys
+ * are delivered via compose interpolation from the CLI's process env instead).
+ * Values are written unquoted: docker compose and podman-compose env-file
+ * parsers treat that form identically, and compose never interpolates inside
+ * an env_file, so `$` in values is safe.
  */
 export function writeApiEnvFile(
   envFile: string = ENV_FILE,
   outFile: string = API_ENV_FILE,
 ): void {
   const passthrough: string[] = [];
-  if (existsSync(envFile)) {
-    for (const line of readFileSync(envFile, "utf-8").split("\n")) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith("#")) continue;
-      const eq = trimmed.indexOf("=");
-      if (eq <= 0) continue;
-      const key = trimmed.slice(0, eq);
-      if (key.startsWith("SYSTEM_") || CLI_ONLY_KEYS.includes(key)) continue;
-      let val = trimmed.slice(eq + 1);
-      if (val.startsWith("'") && val.endsWith("'") && val.length >= 2) {
-        // Invert updateEnvKey's shell-style quoting ('…' with '\'' escapes)
-        // to recover the raw value.
-        val = val.slice(1, -1).replace(/'\\''/g, "'");
-      } else if (val.startsWith('"') && val.endsWith('"') && val.length >= 2) {
-        val = val.slice(1, -1);
-      }
-      passthrough.push(`${key}=${val}`);
-    }
+  for (const { key, value } of readEnvEntries(envFile)) {
+    if (key.startsWith("SYSTEM_") || CLI_ONLY_KEYS.includes(key)) continue;
+    if (isRef(value)) continue;
+    passthrough.push(`${key}=${value}`);
   }
 
   const content = `# Auto-generated from .env on every start — do not edit.

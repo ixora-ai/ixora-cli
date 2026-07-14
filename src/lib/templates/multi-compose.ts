@@ -2,8 +2,33 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { getManagedSystems, readSystems } from "../systems.js";
 import { DEFAULT_DB_ISOLATION, ENV_FILE, SYSTEMS_CONFIG } from "../constants.js";
-import { envGet, getApiPortBase } from "../env.js";
+import { envGet, getApiPortBase, getSecretPassthroughKeys } from "../env.js";
 import { PROFILES_DIR } from "../profiles.js";
+
+// Env keys the api-<id> template sets explicitly. Secret-reference keys that
+// collide with these are skipped — duplicate YAML keys are invalid, and the
+// locked/computed values must stay authoritative.
+const API_EXPLICIT_KEYS = new Set([
+  "OLLAMA_HOST",
+  "DB_HOST",
+  "DB_PORT",
+  "DB_USER",
+  "DB_PASS",
+  "DB_DATABASE",
+  "MCP_URL",
+  "IXORA_SYSTEM_ID",
+  "IXORA_SYSTEM_NAME",
+  "IAASSIST_DEPLOYMENT_CONFIG",
+  "DATA_DIR",
+  "RUNTIME_ENV",
+  "WAIT_FOR_DB",
+  "AUTH_ENABLED",
+  "MCP_AUTH_MODE",
+  "DB2i_HOST",
+  "DB2i_USER",
+  "DB2i_PASS",
+  "DB2_PORT",
+]);
 
 export function generateMultiCompose(
   envFile: string = ENV_FILE,
@@ -102,6 +127,16 @@ ${extensionLines}
   let apiPort = getApiPortBase(envFile);
   const apiPortBase = apiPort;
   let firstApi = "";
+
+  // Secret references never enter api.env (their resolved values must not
+  // rest on disk) — deliver them via interpolation instead. The CLI resolves
+  // the refs and injects the values into the compose subprocess env, which
+  // takes precedence over --env-file, so ${KEY} interpolates to the secret.
+  const secretEnvLines = getSecretPassthroughKeys(envFile)
+    .filter((key) => !API_EXPLICIT_KEYS.has(key))
+    .map((key) => `      ${key}: \${${key}:-}`)
+    .join("\n");
+  const secretEnvBlock = secretEnvLines ? `\n${secretEnvLines}` : "";
 
   for (const sys of systems) {
     const idUpper = sys.id.toUpperCase().replace(/-/g, "_");
@@ -203,7 +238,7 @@ ${apiBackendEnv}
       DB2i_HOST: \${SYSTEM_${idUpper}_HOST}
       DB2i_USER: \${SYSTEM_${idUpper}_USER}
       DB2i_PASS: \${SYSTEM_${idUpper}_PASS}
-      DB2_PORT: \${SYSTEM_${idUpper}_PORT:-8076}
+      DB2_PORT: \${SYSTEM_${idUpper}_PORT:-8076}${secretEnvBlock}
     volumes:
       - ${apiDataVolume}:/data
       - type: bind
