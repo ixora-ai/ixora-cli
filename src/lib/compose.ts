@@ -139,6 +139,12 @@ export async function runComposeCapture(
 
 export function writeComposeFile(envFile: string = ENV_FILE): void {
   mkdirSync(IXORA_DIR, { recursive: true });
+  // The api services bind-mount ~/.ixora/user_tools. We create it eagerly
+  // rather than leaning on the compose bind's `create_host_path: true` — that
+  // option is a no-op under Podman on Windows (the docker-compose shim in the
+  // Podman machine sees the host path missing and `statfs` fails), so the dir
+  // must exist before `up`.
+  mkdirSync(join(IXORA_DIR, "user_tools"), { recursive: true });
   // api.env must exist before compose parses the file's `env_file:` entries.
   writeApiEnvFile(envFile);
   const content = generateMultiCompose(envFile);
