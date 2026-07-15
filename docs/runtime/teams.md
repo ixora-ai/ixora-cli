@@ -48,7 +48,9 @@ Default fields: `ID`, `Name`, `Mode`, `Description`, `Model`.
 
 Switch a **live** team's leader model — or one member's with `--member` — for
 model A/B testing. Applies to the next run; lasts until the stack restarts
-(persist defaults with [`ixora stack models set --team`](../stack/models.md)).
+(persist the leader default with
+[`ixora stack models set --team-leader`](../stack/models.md), or the member
+default with `--team-member`).
 
 ```bash
 ixora teams set-model ibmi-team anthropic:claude-opus-4-6

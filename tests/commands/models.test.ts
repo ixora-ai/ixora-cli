@@ -129,14 +129,50 @@ IXORA_VERSION='latest'
       expect(env).toContain("IXORA_TEAM_MODEL='anthropic:claude-haiku-4-5'");
     });
 
-    it("sets the team model with --team", async () => {
+    it("sets the team-member override with --team-member", async () => {
       writeFileSync(ENV_FILE, SAMPLE_ENV);
       const { cmdModelsSet } = await import("../../src/commands/models.js");
-      await cmdModelsSet("anthropic:claude-opus-4-6", { team: true });
+      await cmdModelsSet("anthropic:claude-opus-4-6", { teamMember: true });
 
       const env = readFileSync(ENV_FILE, "utf-8");
       expect(env).toContain("IXORA_TEAM_MODEL='anthropic:claude-opus-4-6'");
       expect(env).toContain("IXORA_AGENT_MODEL='anthropic:claude-sonnet-4-6'");
+    });
+
+    it("sets the team-leader override with --team-leader", async () => {
+      writeFileSync(ENV_FILE, SAMPLE_ENV);
+      const { cmdModelsSet } = await import("../../src/commands/models.js");
+      await cmdModelsSet("anthropic:claude-opus-4-6", { teamLeader: true });
+
+      const env = readFileSync(ENV_FILE, "utf-8");
+      expect(env).toContain("IXORA_LEADER_MODEL='anthropic:claude-opus-4-6'");
+      // Base and member defaults untouched
+      expect(env).toContain("IXORA_AGENT_MODEL='anthropic:claude-sonnet-4-6'");
+      expect(env).toContain("IXORA_TEAM_MODEL='anthropic:claude-haiku-4-5'");
+    });
+
+    it("rejects --team-member and --team-leader together", async () => {
+      writeFileSync(ENV_FILE, SAMPLE_ENV);
+      const exitSpy = vi.spyOn(process, "exit").mockImplementation(() => {
+        throw new Error("process.exit");
+      });
+      const errorSpy = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+
+      const { cmdModelsSet } = await import("../../src/commands/models.js");
+      await expect(
+        cmdModelsSet("anthropic:claude-opus-4-6", {
+          teamMember: true,
+          teamLeader: true,
+        }),
+      ).rejects.toThrow("process.exit");
+
+      const errorOutput = errorSpy.mock.calls.map((c) => c[0]).join("\n");
+      expect(errorOutput).toContain("only one of --team-member or --team-leader");
+
+      exitSpy.mockRestore();
+      errorSpy.mockRestore();
     });
 
     it("errors without a model argument in non-interactive mode", async () => {
@@ -158,7 +194,7 @@ IXORA_VERSION='latest'
       errorSpy.mockRestore();
     });
 
-    it("rejects --team on the legacy provider-switch path", async () => {
+    it("rejects --team-member on the legacy provider-switch path", async () => {
       writeFileSync(ENV_FILE, SAMPLE_ENV);
       const exitSpy = vi.spyOn(process, "exit").mockImplementation(() => {
         throw new Error("process.exit");
@@ -168,18 +204,58 @@ IXORA_VERSION='latest'
         .mockImplementation(() => {});
 
       const { cmdModelsSet } = await import("../../src/commands/models.js");
-      await expect(cmdModelsSet("anthropic", { team: true })).rejects.toThrow(
-        "process.exit",
-      );
+      await expect(
+        cmdModelsSet("anthropic", { teamMember: true }),
+      ).rejects.toThrow("process.exit");
 
       const errorOutput = errorSpy.mock.calls.map((c) => c[0]).join("\n");
-      expect(errorOutput).toContain("--team only applies");
+      expect(errorOutput).toContain("--team-member/--team-leader only apply");
       // Nothing written
       const env = readFileSync(ENV_FILE, "utf-8");
       expect(env).toContain("IXORA_AGENT_MODEL='anthropic:claude-sonnet-4-6'");
 
       exitSpy.mockRestore();
       errorSpy.mockRestore();
+    });
+
+    it("rejects --team-leader on the deprecated openai-compatible path", async () => {
+      writeFileSync(ENV_FILE, SAMPLE_ENV);
+      const exitSpy = vi.spyOn(process, "exit").mockImplementation(() => {
+        throw new Error("process.exit");
+      });
+      const errorSpy = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+
+      const { cmdModelsSet } = await import("../../src/commands/models.js");
+      await expect(
+        cmdModelsSet("openai-compatible", { teamLeader: true }),
+      ).rejects.toThrow("process.exit");
+
+      const errorOutput = errorSpy.mock.calls.map((c) => c[0]).join("\n");
+      expect(errorOutput).toContain("--team-member/--team-leader only apply");
+
+      exitSpy.mockRestore();
+      errorSpy.mockRestore();
+    });
+
+    it("pins a team-member override even when it equals the current base", async () => {
+      // No IXORA_TEAM_MODEL set — team members currently inherit the base.
+      writeFileSync(
+        ENV_FILE,
+        `IXORA_AGENT_MODEL='anthropic:claude-sonnet-4-6'
+ANTHROPIC_API_KEY='sk-test'
+IXORA_PROFILE='full'
+IXORA_VERSION='latest'
+`,
+      );
+      const { cmdModelsSet } = await import("../../src/commands/models.js");
+      // Pinning to the current base value must still write the override, so it
+      // stops following future base changes.
+      await cmdModelsSet("anthropic:claude-sonnet-4-6", { teamMember: true });
+
+      const env = readFileSync(ENV_FILE, "utf-8");
+      expect(env).toContain("IXORA_TEAM_MODEL='anthropic:claude-sonnet-4-6'");
     });
 
     it("rejects a malformed colon-form model", async () => {
@@ -225,7 +301,7 @@ IXORA_VERSION='latest'
       await cmdModelsSet("anthropic:claude-sonnet-4-6");
 
       const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
-      expect(output).toContain("already the active agent model");
+      expect(output).toContain("already the base model");
       // No catalog write for a no-op
       const env = readFileSync(ENV_FILE, "utf-8");
       expect(env).not.toContain("IXORA_MODELS");
@@ -258,7 +334,9 @@ IXORA_VERSION='latest'
 
       const env = readFileSync(ENV_FILE, "utf-8");
       expect(env).toContain("IXORA_AGENT_MODEL='openai:gpt-4o'");
-      expect(env).toContain("IXORA_TEAM_MODEL='openai:gpt-4o-mini'");
+      // Switching provider clears the stale team-member/leader overrides so
+      // they re-inherit the new base model.
+      expect(env).not.toContain("IXORA_TEAM_MODEL");
     });
   });
 
@@ -283,7 +361,9 @@ IXORA_VERSION='latest'
         "openai:gpt-4o",
         "anthropic:claude-opus-4-6",
       ]);
-      expect(models[0].roles).toEqual(["agent"]);
+      // Base model is also the leader default (leader inherits base unless
+      // IXORA_LEADER_MODEL is set); the haiku override carries the team role.
+      expect(models[0].roles).toEqual(["agent", "leader"]);
       expect(models[1].roles).toEqual(["team"]);
       expect(models[2].provider).toBe("openai");
       expect(models[2].roles).toEqual([]);

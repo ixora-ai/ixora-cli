@@ -138,8 +138,11 @@ export const DEFAULT_DB_ISOLATION: DbIsolationMode = "per-system";
 export interface ProviderDef {
   name: string;
   label: string;
+  // The single default model for this provider. One configured model flows to
+  // all agents, team members, and team leaders; there is no per-provider
+  // team/leader model — those are opt-in overrides (IXORA_TEAM_MODEL /
+  // IXORA_LEADER_MODEL).
   agentModel: string;
-  teamModel: string;
   apiKeyVar: string;
   description: string;
 }
@@ -149,23 +152,20 @@ export const PROVIDERS: Record<string, ProviderDef> = {
     name: "anthropic",
     label: "Anthropic",
     agentModel: "anthropic:claude-sonnet-4-6",
-    teamModel: "anthropic:claude-haiku-4-5",
     apiKeyVar: "ANTHROPIC_API_KEY",
-    description: "Claude Sonnet 4.6 / Haiku 4.5 (recommended)",
+    description: "Claude Sonnet 4.6 (recommended)",
   },
   openai: {
     name: "openai",
     label: "OpenAI",
     agentModel: "openai:gpt-4o",
-    teamModel: "openai:gpt-4o-mini",
     apiKeyVar: "OPENAI_API_KEY",
-    description: "GPT-4o / GPT-4o-mini",
+    description: "GPT-4o",
   },
   "openai-compatible": {
     name: "openai-compatible",
     label: "OpenAI-compatible",
     agentModel: "",
-    teamModel: "",
     apiKeyVar: "OPENAI_API_KEY",
     description: "OpenAI-protocol endpoint (vLLM, LiteLLM, LocalAI, ...)",
   },
@@ -173,15 +173,13 @@ export const PROVIDERS: Record<string, ProviderDef> = {
     name: "google",
     label: "Google",
     agentModel: "google:gemini-2.5-pro",
-    teamModel: "google:gemini-2.5-flash",
     apiKeyVar: "GOOGLE_API_KEY",
-    description: "Gemini 2.5 Pro / Gemini 2.5 Flash",
+    description: "Gemini 2.5 Pro",
   },
   ollama: {
     name: "ollama",
     label: "Ollama",
     agentModel: "ollama:llama3.1",
-    teamModel: "ollama:llama3.1",
     apiKeyVar: "",
     description: "Local models via Ollama (no API key needed)",
   },
@@ -189,7 +187,6 @@ export const PROVIDERS: Record<string, ProviderDef> = {
     name: "custom",
     label: "Custom",
     agentModel: "",
-    teamModel: "",
     apiKeyVar: "",
     description: "Any Agno provider:model (groq, mistral, ...)",
   },

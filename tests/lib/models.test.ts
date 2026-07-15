@@ -107,14 +107,15 @@ describe("models lib", () => {
       applyModelConfig({
         provider: "google",
         agentModel: "google:gemini-2.5-pro",
-        teamModel: "google:gemini-2.5-flash",
         apiKeyVar: "GOOGLE_API_KEY",
         apiKeyValue: "test-google-key",
       });
 
       const content = readFileSync(ENV_FILE, "utf-8");
       expect(content).toContain("IXORA_AGENT_MODEL='google:gemini-2.5-pro'");
-      expect(content).toContain("IXORA_TEAM_MODEL='google:gemini-2.5-flash'");
+      // Switching provider writes only the base model and clears the stale
+      // team-member override so it re-inherits the new base.
+      expect(content).not.toContain("IXORA_TEAM_MODEL");
       expect(content).toContain("GOOGLE_API_KEY='test-google-key'");
     });
 
@@ -128,7 +129,6 @@ describe("models lib", () => {
       applyModelConfig({
         provider: "anthropic",
         agentModel: "anthropic:claude-sonnet-4-6",
-        teamModel: "anthropic:claude-haiku-4-5",
         apiKeyVar: "ANTHROPIC_API_KEY",
         apiKeyValue: "sk-ant-test",
       });
@@ -149,7 +149,6 @@ describe("models lib", () => {
       applyModelConfig({
         provider: "google",
         agentModel: "google:gemini-2.5-pro",
-        teamModel: "google:gemini-2.5-flash",
         apiKeyVar: "GOOGLE_API_KEY",
         apiKeyValue: "test-key",
       });
@@ -166,7 +165,6 @@ describe("models lib", () => {
       applyModelConfig({
         provider: "google",
         agentModel: "google:gemini-2.5-pro",
-        teamModel: "google:gemini-2.5-flash",
         apiKeyVar: "GOOGLE_API_KEY",
         apiKeyValue: "test-key",
       });

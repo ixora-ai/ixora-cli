@@ -69,15 +69,18 @@ The CLI auto-detects your container runtime. It checks for `docker compose` (v2)
 
 ### 3.2 Select a model provider
 
-Choose the AI model provider that powers your agents:
+Choose the AI model provider that powers your agents. This sets a single
+**base model**, inherited by every agent, team member, and team leader
+(team-member/team-leader overrides are opt-in later via
+`ixora stack models set --team-member` / `--team-leader`):
 
-| Provider | Agent model | Team model | API key required |
-|---|---|---|---|
-| **Anthropic** (recommended) | Claude Sonnet 4.6 | Claude Haiku 4.5 | Yes |
-| **OpenAI** | GPT-4o | GPT-4o-mini | Yes |
-| **Google** | Gemini 2.5 Pro | Gemini 2.5 Flash | Yes |
-| **Ollama** | llama3.1 (default) | llama3.1 (default) | No |
-| **Custom** | You specify | You specify | You specify |
+| Provider | Model | API key required |
+|---|---|---|
+| **Anthropic** (recommended) | Claude Sonnet 4.6 | Yes |
+| **OpenAI** | GPT-4o | Yes |
+| **Google** | Gemini 2.5 Pro | Yes |
+| **Ollama** | llama3.1 (default) | No |
+| **Custom** | You specify | You specify |
 
 ### 3.3 Enter your API key
 
@@ -89,7 +92,7 @@ For **Ollama**, you are prompted for:
 
 The CLI tests connectivity to Ollama before continuing.
 
-For **Custom**, enter the `provider:model` strings for agent and team models, plus the environment variable name for your key.
+For **Custom**, enter the `provider:model` string for the base model, plus the environment variable name for your key.
 
 ### 3.4 IBM i connection
 
@@ -163,10 +166,13 @@ All configuration lives in `~/.ixora/`. The `.env` and `ixora-systems.yaml` file
 <summary><strong>Example: ~/.ixora/.env</strong></summary>
 
 ```env
-# Model provider
+# Model provider — the base model, inherited by every agent, team member,
+# and team leader
 IXORA_AGENT_MODEL='anthropic:claude-sonnet-4-6'
-IXORA_TEAM_MODEL='anthropic:claude-haiku-4-5'
 ANTHROPIC_API_KEY='sk-ant-api03-...'
+# Optional overrides — unset means inherit IXORA_AGENT_MODEL
+# IXORA_TEAM_MODEL='anthropic:claude-haiku-4-5'
+# IXORA_LEADER_MODEL='anthropic:claude-sonnet-4-6'
 
 # IBM i connection (legacy / default instance)
 DB2i_HOST='myibmi.example.com'

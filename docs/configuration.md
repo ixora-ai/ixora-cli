@@ -21,10 +21,14 @@ Use `ixora stack config show` to print the active configuration with the file pa
 Plain `KEY='value'` lines. Created by `ixora stack install`. Edit with `ixora stack config edit`, or programmatically with `ixora stack config set KEY VALUE`. Always restart after editing: `ixora stack restart`.
 
 ```env
-# Model provider
+# Model provider — the base model, inherited by every agent, team member,
+# and team leader
 IXORA_AGENT_MODEL='anthropic:claude-sonnet-4-6'
-IXORA_TEAM_MODEL='anthropic:claude-haiku-4-5'
 ANTHROPIC_API_KEY='sk-ant-...'
+
+# Optional overrides — unset means inherit IXORA_AGENT_MODEL
+# IXORA_TEAM_MODEL='anthropic:claude-haiku-4-5'
+# IXORA_LEADER_MODEL='anthropic:claude-sonnet-4-6'
 
 # Default IBM i system credentials
 SYSTEM_DEFAULT_HOST='myibmi.example.com'
