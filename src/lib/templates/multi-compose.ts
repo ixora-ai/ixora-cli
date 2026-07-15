@@ -69,7 +69,7 @@ export function generateMultiCompose(
 # Regenerated on every start (together with api.env). Edit ixora-systems.yaml instead.
 services:
   agentos-db:
-    image: \${IXORA_DB_IMAGE:-agnohq/pgvector:18}
+    image: \${IXORA_DB_IMAGE:-docker.io/agnohq/pgvector:18}
     restart: unless-stopped
     ports:
       - "\${DB_PORT:-15432}:5432"
@@ -104,7 +104,7 @@ services:
       .map((sys) => `        \\c ${dbName(sys.id)}\n        CREATE EXTENSION IF NOT EXISTS vector;`)
       .join("\n");
     content += `  db-init:
-    image: \${IXORA_DB_IMAGE:-agnohq/pgvector:18}
+    image: \${IXORA_DB_IMAGE:-docker.io/agnohq/pgvector:18}
     restart: "no"
     depends_on:
       agentos-db:

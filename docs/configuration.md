@@ -138,8 +138,8 @@ docker compose -p ixora -f ~/.ixora/docker-compose.yml --env-file ~/.ixora/.env 
 
 | Service | Image | Port | Role | Profiles |
 |---|---|---|---|---|
-| `agentos-db` | `agnohq/pgvector:18` | `15432` | Postgres + pgvector | all |
-| `db-init` | `agnohq/pgvector:18` | — | One-shot DB creator (only with 2+ per-system isolated DBs) | all (when applicable) |
+| `agentos-db` | `docker.io/agnohq/pgvector:18` | `15432` | Postgres + pgvector | all |
+| `db-init` | `docker.io/agnohq/pgvector:18` | — | One-shot DB creator (only with 2+ per-system isolated DBs) | all (when applicable) |
 | `mcp-<id>` | `ghcr.io/ibmi-agi/ixora-mcp-server` | internal | MCP server bridging IBM i via Mapepire | `full`, `mcp` |
 | `api-<id>` | `ghcr.io/ibmi-agi/ixora-api` | `18000+` | FastAPI backend serving the AgentOS endpoints | all |
 | `ui` | `ghcr.io/ibmi-agi/ixora-ui` | `13000` | Next.js web interface | `full` |

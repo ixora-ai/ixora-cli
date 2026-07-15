@@ -145,7 +145,7 @@ _write_single_system_compose() {
     cat > "$COMPOSE_FILE" <<'COMPOSEYML'
 services:
   agentos-db:
-    image: ${IXORA_DB_IMAGE:-agnohq/pgvector:18}
+    image: ${IXORA_DB_IMAGE:-docker.io/agnohq/pgvector:18}
     restart: unless-stopped
     ports:
       - "${DB_PORT:-5432}:5432"
@@ -256,7 +256,7 @@ COMPOSEYML
 _write_multi_system_compose() {
     _version=$(env_get IXORA_VERSION)
     _version="${_version:-latest}"
-    _db_image="${IXORA_DB_IMAGE:-agnohq/pgvector:18}"
+    _db_image="${IXORA_DB_IMAGE:-docker.io/agnohq/pgvector:18}"
 
     cat > "$COMPOSE_FILE" <<MSHEAD
 # Auto-generated for multi-system deployment ($(_total_system_count) systems)
