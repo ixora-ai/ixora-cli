@@ -23,7 +23,8 @@ $ ixora stack config show
 
   Model
     IXORA_AGENT_MODEL      anthropic:claude-sonnet-4-6
-    IXORA_TEAM_MODEL       anthropic:claude-haiku-4-5
+    IXORA_TEAM_MODEL       (inherits IXORA_AGENT_MODEL)
+    IXORA_LEADER_MODEL     (inherits IXORA_AGENT_MODEL)
     ANTHROPIC_API_KEY      sk-a…xxxx
 
   Instances
@@ -189,12 +190,12 @@ The effective `access` level for each instance also appears under
 | Key | Purpose |
 |---|---|
 | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GOOGLE_API_KEY` | Model provider credentials |
-| `IXORA_AGENT_MODEL` / `IXORA_TEAM_MODEL` | `provider:model` strings |
+| `IXORA_AGENT_MODEL` / `IXORA_TEAM_MODEL` / `IXORA_LEADER_MODEL` | `provider:model` strings — base model, and optional team-member / team-leader overrides |
 | `IXORA_PROFILE` | Stack shape (`full` / `mcp`) — usually set via `--profile` |
 | `IXORA_VERSION` | Image tag — usually set via `stack upgrade <version>` |
 | `IXORA_DB_ISOLATION` | `shared` for one big DB; unset for per-system DBs |
 | `IXORA_API_PORT` / `DB_PORT` | Override default host ports (`18000` / `15432`) |
-| `OLLAMA_HOST` | Ollama endpoint (model is set via the `ollama:<model>` string in `IXORA_AGENT_MODEL`/`IXORA_TEAM_MODEL`) |
+| `OLLAMA_HOST` | Ollama endpoint (model is set via the `ollama:<model>` string in `IXORA_AGENT_MODEL`/`IXORA_TEAM_MODEL`/`IXORA_LEADER_MODEL`) |
 | `SYSTEM_<ID>_HOST` / `_USER` / `_PASS` / `_PORT` | IBM i credentials for a stack instance |
 | `SYSTEM_<ID>_AGENTOS_KEY` | External-system AgentOS API key |
 | `SYSTEM_<ID>_JDBC_OPTIONS` | Per-instance JDBC options (read-only `access`, `libraries`, `naming`, …) — set via [`ixora stack connection`](#stack-connection), not by hand |

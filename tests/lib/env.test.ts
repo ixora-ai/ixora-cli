@@ -70,7 +70,6 @@ describe("env", () => {
     it("writes all config keys", () => {
       const config: EnvConfig = {
         agentModel: "anthropic:claude-sonnet-4-6",
-        teamModel: "anthropic:claude-haiku-4-5",
         apiKeyVar: "ANTHROPIC_API_KEY",
         apiKeyValue: "sk-test",
         profile: "full",
@@ -83,9 +82,9 @@ describe("env", () => {
       expect(content).toContain(
         "IXORA_AGENT_MODEL='anthropic:claude-sonnet-4-6'",
       );
-      expect(content).toContain(
-        "IXORA_TEAM_MODEL='anthropic:claude-haiku-4-5'",
-      );
+      // Only the single base model is written at install; team-member and
+      // team-leader overrides are opt-in later via `stack models set`.
+      expect(content).not.toContain("IXORA_TEAM_MODEL");
       expect(content).toContain("ANTHROPIC_API_KEY='sk-test'");
       expect(content).toContain("IXORA_PROFILE='full'");
       expect(content).toContain("IXORA_VERSION='latest'");
@@ -101,7 +100,6 @@ describe("env", () => {
     it("writes ollama host when provided", () => {
       const config: EnvConfig = {
         agentModel: "ollama:llama3.1",
-        teamModel: "ollama:llama3.1",
         ollamaHost: "http://localhost:11434",
         profile: "full",
         version: "latest",
@@ -115,7 +113,6 @@ describe("env", () => {
     it("writes openai base url and provider kind when provided", () => {
       const config: EnvConfig = {
         agentModel: "openai:llama3.1",
-        teamModel: "openai:llama3.1",
         apiKeyVar: "OPENAI_API_KEY",
         apiKeyValue: "sk-test",
         openaiBaseUrl: "http://host.docker.internal:8000/v1",
@@ -137,7 +134,6 @@ describe("env", () => {
       // Seed with openai-compatible config
       const initial: EnvConfig = {
         agentModel: "openai:llama3.1",
-        teamModel: "openai:llama3.1",
         openaiBaseUrl: "http://host.docker.internal:8000/v1",
         modelProviderKind: "openai-compatible",
         profile: "full",
@@ -148,7 +144,6 @@ describe("env", () => {
       // Reconfigure: switch to anthropic, omit openai-compat fields
       const next: EnvConfig = {
         agentModel: "anthropic:claude-sonnet-4-6",
-        teamModel: "anthropic:claude-haiku-4-5",
         apiKeyVar: "ANTHROPIC_API_KEY",
         apiKeyValue: "sk-ant-test",
         profile: "full",
@@ -169,7 +164,6 @@ describe("env", () => {
 
       const config: EnvConfig = {
         agentModel: "anthropic:claude-sonnet-4-6",
-        teamModel: "anthropic:claude-haiku-4-5",
         profile: "security",
         version: "v1.0.0",
       };
@@ -204,7 +198,6 @@ SYSTEM_DEFAULT_PORT='8076'
 
       const config: EnvConfig = {
         agentModel: "anthropic:claude-sonnet-4-6",
-        teamModel: "anthropic:claude-haiku-4-5",
         profile: "full",
         version: "latest",
       };
@@ -228,7 +221,6 @@ SYSTEM_DEFAULT_PORT='8076'
     it("escapes single quotes in values", () => {
       const config: EnvConfig = {
         agentModel: "test",
-        teamModel: "test",
         apiKeyVar: "ANTHROPIC_API_KEY",
         apiKeyValue: "key'with'quotes",
         profile: "full",
@@ -243,7 +235,6 @@ SYSTEM_DEFAULT_PORT='8076'
     it("sets file permissions to 600", () => {
       const config: EnvConfig = {
         agentModel: "test",
-        teamModel: "test",
         profile: "full",
         version: "latest",
       };

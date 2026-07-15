@@ -47,6 +47,10 @@ describe("config commands", () => {
 
       const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
       expect(output).toContain("IXORA_AGENT_MODEL");
+      // Team-member and team-leader overrides are surfaced too (they inherit
+      // the base model when unset).
+      expect(output).toContain("IXORA_TEAM_MODEL");
+      expect(output).toContain("IXORA_LEADER_MODEL");
       expect(output).toContain("Instances");
       // Per-system entry rendered from ixora-systems.yaml + SYSTEM_DEFAULT_*
       expect(output).toContain("default");

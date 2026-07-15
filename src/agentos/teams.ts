@@ -165,13 +165,16 @@ teamsCommand
               headers: { "Content-Type": "application/json" },
             },
           );
+          // Bare set-model targets the leader; --member targets a member. The
+          // persist path differs per target: --team-leader vs --team-member.
           const target = options.member
             ? `Team '${teamId}' member '${options.member}'`
             : `Team '${teamId}'`;
+          const persistFlag = options.member ? "--team-member" : "--team-leader";
           reportMutation(
             cmd,
             response as unknown as Record<string, unknown>,
-            `${target} model set to ${chosen} (until restart; persist defaults with \`ixora stack models set --team\`)`,
+            `${target} model set to ${chosen} (until restart; persist defaults with \`ixora stack models set ${persistFlag}\`)`,
           );
         } catch (err) {
           if (err instanceof APIError && err.status === 404) {

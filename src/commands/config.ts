@@ -44,7 +44,9 @@ export function cmdConfigShow(): void {
   section("Model");
   const agentModel =
     envGet("IXORA_AGENT_MODEL") || "anthropic:claude-sonnet-4-6";
-  const teamModel = envGet("IXORA_TEAM_MODEL") || "anthropic:claude-haiku-4-5";
+  // Team-member and team-leader models inherit the base unless set explicitly.
+  const teamModel = envGet("IXORA_TEAM_MODEL");
+  const leaderModel = envGet("IXORA_LEADER_MODEL");
   const providerKind = envGet("IXORA_MODEL_PROVIDER");
   const anthKey = envGet("ANTHROPIC_API_KEY");
   const oaiKey = envGet("OPENAI_API_KEY");
@@ -53,7 +55,12 @@ export function cmdConfigShow(): void {
   const openaiBaseUrl = envGet("IXORA_OPENAI_BASE_URL");
 
   console.log(`  ${cyan("IXORA_AGENT_MODEL")}      ${agentModel}`);
-  console.log(`  ${cyan("IXORA_TEAM_MODEL")}       ${teamModel}`);
+  console.log(
+    `  ${cyan("IXORA_TEAM_MODEL")}       ${teamModel || dim("(inherits IXORA_AGENT_MODEL)")}`,
+  );
+  console.log(
+    `  ${cyan("IXORA_LEADER_MODEL")}     ${leaderModel || dim("(inherits IXORA_AGENT_MODEL)")}`,
+  );
   if (providerKind)
     console.log(`  ${cyan("IXORA_MODEL_PROVIDER")}   ${providerKind}`);
   if (openaiBaseUrl)

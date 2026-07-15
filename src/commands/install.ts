@@ -140,7 +140,6 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
 
   const {
     agentModel,
-    teamModel,
     apiKeyVar,
     apiKeyValue,
     ollamaHost,
@@ -198,7 +197,6 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
   // Users can switch later with `ixora start --profile mcp`.
   const envConfig: EnvConfig = {
     agentModel,
-    teamModel,
     apiKeyVar: apiKeyVar || undefined,
     apiKeyValue: apiKeyValue || undefined,
     ollamaHost,

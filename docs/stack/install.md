@@ -27,14 +27,20 @@ Force a choice with `--runtime docker` or `--runtime podman`.
 
 ### 2. Model provider
 
-| Provider | Default agent model | Default team model | API key required |
-|---|---|---|---|
-| **Anthropic** (recommended) | Claude Sonnet 4.6 | Claude Haiku 4.5 | yes |
-| **OpenAI** | GPT-4o | GPT-4o-mini | yes |
-| **Google** | Gemini 2.5 Pro | Gemini 2.5 Flash | yes |
-| **Ollama** | llama3.1 | llama3.1 | no — runs locally |
-| **OpenAI-compatible** | you specify | you specify | endpoint + key |
-| **Custom** | you specify | you specify | you specify the env var name |
+Install configures a single **base model**, inherited by every agent, team
+member, and team leader:
+
+| Provider | Default model | API key required |
+|---|---|---|
+| **Anthropic** (recommended) | Claude Sonnet 4.6 | yes |
+| **OpenAI** | GPT-4o | yes |
+| **Google** | Gemini 2.5 Pro | yes |
+| **Ollama** | llama3.1 | no — runs locally |
+| **OpenAI-compatible** | you specify | endpoint + key |
+| **Custom** | you specify | you specify the env var name |
+
+Team-member and team-leader models are opt-in later, via
+`ixora stack models set --team-member` / `--team-leader`.
 
 For **Ollama**, the installer also asks for:
 - URL (default `http://host.docker.internal:11434` — Linux users should override with `http://172.17.0.1:11434`)

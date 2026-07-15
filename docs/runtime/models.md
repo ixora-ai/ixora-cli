@@ -49,7 +49,7 @@ Use these IDs in:
 - `agents create/update --model <provider:id>`
 - `evals run --model-id ...` (the `evals` group is experimental — enable with `ixora features enable evals`)
 - `components create/update --config '{"model":"..."}'`
-- The `IXORA_AGENT_MODEL` / `IXORA_TEAM_MODEL` env vars (set via [`stack models set`](../stack/models.md))
+- The `IXORA_AGENT_MODEL` / `IXORA_TEAM_MODEL` / `IXORA_LEADER_MODEL` env vars (set via [`stack models set`](../stack/models.md))
 
 ---
 

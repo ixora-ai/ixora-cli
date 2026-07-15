@@ -130,7 +130,8 @@ describe("install command: openai-compatible provider", () => {
 
     const envContent = readFileSync(envPath, "utf-8");
     expect(envContent).toContain("IXORA_AGENT_MODEL='openai:llama3.1'");
-    expect(envContent).toContain("IXORA_TEAM_MODEL='openai:llama3.1'");
+    // One configured model flows to everything — no separate team model.
+    expect(envContent).not.toContain("IXORA_TEAM_MODEL");
     expect(envContent).toContain(
       "IXORA_OPENAI_BASE_URL='http://host.docker.internal:8000/v1'",
     );

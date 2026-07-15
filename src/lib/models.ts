@@ -6,7 +6,7 @@ import { info, success, warn, dim } from "./ui.js";
 export interface ConfiguredModel {
   model: string;
   provider: string;
-  roles: ("agent" | "team")[];
+  roles: ("agent" | "team" | "leader")[];
 }
 
 /** Split a `provider:model-id` string; null when it isn't that shape.
@@ -35,8 +35,14 @@ export function getActiveAgentModel(): string {
   return envGet("IXORA_AGENT_MODEL") || PROVIDERS.anthropic.agentModel;
 }
 
+// Team members and team leaders inherit the base (agent) model unless the
+// user sets an explicit override — one configured model flows to everything.
 export function getActiveTeamModel(): string {
-  return envGet("IXORA_TEAM_MODEL") || PROVIDERS.anthropic.teamModel;
+  return envGet("IXORA_TEAM_MODEL") || getActiveAgentModel();
+}
+
+export function getActiveLeaderModel(): string {
+  return envGet("IXORA_LEADER_MODEL") || getActiveAgentModel();
 }
 
 /**
@@ -46,17 +52,20 @@ export function getActiveTeamModel(): string {
 export function getConfiguredModels(): ConfiguredModel[] {
   const agentModel = getActiveAgentModel();
   const teamModel = getActiveTeamModel();
+  const leaderModel = getActiveLeaderModel();
   const ordered: string[] = [];
   const push = (model: string): void => {
     if (model && !ordered.includes(model)) ordered.push(model);
   };
   push(agentModel);
   push(teamModel);
+  push(leaderModel);
   for (const model of getCatalogModels()) push(model);
   return ordered.map((model) => {
-    const roles: ("agent" | "team")[] = [];
+    const roles: ("agent" | "team" | "leader")[] = [];
     if (model === agentModel) roles.push("agent");
     if (model === teamModel) roles.push("team");
+    if (model === leaderModel) roles.push("leader");
     return { model, provider: parseModelId(model)?.provider ?? "", roles };
   });
 }
@@ -95,8 +104,10 @@ export function apiKeyVarForPrefix(prefix: string): string | undefined {
 
 export interface ModelProviderResult {
   provider: ProviderName;
+  // The single configured model — inherited by all agents, team members, and
+  // team leaders. Overrides are set later via `stack models set --team-member`
+  // / `--team-leader`.
   agentModel: string;
-  teamModel: string;
   apiKeyVar: string;
   apiKeyValue: string;
   ollamaHost?: string;
@@ -164,7 +175,6 @@ export async function promptModelProvider(
 
   const providerDef = PROVIDERS[provider];
   let agentModel = providerDef.agentModel;
-  let teamModel = providerDef.teamModel;
   let apiKeyVar = providerDef.apiKeyVar;
   let apiKeyValue = "";
   let ollamaHost: string | undefined;
@@ -199,7 +209,6 @@ export async function promptModelProvider(
     });
 
     agentModel = `openai:${modelName.trim()}`;
-    teamModel = `openai:${modelName.trim()}`;
     apiKeyVar = "OPENAI_API_KEY";
     openaiBaseUrl = baseUrl.trim();
 
@@ -259,7 +268,6 @@ export async function promptModelProvider(
     });
 
     agentModel = `ollama:${modelName}`;
-    teamModel = `ollama:${modelName}`;
 
     // Test Ollama connectivity
     try {
@@ -286,16 +294,10 @@ export async function promptModelProvider(
     }
   } else if (provider === "custom") {
     const curAm = envGet("IXORA_AGENT_MODEL");
-    const curTm = envGet("IXORA_TEAM_MODEL");
 
     agentModel = await input({
-      message: "Agent model (provider:model)",
+      message: "Model (provider:model)",
       default: curAm || "anthropic:claude-sonnet-4-6",
-    });
-
-    teamModel = await input({
-      message: "Team model (provider:model)",
-      default: curTm || "anthropic:claude-haiku-4-5",
     });
 
     apiKeyVar = await input({
@@ -325,7 +327,6 @@ export async function promptModelProvider(
   return {
     provider,
     agentModel,
-    teamModel,
     apiKeyVar,
     apiKeyValue,
     ollamaHost,
@@ -340,8 +341,13 @@ const PROVIDER_SPECIFIC_KEYS: Record<string, string[]> = {
 };
 
 export function applyModelConfig(result: ModelProviderResult): void {
+  // One configured model flows to everything. Switching provider/model resets
+  // the team-member and team-leader overrides so they re-inherit the new base
+  // — otherwise a stale override (e.g. an Anthropic team model left behind
+  // after switching to Ollama) would be nonsense for the new provider.
   updateEnvKey("IXORA_AGENT_MODEL", result.agentModel);
-  updateEnvKey("IXORA_TEAM_MODEL", result.teamModel);
+  removeEnvKey("IXORA_TEAM_MODEL");
+  removeEnvKey("IXORA_LEADER_MODEL");
 
   if (result.apiKeyVar && result.apiKeyValue) {
     updateEnvKey(result.apiKeyVar, result.apiKeyValue);

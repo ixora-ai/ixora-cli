@@ -39,8 +39,10 @@ export function envGet(key: string, envFile: string = ENV_FILE): string {
 }
 
 export interface EnvConfig {
+  // The single configured model — inherited by all agents, team members, and
+  // team leaders. Overrides (IXORA_TEAM_MODEL / IXORA_LEADER_MODEL) are opt-in
+  // via `stack models set --team-member` / `--team-leader`, not set at install.
   agentModel: string;
-  teamModel: string;
   apiKeyVar?: string;
   apiKeyValue?: string;
   ollamaHost?: string;
@@ -66,6 +68,7 @@ const KNOWN_KEYS = [
   "IXORA_PREVIOUS_VERSION",
   "IXORA_AGENT_MODEL",
   "IXORA_TEAM_MODEL",
+  "IXORA_LEADER_MODEL",
   "IXORA_CONTEXT_PROVIDER_MODEL",
   "IXORA_API_PORT",
 ];
@@ -95,9 +98,11 @@ export function writeEnvFile(
     if (pvLine) prevVersionLine = pvLine;
   }
 
+  // One configured model, inherited by everything. Team-member / team-leader
+  // overrides (IXORA_TEAM_MODEL / IXORA_LEADER_MODEL) are written only when the
+  // user opts in via `stack models set --team-member` / `--team-leader`.
   let content = `# Model provider
 IXORA_AGENT_MODEL='${sqEscape(config.agentModel)}'
-IXORA_TEAM_MODEL='${sqEscape(config.teamModel)}'
 `;
 
   if (config.apiKeyVar && config.apiKeyValue) {

@@ -141,16 +141,17 @@ ixora stack restart <id>
 ```bash
 ixora stack models                                            # list (default): active models + catalog
 ixora stack models add anthropic:claude-opus-4-6              # add a model to the registry (interactive when no arg)
-ixora stack models set anthropic:claude-opus-4-6              # set the active agent model (interactive picker when no arg)
-ixora stack models set openai:gpt-4o --team                   # set the team model
+ixora stack models set anthropic:claude-opus-4-6              # set the base model (interactive picker when no arg)
+ixora stack models set openai:gpt-4o --team-member             # set the team-member override
+ixora stack models set anthropic:claude-opus-4-6 --team-leader # set the team-leader override
 ixora stack models set anthropic                              # legacy: switch provider defaults wholesale
 ixora stack models show                                       # provider-centric summary
 ```
 
-The catalog lives in `IXORA_MODELS` in the env file; added models are registered with AgentOS at the next restart (they then appear in `ixora models list`). Interactive `set` (no arg) opens a picker over the configured models; a bare provider name keeps the old provider-switch flow (prompts for the API key unless `ollama`; OpenAI-compatible also prompts for the base URL). The API container needs a restart to pick up changes:
+The base model is inherited by every agent, team member, and team leader; `--team-member` / `--team-leader` are opt-in overrides. The catalog lives in `IXORA_MODELS` in the env file; added models are registered with AgentOS at the next restart (they then appear in `ixora models list`). Interactive `set` (no arg) opens a picker over the configured models; a bare provider name keeps the old provider-switch flow (prompts for the API key unless `ollama`; OpenAI-compatible also prompts for the base URL). When a single managed local stack is running, the change applies live — no restart needed; otherwise it falls back to the restart prompt/hint:
 
 ```bash
-ixora stack models set anthropic:claude-opus-4-6 && ixora stack restart
+ixora stack models set anthropic:claude-opus-4-6
 ```
 
 To switch a single **live** agent/team member without a restart (model A/B testing), use the runtime commands `ixora agents set-model <id> [model]` and `ixora teams set-model <id> [model] [--member <agent_id>]` — those changes last until the stack restarts.

@@ -758,13 +758,24 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       "[model]",
       "Model (provider:model-id), endpoint, or provider name (interactive picker when omitted)",
     )
-    .option("--team", "Set the team model instead of the agent model")
+    .option(
+      "--team-member",
+      "Set the team-member model override instead of the base model",
+    )
+    .option(
+      "--team-leader",
+      "Set the team-leader model override instead of the base model",
+    )
     .option("--force", "Skip the runnable-provider check")
-    .description("Set the active agent (or team) model")
+    .description("Set the base model, or a team-member / team-leader override")
     .action(
       async (
         model: string | undefined,
-        options: { team?: boolean; force?: boolean },
+        options: {
+          teamMember?: boolean;
+          teamLeader?: boolean;
+          force?: boolean;
+        },
       ) => {
         await cmdModelsSet(model, options);
       },
