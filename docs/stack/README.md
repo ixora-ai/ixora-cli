@@ -53,7 +53,7 @@
 | `--image-version <tag>` | Pin a specific image version. |
 | `--no-pull` | Skip `docker pull`. |
 | `--purge` | With `uninstall`: also delete volumes. **Destructive.** |
-| `--runtime <name>` | Force `docker` or `podman`. |
+| `--runtime <name>` | Force `docker` or `podman`. Persisted as `IXORA_RUNTIME` in `.env` by `install`/`start`/`restart`/`upgrade` and reused by every other command. |
 
 See [`../global-options.md`](../global-options.md) for the complete list.
 

@@ -1,7 +1,11 @@
 import { arch } from "node:os";
 import { execa } from "execa";
+import { envGet, updateEnvKey } from "./env.js";
 
 export type ComposeCmd = "docker compose" | "podman compose" | "docker-compose";
+
+/** .env key recording the runtime the stack was last installed/started with. */
+export const RUNTIME_ENV_KEY = "IXORA_RUNTIME";
 
 export async function detectComposeCmd(
   optRuntime?: string,
@@ -18,6 +22,15 @@ export async function detectComposeCmd(
         );
     }
   }
+
+  // Honor the runtime the stack was provisioned with before probing. Probing
+  // prefers docker, and `docker compose version` succeeds even when the
+  // engine is stopped (it never contacts the daemon) — so on a machine with
+  // both CLIs installed and the stack running under podman, probing targets
+  // docker and every compose call silently sees no containers.
+  const stored = envGet(RUNTIME_ENV_KEY).trim();
+  if (stored === "docker") return "docker compose";
+  if (stored === "podman") return "podman compose";
 
   // Try docker compose (v2)
   try {
@@ -76,4 +89,15 @@ export function getComposeParts(cmd: ComposeCmd): [string, string[]] {
 
 export function getRuntimeBin(cmd: ComposeCmd): string {
   return cmd.startsWith("docker") ? "docker" : "podman";
+}
+
+/**
+ * Record which runtime the stack is running under so later invocations —
+ * including runtime commands, which have no --runtime flag — target it
+ * instead of re-probing. v1 docker-compose is not recorded: "docker" maps
+ * back to the v2 `docker compose` on read, which a v1-only machine lacks.
+ */
+export function persistRuntime(composeCmd: ComposeCmd): void {
+  if (composeCmd === "docker-compose") return;
+  updateEnvKey(RUNTIME_ENV_KEY, getRuntimeBin(composeCmd));
 }

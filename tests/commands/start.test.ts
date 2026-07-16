@@ -29,6 +29,7 @@ vi.mock("../../src/lib/platform.js", () => ({
   detectPlatform: vi.fn().mockReturnValue({}),
   getComposeParts: vi.fn().mockReturnValue(["docker", ["compose"]]),
   getRuntimeBin: vi.fn().mockReturnValue("docker"),
+  persistRuntime: vi.fn(),
 }));
 
 vi.mock("../../src/lib/health.js", () => ({
@@ -88,6 +89,20 @@ describe("start command", () => {
     expect(output).toContain("ixora is running");
     expect(output).toContain("http://localhost:13000");
     expect(output).toContain("http://localhost:18000");
+  });
+
+  it("persists the detected runtime", async () => {
+    writeFileSync(ENV_FILE, SAMPLE_ENV);
+    writeFileSync(
+      join(tmpDir, "ixora-systems.yaml"),
+      SAMPLE_SYSTEMS_YAML_SINGLE,
+    );
+
+    const { cmdStart } = await import("../../src/commands/start.js");
+    await cmdStart({ runtime: undefined });
+
+    const { persistRuntime } = await import("../../src/lib/platform.js");
+    expect(persistRuntime).toHaveBeenCalledWith("docker compose");
   });
 
   it("shows multi-instance info when multiple instances configured", async () => {
