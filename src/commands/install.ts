@@ -4,11 +4,7 @@ import { envGet, writeEnvFile, type EnvConfig } from "../lib/env.js";
 import { writeComposeFile, runCompose } from "../lib/compose.js";
 import { addSystem, systemIdExists } from "../lib/systems.js";
 import { sealIfAvailable } from "../lib/secrets.js";
-import {
-  detectComposeCmd,
-  verifyRuntimeRunning,
-  detectPlatform,
-} from "../lib/platform.js";
+import { detectComposeCmd, verifyRuntimeRunning } from "../lib/platform.js";
 import { waitForHealthy } from "../lib/health.js";
 import { SCRIPT_VERSION, IXORA_DIR, COMPOSE_FILE } from "../lib/constants.js";
 import { info, success, warn, die, bold, dim } from "../lib/ui.js";
@@ -104,7 +100,6 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
   } catch (e: unknown) {
     die((e as Error).message);
   }
-  detectPlatform();
   info(`Using: ${composeCmd}`);
   console.log();
 

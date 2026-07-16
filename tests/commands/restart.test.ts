@@ -22,7 +22,7 @@ vi.mock("../../src/lib/constants.js", async () => {
 vi.mock("../../src/lib/platform.js", () => ({
   detectComposeCmd: vi.fn().mockResolvedValue("docker compose"),
   verifyRuntimeRunning: vi.fn().mockResolvedValue(undefined),
-  detectPlatform: vi.fn().mockReturnValue({}),
+  platformComposeEnv: vi.fn().mockReturnValue({}),
   getComposeParts: vi.fn().mockReturnValue(["docker", ["compose"]]),
   getRuntimeBin: vi.fn().mockReturnValue("docker"),
 }));

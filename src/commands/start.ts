@@ -4,11 +4,7 @@ import {
   runCompose,
   resolveService,
 } from "../lib/compose.js";
-import {
-  detectComposeCmd,
-  verifyRuntimeRunning,
-  detectPlatform,
-} from "../lib/platform.js";
+import { detectComposeCmd, verifyRuntimeRunning } from "../lib/platform.js";
 import { waitForHealthy } from "../lib/health.js";
 import { info, success, die } from "../lib/ui.js";
 import { printRunningBanner, printUsageBanner } from "../lib/banner.js";
@@ -41,8 +37,6 @@ export async function cmdStart(
   } catch (e: unknown) {
     die((e as Error).message);
   }
-  detectPlatform();
-
   const profile = resolveStackProfile(opts);
   if (wasProfileExplicit(opts)) {
     info(`Setting stack profile: ${profile}`);

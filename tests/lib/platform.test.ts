@@ -1,6 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import {
-  detectPlatform,
+  platformComposeEnv,
   getComposeParts,
   getRuntimeBin,
 } from "../../src/lib/platform.js";
@@ -8,14 +11,57 @@ import {
 // We can't easily mock execa in ESM for detectComposeCmd, but we can test the pure functions
 
 describe("platform", () => {
-  describe("detectPlatform", () => {
-    it("returns empty object for non-ppc64 arch", () => {
-      // Default CI/dev machine is x64 or arm64
-      const result = detectPlatform();
-      // On non-ppc64, dbImage should be undefined
-      if (process.arch !== "ppc64") {
-        expect(result.dbImage).toBeUndefined();
+  describe("platformComposeEnv", () => {
+    let tmpDir: string;
+    let envFile: string;
+    let savedDbImage: string | undefined;
+
+    beforeEach(() => {
+      tmpDir = mkdtempSync(join(tmpdir(), "ixora-test-"));
+      envFile = join(tmpDir, ".env");
+      savedDbImage = process.env["IXORA_DB_IMAGE"];
+      delete process.env["IXORA_DB_IMAGE"];
+    });
+
+    afterEach(() => {
+      rmSync(tmpDir, { recursive: true, force: true });
+      if (savedDbImage === undefined) {
+        delete process.env["IXORA_DB_IMAGE"];
+      } else {
+        process.env["IXORA_DB_IMAGE"] = savedDbImage;
       }
+    });
+
+    it("returns empty object on non-ppc64 arch", () => {
+      writeFileSync(envFile, "IXORA_VERSION='v1.2.3'\n");
+      expect(platformComposeEnv(envFile, "x64")).toEqual({});
+      expect(platformComposeEnv(envFile, "arm64")).toEqual({});
+    });
+
+    it("injects the stack-version-tagged ixora-db image on ppc64", () => {
+      writeFileSync(envFile, "IXORA_VERSION='v1.2.3'\n");
+      expect(platformComposeEnv(envFile, "ppc64")).toEqual({
+        IXORA_DB_IMAGE: "ghcr.io/ibmi-agi/ixora-db:v1.2.3",
+      });
+    });
+
+    it("falls back to :latest when no version is pinned", () => {
+      expect(platformComposeEnv(envFile, "ppc64")).toEqual({
+        IXORA_DB_IMAGE: "ghcr.io/ibmi-agi/ixora-db:latest",
+      });
+    });
+
+    it("injects nothing when IXORA_DB_IMAGE is set in .env", () => {
+      writeFileSync(
+        envFile,
+        "IXORA_VERSION='v1.2.3'\nIXORA_DB_IMAGE='my.registry/custom-db:1'\n",
+      );
+      expect(platformComposeEnv(envFile, "ppc64")).toEqual({});
+    });
+
+    it("injects nothing when IXORA_DB_IMAGE is set in the process env", () => {
+      process.env["IXORA_DB_IMAGE"] = "my.registry/custom-db:1";
+      expect(platformComposeEnv(envFile, "ppc64")).toEqual({});
     });
   });
 
