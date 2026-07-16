@@ -29,7 +29,7 @@ ixora agents run --help      # subcommand help
 | `--image-version <tag>` | latest registry tag | Pin a specific image version, e.g. `v0.1.2`. |
 | `--no-pull` | off | Skip `docker pull` on `stack start`/`upgrade`. Useful in CI/offline scenarios. |
 | `--purge` | off | Used with `stack uninstall` to remove volumes too. |
-| `--runtime <name>` | auto-detect | Force `docker` or `podman`. |
+| `--runtime <name>` | stored `IXORA_RUNTIME`, else auto-detect | Force `docker` or `podman`. `install`/`start`/`restart`/`upgrade` record the runtime in `.env`; every other command reuses it instead of re-detecting. |
 
 Example:
 

@@ -8,6 +8,7 @@ import {
   detectComposeCmd,
   verifyRuntimeRunning,
   detectPlatform,
+  persistRuntime,
 } from "../lib/platform.js";
 import { waitForHealthy } from "../lib/health.js";
 import { info, success, die } from "../lib/ui.js";
@@ -41,6 +42,7 @@ export async function cmdRestart(
     die((e as Error).message);
   }
   detectPlatform();
+  persistRuntime(composeCmd);
 
   const profile = resolveStackProfile(opts);
   if (wasProfileExplicit(opts)) {

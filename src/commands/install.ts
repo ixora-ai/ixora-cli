@@ -8,6 +8,7 @@ import {
   detectComposeCmd,
   verifyRuntimeRunning,
   detectPlatform,
+  persistRuntime,
 } from "../lib/platform.js";
 import { waitForHealthy } from "../lib/health.js";
 import { SCRIPT_VERSION, IXORA_DIR, COMPOSE_FILE } from "../lib/constants.js";
@@ -207,6 +208,7 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
   };
 
   writeEnvFile(envConfig);
+  persistRuntime(composeCmd);
   success("Wrote .env");
 
   // Pack selection: fetch the manifest from the resolved image, then honour

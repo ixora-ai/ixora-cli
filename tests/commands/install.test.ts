@@ -32,6 +32,7 @@ vi.mock("../../src/lib/platform.js", () => ({
   detectPlatform: vi.fn().mockReturnValue({}),
   getComposeParts: vi.fn().mockReturnValue(["docker", ["compose"]]),
   getRuntimeBin: vi.fn().mockReturnValue("docker"),
+  persistRuntime: vi.fn(),
 }));
 
 vi.mock("../../src/lib/health.js", () => ({

@@ -9,6 +9,7 @@ import {
   detectComposeCmd,
   verifyRuntimeRunning,
   detectPlatform,
+  persistRuntime,
 } from "../lib/platform.js";
 import { waitForHealthy } from "../lib/health.js";
 import { info, warn, error, die, bold } from "../lib/ui.js";
@@ -73,6 +74,7 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
     die((e as Error).message);
   }
   detectPlatform();
+  persistRuntime(composeCmd);
 
   // Private-preview gate — a hard stop here, before anything is torn down,
   // beats an auth failure halfway through the upgrade.

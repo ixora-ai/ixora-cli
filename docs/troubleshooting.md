@@ -99,6 +99,12 @@ ixora stack status                # are the containers up?
 ixora stack start                 # start them
 ```
 
+If the containers **are** up but the error persists on a machine with both
+docker and podman installed, the CLI may be querying the wrong runtime (the
+docker CLI answers `version` probes even when its engine is stopped). Re-run
+`ixora stack start` — it records the active runtime as `IXORA_RUNTIME` in
+`~/.ixora/.env`, and every command targets that runtime from then on.
+
 ### `Could not reach AgentOS at http://localhost:18000`
 
 The targeted API isn't reachable. Try:

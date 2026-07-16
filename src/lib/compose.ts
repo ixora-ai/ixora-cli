@@ -63,6 +63,18 @@ function resolveSecretEnv(args: string[]): Record<string, string> {
   return resolved;
 }
 
+/**
+ * Base env for compose subprocesses. Silences podman's ">>>> Executing
+ * external compose provider …" stderr banner (docker ignores the variable).
+ * An explicit user setting wins.
+ */
+function composeBaseEnv(): Record<string, string> {
+  return {
+    PODMAN_COMPOSE_WARNING_LOGS:
+      process.env["PODMAN_COMPOSE_WARNING_LOGS"] ?? "false",
+  };
+}
+
 function buildComposeArgv(
   composeCmd: ComposeCmd,
   args: string[],
@@ -95,7 +107,7 @@ export async function runCompose(
   try {
     const result = await execa(bin, argv, {
       stdio: "inherit",
-      env: secretEnv,
+      env: { ...composeBaseEnv(), ...secretEnv },
       ...execaOpts,
     });
     return {
@@ -133,7 +145,10 @@ export async function runComposeCapture(
 ): Promise<string> {
   const { bin, argv } = buildComposeArgv(composeCmd, args, options.profile);
   const secretEnv = resolveSecretEnv(args);
-  const result = await execa(bin, argv, { stdio: "pipe", env: secretEnv });
+  const result = await execa(bin, argv, {
+    stdio: "pipe",
+    env: { ...composeBaseEnv(), ...secretEnv },
+  });
   return result.stdout;
 }
 
@@ -382,7 +397,7 @@ async function runWorkspaceComposePs(composeFile: string): Promise<string> {
   const result = await execa(
     bin,
     [...subArgs, "-f", composeFile, "ps", "--format", "json"],
-    { cwd: dirname(composeFile), stdio: "pipe" },
+    { cwd: dirname(composeFile), stdio: "pipe", env: composeBaseEnv() },
   );
   return result.stdout;
 }

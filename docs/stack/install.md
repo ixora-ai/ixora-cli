@@ -23,7 +23,10 @@ Auto-detected from PATH. Checks in order:
 2. `podman compose`
 3. legacy `docker-compose` (v1)
 
-Force a choice with `--runtime docker` or `--runtime podman`.
+Force a choice with `--runtime docker` or `--runtime podman`. The chosen
+runtime is recorded as `IXORA_RUNTIME` in `~/.ixora/.env` and reused by every
+later command (including the AgentOS runtime commands), so a machine with both
+docker and podman installed keeps targeting the runtime the stack runs under.
 
 ### 2. Model provider
 
