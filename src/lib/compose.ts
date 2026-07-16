@@ -13,6 +13,7 @@ import {
   type ComposeCmd,
   detectComposeCmd,
   getComposeParts,
+  platformComposeEnv,
 } from "./platform.js";
 import { isCliOnlyKey, readEnvEntries, writeApiEnvFile } from "./env.js";
 import { isRef, resolveEnvSecrets } from "./secrets.js";
@@ -95,7 +96,7 @@ export async function runCompose(
   try {
     const result = await execa(bin, argv, {
       stdio: "inherit",
-      env: secretEnv,
+      env: { ...platformComposeEnv(), ...secretEnv },
       ...execaOpts,
     });
     return {
@@ -133,7 +134,10 @@ export async function runComposeCapture(
 ): Promise<string> {
   const { bin, argv } = buildComposeArgv(composeCmd, args, options.profile);
   const secretEnv = resolveSecretEnv(args);
-  const result = await execa(bin, argv, { stdio: "pipe", env: secretEnv });
+  const result = await execa(bin, argv, {
+    stdio: "pipe",
+    env: { ...platformComposeEnv(), ...secretEnv },
+  });
   return result.stdout;
 }
 

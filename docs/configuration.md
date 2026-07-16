@@ -148,6 +148,8 @@ docker compose -p ixora -f ~/.ixora/docker-compose.yml --env-file ~/.ixora/.env 
 | `api-<id>` | `ghcr.io/ibmi-agi/ixora-api` | `18000+` | FastAPI backend serving the AgentOS endpoints | all |
 | `ui` | `ghcr.io/ibmi-agi/ixora-ui` | `13000` | Next.js web interface | `full` |
 
+On IBM Power (ppc64le) the DB image is automatically switched to `ghcr.io/ibmi-agi/ixora-db:<version>` — `agnohq/pgvector` publishes no ppc64le build. On any platform, `ixora stack config set IXORA_DB_IMAGE <image>` overrides the DB image for both `agentos-db` and `db-init`.
+
 For multi-instance deployments, API ports increment per instance:
 
 ```

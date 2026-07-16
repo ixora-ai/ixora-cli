@@ -16,11 +16,7 @@ import {
   writeComposeFile,
   runCompose,
 } from "../lib/compose.js";
-import {
-  detectComposeCmd,
-  verifyRuntimeRunning,
-  detectPlatform,
-} from "../lib/platform.js";
+import { detectComposeCmd, verifyRuntimeRunning } from "../lib/platform.js";
 import { waitForHealthy } from "../lib/health.js";
 import { ENV_FILE } from "../lib/constants.js";
 import { isRef, sealIfAvailable } from "../lib/secrets.js";
@@ -246,8 +242,6 @@ export async function cmdSystemStart(id: string): Promise<void> {
   } catch (e: unknown) {
     die((e as Error).message);
   }
-  detectPlatform();
-
   writeComposeFile();
 
   const services = systemServices(id);
@@ -273,8 +267,6 @@ export async function cmdSystemStop(id: string): Promise<void> {
   } catch (e: unknown) {
     die((e as Error).message);
   }
-  detectPlatform();
-
   writeComposeFile();
 
   const services = systemServices(id);
@@ -299,8 +291,6 @@ export async function cmdSystemRestart(id: string): Promise<void> {
   } catch (e: unknown) {
     die((e as Error).message);
   }
-  detectPlatform();
-
   writeComposeFile();
 
   const services = systemServices(id);

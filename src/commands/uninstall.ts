@@ -5,7 +5,6 @@ import { runCompose } from "../lib/compose.js";
 import {
   detectComposeCmd,
   verifyRuntimeRunning,
-  detectPlatform,
   getRuntimeBin,
 } from "../lib/platform.js";
 import { GHCR_TOKEN_KEY, hasGhcrCredential } from "../lib/ghcr.js";
@@ -28,8 +27,6 @@ export async function cmdUninstall(opts: UninstallOptions): Promise<void> {
   } catch (e: unknown) {
     die((e as Error).message);
   }
-  detectPlatform();
-
   if (opts.purge) {
     console.log(
       chalk.yellow(

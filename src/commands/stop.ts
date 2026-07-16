@@ -3,11 +3,7 @@ import {
   runCompose,
   resolveService,
 } from "../lib/compose.js";
-import {
-  detectComposeCmd,
-  verifyRuntimeRunning,
-  detectPlatform,
-} from "../lib/platform.js";
+import { detectComposeCmd, verifyRuntimeRunning } from "../lib/platform.js";
 import { info, success, die } from "../lib/ui.js";
 import { resolveStackProfile } from "../lib/profile.js";
 
@@ -33,8 +29,6 @@ export async function cmdStop(
   } catch (e: unknown) {
     die((e as Error).message);
   }
-  detectPlatform();
-
   const profile = resolveStackProfile(opts);
 
   if (service) {

@@ -5,11 +5,7 @@ import {
   writeComposeFile,
   runCompose,
 } from "../lib/compose.js";
-import {
-  detectComposeCmd,
-  verifyRuntimeRunning,
-  detectPlatform,
-} from "../lib/platform.js";
+import { detectComposeCmd, verifyRuntimeRunning } from "../lib/platform.js";
 import { waitForHealthy } from "../lib/health.js";
 import { info, warn, error, die, bold } from "../lib/ui.js";
 import { printRunningBanner } from "../lib/banner.js";
@@ -72,8 +68,6 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
   } catch (e: unknown) {
     die((e as Error).message);
   }
-  detectPlatform();
-
   // Private-preview gate — a hard stop here, before anything is torn down,
   // beats an auth failure halfway through the upgrade.
   let ghcrToken = "";

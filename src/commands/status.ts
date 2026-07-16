@@ -7,11 +7,7 @@ import {
   runCompose,
   runComposeCapture,
 } from "../lib/compose.js";
-import {
-  detectComposeCmd,
-  verifyRuntimeRunning,
-  detectPlatform,
-} from "../lib/platform.js";
+import { detectComposeCmd, verifyRuntimeRunning } from "../lib/platform.js";
 import { IXORA_DIR } from "../lib/constants.js";
 import { GHCR_TOKEN_EXPIRES_KEY } from "../lib/ghcr.js";
 import { die, dim, warn } from "../lib/ui.js";
@@ -37,8 +33,6 @@ export async function cmdStatus(opts: StatusOptions): Promise<void> {
   } catch (e: unknown) {
     die((e as Error).message);
   }
-  detectPlatform();
-
   const profile = resolveStackProfile(opts);
   const version = envGet("IXORA_VERSION") || "latest";
 
