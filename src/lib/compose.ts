@@ -1,6 +1,7 @@
 import { execa, type Options as ExecaOptions } from "execa";
 import { existsSync, mkdirSync } from "node:fs";
 import { writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   COMPOSE_FILE,
@@ -67,11 +68,18 @@ function resolveSecretEnv(args: string[]): Record<string, string> {
  * Base env for compose subprocesses. Silences podman's ">>>> Executing
  * external compose provider …" stderr banner (docker ignores the variable).
  * An explicit user setting wins.
+ *
+ * HOME backs the compose file's `${HOME}/.ixora/...` bind-mount sources.
+ * Windows shells set USERPROFILE instead of HOME, and compose interpolates
+ * an unset variable to "" — turning the mount source into `/.ixora/...` and
+ * failing `up` with "mkdir /.ixora: permission denied". `homedir()` resolves
+ * from USERPROFILE on Windows, so the fallback fixes exactly that case.
  */
 function composeBaseEnv(): Record<string, string> {
   return {
     PODMAN_COMPOSE_WARNING_LOGS:
       process.env["PODMAN_COMPOSE_WARNING_LOGS"] ?? "false",
+    HOME: process.env["HOME"] || homedir(),
   };
 }
 
