@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import {
   discoverWorkspaceEndpoint,
   parseComposeImages,
@@ -275,6 +275,7 @@ describe("compose", () => {
 
     afterEach(() => {
       vi.restoreAllMocks();
+      vi.unstubAllEnvs();
     });
 
     it("throws Error when throwOnError is true and command fails", async () => {
@@ -325,6 +326,29 @@ describe("compose", () => {
 
       const output = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
       expect(output).toContain("ixora stack register");
+    });
+
+    it("passes the shell's HOME through to the compose subprocess", async () => {
+      vi.stubEnv("HOME", "/custom/home");
+      mockExeca.mockResolvedValueOnce({ stdout: "", stderr: "", exitCode: 0 });
+
+      await runCompose("docker compose", ["ps"], { throwOnError: true });
+
+      const env = mockExeca.mock.calls[0][2].env as Record<string, string>;
+      expect(env["HOME"]).toBe("/custom/home");
+    });
+
+    it("falls back to homedir() when HOME is unset (Windows shells)", async () => {
+      // Windows sets USERPROFILE, not HOME; compose interpolates the unset
+      // var to "" and the ${HOME}/.ixora bind mounts break without this.
+      vi.stubEnv("HOME", undefined);
+      mockExeca.mockResolvedValueOnce({ stdout: "", stderr: "", exitCode: 0 });
+
+      await runCompose("docker compose", ["ps"], { throwOnError: true });
+
+      const env = mockExeca.mock.calls[0][2].env as Record<string, string>;
+      expect(env["HOME"]).toBeTruthy();
+      expect(env["HOME"]).toBe(homedir());
     });
   });
 
