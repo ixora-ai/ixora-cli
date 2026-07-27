@@ -202,7 +202,7 @@ describe("compose", () => {
 
       const content = generateMultiCompose(envFile, configFile);
       expect(content).toContain("healthcheck:");
-      expect(content).toContain("pg_isready");
+      expect(content).toContain("pg_isready -U ${DB_USER:-ai} -d ai_default");
       expect(content).toContain("healthz");
     });
 
