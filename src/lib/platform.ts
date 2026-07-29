@@ -65,6 +65,33 @@ export async function verifyRuntimeRunning(
     const name = runtime === "docker" ? "Docker Desktop" : "Podman";
     throw new Error(`${name} is not running. Please start it and try again.`);
   }
+  await verifyComposeProvider(composeCmd);
+}
+
+/**
+ * `podman compose` is only a shim: it shells out to an external Compose
+ * provider (`podman-compose`, or a standalone `docker-compose` binary) and,
+ * with none installed, every compose call dies deep inside podman with
+ * "looking up compose provider failed" plus a dump of its search paths. Probe
+ * for a provider up front so a missing one surfaces as a single actionable
+ * line instead of that leak. `docker compose` is built into the docker CLI and
+ * v1 `docker-compose` is itself the provider — neither needs this check.
+ */
+export async function verifyComposeProvider(
+  composeCmd: ComposeCmd,
+): Promise<void> {
+  if (composeCmd !== "podman compose") return;
+  try {
+    await execa("podman", ["compose", "version"]);
+  } catch {
+    throw new Error(
+      "Podman has no Compose provider installed. `podman compose` needs " +
+        "`podman-compose` (or a standalone `docker-compose`) on your PATH.\n" +
+        "Install one, then re-run:\n" +
+        "  brew install podman-compose     (Homebrew)\n" +
+        "  pip3 install podman-compose     (Python / pip)",
+    );
+  }
 }
 
 export function detectPlatform(): { dbImage?: string } {

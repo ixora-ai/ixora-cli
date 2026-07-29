@@ -20,6 +20,34 @@ Force a specific runtime with `--runtime docker` or `--runtime podman`.
 
 Start Docker Desktop, or the Podman machine. `ixora` runs `docker info` to verify the daemon is reachable before doing anything else.
 
+### `Podman has no Compose provider installed` / `looking up compose provider failed`
+
+`podman compose` is only a shim — it hands the work to an external **Compose
+provider**. Unlike `docker compose` (built into the Docker CLI), Podman ships
+without one, so a fresh Podman install has the engine but no way to run compose
+files. Every `podman compose …` call then fails with `looking up compose
+provider failed` and a list of the paths Podman searched.
+
+This is **not** leftover state from a previous install — reinstalling or
+deleting more will not fix it. Install a provider once:
+
+```bash
+brew install podman-compose     # Homebrew (recommended on macOS)
+# or
+pip3 install podman-compose      # Python / pip
+```
+
+Verify it resolves, then re-run the install:
+
+```bash
+podman machine start             # macOS: the Podman VM must be running
+podman compose version           # should print a version, not the provider error
+ixora stack install --runtime podman
+```
+
+A standalone `docker-compose` binary on your `PATH` also works as the provider
+if you already have one.
+
 ### Health check timeout
 
 Services have a 30-second startup timeout. Investigate with:
