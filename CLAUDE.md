@@ -1,49 +1,33 @@
 # CLAUDE.md
 
-`@ibm/ixora` (the `ixora` binary) is the TypeScript CLI users run to deploy and drive an Ixora **AgentOS** stack for IBM i. It manages the local stack (`ixora stack …`) and talks to a running AgentOS (`ixora agents | teams | workflows | traces | sessions | …`).
-
-Stack: Node ≥22, ESM (`"type":"module"`), TypeScript ^5.7, Commander v14. Build with **tsup**, dev runner **tsx**, tests with **vitest**. Source in `src/` (`src/index.ts`); built artifacts in `dist/` (the `ixora` bin). The npm package ships `dist`, `plugins`, `.claude-plugin` only.
-
-> This file owns **CLI conventions**. Workspace orientation and cross-repo notes live in the workspace-root `CLAUDE.md`; the platform lives in `../ixora`. Don't restate the same fact across files.
+`@ibm/ixora` (the `ixora` binary) is the TypeScript CLI users run to deploy and drive an Ixora **AgentOS** stack for IBM i: `ixora stack …` manages the local stack, the runtime groups (`agents`, `teams`, `workflows`, `traces`, `sessions`, …) talk to a running AgentOS. Node ≥22, ESM, TypeScript; build with tsup, tests with vitest. This file owns CLI conventions; workspace orientation lives in the workspace-root `CLAUDE.md`, the platform in `../ixora`.
 
 ## Run / dev / verify
 
 ```bash
-npm run dev -- <command>   # tsx, no build
-npm run build              # tsup → dist/index.js (the `ixora` bin)
-node dist/index.js <args>  # run / verify the compiled binary
-npm run lint               # tsc --noEmit (no separate ESLint/Prettier step)
-npm test                   # vitest run  (test:watch, test:coverage available)
+npm run dev -- <command>       # tsx, no build
+npm run build                  # tsup → dist/index.js (the `ixora` bin)
+npm run lint                   # tsc --noEmit
+npx vitest run --dir tests     # NOT bare `npm test`: stray test copies under gitignored .claude/worktrees/ otherwise get picked up
 npm install && npm run build && npm link   # global `ixora` for dev
 ```
 
-Before a release all three must exit 0: `npx tsc --noEmit`, `npm test`, `npm run build` (never `--skip`/`--force`).
+## Architecture invariants
 
-## CLI architecture (preserve this)
+- Several top-level command groups (stack, the runtime groups, workspace, skills, features), each with its own doc page under `docs/`. Discover the surface with `--help` — don't restate commands or flags here, they drift.
+- `ixora stack` has its own targeting; only runtime commands resolve an AgentOS instance (`--instance`/`--url`). The resolution logic lives in `src/lib/agentos-resolver.ts` — read it, don't work from a summary.
+- Reuse what's already here: the docker-compose wrapper (prefer compose profiles; new flags stay backwards compatible) and the existing dependency stack — no parallel runners, alternate bundlers, or new test frameworks.
+- Output contract: table in a TTY, JSON when piped or via `-o json` (full `{data, meta}` payload; `--json fields` projects a flat array). JSON is never colorized; honor `NO_COLOR`.
 
-- One binary, **two command surfaces**: `ixora stack <cmd>` (manage the local stack) and `ixora <runtime> …` (talk to a running AgentOS: `agents`, `teams`, `workflows`, `traces`, `sessions`, `knowledge`, `memories`, `evals`, `approvals`, `schedules` — plural, top-level, ported from agno-cli).
-- **Top-level `ixora --help` shows global options only**; stack-specific options (`--profile`, `--mode`, `--image-version`, `--no-pull`, `--purge`, `--runtime`) live under `ixora stack`.
-- **`ixora stack` commands are unaffected by `--instance`** (they have their own targeting). Only runtime commands consume `--instance`/`--url`/`--key`/`--timeout`.
-- AgentOS target resolution order: (1) `--url` → use directly; (2) `--instance <name>` from `ixora-systems.yaml`; (3) the configured default if running; (4) the one available instance; (5) else error asking for `--instance`/`IXORA_DEFAULT_INSTANCE`. External instances always count as available.
-- **Reuse the existing docker-compose wrapper** — never introduce a parallel runner or new orchestration tooling; prefer compose profiles. New flags stay backwards compatible (default `--mode full` keeps every existing invocation working), and lifecycle flags are honored across all lifecycle commands, touching only the selected profile's containers.
-- Output: `table` (default in a TTY), `json` (default when piped, or `-o json`/`--json [fields]`), `compact` (only `agents run`/`continue`). `-o, --output` is canonical; `--json id,name` projects fields on list commands. **JSON output is never colorized.** Honor `--no-color` and `NO_COLOR`. The CLI version flag is `--cli-version`/`-V` (the stack/image version is separate: `ixora stack version`).
-- Use the dependency stack already present (commander, @inquirer/prompts, chalk, cli-table3, ora, execa, yaml); don't add alternate bundlers/test runners. Constrain enums with `addOption(new Option(...).choices([...]))`.
+## Errors
 
-## Error & UX rules (recurring audit findings)
+Route every user-facing error through the `writeError`/`die` helpers (`src/lib/agentos-errors.ts`): `Error:` prefix on stderr, never Commander's lowercase `error:`. Validate input client-side and never report success on a no-op or errored operation. Exit 1 for user/input errors, 2 for genuine system faults. Don't leak backend internals (Python reprs, raw compose commands) — reformat at the CLI layer.
 
-- **Every user-facing error: capitalized `Error:` prefix, written to stderr via the `writeError`/`die` helper** — never Commander's lowercase `error:`, `cmd.error()`, or messages on stdout. Centralize in `src/lib/agentos-errors.ts`.
-- **Validate input client-side; never silently accept bad input.** Reject empty IDs/filters, NaN/negative `--limit`/`--page`, invalid enum/env-key values, non-file upload paths, bad ISO-8601 timestamps, and invalid JSON for `--payload`/`--filter`/`--state`.
-- **Never report success on a no-op or errored op.** Pre-check existence so delete/update on a missing resource errors; detect `status:ERROR` in run responses and exit non-zero.
-- Errors must be actionable: echo the offending value and point at the discovery command (`… not found. Run \`ixora <group> list\``). Exit **1** for user/input errors, **2** only for genuine system/stack faults.
-- **Don't leak backend internals** — no Python list/class reprs, no raw `docker compose …`, no empty `- :` validation artifacts. Reformat at the CLI layer.
+## Testing and docs stay in sync
 
-## Working conventions
+- **Verify against a live stack.** Build the binary and exercise the changed command against a running AgentOS (`ixora stack start` or a configured instance) before claiming it works — green vitest/tsc is not end-to-end verification. Agents/teams/workflows are tested through `ixora agents run` / `teams run` / `workflows run` (the `use-ixora` skill documents this).
+- **Docs move in the same PR as the command surface.** Any added, renamed, or removed command, subcommand, flag, or argument updates that command group's doc page under `docs/`, the docs index tables, and the top-level README command table. There is no automated gate — this is reviewer discipline. A command that isn't in the docs doesn't exist.
 
-- **Verify against the live local stack — not just the gate.** Build the binary (`npm run build`) and exercise the changed command against a real running AgentOS stack (`ixora stack start` / a configured instance) before claiming it works. A green `vitest`/`tsc` run is **not** end-to-end verification. The only exception is when the user explicitly asks for a sandbox.
-- **The CLI is how agents/teams/workflows get tested** — drive them through `ixora agents run` / `teams run` / `workflows run` against a live stack (this is what the `use-ixora` skill documents), not ad-hoc `curl` or the raw AgentOS API.
-- **Keep docs in lockstep with the command surface.** Any change to the command surface — a new/renamed/removed command, subcommand, flag, or argument — must update the docs in the **same PR**: the relevant `docs/stack/` or `docs/runtime/` page, the `docs/**/README.md` index/at-a-glance tables, and the top-level `README.md` command table. A command that isn't in the docs doesn't exist.
-- **Commit atomically.** One logical change per commit — never bundle an unrelated refactor with a behavior change. Use conventional-commit prefixes (`feat`/`fix`/`docs`/`chore`/`refactor`). The version bump is its own commit; `package.json` is the single source of truth and the release is driven by the `release-ixora-cli` skill.
+## The skills bundle (public)
 
-## Skills ship in the public package
-
-The `use-ixora` plugin under `plugins/` ships in the **public** `@ibm/ixora` npm package. **Keep its prose agent-agnostic** — never reference `~/.claude`, `.claude`, or "Claude Code"; use full paths and let any coding agent resolve them. Keep `SKILL.md` lean and discovery-oriented (tell agents to run `<cmd> --help`). The skill must **never** read/cat/grep `.env` — env vars are added via `ixora config set`, never by hand.
+The skills bundle under `plugins/use-ixora/` (`use-ixora`, `build-ibmi-agent`) ships in the public npm package; users install it into their coding agents with `ixora skills install`. The `use-ixora` skill's `docs/` is a symlink to this repo's `docs/` tree (swapped for a real copy at `prepack`) — so the docs-lockstep rule above isn't just for human readers: stale docs ship as stale agent knowledge in the next release. Keep skill prose agent-agnostic — no `.claude` paths, no "Claude Code" — and discovery-oriented (`--help` over flag enumeration). Skills must never read `.env`; env vars go through `ixora config set`. Releases run through the `release-ixora-cli` skill; `package.json` is the single version source of truth.
