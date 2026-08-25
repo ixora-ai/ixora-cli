@@ -45,6 +45,11 @@ interface InterfaceSummary {
   route?: string;
 }
 
+interface ModelSummary {
+  id?: string | null;
+  provider?: string | null;
+}
+
 export interface ConfigShape {
   os_id?: string;
   name?: string;
@@ -61,6 +66,7 @@ export interface ConfigShape {
   teams?: TeamSummary[];
   workflows?: ResourceSummary[];
   interfaces?: InterfaceSummary[];
+  available_models?: ModelSummary[];
 }
 
 export const statusCommand = new Command("status")
@@ -83,6 +89,7 @@ export const statusCommand = new Command("status")
       renderOsIdentity(cmd, config);
       renderDatabases(config);
       renderStorage(cmd, config);
+      renderModels(cmd, config.available_models);
       renderAgents(cmd, config.agents);
       renderTeams(cmd, config.teams);
       renderWorkflows(cmd, config.workflows);
@@ -165,6 +172,25 @@ function renderStorage(cmd: Command, config: ConfigShape): void {
     labels: rows.map((r) => r.label),
     keys: rows.map((r) => r.key),
   });
+}
+
+function renderModels(
+  cmd: Command,
+  models: ModelSummary[] | undefined,
+): void {
+  if (!models?.length) return;
+  printSection("MODELS", models.length);
+  outputList(
+    cmd,
+    models.map((m) => ({
+      id: m.id ?? "",
+      provider: m.provider ?? "",
+    })),
+    {
+      columns: ["ID", "PROVIDER"],
+      keys: ["id", "provider"],
+    },
+  );
 }
 
 function renderAgents(
