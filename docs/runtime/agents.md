@@ -403,10 +403,10 @@ Error: Unknown field(s) in manifest: instructionz. Valid keys: kind, id, name, d
 
 | Verb | Behavior |
 |---|---|
-| `create` | Fail (exit 1) if the agent already exists. Accepts a manifest, stdin (`-f -`), or flags-only. |
-| `apply` | Upsert. Reports `created` / `updated` / `unchanged` (`unchanged` only when **both** the config bytes and the stage match). Pass a **directory** to apply every `*.agent.yaml` (`-R` recurses). |
-| `update` | Sparse merge onto an existing agent; fail (exit 1) if absent. Requires at least one editable field. |
-| `delete` | Hard-delete — frees the id and removes `user_tools/<id>/` on disk. Pre-checks existence (errors on a missing id). |
+| `create` | Fail (exit 1) if the agent already exists, or if the id is **archived** (the error names `ixora components restore <id>`). Accepts a manifest, stdin (`-f -`), or flags-only. |
+| `apply` | Upsert. Reports `created` / `updated` / `unchanged` (`unchanged` only when **both** the config bytes and the stage match). Pass a **directory** to apply every `*.agent.yaml` (`-R` recurses). An archived id is rejected (exit 1) until restored. |
+| `update` | Sparse merge onto an existing agent; fail (exit 1) if absent or archived. Requires at least one editable field. |
+| `delete` | **Archive** — the id stays reserved; undo with `ixora components restore <id>`. Pre-checks existence (errors on a missing or already-archived id). See below. |
 
 ```bash
 # Flags-only create
@@ -425,7 +425,21 @@ ixora agents update qsys-auditor --model anthropic:claude-haiku-4-5
 ixora agents update qsys-auditor --stage published
 
 ixora agents delete qsys-auditor
+# Success: Agent qsys-auditor archived (restore with `ixora components restore qsys-auditor`).
 ```
+
+**`delete` archives, it does not erase.** `DELETE /agents/{id}` has the same
+agno 3.0 semantics as `components delete`: the agent drops out of `agents
+list`/`get`, but its id stays **reserved** — `create`, `apply`, and `update` on
+it exit 1 pointing at the restore command — and every schedule targeting the
+agent is disabled (`disabled_reason=target_archived:agent:<id>`) and refuses
+`schedules resume` until the agent is back. Undo with
+`ixora components restore <id>` (see [`components`](components.md)), which
+brings back the agent, its config versions, and its schedules. Any legacy
+`user_tools/<id>/` directory is left on disk. A delete blocked by a live team
+that still pins the agent exits 1 with the server's `409`.
+
+With `-o json` the result is `{"agent_id": "<id>", "action": "archived"}`.
 
 The success line surfaces what the server did, including IBM i tools written and
 any protected override keys it stripped (both on stderr, so `-o json` stdout

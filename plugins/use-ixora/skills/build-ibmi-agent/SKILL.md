@@ -99,7 +99,7 @@ ixora agents apply -f <agent-id>.agent.yaml                 # idempotent: create
 ixora agents update <agent-id> --instructions "…"           # sparse: needs >=1 field, rest preserved
 ```
 
-Either publishes a new version immediately — no restart. To stage without serving, add `--stage draft`, then `--stage published` to promote. To test and improve an agent, use the probe -> judge -> fix loop in [hardening.md](references/hardening.md). `ixora agents delete <agent-id>` frees the id and removes the server-side copy.
+Either publishes a new version immediately — no restart. To stage without serving, add `--stage draft`, then `--stage published` to promote. To test and improve an agent, use the probe -> judge -> fix loop in [hardening.md](references/hardening.md). `ixora agents delete <agent-id>` archives the server-side copy — the id stays reserved; `ixora components restore <agent-id>` brings it back.
 
 ## Command surface
 

@@ -75,7 +75,7 @@ const CASES: ReadonlyArray<
 > = [
   ["agents delete", ["agents", "delete", "demo-agent"], {
     agent_id: "demo-agent",
-    action: "deleted",
+    action: "archived",
   }],
   ["sessions update", ["sessions", "update", "sess-1", "--name", "new"], {
     session_id: "sess-1",

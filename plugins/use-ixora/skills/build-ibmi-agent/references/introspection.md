@@ -32,7 +32,7 @@ uv run "$AB" ibmi --instance <id> -- sql "<SELECT …>"       # ad-hoc query (it
 
 ## Where the agent's tools live
 
-`ixora agents create` writes a custom-tool agent's tools into the managed stack at `~/.ixora/user_tools/<agent-id>/` (bind-mounted to `/data/user_tools`, read at run time — no restart). Your `.agent.yaml` (and any `--ibmi-tools` file) in the repo stay the **source of truth**; the stack holds a copy. `ixora agents delete <agent-id>` removes the server-side copy.
+`ixora agents create` writes a custom-tool agent's tools into the managed stack at `~/.ixora/user_tools/<agent-id>/` (bind-mounted to `/data/user_tools`, read at run time — no restart). Your `.agent.yaml` (and any `--ibmi-tools` file) in the repo stay the **source of truth**; the stack holds a copy. `ixora agents delete <agent-id>` archives the server-side copy (the id stays reserved; undo with `ixora components restore <agent-id>`).
 
 ## Validation layers (the verify run is the only real proof)
 
