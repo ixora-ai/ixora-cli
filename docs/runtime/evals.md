@@ -122,12 +122,16 @@ ixora evals run --team-id security-team --eval-type performance \
 
 | Flag | Default | Purpose |
 |---|---|---|
-| `--model-id <id>` | server default | Model used for the eval |
-| `--model-provider <name>` | — | Provider hint |
+| `--model-id <id>` | the target's configured model | Judge model for `accuracy` / `agent_as_judge`; must be paired with `--model-provider` |
+| `--model-provider <name>` | the target's configured provider | Provider of `--model-id`, spelled as the server reports it (`ixora agents get <id>` → `model.provider`, e.g. `Anthropic`) |
 | `--scoring-strategy <s>` | `binary` | `binary` or `numeric` |
 | `--threshold <n>` | — | Score threshold (1–10) — only with `numeric` scoring |
 | `--warmup-runs <n>` | — | Warmup runs before measurement (useful for `performance`) |
 | `--db-id <id>` | — | Database ID |
+
+### Judge model
+
+`accuracy` and `agent_as_judge` score the run with a second model call. The server only uses the model you name when **both** `--model-id` and `--model-provider` are in the request (a lone flag errors client-side); with neither, the CLI reads the evaluated agent's or team's configured model and sends that, so the judge runs on the same provider as the stack — the run's `Model ID` shows what was used. Without this default the server falls back to an OpenAI judge, which fails on a stack that has no OpenAI credentials; that failure is only logged server-side and the run is stored with no results. When a scored run comes back that way the CLI prints `Warning: The judge model returned no score …` instead of a blank `Score` — inspect the judge's run with `ixora traces list --limit 2`.
 
 Result fields are the same as [`get`](#get-eval_run_id): `ID`, `Name`, `Eval Type`, `Agent ID`, `Team ID`, `Model ID`, `Owner`, `Input`, `Output`, `Expected Output`, `Score`, `Eval Status`, `Passed Tool Calls`, `Failed Tool Calls`, `Created At`.
 

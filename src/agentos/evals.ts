@@ -10,6 +10,7 @@ import {
   outputDetail,
   outputList,
   writeSuccess,
+  writeWarning,
 } from "../lib/agentos-output.js";
 
 const EVAL_TYPES = [
@@ -19,6 +20,12 @@ const EVAL_TYPES = [
   "reliability",
 ] as const;
 type EvalType = (typeof EVAL_TYPES)[number];
+
+/** Types whose result comes from a judge model call rather than the run itself. */
+const SCORED_EVAL_TYPES: ReadonlySet<string> = new Set([
+  "accuracy",
+  "agent_as_judge",
+]);
 
 const SCORING_STRATEGIES = ["numeric", "binary"] as const;
 
@@ -304,6 +311,11 @@ evalsCommand
           "--expected-tool-calls is required for --eval-type reliability",
         );
       }
+      // The server ignores either flag on its own (see below), so a lone one
+      // is a silent no-op — reject it client-side instead.
+      if (Boolean(opts.modelId) !== Boolean(opts.modelProvider)) {
+        cmd.error("--model-id and --model-provider must be given together");
+      }
 
       const expectedToolCalls = opts.expectedToolCalls
         ? String(opts.expectedToolCalls)
@@ -311,6 +323,28 @@ evalsCommand
             .map((s) => s.trim())
             .filter(Boolean)
         : undefined;
+
+      const client = getClient(cmd);
+
+      // agno builds the judge model only when BOTH model_id and
+      // model_provider are in the request; otherwise AccuracyEval /
+      // AgentAsJudgeEval fall back to an OpenAI default whose failure the
+      // server logs and swallows (the run is stored with `results: []`).
+      // Default both from the evaluated component's own model: sent back
+      // verbatim, the router keeps the configured model instance instead of
+      // constructing a new one, so the judge runs on the stack's provider.
+      let modelId = opts.modelId as string | undefined;
+      let modelProvider = opts.modelProvider as string | undefined;
+      if (!modelId) {
+        const component = opts.agentId
+          ? await client.agents.get(opts.agentId as string)
+          : await client.teams.get(opts.teamId as string);
+        const model = component.model;
+        if (model?.model && model?.provider) {
+          modelId = model.model;
+          modelProvider = model.provider;
+        }
+      }
 
       // NOTE: We bypass `client.evals.create()` because the SDK
       // (v0.6.0) double-stringifies the body — it calls
@@ -324,8 +358,8 @@ evalsCommand
       };
       if (opts.agentId) body.agent_id = opts.agentId;
       if (opts.teamId) body.team_id = opts.teamId;
-      if (opts.modelId) body.model_id = opts.modelId;
-      if (opts.modelProvider) body.model_provider = opts.modelProvider;
+      if (modelId) body.model_id = modelId;
+      if (modelProvider) body.model_provider = modelProvider;
       if (opts.expectedOutput) body.expected_output = opts.expectedOutput;
       if (opts.criteria) body.criteria = opts.criteria;
       if (expectedToolCalls) body.expected_tool_calls = expectedToolCalls;
@@ -338,26 +372,32 @@ evalsCommand
       const qs = params.toString();
       const path = qs ? `/eval-runs?${qs}` : "/eval-runs";
 
-      const client = getClient(cmd);
-      const result = await client.request<unknown>("POST", path, {
+      const result = (await client.request<unknown>("POST", path, {
         body: body as unknown as BodyInit,
         headers: { "Content-Type": "application/json" },
-      });
+      })) as Record<string, unknown>;
 
       const format = getOutputFormat(cmd);
       if (format === "json") {
-        outputDetail(cmd, result as Record<string, unknown>, {
-          labels: [],
-          keys: [],
-        });
-        return;
+        outputDetail(cmd, result, { labels: [], keys: [] });
+      } else {
+        outputDetail(cmd, flattenEvalRun(result), EVAL_DETAIL);
       }
 
-      outputDetail(
-        cmd,
-        flattenEvalRun(result as Record<string, unknown>),
-        EVAL_DETAIL,
-      );
+      // A scored run with no per-iteration result means every judge call
+      // failed: agno logs the error and stores the run anyway, so the empty
+      // list is the only client-visible trace. Don't let it read as success.
+      const results = (result?.eval_data as Record<string, unknown> | undefined)
+        ?.results;
+      if (
+        SCORED_EVAL_TYPES.has(evalType) &&
+        Array.isArray(results) &&
+        results.length === 0
+      ) {
+        writeWarning(
+          `The judge model returned no score (the server logged the error and stored the run without results). Inspect the judge's run with \`ixora traces list --limit 2\`.`,
+        );
+      }
     } catch (err) {
       // The most common 404 here is the agent/team the eval points at, not
       // the eval itself. Surface whichever the user provided so the hint

@@ -16,6 +16,43 @@ let _client: AgentOSClient | null = null;
 export function getClient(cmd?: Command): AgentOSClient {
   if (_client) return _client;
 
+  const { baseUrl, apiKey, timeout } = clientOptions(cmd);
+  _client = new AgentOSClient({
+    baseUrl,
+    apiKey,
+    timeout: timeout * 1000, // seconds -> milliseconds
+  });
+  return _client;
+}
+
+/**
+ * Build a one-off client whose request timeout is `timeoutSeconds`, for the
+ * few calls whose server contract blocks longer than the shared default
+ * (`schedules trigger` waits for the run to finish). Not cached: the shared
+ * client keeps the resolved / `--timeout` value for everything else.
+ */
+export function getClientWithTimeout(
+  cmd: Command,
+  timeoutSeconds: number,
+): AgentOSClient {
+  const { baseUrl, apiKey } = clientOptions(cmd);
+  return new AgentOSClient({
+    baseUrl,
+    apiKey,
+    timeout: timeoutSeconds * 1000,
+  });
+}
+
+/** True when the user bounded the wait themselves with `--timeout`. */
+export function hasExplicitTimeout(cmd: Command): boolean {
+  return typeof cmd.optsWithGlobals().timeout === "number";
+}
+
+function clientOptions(cmd?: Command): {
+  baseUrl: string;
+  apiKey?: string;
+  timeout: number;
+} {
   const ctx = getAgentOSContext();
   let baseUrl = ctx.baseUrl;
   let apiKey = ctx.securityKey;
@@ -28,12 +65,7 @@ export function getClient(cmd?: Command): AgentOSClient {
     if (typeof globals.timeout === "number") timeout = globals.timeout;
   }
 
-  _client = new AgentOSClient({
-    baseUrl,
-    apiKey,
-    timeout: timeout * 1000, // seconds -> milliseconds
-  });
-  return _client;
+  return { baseUrl, apiKey, timeout };
 }
 
 /**

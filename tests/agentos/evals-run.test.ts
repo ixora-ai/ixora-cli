@@ -9,14 +9,22 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 //   * --json projection passes through to the detail output
 //   * run/get read Input/Output/Expected Output/Score from eval_input and
 //     eval_data (the API has no top-level keys for them) and show the owner
+//   * without --model-id/--model-provider the judge model defaults to the
+//     evaluated agent's/team's configured model (agno only builds the judge
+//     when both arrive; a lone flag is rejected client-side), and a scored
+//     run stored with no results prints a Warning instead of reading as done
 
 const requestFn = vi.fn();
 const evalsGetFn = vi.fn();
+const agentsGetFn = vi.fn();
+const teamsGetFn = vi.fn();
 
 vi.mock("@worksofadam/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
     evals = { get: evalsGetFn };
+    agents = { get: agentsGetFn };
+    teams = { get: teamsGetFn };
   }
   // handleError does `err instanceof <SdkError>` checks; provide stubs so the
   // module loads even when our tests never hit those branches.
@@ -88,7 +96,20 @@ const ACCURACY_RESULT = {
   created_at: "2026-01-01T00:00:00Z",
 };
 
+// GET /agents/{id} and /teams/{id} report the configured model as
+// {name, model, provider}; `model` is the id and `provider` the server's own
+// spelling, which the eval router compares verbatim against the component.
+const AGENT_MODEL = {
+  id: "ag-1",
+  model: { name: "Claude", model: "claude-sonnet-4-6", provider: "Anthropic" },
+};
+
 const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
+
+function postedBody(): Record<string, unknown> {
+  const [, , options] = requestFn.mock.calls[0] ?? [];
+  return (options as { body: Record<string, unknown> }).body;
+}
 
 describe("evals run", () => {
   let stdoutSpy: ReturnType<typeof vi.spyOn>;
@@ -102,6 +123,10 @@ describe("evals run", () => {
     clearAgentOSContext();
     requestFn.mockReset();
     requestFn.mockResolvedValue(FIXTURE_RESULT);
+    agentsGetFn.mockReset();
+    agentsGetFn.mockResolvedValue(AGENT_MODEL);
+    teamsGetFn.mockReset();
+    teamsGetFn.mockResolvedValue({ ...AGENT_MODEL, id: "tm-1" });
     stdoutSpy = vi
       .spyOn(process.stdout, "write")
       .mockImplementation(() => true);
@@ -212,6 +237,8 @@ describe("evals run", () => {
       "multiply, add ,subtract",
       "--model-id",
       "gpt-4o",
+      "--model-provider",
+      "openai",
       ...BASE,
     ]);
 
@@ -222,6 +249,7 @@ describe("evals run", () => {
     expect((options as { body: Record<string, unknown> }).body).toEqual({
       agent_id: "ag-1",
       model_id: "gpt-4o",
+      model_provider: "openai",
       eval_type: "reliability",
       input: "multiply 2 and 3",
       expected_tool_calls: ["multiply", "add", "subtract"],
@@ -229,6 +257,174 @@ describe("evals run", () => {
     expect(
       (options as { headers: Record<string, string> }).headers["Content-Type"],
     ).toBe("application/json");
+    // Explicit flags are the override: the component is not consulted.
+    expect(agentsGetFn).not.toHaveBeenCalled();
+  });
+
+  it("defaults the judge model to the agent's configured model", async () => {
+    const program = createProgram();
+    await program.parseAsync([
+      "node",
+      "ixora",
+      "evals",
+      "run",
+      "--agent-id",
+      "ag-1",
+      "--eval-type",
+      "accuracy",
+      "--input",
+      "What is 2+2?",
+      "--expected-output",
+      "4",
+      ...BASE,
+    ]);
+
+    expect(agentsGetFn).toHaveBeenCalledWith("ag-1");
+    expect(postedBody()).toMatchObject({
+      agent_id: "ag-1",
+      model_id: "claude-sonnet-4-6",
+      model_provider: "Anthropic",
+    });
+  });
+
+  it("defaults the judge model to the team's configured model", async () => {
+    const program = createProgram();
+    await program.parseAsync([
+      "node",
+      "ixora",
+      "evals",
+      "run",
+      "--team-id",
+      "tm-1",
+      "--eval-type",
+      "agent_as_judge",
+      "--input",
+      "x",
+      "--criteria",
+      "terse",
+      ...BASE,
+    ]);
+
+    expect(teamsGetFn).toHaveBeenCalledWith("tm-1");
+    expect(agentsGetFn).not.toHaveBeenCalled();
+    expect(postedBody()).toMatchObject({
+      team_id: "tm-1",
+      model_id: "claude-sonnet-4-6",
+      model_provider: "Anthropic",
+    });
+  });
+
+  it("sends no model when the component reports none", async () => {
+    agentsGetFn.mockResolvedValue({ id: "ag-1", model: null });
+    const program = createProgram();
+    await program.parseAsync([
+      "node",
+      "ixora",
+      "evals",
+      "run",
+      "--agent-id",
+      "ag-1",
+      "--eval-type",
+      "accuracy",
+      "--input",
+      "x",
+      "--expected-output",
+      "y",
+      ...BASE,
+    ]);
+
+    const body = postedBody();
+    expect(body).not.toHaveProperty("model_id");
+    expect(body).not.toHaveProperty("model_provider");
+  });
+
+  it("rejects --model-id without --model-provider", async () => {
+    const program = createProgram();
+    await expect(
+      program.parseAsync([
+        "node",
+        "ixora",
+        "evals",
+        "run",
+        "--agent-id",
+        "ag-1",
+        "--eval-type",
+        "accuracy",
+        "--input",
+        "x",
+        "--expected-output",
+        "y",
+        "--model-id",
+        "gpt-4o",
+        ...BASE,
+      ]),
+    ).rejects.toThrow("__exit__");
+
+    expect(requestFn).not.toHaveBeenCalled();
+    expect(agentsGetFn).not.toHaveBeenCalled();
+    const stderr = stderrSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(stderr).toMatch(/--model-id and --model-provider must be given together/);
+  });
+
+  it("warns when a scored run was stored with no results", async () => {
+    // What agno persists when every judge call failed: the error is logged
+    // server-side and the run lands with an empty result list.
+    requestFn.mockResolvedValue({
+      ...ACCURACY_RESULT,
+      eval_data: { run_id: "eval-2", results: [], avg_score: null },
+    });
+    const program = createProgram();
+    await program.parseAsync([
+      "node",
+      "ixora",
+      "evals",
+      "run",
+      "--agent-id",
+      "ag-1",
+      "--eval-type",
+      "accuracy",
+      "--input",
+      "What is 2+2?",
+      "--expected-output",
+      "4",
+      "-o",
+      "table",
+      ...BASE,
+    ]);
+
+    const stdout = stripAnsi(
+      stdoutSpy.mock.calls.map((c) => String(c[0])).join(""),
+    );
+    expect(stdout).toMatch(/^Score:\s*$/m);
+    const stderr = stripAnsi(
+      stderrSpy.mock.calls.map((c) => String(c[0])).join(""),
+    );
+    expect(stderr).toMatch(/^Warning: The judge model returned no score/m);
+    expect(stderr).toMatch(/ixora traces list --limit 2/);
+  });
+
+  it("does not warn about results on an unscored type", async () => {
+    // Reliability runs never carry a results list; an absent key is not a
+    // failed judge.
+    const program = createProgram();
+    await program.parseAsync([
+      "node",
+      "ixora",
+      "evals",
+      "run",
+      "--agent-id",
+      "ag-1",
+      "--eval-type",
+      "reliability",
+      "--input",
+      "x",
+      "--expected-tool-calls",
+      "multiply",
+      ...BASE,
+    ]);
+
+    const stderr = stderrSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(stderr).not.toMatch(/Warning/);
   });
 
   it("renders detail output with eval_data flattened", async () => {
