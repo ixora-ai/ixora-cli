@@ -186,7 +186,7 @@ Scaffold, run, and tear down standalone AgentOS workspaces (cloned starter templ
 | `evals list\|get\|delete` | Manage eval runs **(gated — off by default)** |
 | `approvals list\|get\|resolve` | Manage approvals **(gated — off by default)** |
 | `schedules list\|get\|create\|update\|delete\|pause\|resume\|runs` | Manage schedules **(gated — off by default)** |
-| `metrics get\|refresh` | View / refresh metrics |
+| `metrics get\|refresh\|refresh-status` | View / refresh metrics |
 | `databases migrate <db_id>` | Run database migrations |
 | `registries list` | List registry items |
 | `components list\|get\|create\|update\|delete\|config ...` | Manage components in AgentOS |
