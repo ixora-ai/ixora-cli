@@ -160,10 +160,11 @@ describe("docs show", () => {
     ).rejects.toThrow("__exit__");
 
     const stderr = stderrSpy.mock.calls.map((c) => String(c[0])).join("");
-    expect(stderr).toMatch(/multiple methods/);
+    expect(stderr).toMatch(/^Error: Path "\/eval-runs" has multiple methods/m);
     expect(stderr).toMatch(/GET/);
     expect(stderr).toMatch(/POST/);
     expect(stderr).toMatch(/DELETE/);
+    expect(exitSpy).toHaveBeenCalledWith(1);
   });
 
   it("--method disambiguates", async () => {
@@ -240,6 +241,7 @@ describe("docs show", () => {
       ]),
     ).rejects.toThrow("__exit__");
     const stderr = stderrSpy.mock.calls.map((c) => String(c[0])).join("");
-    expect(stderr).toMatch(/No operation found/);
+    expect(stderr).toMatch(/^Error: No operation found for "nonexistent"/m);
+    expect(exitSpy).toHaveBeenCalledWith(1);
   });
 });

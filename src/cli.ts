@@ -262,8 +262,16 @@ function serializeCommand(cmd: Command): CommandSchema {
 function applyOutputConfig(cmd: Command): void {
   cmd.configureHelp(commandsFirstHelp);
   cmd.configureOutput({
+    // Commander's own parser errors arrive as `error: …`; `cmd.error(msg)`
+    // hands `msg` over verbatim. Normalize both to the CLI-wide `Error:`
+    // prefix so client-side validations match the writeError/handleError
+    // contract instead of printing bare text.
     outputError: (str, write) => {
-      write(str.replace(/^error:/i, `${chalk.red("Error:")}`));
+      write(
+        /^error:/i.test(str)
+          ? str.replace(/^error:/i, chalk.red("Error:"))
+          : `${chalk.red("Error:")} ${str}`,
+      );
     },
   });
   cmd.showHelpAfterError("(run with --help for usage)");
