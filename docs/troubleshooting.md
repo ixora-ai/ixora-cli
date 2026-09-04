@@ -199,6 +199,22 @@ ixora stack config set IXORA_VERSION v0.1.1
 ixora stack restart
 ```
 
+### `Database schema is behind this AgentOS version`
+
+A runtime command (`sessions list`, `metrics get`, …) exits 2 with this error
+when the API image is newer than the schema in Postgres. agno 3.0 validates each
+table on first read, so `ixora health` stays green until a command touches a
+stale table. The API migrates at boot, so this usually means that boot migration
+failed part-way; find out why, then re-run it:
+
+```bash
+ixora stack logs api-<id>          # the failing table and cause
+ixora databases migrate --all      # re-run; exits 1 and names the database if it fails again
+```
+
+See [`runtime/databases.md`](runtime/databases.md) for what the migration covers
+and [`stack/lifecycle.md`](stack/lifecycle.md#database-migration) for backup and rollback.
+
 ---
 
 ## Cleanup
