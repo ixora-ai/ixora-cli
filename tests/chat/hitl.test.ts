@@ -143,6 +143,24 @@ describe("runHitlLoop", () => {
       confirmed: false,
       confirmation_note: "leave QBATCH alone",
     });
+    // Team wire shape: the same decisions on requirements[] resent as issued.
+    const requirements = JSON.parse(opts.requirements) as Array<
+      Record<string, unknown>
+    >;
+    expect(requirements).toHaveLength(2);
+    expect(requirements[0]).toMatchObject({
+      id: "req-1",
+      created_at: "2026-06-10T12:00:02Z",
+      tool_execution: { tool_call_id: "tc-h1", confirmed: true },
+    });
+    expect(requirements[1]).toMatchObject({
+      id: "req-2",
+      tool_execution: {
+        tool_call_id: "tc-h2",
+        confirmed: false,
+        confirmation_note: "leave QBATCH alone",
+      },
+    });
     expect(result.rounds).toBe(1);
   });
 
@@ -336,6 +354,12 @@ describe("runHitlLoop", () => {
     const tools = JSON.parse(opts.tools) as Array<Record<string, unknown>>;
     expect(tools).toHaveLength(2);
     for (const tool of tools) expect(tool.confirmed).toBe(true);
+    const requirements = JSON.parse(opts.requirements) as Array<{
+      id: string;
+      tool_execution: Record<string, unknown>;
+    }>;
+    expect(requirements.map((r) => r.id)).toEqual(["req-1", "req-2"]);
+    for (const r of requirements) expect(r.tool_execution.confirmed).toBe(true);
     expect(result.autoApproved).toBe(2);
     expect(result.rounds).toBe(1);
   });

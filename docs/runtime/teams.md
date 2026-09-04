@@ -8,7 +8,7 @@ ixora teams get <team_id>
 ixora teams set-model <team_id> [<provider:model-id>] [--member <agent_id>]
 ixora teams run <team_id> "<message>" [--background] [--bypass-confirmations]
 ixora teams runs [<run_id>] [--watch]
-ixora teams continue <team_id> <run_id> "<message>"
+ixora teams continue <team_id> <run_id> ["<message>"] [--requirements <json>]
 ixora teams resume <team_id> <run_id>
 ixora teams cancel <team_id> <run_id>
 ```
@@ -102,17 +102,28 @@ and the `nohup` watch recipe.
 
 ---
 
-## `continue <team_id> <run_id> "<message>"`
+## `continue <team_id> <run_id> ["<message>"] [--requirements <json>]`
 
-Continue a team run with a follow-up message. Unlike `agents continue`, teams take a **message** (not tool results / `--confirm` / `--reject`).
+Continue a paused team run. Two things can go back to the team, separately or together:
+
+- **`--requirements <json>`** — resolve the pause. The team route reads the paused run's `requirements[]` (not the agent route's tool results): take that array from the paused run's JSON output (`-o json`), set `tool_execution.confirmed` to `true` / `false` (optionally `tool_execution.confirmation_note`) on each pending entry, keep every entry's `id` and `tool_execution.tool_call_id`, and send the whole array.
+- **`"<message>"`** — a follow-up message appended to the run before it resumes.
+
+There is no `--confirm` / `--reject` shortcut and no local paused-run cache for teams; `teams run --bypass-confirmations` auto-approves inline.
 
 ```bash
-ixora teams continue security-team run_abc "expand on finding #3"
-ixora teams continue security-team run_abc "..." --stream
+ixora teams run ibmi-team "..." -o json > paused.json                  # exit 4 when paused
+run=$(jq -r .run_id paused.json)
+reqs=$(jq -c '.requirements | map(if .tool_execution.confirmed == null then .tool_execution.confirmed = true else . end)' paused.json)
+ixora teams continue ibmi-team "$run" --requirements "$reqs"           # approve
+ixora teams continue ibmi-team "$run" "expand on finding #3"           # follow-up message
 ```
+
+> **Tool-confirmation pauses: approve with `--requirements` alone.** A message alone does not resolve the pending confirmation (the run pauses again on the same requirement), and a message *combined* with `--requirements` is placed by AgentOS before the tool's result, so the next model call is rejected (`tool_use` without `tool_result`) and the run ends in `ERROR`. Send the follow-up afterwards as a new `teams run --session-id <id>` turn.
 
 | Flag | Effect |
 |---|---|
+| `--requirements <json>` | The paused run's `requirements[]` resent as issued, with `tool_execution.confirmed` stamped on each pending entry. Must be a JSON array. |
 | `--stream` | Stream the response. |
 | `--session-id <id>` | Override the session. |
 | `--user-id <id>` | Tag with a user. |

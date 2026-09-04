@@ -20,6 +20,7 @@ import {
   resetClient,
   urlContext,
 } from "../agentos-client.js";
+import { type ContinuePayload, sendContinue } from "../agentos-continue.js";
 import { describeError, handleError } from "../agentos-errors.js";
 import { getAgentOSContext, setAgentOSContext } from "../agentos-context.js";
 import { resolveAgentOSTarget } from "../agentos-resolver.js";
@@ -456,19 +457,29 @@ export class ChatController {
   ): Promise<AgentStream | unknown> {
     const client = getClient(this.cmd);
     const entity = this.entity!;
-    const args = {
-      tools: options.tools,
-      sessionId: options.sessionId,
-      stream: true,
-    };
+    // Each route reads a different field: agents `tools`, teams
+    // `requirements` (see agentos-continue.ts).
+    let payload: ContinuePayload;
     switch (entity.kind) {
       case "agent":
-        return client.agents.continue(entity.id, runId, args);
+        payload = { kind: "agent", tools: options.tools };
+        break;
       case "team":
-        return client.teams.continue(entity.id, runId, args);
+        payload = { kind: "team", requirements: options.requirements };
+        break;
       case "workflow":
-        return client.workflows.continue(entity.id, runId, args);
+        // Unreachable today (chat captures RunPaused/TeamRunPaused only) and a
+        // workflow pause is resolved with step_requirements, not tool decisions.
+        return Promise.reject(
+          new Error(
+            "workflow pauses cannot be resolved in chat; use `ixora workflows continue`",
+          ),
+        );
     }
+    return sendContinue(client, entity.id, runId, payload, {
+      sessionId: options.sessionId,
+      stream: true,
+    });
   }
 
   // -- discovery / switching ------------------------------------------------

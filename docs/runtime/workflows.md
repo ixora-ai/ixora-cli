@@ -9,7 +9,7 @@ ixora workflows list
 ixora workflows get <workflow_id>
 ixora workflows run <workflow_id> "<message>" [--background] [--bypass-confirmations]
 ixora workflows runs [<run_id>] [--watch]
-ixora workflows continue <workflow_id> <run_id> "<message>"
+ixora workflows continue <workflow_id> <run_id> '<step_requirements json>'
 ixora workflows resume <workflow_id> <run_id>
 ixora workflows cancel <workflow_id> <run_id>
 ```
@@ -83,14 +83,23 @@ and the `nohup` watch recipe.
 
 ---
 
-## `continue <workflow_id> <run_id> "<message>"`
+## `continue <workflow_id> <run_id> '<step_requirements json>'`
 
-Resume a paused / waiting workflow with a follow-up message.
+Resume a paused workflow run. The workflow route takes no message; it reads `step_requirements`: the paused run's **whole** `step_requirements[]` (from the paused run's JSON output, `-o json`), every entry keeping its `step_id`, with the decision stamped on the **last** entry — the active requirement; earlier entries are resolved history:
+
+- `confirmed: true | false` for a confirmation pause (`rejection_feedback` optional on reject)
+- `user_input: { ... }` for a user-input pause
+- `selected_choices: [ ... ]` for a router pause
+- `confirmed` on each `executor_requirements[].tool_execution` for an agent/team tool pause inside a step
 
 ```bash
-ixora workflows continue security-assessment run_abc "proceed to step 3"
-ixora workflows continue security-assessment run_abc "..." --stream
+ixora workflows run security-assessment "..." -o json > paused.json   # exit 4 when paused
+reqs=$(jq -c '.step_requirements | .[-1].confirmed = true' paused.json)
+ixora workflows continue security-assessment "$(jq -r .run_id paused.json)" "$reqs"
+ixora workflows continue security-assessment run_abc "$reqs" --stream
 ```
+
+`workflows run --bypass-confirmations` stamps confirmation and executor-tool pauses automatically; a user-input or route-selection pause is left paused (exit 4) for `continue`.
 
 | Flag | Effect |
 |---|---|

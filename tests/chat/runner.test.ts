@@ -207,6 +207,58 @@ describe("ChatController", () => {
     expect(rendered).toContain("tokens:");
   });
 
+  it("team pause continues with `requirements` (never `tools`) through teams.continue", async () => {
+    const shell = new FakeShell();
+    const controller = makeController(shell);
+    fakeClient.teams.list.mockResolvedValue([
+      { id: "demo-team", name: "Demo Team", description: "test team" },
+    ]);
+    const sse = (lines: string[]) =>
+      AgentStream.fromSSEResponse(
+        new Response(`${lines.join("\n\n")}\n\n`, {
+          headers: { "Content-Type": "text/event-stream" },
+        }),
+        new AbortController(),
+      );
+    fakeClient.teams.runStream.mockResolvedValue(
+      sse([
+        'data: {"event": "TeamRunStarted", "created_at": 1781179200, "run_id": "run-T1", "session_id": "sess-T1", "team_id": "demo-team"}',
+        'data: {"event": "TeamRunPaused", "created_at": 1781179201, "run_id": "run-T1", "session_id": "sess-T1", "team_id": "demo-team", "tools": [{"tool_call_id": "tc-t1", "tool_name": "validate_and_run_sql", "tool_args": {"statement": "SELECT 1 FROM SYSIBM.SYSDUMMY1"}, "requires_confirmation": true, "confirmed": null, "confirmation_note": null}], "requirements": [{"id": "req-t1", "created_at": "2026-09-04T10:00:00Z", "member_agent_id": "ibmi-agent", "tool_execution": {"tool_call_id": "tc-t1", "tool_name": "validate_and_run_sql", "tool_args": {"statement": "SELECT 1 FROM SYSIBM.SYSDUMMY1"}, "requires_confirmation": true, "confirmed": null, "confirmation_note": null}}]}',
+      ]),
+    );
+    fakeClient.teams.continue.mockResolvedValue(
+      sse([
+        'data: {"event": "TeamRunContent", "created_at": 1781179202, "run_id": "run-T1", "session_id": "sess-T1", "team_id": "demo-team", "content": "The query returned 1."}',
+        'data: {"event": "TeamRunCompleted", "created_at": 1781179203, "run_id": "run-T1", "session_id": "sess-T1", "team_id": "demo-team", "content": "The query returned 1."}',
+      ]),
+    );
+
+    await controller.start({
+      entity: { kind: "team", id: "demo-team" },
+      bypassConfirmations: true,
+    });
+    await shell.onSubmit("run SELECT 1");
+
+    expect(fakeClient.agents.continue).not.toHaveBeenCalled();
+    expect(fakeClient.teams.continue).toHaveBeenCalledTimes(1);
+    const [teamId, runId, opts] = fakeClient.teams.continue.mock.calls[0]!;
+    expect(teamId).toBe("demo-team");
+    expect(runId).toBe("run-T1");
+    expect(opts.sessionId).toBe("sess-T1");
+    expect(opts.stream).toBe(true);
+    expect("tools" in opts).toBe(false);
+    const requirements = JSON.parse(opts.requirements as string) as Array<
+      Record<string, unknown>
+    >;
+    expect(requirements).toHaveLength(1);
+    expect(requirements[0]).toMatchObject({
+      id: "req-t1",
+      member_agent_id: "ibmi-agent",
+      tool_execution: { tool_call_id: "tc-t1", confirmed: true },
+    });
+    expect(shell.rendered()).toContain("auto-approved 1 tool");
+  });
+
   it("Esc aborts the stream, REST-cancels the run, and renders the banner", async () => {
     const shell = new FakeShell();
     const controller = makeController(shell);

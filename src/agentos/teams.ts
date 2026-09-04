@@ -28,6 +28,11 @@ import {
 import { startBackgroundRun } from "../lib/agentos-background.js";
 import { writeBackgroundRun } from "../lib/agentos-background-runs.js";
 import {
+  type ContinuePayload,
+  isJsonArray,
+  sendContinue,
+} from "../lib/agentos-continue.js";
+import {
   cancelRun,
   emitBackgroundStart,
   pausedSummary,
@@ -353,8 +358,17 @@ teamsCommand
   .command("continue")
   .argument("<team_id>", "Team ID")
   .argument("<run_id>", "Run ID to continue")
-  .argument("<message>", "Message to continue with")
-  .description("Continue a team run")
+  .argument(
+    "[message]",
+    "Follow-up message appended to the run before it resumes",
+  )
+  .description(
+    "Continue a paused team run: resolve its pending requirements and/or add a follow-up message",
+  )
+  .option(
+    "--requirements <json>",
+    "The paused run's requirements[] resent as issued, with tool_execution.confirmed (true/false) stamped on each pending entry",
+  )
   .option("--stream", "Stream the response via SSE")
   .option("--session-id <id>", "Session ID")
   .option("--user-id <id>", "User ID")
@@ -362,15 +376,34 @@ teamsCommand
     async (
       teamId: string,
       runId: string,
-      message: string,
+      message: string | undefined,
       options,
       cmd,
     ) => {
       try {
+        const requirements = options.requirements as string | undefined;
+        if (message === undefined && requirements === undefined) {
+          writeError(
+            "Provide a follow-up message and/or --requirements <json>. See `ixora teams continue --help`.",
+          );
+          process.exitCode = 1;
+          return;
+        }
+        if (requirements !== undefined && !isJsonArray(requirements)) {
+          writeError(
+            "--requirements must be a JSON array: the paused run's requirements[] with tool_execution.confirmed stamped.",
+          );
+          process.exitCode = 1;
+          return;
+        }
         const client = getClient(cmd);
+        const payload: ContinuePayload = {
+          kind: "team",
+          ...(requirements !== undefined ? { requirements } : {}),
+          ...(message !== undefined ? { input: message } : {}),
+        };
         if (options.stream) {
-          const stream = await client.teams.continue(teamId, runId, {
-            tools: message,
+          const stream = await sendContinue(client, teamId, runId, payload, {
             sessionId: options.sessionId,
             userId: options.userId,
             stream: true,
@@ -379,8 +412,7 @@ teamsCommand
             resourceId: teamId,
           });
         } else {
-          const result = await client.teams.continue(teamId, runId, {
-            tools: message,
+          const result = await sendContinue(client, teamId, runId, payload, {
             sessionId: options.sessionId,
             userId: options.userId,
             stream: false,

@@ -71,17 +71,27 @@ export type DecideToolFn = (
 ) => Promise<HitlDecision>;
 
 export interface ContinueRunOptions {
-  /** JSON string of the FULL stamped tool_execution array. */
+  /**
+   * Agent route (`tools` form field): JSON of the FULL stamped
+   * tool_execution array.
+   */
   tools: string;
+  /**
+   * Team route (`requirements` form field): JSON of the pause's
+   * `requirements[]` resent as issued — `id` and `tool_execution.tool_call_id`
+   * kept so the server can bind each entry — with the same decisions stamped
+   * on `tool_execution`. The team route ignores `tools`.
+   */
+  requirements: string;
   /** Omitted entirely when unknown — never sent as ''. */
   sessionId?: string;
   stream?: boolean;
 }
 
 /**
- * Injected continue call. Mirrors the SDK's
- * `client.agents.continue(agentId, runId, options)` (teams are identical) so
- * the caller binds the entity once and the controller stays entity-agnostic.
+ * Injected continue call. The controller stays entity-agnostic: it serializes
+ * the decisions in both wire shapes and the caller, which bound the entity,
+ * sends the one its route reads (agents `tools`, teams `requirements`).
  */
 export type ContinueRunFn = (
   runId: string,
@@ -215,21 +225,45 @@ export function buildDecisionPayload(
     return buildRejectPayload(toolExecutions, decided[0]?.note);
   }
   return JSON.stringify(
-    toolExecutions.map((te) => {
-      const decision =
-        te.requires_confirmation === true
-          ? decisions.get(te.tool_call_id)
-          : undefined;
-      if (!decision) return te;
-      return decision.approve
-        ? { ...te, confirmed: true }
-        : {
-            ...te,
-            confirmed: false,
-            // Same default note buildRejectPayload stamps.
-            confirmation_note: decision.note ?? "Rejected via CLI",
-          };
-    }),
+    toolExecutions.map((te) => stampDecision(te, decisions)),
+  );
+}
+
+/** The tool execution with its recorded decision stamped (gated entries only). */
+function stampDecision(
+  te: ToolExecution,
+  decisions: ReadonlyMap<string, HitlDecision>,
+): ToolExecution {
+  const decision =
+    te.requires_confirmation === true
+      ? decisions.get(te.tool_call_id)
+      : undefined;
+  if (!decision) return te;
+  return decision.approve
+    ? { ...te, confirmed: true }
+    : {
+        ...te,
+        confirmed: false,
+        // Same default note buildRejectPayload stamps.
+        confirmation_note: decision.note ?? "Rejected via CLI",
+      };
+}
+
+/**
+ * Serialize the pause's `requirements[]` for the team route: every entry is
+ * resent as issued (id, created_at, member fields untouched) with the
+ * decision stamped on its `tool_execution` — the same per-tool decisions
+ * `buildDecisionPayload` stamps for the agent route.
+ */
+export function buildRequirementsPayload(
+  requirements: PauseRequirement[],
+  decisions: ReadonlyMap<string, HitlDecision>,
+): string {
+  return JSON.stringify(
+    requirements.map((r) => ({
+      ...r,
+      tool_execution: stampDecision(r.tool_execution, decisions),
+    })),
   );
 }
 
@@ -267,19 +301,17 @@ export async function runHitlLoop(
     if (!sessionId) sessionId = nonEmptyString(pause.sessionId) ?? null;
     const toolExecutions = pendingToolExecutions(pause);
 
-    let tools: string;
+    const decisions = new Map<string, HitlDecision>();
     if (mode.kind === "auto") {
       // Stamp ONLY confirmation-gated entries (contract: everything else —
       // user-input/approval requirements — round-trips untouched).
-      const decisions = new Map<string, HitlDecision>(
-        toolExecutions
-          .filter((te) => te.requires_confirmation === true)
-          .map((te) => [te.tool_call_id, { approve: true }]),
-      );
-      tools = buildDecisionPayload(toolExecutions, decisions);
+      for (const te of toolExecutions) {
+        if (te.requires_confirmation === true) {
+          decisions.set(te.tool_call_id, { approve: true });
+        }
+      }
       autoApproved += decisions.size;
     } else {
-      const decisions = new Map<string, HitlDecision>();
       for (const toolExecution of toolExecutions) {
         if (toolExecution.requires_confirmation !== true) continue;
         decisions.set(
@@ -287,10 +319,13 @@ export async function runHitlLoop(
           await mode.decide(toolExecution),
         );
       }
-      tools = buildDecisionPayload(toolExecutions, decisions);
     }
 
-    const continueOptions: ContinueRunOptions = { tools, stream: true };
+    const continueOptions: ContinueRunOptions = {
+      tools: buildDecisionPayload(toolExecutions, decisions),
+      requirements: buildRequirementsPayload(pause.requirements, decisions),
+      stream: true,
+    };
     if (sessionId) continueOptions.sessionId = sessionId;
     const stream = await continueRun(runId, continueOptions);
     rounds += 1;
