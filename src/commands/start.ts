@@ -58,7 +58,13 @@ export async function cmdStart(
     const svc = resolveService(service);
     info(`Starting ${svc} (profile: ${profile})...`);
     await runCompose(composeCmd, ["up", "-d", svc], { profile });
-    await waitForHealthy(composeCmd);
+    // Only an api-* service gets the health wait, and only for itself:
+    // compose already gates `ui` on its api being healthy, and waiting on
+    // "the first api" after starting mcp-<id> would judge a container this
+    // command never touched (now that the wait also sees stopped ones).
+    if (svc.startsWith("api-")) {
+      await waitForHealthy(composeCmd, { service: svc });
+    }
     success(`Started ${svc}`);
     return;
   }

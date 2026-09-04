@@ -1,12 +1,40 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { HEALTH_TIMEOUT } from "../../src/lib/constants.js";
 import { findApiContainerName, waitForHealthy } from "../../src/lib/health.js";
+import { runComposeCapture } from "../../src/lib/compose.js";
 import { DOCKER_PS_NDJSON, PODMAN_PS_JSON } from "../helpers/fixtures.js";
 
 const execaMock = vi.fn();
 vi.mock("execa", () => ({
   execa: (...args: unknown[]) => execaMock(...args),
 }));
+
+// ora prints its final line to stderr; capture it so the failure wording —
+// what the user actually sees when a boot goes wrong — can be asserted.
+const spinnerFailMock = vi.fn();
+vi.mock("ora", () => ({
+  default: () => {
+    const spinner = {
+      text: "",
+      start: () => spinner,
+      stop: () => spinner,
+      succeed: () => spinner,
+      warn: () => spinner,
+      fail: (...args: unknown[]) => spinnerFailMock(...args),
+    };
+    return spinner;
+  },
+}));
+
+/** Split the mocked execa calls into the state inspects and the health inspects. */
+function inspectFormat(call: unknown[]): string {
+  const args = call[1] as string[];
+  return args.includes("inspect") ? args[2] : "";
+}
+const isStateInspect = (call: unknown[]) =>
+  inspectFormat(call).startsWith("{{.State.Status}}");
+const isHealthInspect = (call: unknown[]) =>
+  inspectFormat(call) === "{{.State.Health.Status}}";
 
 vi.mock("../../src/lib/compose.js", async () => {
   const actual = await vi.importActual<
@@ -26,9 +54,54 @@ describe("health", () => {
   });
 
   describe("waitForHealthy", () => {
+    // Not vi.restoreAllMocks(): that would also wipe the hoisted
+    // runComposeCapture mock and every later test would skip the health check.
     afterEach(() => {
       vi.useRealTimers();
       execaMock.mockReset();
+      spinnerFailMock.mockReset();
+      vi.mocked(runComposeCapture).mockClear();
+    });
+
+    it("looks for the API container across every state, not just running ones", async () => {
+      // A crash-looping container is between restarts most of the time and a
+      // plain `ps` hides it — the wait then skipped itself as a success.
+      execaMock.mockResolvedValue({ stdout: "exited|0|false" });
+      await expect(waitForHealthy("docker compose", { timeout: 20 })).resolves.toBe(
+        false,
+      );
+      expect(vi.mocked(runComposeCapture)).toHaveBeenCalledWith("docker compose", [
+        "ps",
+        "--all",
+        "--format",
+        "json",
+      ]);
+    });
+
+    it("falls back to a plain ps when the compose implementation rejects --all", async () => {
+      // podman-compose has no --all flag (its ps lists every state anyway).
+      vi.mocked(runComposeCapture).mockRejectedValueOnce(
+        new Error("unrecognized arguments: --all"),
+      );
+      execaMock.mockResolvedValue({ stdout: "exited|0|false" });
+      await expect(waitForHealthy("docker compose", { timeout: 20 })).resolves.toBe(
+        false,
+      );
+      expect(vi.mocked(runComposeCapture)).toHaveBeenLastCalledWith(
+        "docker compose",
+        ["ps", "--format", "json"],
+      );
+      expect(spinnerFailMock).toHaveBeenCalledWith("API container failed to start");
+    });
+
+    it("fails immediately when podman reports the container as stopped", async () => {
+      // podman's state between an exit and its cleanup or policy restart; a
+      // fast crash loop is sampled here almost every time.
+      execaMock.mockResolvedValue({ stdout: "stopped|0|false" });
+      await expect(waitForHealthy("docker compose", { timeout: 20 })).resolves.toBe(
+        false,
+      );
+      expect(execaMock).toHaveBeenCalledTimes(1);
     });
 
     it("counts wall-clock time, so slow inspects cannot stretch the timeout", async () => {
@@ -38,7 +111,7 @@ describe("health", () => {
       execaMock.mockImplementation(async (_bin: string, args: string[]) => {
         vi.advanceTimersByTime(5000);
         return {
-          stdout: args.includes("{{.State.Status}}") ? "running" : "starting",
+          stdout: isHealthInspect([_bin, args]) ? "starting" : "running|0|false",
         };
       });
 
@@ -55,11 +128,89 @@ describe("health", () => {
     });
 
     it("fails immediately when the container has exited", async () => {
-      execaMock.mockResolvedValue({ stdout: "exited" });
+      execaMock.mockResolvedValue({ stdout: "exited|0|false" });
       await expect(waitForHealthy("docker compose", { timeout: 20 })).resolves.toBe(
         false,
       );
       expect(execaMock).toHaveBeenCalledTimes(1);
+      expect(spinnerFailMock).toHaveBeenCalledWith("API container failed to start");
+    });
+
+    it("fails within seconds when the container keeps restarting (restart: unless-stopped)", async () => {
+      vi.useFakeTimers();
+      // podman restarts a crashed container immediately, so every sample is
+      // `running` — only the restart count moves. Without reading it, this
+      // loop is indistinguishable from a slow boot until the timeout expires.
+      let restartCount = 0;
+      execaMock.mockImplementation(async (_bin: string, args: string[]) => ({
+        stdout: isHealthInspect([_bin, args])
+          ? "starting"
+          : `running|${restartCount++}|false`,
+      }));
+
+      const result = waitForHealthy("docker compose", { timeout: 600 });
+      await vi.runAllTimersAsync();
+      expect(await result).toBe(false);
+
+      // One sample to learn the baseline, one that shows growth — 2 s in, not
+      // 600.
+      expect(execaMock.mock.calls.filter(isStateInspect)).toHaveLength(2);
+      expect(spinnerFailMock).toHaveBeenCalledWith(
+        expect.stringContaining("keeps crashing (restarted 1 time in 2s)"),
+      );
+    });
+
+    it("fails immediately when docker reports the container as restarting", async () => {
+      // docker's restart backoff parks the container in `restarting`; podman
+      // never reports that state, hence the restart-count path above.
+      execaMock.mockResolvedValue({ stdout: "restarting|1|false" });
+      await expect(waitForHealthy("docker compose", { timeout: 20 })).resolves.toBe(
+        false,
+      );
+      expect(execaMock).toHaveBeenCalledTimes(1);
+      expect(spinnerFailMock).toHaveBeenCalledWith(
+        expect.stringContaining("keeps crashing"),
+      );
+    });
+
+    it("does not mistake a high but stable restart count for a crash loop", async () => {
+      // podman keeps RestartCount across stop/start, so only growth during
+      // this wait may count — a container that comes up healthy at 57 is fine.
+      execaMock.mockImplementation(async (_bin: string, args: string[]) => ({
+        stdout: isHealthInspect([_bin, args]) ? "healthy" : "running|57|false",
+      }));
+      await expect(waitForHealthy("docker compose", { timeout: 20 })).resolves.toBe(
+        true,
+      );
+      expect(spinnerFailMock).not.toHaveBeenCalled();
+    });
+
+    it("names an OOM kill on a container that failed to boot", async () => {
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      execaMock.mockResolvedValue({ stdout: "exited|0|true" });
+      await expect(waitForHealthy("docker compose", { timeout: 20 })).resolves.toBe(
+        false,
+      );
+      const output = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
+      logSpy.mockRestore();
+      expect(output).toContain("OOM-killed");
+      expect(output).toContain("ixora stack logs api");
+    });
+
+    it("never fails on the OOMKilled flag alone", async () => {
+      // podman sets OOMKilled when any process in the cgroup was OOM-killed
+      // and keeps it across restarts — a healthy container can carry it.
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      execaMock.mockImplementation(async (_bin: string, args: string[]) => ({
+        stdout: isHealthInspect([_bin, args]) ? "healthy" : "running|1|true",
+      }));
+      await expect(waitForHealthy("docker compose", { timeout: 20 })).resolves.toBe(
+        true,
+      );
+      const output = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
+      logSpy.mockRestore();
+      expect(spinnerFailMock).not.toHaveBeenCalled();
+      expect(output).not.toContain("OOM-killed");
     });
   });
 

@@ -145,7 +145,9 @@ registration is detected up front and prompted for inline (see
 
 ### Database migration
 
-The Postgres volume (`ixora_pgdata`) is kept across an upgrade, and the API
+The Postgres volume (`ixora_pgdata` — the prefix is the compose project name,
+see [`../configuration.md`](../configuration.md#running-a-second-isolated-stack))
+is kept across an upgrade, and the API
 **migrates the database schema in place** the first time it boots on the new
 image — the CLI neither applies nor reverts that migration. Two consequences:
 
@@ -173,8 +175,11 @@ image — the CLI neither applies nor reverts that migration. Two consequences:
 - **The first boot can take minutes.** The API answers nothing — not even
   `/health` — until the migration finishes, so `upgrade` waits up to 10 minutes
   for the stack to report healthy (a plain `start`/`restart` waits 30 s). A boot
-  that fails outright is detected immediately; only a boot that is still working
-  runs the clock. Follow along with `ixora stack logs api-<id>` — agno logs one
+  that fails is detected within seconds, not at the timeout — including one that
+  keeps crashing and being restarted by the engine (`API container failed to
+  start: it keeps crashing`, with an OOM-kill named when the engine reports
+  one); only a boot that is still working runs the clock. Follow along with
+  `ixora stack logs api-<id>` — agno logs one
   `Applying migration 3.0.0 on <table>` line per table and Ixora one
   `Ensuring user_id column and index on vector table` line per knowledge base.
 
