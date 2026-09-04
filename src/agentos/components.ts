@@ -27,6 +27,10 @@ componentsCommand
     20,
   )
   .option("--page <n>", "Page number", parsePositiveInt, 1)
+  .option(
+    "--include-deleted",
+    "Also list archived components (adds a DELETED_AT column)",
+  )
   .action(async (_options, cmd) => {
     try {
       const opts = cmd.optsWithGlobals();
@@ -35,6 +39,7 @@ componentsCommand
         componentType: opts.type,
         page: opts.page,
         limit: opts.limit,
+        includeDeleted: opts.includeDeleted,
       });
 
       const r = result as unknown as Record<string, unknown>;
@@ -48,11 +53,13 @@ componentsCommand
           }
         | undefined;
 
-      outputList(cmd, data, {
-        columns: ["ID", "NAME", "TYPE", "VERSION"],
-        keys: ["component_id", "name", "component_type", "current_version"],
-        meta,
-      });
+      const columns = ["ID", "NAME", "TYPE", "VERSION"];
+      const keys = ["component_id", "name", "component_type", "current_version"];
+      if (opts.includeDeleted) {
+        columns.push("DELETED_AT");
+        keys.push("deleted_at");
+      }
+      outputList(cmd, data, { columns, keys, meta });
     } catch (err) {
       handleError(err, urlContext(cmd));
     }
@@ -62,10 +69,17 @@ componentsCommand
   .command("get")
   .argument("<component_id>", "Component ID")
   .description("Get component details")
+  .option(
+    "--include-deleted",
+    "Also return the component if it is archived (adds a Deleted row)",
+  )
   .action(async (componentId: string, _options, cmd) => {
     try {
+      const opts = cmd.optsWithGlobals();
       const client = getClient(cmd);
-      const result = await client.components.get(componentId);
+      const result = await client.components.get(componentId, {
+        includeDeleted: opts.includeDeleted,
+      });
 
       const format = getOutputFormat(cmd);
       if (format === "json") {
@@ -77,28 +91,21 @@ componentsCommand
       }
 
       const c = result as Record<string, unknown>;
-      outputDetail(
-        cmd,
-        {
-          id: c.id ?? "",
-          name: c.name ?? "",
-          component_type: c.component_type ?? "",
-          description: c.description ?? "",
-          stage: c.stage ?? "",
-          created_at: c.created_at ?? "",
-        },
-        {
-          labels: ["ID", "Name", "Type", "Description", "Stage", "Created"],
-          keys: [
-            "id",
-            "name",
-            "component_type",
-            "description",
-            "stage",
-            "created_at",
-          ],
-        },
-      );
+      const detail: Record<string, unknown> = {
+        id: c.component_id ?? "",
+        name: c.name ?? "",
+        component_type: c.component_type ?? "",
+        description: c.description ?? "",
+        created_at: c.created_at ?? "",
+      };
+      const labels = ["ID", "Name", "Type", "Description", "Created"];
+      const keys = ["id", "name", "component_type", "description", "created_at"];
+      if (c.deleted_at != null) {
+        detail.deleted_at = c.deleted_at;
+        labels.push("Deleted");
+        keys.push("deleted_at");
+      }
+      outputDetail(cmd, detail, { labels, keys });
     } catch (err) {
       handleError(err, { resource: "Component", ...urlContext(cmd) });
     }
@@ -149,14 +156,13 @@ componentsCommand
       outputDetail(
         cmd,
         {
-          id: c.id ?? "",
+          id: c.component_id ?? "",
           name: c.name ?? "",
           component_type: c.component_type ?? "",
-          stage: c.stage ?? "",
         },
         {
-          labels: ["ID", "Name", "Type", "Stage"],
-          keys: ["id", "name", "component_type", "stage"],
+          labels: ["ID", "Name", "Type"],
+          keys: ["id", "name", "component_type"],
         },
       );
       writeSuccess("Component created.");
@@ -209,14 +215,13 @@ componentsCommand
       outputDetail(
         cmd,
         {
-          id: c.id ?? "",
+          id: c.component_id ?? "",
           name: c.name ?? "",
           component_type: c.component_type ?? "",
-          stage: c.stage ?? "",
         },
         {
-          labels: ["ID", "Name", "Type", "Stage"],
-          keys: ["id", "name", "component_type", "stage"],
+          labels: ["ID", "Name", "Type"],
+          keys: ["id", "name", "component_type"],
         },
       );
       writeSuccess("Component updated.");
@@ -228,15 +233,35 @@ componentsCommand
 componentsCommand
   .command("delete")
   .argument("<component_id>", "Component ID")
-  .description("Delete a component")
+  .description(
+    "Archive a component (soft delete; undo with `components restore`)",
+  )
   .action(async (componentId: string, _options, cmd) => {
     try {
       const client = getClient(cmd);
       await client.components.delete(componentId);
       reportMutation(
         cmd,
-        { component_id: componentId, action: "deleted" },
-        `Component ${componentId} deleted.`,
+        { component_id: componentId, action: "archived" },
+        `Component ${componentId} archived (restore with \`ixora components restore ${componentId}\`).`,
+      );
+    } catch (err) {
+      handleError(err, { resource: "Component", ...urlContext(cmd) });
+    }
+  });
+
+componentsCommand
+  .command("restore")
+  .argument("<component_id>", "Component ID")
+  .description("Restore an archived component")
+  .action(async (componentId: string, _options, cmd) => {
+    try {
+      const client = getClient(cmd);
+      await client.components.restore(componentId);
+      reportMutation(
+        cmd,
+        { component_id: componentId, action: "restored" },
+        `Component ${componentId} restored.`,
       );
     } catch (err) {
       handleError(err, { resource: "Component", ...urlContext(cmd) });

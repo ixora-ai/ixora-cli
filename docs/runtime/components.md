@@ -7,11 +7,12 @@ Manage components — agents, teams, and workflows — as data objects on the Ag
 > For agents specifically, prefer the higher-level [`ixora agents create|apply|update|delete`](agents.md#create--apply--update--delete) verbs — they take a friendly YAML manifest, validate it client-side, and manage attached IBM i SQL tools. Use the generic `components` verbs below for teams/workflows or raw config-version control.
 
 ```bash
-ixora components list
-ixora components get <component_id>
+ixora components list [--include-deleted]
+ixora components get <component_id> [--include-deleted]
 ixora components create --name ... --type agent|team|workflow [options]
 ixora components update <component_id> [options]
-ixora components delete <component_id>
+ixora components delete <component_id>        # archives (soft delete)
+ixora components restore <component_id>       # undoes an archive
 
 # Nested config versioning
 ixora components config list <component_id>
@@ -27,6 +28,7 @@ ixora components config delete <component_id> <version>
 ```bash
 ixora components list
 ixora components list --type agent
+ixora components list --include-deleted
 ixora components list --json component_id,name,component_type,current_version
 ```
 
@@ -35,10 +37,11 @@ ixora components list --json component_id,name,component_type,current_version
 | `--type <t>` | Filter by type: `agent`, `team`, `workflow` |
 | `--limit <n>` | Default `20` |
 | `--page <n>` | Default `1` |
+| `--include-deleted` | Also list archived components (see [`delete`](#delete-component_id)); adds a `DELETED_AT` column |
 
-Output columns: `ID`, `NAME`, `TYPE`, `VERSION`.
+Output columns: `ID`, `NAME`, `TYPE`, `VERSION` — plus `DELETED_AT` with `--include-deleted`.
 
-`VERSION` is the component's current configuration version (`current_version` in the payload).
+`VERSION` is the component's current configuration version (`current_version` in the payload). Archived components are omitted unless `--include-deleted` is passed; they carry a `deleted_at` timestamp in the payload.
 
 ---
 
@@ -46,10 +49,15 @@ Output columns: `ID`, `NAME`, `TYPE`, `VERSION`.
 
 ```bash
 ixora components get cmp_abc
+ixora components get cmp_abc --include-deleted
 ixora components get cmp_abc --json
 ```
 
-Default fields: `ID`, `Name`, `Type`, `Description`, `Stage`, `Created`.
+| Flag | Purpose |
+|---|---|
+| `--include-deleted` | Also return the component if it is archived (otherwise an archived id is a `404`); adds a `Deleted` row |
+
+Default fields: `ID`, `Name`, `Type`, `Description`, `Created` — plus `Deleted` when the component is archived.
 
 ---
 
@@ -97,7 +105,27 @@ Only supplied flags are mutated.
 
 ```bash
 ixora components delete cmp_abc
+# Success: Component cmp_abc archived (restore with `ixora components restore cmp_abc`).
 ```
+
+**`delete` archives, it does not erase.** The server soft-deletes the component: the row is stamped with `deleted_at`, drops out of `list`/`get` (use `--include-deleted` to see it), and its id stays reserved — re-creating an archived id fails with a `409`. Undo with [`restore`](#restore-component_id).
+
+With `-o json` the result is `{"component_id": "cmp_abc", "action": "archived"}`.
+
+> [`ixora agents delete`](agents.md#create--apply--update--delete) is different: it hits the agent-builder route, which **hard-deletes** the agent (no restore).
+
+---
+
+## `restore <component_id>`
+
+```bash
+ixora components restore cmp_abc
+# Success: Component cmp_abc restored.
+```
+
+Clears `deleted_at` so the component shows up in `list`/`get` again. Exits `1` with `API error (409): Component is not archived` when the component is live, and with a not-found error when the id is unknown.
+
+With `-o json` the result is `{"component_id": "cmp_abc", "action": "restored"}`.
 
 ---
 

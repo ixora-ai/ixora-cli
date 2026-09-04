@@ -68,7 +68,7 @@ See [`../global-options.md`](../global-options.md) and [`../stack/systems.md`](.
 
 ### Infrastructure
 
-- [`components`](components.md) — list, get, create, update, delete, config (agents/teams/workflows as data)
+- [`components`](components.md) — list, get, create, update, delete (archive), restore, config (agents/teams/workflows as data)
 - [`models`](models.md) — list available models in AgentOS (agents, team members, configured catalog)
 - [`databases`](databases.md) — migrate
 - [`registries`](registries.md) — list registry items

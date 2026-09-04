@@ -69,7 +69,7 @@ Direct calls into the AgentOS API on the targeted instance.
 - [`metrics`](runtime/metrics.md) — get, refresh
 - [`databases`](runtime/databases.md) — migrate
 - [`registries`](runtime/registries.md) — list
-- [`components`](runtime/components.md) — list, get, create, update, delete, config
+- [`components`](runtime/components.md) — list, get, create, update, delete (archive), restore, config
 - [`models`](runtime/models.md) — list available models in AgentOS (agents, team members, configured catalog)
 - [`status`](runtime/status.md) — AgentOS resource overview
 - [`health`](runtime/health.md) — ping `/health`, report uptime and latency
