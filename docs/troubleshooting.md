@@ -22,7 +22,7 @@ Start Docker Desktop, or the Podman machine. `ixora` runs `docker info` to verif
 
 ### Health check timeout
 
-Services have a 30-second startup timeout (10 minutes for `stack upgrade`, whose first boot may migrate the database). A container that exits, or that keeps crashing and being restarted by the engine, fails the wait within seconds instead — `API container failed to start: it keeps crashing (restarted N times in Ns)`, plus a note when the engine reports it was OOM-killed (give the container engine more memory). Investigate with:
+Services have a 30-second startup timeout (10 minutes for `stack upgrade`, whose first boot may migrate the database). A container that exits, or that keeps crashing and being restarted by the engine, fails the wait within seconds instead — `API container failed to start: it keeps crashing (restarted N times in Ns)`, plus a note when the engine reports it was OOM-killed (give the container engine more memory). `install`, `start`, and `restart` then exit `2` without printing the running banner (`upgrade` rolls back instead). Investigate with:
 
 ```bash
 ixora stack logs api-default

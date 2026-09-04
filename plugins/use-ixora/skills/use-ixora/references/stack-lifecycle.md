@@ -25,7 +25,7 @@ Interactive. Prompt sequence:
 
 Re-running `install` against an existing `~/.ixora/.env` offers **Reconfigure** (re-walk with current values as defaults) or **Cancel**.
 
-After install the stack **is** started — `install` ends with `docker compose up -d` and a `/health` poll. If the banner doesn't appear, see [`../docs/troubleshooting.md`](../docs/troubleshooting.md) (Installation section).
+After install the stack **is** started — `install` ends with `docker compose up -d` and a `/health` poll. If the API container doesn't come up healthy, `install` (like `start` and `restart`) prints the failure and exits `2` instead of the banner; the written config stays, so fix the cause and run `ixora stack start`. See [`../docs/troubleshooting.md`](../docs/troubleshooting.md) (Installation section).
 
 Full walkthrough: [`../docs/stack/install.md`](../docs/stack/install.md).
 
@@ -40,7 +40,7 @@ ixora stack restart [service]
 ixora stack status                     # service list + active profile + image version
 ```
 
-`start` writes/rewrites `~/.ixora/docker-compose.yml` from the current profile and runs `compose up -d`. With no `--profile`, the persisted `IXORA_PROFILE` is reused.
+`start` writes/rewrites `~/.ixora/docker-compose.yml` from the current profile and runs `compose up -d`. With no `--profile`, the persisted `IXORA_PROFILE` is reused. It then waits for the API container to report healthy and, when it does not (exited, crash-looping, or still starting at the 30 s timeout), exits `2` with an error rather than the banner — safe to chain with `&&`. `restart` does the same.
 
 `status` shows: each service's state, container name, port mapping, active **stack profile** (`full`/`mcp`), runtime (`docker compose` / `podman compose`), and image tag.
 

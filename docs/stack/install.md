@@ -107,7 +107,7 @@ See [`../configuration.md`](../configuration.md) for the file formats.
 6. `docker pull` images (skip with `--no-pull`).
 7. `docker compose up -d` to start everything.
 8. Poll `/health` on each `api-<id>` for up to 30s.
-9. Print the success banner with URLs.
+9. Print the success banner with URLs — or, if the API container did not become healthy, print the failure and exit `2`. The files from steps 4–5 stay in place: fix the cause (`ixora stack logs api-default`) and run `ixora stack start`.
 
 On success:
 

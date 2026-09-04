@@ -35,9 +35,14 @@ vi.mock("../../src/lib/platform.js", () => ({
   persistRuntime: vi.fn(),
 }));
 
-vi.mock("../../src/lib/health.js", () => ({
-  waitForHealthy: vi.fn().mockResolvedValue(true),
-}));
+// Only the wait is mocked; dieUnhealthy is real so the unhealthy test sees
+// the actual stderr line and exit code the command produces.
+vi.mock("../../src/lib/health.js", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../src/lib/health.js")
+  >("../../src/lib/health.js");
+  return { ...actual, waitForHealthy: vi.fn().mockResolvedValue(true) };
+});
 
 vi.mock("execa", () => ({
   execa: vi.fn().mockResolvedValue({ stdout: "", stderr: "", exitCode: 0 }),
@@ -107,6 +112,21 @@ vi.mock("@inquirer/prompts", () => ({
     .mockResolvedValueOnce("mypassword"), // IBM i password
   confirm: vi.fn().mockResolvedValue(true),
 }));
+
+// Queues just enough prompt answers to carry cmdInstall from the top of
+// the flow through to the version-selection fetchImageTags() call.
+async function queuePromptsThroughVersionSelect() {
+  const { select, input, password } = await import("@inquirer/prompts");
+  vi.mocked(select).mockResolvedValueOnce("anthropic");
+  vi.mocked(password)
+    .mockResolvedValueOnce("sk-ant-test123") // API key
+    .mockResolvedValueOnce("mypassword"); // IBM i password
+  vi.mocked(input)
+    .mockResolvedValueOnce("myibmi.com") // host
+    .mockResolvedValueOnce("QSECOFR") // user
+    .mockResolvedValueOnce("8076") // port
+    .mockResolvedValueOnce("myibmi.com"); // display name
+}
 
 describe("install command", () => {
   let consoleSpy: ReturnType<typeof vi.spyOn>;
@@ -182,21 +202,6 @@ describe("install command - registry auth error classification", () => {
     exitSpy.mockRestore();
   });
 
-  // Queues just enough prompt answers to carry cmdInstall from the top of
-  // the flow through to the version-selection fetchImageTags() call.
-  async function queuePromptsThroughVersionSelect() {
-    const { select, input, password } = await import("@inquirer/prompts");
-    vi.mocked(select).mockResolvedValueOnce("anthropic");
-    vi.mocked(password)
-      .mockResolvedValueOnce("sk-ant-test123") // API key
-      .mockResolvedValueOnce("mypassword"); // IBM i password
-    vi.mocked(input)
-      .mockResolvedValueOnce("myibmi.com") // host
-      .mockResolvedValueOnce("QSECOFR") // user
-      .mockResolvedValueOnce("8076") // port
-      .mockResolvedValueOnce("myibmi.com"); // display name
-  }
-
   it("dies with the private-preview message when no token is stored", async () => {
     const { fetchImageTags, RegistryAuthError } = await import(
       "../../src/lib/registry.js"
@@ -253,5 +258,54 @@ describe("install command - registry auth error classification", () => {
 
     const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
     expect(output).toContain("Could not fetch available versions");
+  });
+});
+
+describe("install command - health wait", () => {
+  let consoleSpy: ReturnType<typeof vi.spyOn>;
+  let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
+  let exitSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    if (existsSync(tmpDir)) rmSync(tmpDir, { recursive: true, force: true });
+    consoleSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    exitSpy = vi
+      .spyOn(process, "exit")
+      .mockImplementation(((code?: number) => {
+        throw new Error(`process.exit(${code})`);
+      }) as never);
+  });
+
+  afterEach(() => {
+    consoleSpy.mockRestore();
+    consoleErrorSpy.mockRestore();
+    exitSpy.mockRestore();
+  });
+
+  it("exits 2 with an error instead of the running banner when the stack does not become healthy", async () => {
+    await queuePromptsThroughVersionSelect();
+    const { select } = await import("@inquirer/prompts");
+    vi.mocked(select).mockResolvedValueOnce("v0.0.11"); // image version
+    const { waitForHealthy } = await import("../../src/lib/health.js");
+    vi.mocked(waitForHealthy).mockResolvedValueOnce(false);
+
+    const { cmdInstall } = await import("../../src/commands/install.js");
+    await expect(
+      cmdInstall({ runtime: undefined, packs: "all" }),
+    ).rejects.toThrow("process.exit(2)");
+
+    const errOutput = consoleErrorSpy.mock.calls
+      .map((c) => String(c[0]))
+      .join("\n");
+    expect(errOutput).toContain("Error:");
+    expect(errOutput).toContain("did not become healthy");
+    const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
+    expect(output).not.toContain("ixora is running");
+
+    // The configuration written before the start is kept: the user fixes the
+    // cause and runs `ixora stack start`, not the installer again.
+    expect(existsSync(join(tmpDir, ".env"))).toBe(true);
+    expect(existsSync(join(tmpDir, "docker-compose.yml"))).toBe(true);
   });
 });

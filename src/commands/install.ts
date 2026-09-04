@@ -10,7 +10,7 @@ import {
   detectPlatform,
   persistRuntime,
 } from "../lib/platform.js";
-import { waitForHealthy } from "../lib/health.js";
+import { waitForHealthy, dieUnhealthy } from "../lib/health.js";
 import { SCRIPT_VERSION, IXORA_DIR, COMPOSE_FILE } from "../lib/constants.js";
 import { info, success, warn, die, bold, dim } from "../lib/ui.js";
 import { printRunningBanner, printUsageBanner } from "../lib/banner.js";
@@ -278,7 +278,8 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
     profile: "full",
   });
 
-  await waitForHealthy(composeCmd);
+  const healthy = await waitForHealthy(composeCmd);
+  if (!healthy) dieUnhealthy();
 
   printRunningBanner({ profile: "full" });
   printUsageBanner();
