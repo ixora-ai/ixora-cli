@@ -77,11 +77,13 @@ ixora teams run security-team "..." --background --bypass-confirmations
 
 | Flag | Effect |
 |---|---|
-| `--stream` | Stream the response via SSE |
+| `--stream` | Stream the response via SSE. A confirmation pause (`TeamRunPaused`) is reported exactly like a non-stream pause: the pending tools and the [`teams continue --requirements`](#continue-team_id-run_id-message---requirements-json) hint on stderr, exit `4`. |
 | `--background` | Dispatch server-side and return immediately with `{run_id, session_id, status}`; poll later with `teams runs`. Requires a database. Mutually exclusive with `--stream`. |
-| `--bypass-confirmations` | Auto-approve tool calls that require confirmation. On a `--background` run the intent is honored by `teams runs --watch`. |
+| `--bypass-confirmations` | Auto-approve tool calls that require confirmation. On a foreground run (with or without `--stream`) the CLI drives the paused run to completion inline; on a `--background` run the intent is honored by `teams runs --watch`. |
 | `--session-id <id>` | Continue an existing session |
 | `--user-id <id>` | Tag the run with a user identifier |
+
+Exit codes match [`agents run`](agents.md#exit-codes): `0` completed, `2` the run errored (`TeamRunError` under `--stream`), `4` paused for a tool confirmation. Teams have no local paused-run cache — take `requirements[]` from the `-o json` output to resolve the pause with `continue`.
 
 ---
 

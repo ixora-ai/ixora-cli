@@ -1,6 +1,7 @@
 import type { AgentStream, StreamEvent } from "@worksofadam/agentos-sdk";
 import chalk from "chalk";
 import type { Command } from "commander";
+import { recordArray } from "./agentos-continue.js";
 import { getOutputFormat, writeError, writeWarning } from "./agentos-output.js";
 import type { PausedRunState } from "./agentos-paused-runs.js";
 import { mergePausedRun } from "./agentos-paused-runs.js";
@@ -11,6 +12,8 @@ import { mergePausedRun } from "./agentos-paused-runs.js";
 export type ResourceType = "agent" | "team" | "workflow";
 
 export interface StreamRunOptions {
+  /** Agent / team / workflow ID the run belongs to — named in the pause hint
+   *  and, for agents, recorded in the paused-run cache. */
   resourceId: string;
   /** Original message that started this run — persisted in the paused-state
    *  cache so `agents pending` can suggest a re-run command if the cache
@@ -36,8 +39,14 @@ const ERROR_EVENTS: Record<ResourceType, string> = {
   workflow: "WorkflowCancelled",
 } as const;
 
-const PAUSED_EVENTS: Partial<Record<ResourceType, string>> = {
+// Each kind pauses with its own event; all three carry the fields the
+// non-stream run result exposes (agents/teams `tools[]` + `requirements[]`,
+// workflows `step_requirements[]`), so a pause event surfaces exactly like a
+// polled PAUSED run.
+const PAUSED_EVENTS: Record<ResourceType, string> = {
   agent: "RunPaused",
+  team: "TeamRunPaused",
+  workflow: "WorkflowPaused",
 } as const;
 
 const STARTED_EVENTS: Record<ResourceType, string> = {
@@ -137,34 +146,6 @@ export function extractPendingTools(
 }
 
 /**
- * Filter the raw `tools[]` list from a RunPaused stream event down to the
- * subset that actually needs confirmation. The event includes every tool
- * call from the run — completed ones come through with `confirmed: true`
- * (or no requires_confirmation flag) and were already executed server-side;
- * showing them in the pause prompt or sending them back via --confirm is
- * misleading at best, double-execution at worst.
- */
-function filterPendingEventTools(
-  tools: Array<Record<string, unknown>>,
-): PendingTool[] {
-  return tools
-    .filter(
-      (t) =>
-        t.requires_confirmation === true &&
-        (t.confirmed === null || t.confirmed === undefined),
-    )
-    .map((t) => ({
-      tool_call_id: String(t.tool_call_id ?? ""),
-      tool_name: String(t.tool_name ?? ""),
-      tool_args: (t.tool_args as Record<string, unknown>) ?? {},
-      requires_confirmation: true,
-      confirmed: t.confirmed as boolean | null | undefined,
-      created_at: t.created_at as number | undefined,
-    }))
-    .filter((t) => t.tool_call_id && t.tool_name);
-}
-
-/**
  * Project a raw SDK run response down to the compact agent-friendly shape.
  *
  * Pure projection: no IO. Missing fields become `null`/`{}` rather than
@@ -241,10 +222,108 @@ export function displayPausedToolInfo(
 }
 
 /**
- * Result of a streamed run. `paused` is true if a RunPaused event fired.
- * When paused, the run/session IDs and pending tool list are surfaced so
- * the caller can drive an interactive resume loop without re-parsing the
- * stream.
+ * Surface a paused run that won't be auto-confirmed, per kind: agents cache
+ * the pending tools (`agents continue --confirm` reads that cache) and get
+ * the confirm/reject hint; teams get the `--requirements` hint; workflows
+ * the `step_requirements` hint. Hints go to stderr so they compose with
+ * `-o json` / `-o compact` on stdout.
+ *
+ * `run` is either a polled run result or a pause stream event — both carry
+ * `tools[]` / `requirements[]` (agents, teams) or `step_requirements[]`
+ * (workflows). Returns the pending tool calls extracted (empty for
+ * workflows, whose pause is a step requirement, not a tool list).
+ */
+export function surfacePausedRun(
+  kind: ResourceType,
+  resourceId: string,
+  runId: string,
+  sessionId: string | null,
+  run: Record<string, unknown>,
+  prompt?: string,
+): PendingTool[] {
+  if (kind === "workflow") {
+    const failed = recordArray(run, "error_requirements").find(
+      (r) => r.decision == null,
+    );
+    if (failed) {
+      // on_error="pause": the step ran and failed, and agno wants a
+      // retry/skip decision — but the workflow continue route reads only
+      // step_requirements, so nothing sent from here can resolve it.
+      process.stderr.write(
+        `\n${chalk.yellow.bold(`[Run Paused -- step '${String(failed.step_name ?? failed.step_id)}' failed and awaits a retry/skip decision]`)}\n`,
+      );
+      const cause = [failed.error_type, failed.error_message]
+        .filter((part) => typeof part === "string" && part !== "")
+        .join(": ");
+      if (cause) process.stderr.write(`  ${chalk.red(cause)}\n`);
+      process.stderr.write(
+        `${chalk.dim(`The workflow continue route has no field for that decision (agno 3.0 reads only step_requirements), so this run cannot be resumed over the API. Cancel it with \`ixora workflows cancel ${resourceId} ${runId}\` and re-run once the step is fixed.`)}\n`,
+      );
+      return [];
+    }
+    const steps = recordArray(run, "step_requirements");
+    const active = steps[steps.length - 1];
+    if (!active) {
+      writeWarning(
+        "Run paused but no step requirements could be extracted from the response.",
+      );
+      return [];
+    }
+    process.stderr.write(
+      `\n${chalk.yellow.bold(`[Run Paused -- step '${String(active.step_name ?? active.step_id)}' needs input]`)}\n`,
+    );
+    process.stderr.write(
+      `${chalk.dim(`Resolve with \`ixora workflows continue ${resourceId} ${runId} '<step_requirements JSON>'\`: take step_requirements[] from the paused run's JSON output (-o json), resolve the LAST entry (confirmed / user_input / selected_choices) and send the whole array.`)}\n`,
+    );
+    return [];
+  }
+  // Only unconfirmed tool calls are pending: a pause carries the run's full
+  // tool history, and re-confirming an already-executed call would run it
+  // twice.
+  const tools = extractPendingTools(run);
+  if (tools.length === 0) {
+    writeWarning(
+      "Run paused but no pending tool calls could be extracted from the response.",
+    );
+    return tools;
+  }
+  if (kind === "agent") {
+    mergePausedRun({
+      agent_id: resourceId,
+      run_id: runId,
+      session_id: sessionId,
+      resource_type: kind,
+      paused_at: new Date().toISOString(),
+      prompt,
+      tools,
+    });
+    displayPausedToolInfo(
+      tools as unknown as Array<Record<string, unknown>>,
+      resourceId,
+      runId,
+    );
+    return tools;
+  }
+  // Teams have no paused-run cache; the approval is the run's own
+  // requirements[] resent with the decision stamped.
+  process.stderr.write(
+    `\n${chalk.yellow.bold(`[Run Paused -- ${tools.length} tool call(s) need confirmation]`)}\n`,
+  );
+  for (const tool of tools) {
+    process.stderr.write(`  Tool: ${chalk.cyan(String(tool.tool_name))}\n`);
+  }
+  process.stderr.write(
+    `${chalk.dim(`Resolve with \`ixora teams continue ${resourceId} ${runId} --requirements '<requirements JSON>'\`: take requirements[] from the paused run's JSON output (-o json), set tool_execution.confirmed true/false on each pending entry and send the array; or re-run the task with --bypass-confirmations to auto-approve.`)}\n`,
+  );
+  return tools;
+}
+
+/**
+ * Result of a streamed run. `paused` is true if the kind's pause event
+ * (RunPaused / TeamRunPaused / WorkflowPaused) fired. When paused, the
+ * run/session IDs and pending tool list are surfaced so the caller can
+ * drive a resume (interactive prompt or `--bypass-confirmations` watch
+ * loop) without re-parsing the stream.
  */
 export interface StreamRunResult {
   paused: boolean;
@@ -261,7 +340,7 @@ export async function handleStreamRun(
   cmd: Command,
   stream: AgentStream,
   resourceType: ResourceType,
-  options?: StreamRunOptions,
+  options: StreamRunOptions,
 ): Promise<StreamRunResult> {
   let observedPause = false;
   // Hoisted so both the json/compact and table branches can publish pause
@@ -276,6 +355,29 @@ export async function handleStreamRun(
   const pausedEvent = PAUSED_EVENTS[resourceType];
   const startedEvent = STARTED_EVENTS[resourceType];
 
+  /** Shared pause handling for both output branches: surface the pause
+   *  (hint + agent cache) and publish the IDs the caller resumes with. */
+  const onPaused = (
+    ev: Record<string, unknown>,
+    runId: string | null,
+    sessionId: string | null,
+  ): PendingTool[] => {
+    observedPause = true;
+    const eventRunId = (ev.run_id as string | undefined) ?? runId;
+    const pending = surfacePausedRun(
+      resourceType,
+      options.resourceId,
+      eventRunId ?? "unknown",
+      sessionId,
+      ev,
+      options.prompt,
+    );
+    pauseRunId = eventRunId;
+    pauseSessionId = sessionId;
+    pausePendingTools = pending;
+    return pending;
+  };
+
   const onSigint = () => {
     stream.abort();
   };
@@ -286,7 +388,7 @@ export async function handleStreamRun(
       const events: StreamEvent[] = [];
       let accSessionId: string | null = null;
       let accRunId: string | null = null;
-      let accAgentId: string | null = options?.resourceId ?? null;
+      let accAgentId: string | null = options.resourceId;
       let accStatus: string | null = null;
       let accContent = "";
       let accMetrics: Record<string, unknown> | undefined;
@@ -314,42 +416,10 @@ export async function handleStreamRun(
           }
         } else if (event.event === errorEvent) {
           accStatus = "ERROR";
-        } else if (pausedEvent && event.event === pausedEvent) {
+        } else if (event.event === pausedEvent) {
           accStatus = "PAUSED";
-          observedPause = true;
-          const tools = ev.tools as Array<Record<string, unknown>> | undefined;
-          const eventRunId: string | null =
-            (ev.run_id as string | undefined) ?? accRunId;
-          accRunId = eventRunId;
-          if (tools && tools.length > 0) {
-            // Filter out already-completed tool calls from the event payload —
-            // RunPaused includes the full run history, but only unconfirmed
-            // tools actually need user input.
-            accPendingTools = filterPendingEventTools(tools);
-            if (
-              accPendingTools.length > 0 &&
-              options?.resourceId &&
-              resourceType === "agent"
-            ) {
-              mergePausedRun({
-                agent_id: options.resourceId,
-                run_id: eventRunId ?? "unknown",
-                session_id: accSessionId,
-                resource_type: resourceType,
-                paused_at: new Date().toISOString(),
-                prompt: options.prompt,
-                tools: accPendingTools,
-              });
-              displayPausedToolInfo(
-                accPendingTools as unknown as Array<Record<string, unknown>>,
-                options.resourceId,
-                eventRunId ?? "unknown",
-              );
-              pauseRunId = eventRunId;
-              pauseSessionId = accSessionId;
-              pausePendingTools = accPendingTools;
-            }
-          }
+          accPendingTools = onPaused(ev, accRunId, accSessionId);
+          accRunId = pauseRunId ?? accRunId;
         }
       }
       if (format === "json") {
@@ -395,39 +465,8 @@ export async function handleStreamRun(
             ((event as Record<string, unknown>).session_id as string) ?? null;
           runId =
             ((event as Record<string, unknown>).run_id as string) ?? null;
-        } else if (pausedEvent && event.event === pausedEvent) {
-          observedPause = true;
-          const tools = (event as Record<string, unknown>).tools as
-            | Array<Record<string, unknown>>
-            | undefined;
-          const eventRunId =
-            ((event as Record<string, unknown>).run_id as string) ?? runId;
-          if (tools && tools.length > 0 && options?.resourceId) {
-            // Filter out already-completed tool calls — see
-            // filterPendingEventTools for the rationale.
-            const pending = filterPendingEventTools(tools);
-            if (pending.length > 0) {
-              mergePausedRun({
-                agent_id: options.resourceId,
-                run_id: eventRunId ?? "unknown",
-                session_id: sessionId,
-                resource_type: resourceType,
-                paused_at: new Date().toISOString(),
-                prompt: options.prompt,
-                tools: pending,
-              });
-              displayPausedToolInfo(
-                pending as unknown as Array<Record<string, unknown>>,
-                options.resourceId,
-                eventRunId ?? "unknown",
-              );
-              // Capture for return so callers can drive an interactive resume
-              // without re-parsing the stream.
-              pauseRunId = eventRunId ?? null;
-              pauseSessionId = sessionId;
-              pausePendingTools = pending;
-            }
-          }
+        } else if (event.event === pausedEvent) {
+          onPaused(event as Record<string, unknown>, runId, sessionId);
         }
       }
       process.stdout.write("\n");

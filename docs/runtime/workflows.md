@@ -56,9 +56,9 @@ ixora workflows run security-assessment "..." --background --bypass-confirmation
 
 | Flag | Effect |
 |---|---|
-| `--stream` | Stream the response via SSE. |
+| `--stream` | Stream the response via SSE. A pause (`WorkflowPaused`) is reported exactly like a non-stream pause: the paused step and the [`workflows continue`](#continue-workflow_id-run_id-step_requirements-json) hint on stderr, exit `4`. |
 | `--background` | Dispatch server-side and return immediately with `{run_id, session_id, status}`; poll later with `workflows runs`. Requires a database. Mutually exclusive with `--stream`. |
-| `--bypass-confirmations` | Auto-approve tool calls that require confirmation. On a `--background` run the intent is honored by `workflows runs --watch`. |
+| `--bypass-confirmations` | Auto-approve tool calls that require confirmation. On a foreground run (with or without `--stream`) the CLI drives the paused run to completion inline; on a `--background` run the intent is honored by `workflows runs --watch`. |
 | `--session-id <id>` | Continue an existing session. |
 | `--user-id <id>` | Tag with a user identifier. |
 
