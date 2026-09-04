@@ -143,6 +143,57 @@ preview token) leaves the running stack untouched. A missing preview
 registration is detected up front and prompted for inline (see
 [`register.md`](register.md)).
 
+### Database migration
+
+The Postgres volume (`ixora_pgdata`) is kept across an upgrade, and the API
+**migrates the database schema in place** the first time it boots on the new
+image — the CLI neither applies nor reverts that migration. Two consequences:
+
+- **The previous image may not read a migrated database.** The first image on
+  agno 3.0 moves every run out of `agno_sessions` into its own table and re-keys
+  metrics per user; a 2.x image started on that schema can no longer write
+  metrics. `upgrade` prints this notice, with a backup command, before it
+  touches anything. To keep a way back, interrupt it there and take a cold copy
+  of the volume (Postgres files copied from a running cluster are not a usable
+  backup — hence the `stop`):
+
+  ```bash
+  ixora stack stop && docker run --rm -v ixora_pgdata:/from -v "$PWD":/to alpine tar czf /to/ixora-pgdata.tgz -C /from .
+  ```
+
+  Every instance's `ai_<id>` database lives in that one volume, so one archive
+  covers the whole stack. Restore it the same way, into a stopped stack:
+
+  ```bash
+  ixora stack stop && docker run --rm -v ixora_pgdata:/to -v "$PWD":/from alpine sh -c 'rm -rf /to/* && tar xzf /from/ixora-pgdata.tgz -C /to'
+  ```
+
+- **The first boot can take minutes.** The API answers nothing — not even
+  `/health` — until the migration finishes, so `upgrade` waits up to 10 minutes
+  for the stack to report healthy (a plain `start`/`restart` waits 30 s). A boot
+  that fails outright is detected immediately; only a boot that is still working
+  runs the clock. Follow along with `ixora stack logs api-<id>` — agno logs one
+  `Applying migration 3.0.0 on <table>` line per table and Ixora one
+  `Ensuring user_id column and index on vector table` line per knowledge base.
+
+#### If the upgrade rolls back
+
+When the new image does not come up healthy, `upgrade` re-pins the previous tag
+and stops the containers — but it cannot undo a migration the new image already
+ran, and it says so, naming the `ixora_pgdata` volume. Either restore the backup
+above, or revert the schema through the new image before going back:
+
+```bash
+ixora stack upgrade <new-version>                                  # a finished migration is not repeated
+ixora databases migrate agentos-db --target-version 2.5.6          # revert to the pre-3.0 schema
+ixora stack upgrade <previous-version>
+```
+
+The revert is refused once per-user metrics rows exist (and it never restores
+entity-memory keys) — restore the backup in that case. If the API failed *during*
+the migration, `ixora stack logs api-<id>` shows the failing table; a partial
+migration is stamped table by table and resumes where it stopped on the next boot.
+
 ### Pack changes
 
 If the new image ships different packs (bundles of agents/teams/workflows), `upgrade` prints a **pack changelog** — packs whose contents changed, brand-new packs, and packs the image dropped:
@@ -162,6 +213,10 @@ To roll back to a previous version:
 ```bash
 ixora stack upgrade v0.1.2             # downgrade by re-pinning
 ```
+
+Re-pinning only changes the image; it does not revert the database schema. Across
+an agno major version (see [Database migration](#database-migration)), revert the
+schema or restore the volume backup first.
 
 ---
 

@@ -186,6 +186,46 @@ describe("upgrade command", () => {
     expect(pullIndex).toBeLessThan(downIndex);
   });
 
+  it("prints the in-place migration notice and volume backup hint before stopping services", async () => {
+    const { cmdUpgrade } = await import("../../src/commands/upgrade.js");
+    await cmdUpgrade({ runtime: undefined, version: "v0.0.10" });
+
+    const logs = consoleSpy.mock.calls.map((c) => String(c[0]));
+    const noticeIdx = logs.findIndex((l) =>
+      l.includes("migrates the database schema in place"),
+    );
+    expect(noticeIdx).toBeGreaterThanOrEqual(0);
+    // The backup command names the real volume and the detected runtime.
+    const hint = logs.join("\n");
+    expect(hint).toContain("ixora stack stop && docker run --rm -v ixora_pgdata:/from");
+    expect(hint).toContain("tar czf");
+
+    const downIdx = execaMock.mock.calls.findIndex((c: unknown[]) =>
+      ((c[1] as string[]) ?? []).includes("down"),
+    );
+    expect(downIdx).toBeGreaterThanOrEqual(0);
+    // Notice before the first compose `down`, so an interrupt on reading it
+    // still finds the stack running (and .env untouched).
+    expect(consoleSpy.mock.invocationCallOrder[noticeIdx]).toBeLessThan(
+      execaMock.mock.invocationCallOrder[downIdx],
+    );
+  });
+
+  it("waits the longer upgrade health timeout (first boot may migrate the schema)", async () => {
+    const healthMod = await import("../../src/lib/health.js");
+    const { UPGRADE_HEALTH_TIMEOUT, HEALTH_TIMEOUT } = await import(
+      "../../src/lib/constants.js"
+    );
+    const { cmdUpgrade } = await import("../../src/commands/upgrade.js");
+    await cmdUpgrade({ runtime: undefined, version: "v0.0.10" });
+
+    expect(UPGRADE_HEALTH_TIMEOUT).toBeGreaterThan(HEALTH_TIMEOUT);
+    expect(healthMod.waitForHealthy).toHaveBeenLastCalledWith(
+      "docker compose",
+      { timeout: UPGRADE_HEALTH_TIMEOUT },
+    );
+  });
+
   it("a failed pull rolls back the version and never stops the stack", async () => {
     execaMock.mockImplementation((...args: unknown[]) => {
       const argv = (args[1] as string[]) ?? [];
@@ -489,6 +529,40 @@ describe("upgrade command", () => {
       const content = readFileSync(ENV_FILE, "utf-8");
       expect(content).toContain("IXORA_VERSION='latest'");
       expect(exitSpy).toHaveBeenCalledWith(1);
+
+      exitSpy.mockRestore();
+    });
+
+    it("names the forward-migrated volume and the schema-revert recovery when health check fails", async () => {
+      const healthMod = await import("../../src/lib/health.js");
+      vi.mocked(healthMod.waitForHealthy).mockResolvedValueOnce(false);
+
+      const exitSpy = vi
+        .spyOn(process, "exit")
+        .mockImplementation((() => {
+          throw new Error("EXIT");
+        }) as never);
+
+      const { cmdUpgrade } = await import("../../src/commands/upgrade.js");
+      try {
+        await cmdUpgrade({ version: "v1.0.0" });
+      } catch {
+        // Expected -- process.exit mock throws
+      }
+
+      const output = [...consoleSpy.mock.calls, ...consoleErrorSpy.mock.calls]
+        .map((c) => String(c[0]))
+        .join("\n");
+      // The rollback only re-pins the tag; the volume may already carry the
+      // new schema, so the message must name it and both ways back.
+      expect(output).toContain(
+        "ixora_pgdata volume may already be on v1.0.0's database schema",
+      );
+      expect(output).toContain("restore your pre-upgrade backup of ixora_pgdata");
+      expect(output).toContain(
+        "ixora databases migrate agentos-db --target-version 2.5.6",
+      );
+      expect(output).toContain("ixora stack logs");
 
       exitSpy.mockRestore();
     });

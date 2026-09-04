@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import {
   SCRIPT_VERSION,
   HEALTH_TIMEOUT,
+  UPGRADE_HEALTH_TIMEOUT,
+  COMPOSE_PROJECT,
   IXORA_DIR,
   COMPOSE_FILE,
   SYSTEMS_CONFIG,
@@ -31,6 +33,15 @@ describe("constants", () => {
 
   it("has correct health timeout", () => {
     expect(HEALTH_TIMEOUT).toBe(30);
+  });
+
+  it("gives upgrade a longer health timeout than start/restart", () => {
+    expect(UPGRADE_HEALTH_TIMEOUT).toBe(600);
+    expect(UPGRADE_HEALTH_TIMEOUT).toBeGreaterThan(HEALTH_TIMEOUT);
+  });
+
+  it("names the compose project every container and volume is prefixed with", () => {
+    expect(COMPOSE_PROJECT).toBe("ixora");
   });
 
   it("sets correct paths under ~/.ixora", () => {
