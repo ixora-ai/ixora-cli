@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { HEALTH_TIMEOUT } from "../../src/lib/constants.js";
-import { findApiContainerName, waitForHealthy } from "../../src/lib/health.js";
+import { findApiContainer, waitForHealthy } from "../../src/lib/health.js";
 import { runComposeCapture } from "../../src/lib/compose.js";
 import { DOCKER_PS_NDJSON, PODMAN_PS_JSON } from "../helpers/fixtures.js";
 
@@ -106,6 +106,7 @@ describe("health", () => {
 
     it("counts wall-clock time, so slow inspects cannot stretch the timeout", async () => {
       vi.useFakeTimers();
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
       // Every inspect reports a container that is up but not yet healthy, and
       // each one costs 5 s of (fake) wall-clock — a loaded engine.
       execaMock.mockImplementation(async (_bin: string, args: string[]) => {
@@ -125,6 +126,30 @@ describe("health", () => {
         (c[1] as string[]).includes("inspect"),
       );
       expect(inspects.length).toBeLessThanOrEqual(6);
+
+      // The timeout hint names the service it judged — there is no bare
+      // `api` service for `ixora stack logs` to tail.
+      const output = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
+      logSpy.mockRestore();
+      expect(output).toContain("ixora stack logs api-default");
+    });
+
+    it("points the failure hint at the api service it was asked to wait on", async () => {
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      vi.mocked(runComposeCapture).mockResolvedValueOnce(
+        JSON.stringify([
+          { Name: "ixora-api-default-1", Service: "api-default", State: "running" },
+          { Name: "ixora-api-dev-1", Service: "api-dev", State: "exited" },
+        ]),
+      );
+      execaMock.mockResolvedValue({ stdout: "exited|0|false" });
+      await expect(
+        waitForHealthy("docker compose", { timeout: 20, service: "api-dev" }),
+      ).resolves.toBe(false);
+      expect(execaMock.mock.calls[0]?.[1]).toContain("ixora-api-dev-1");
+      const output = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
+      logSpy.mockRestore();
+      expect(output).toContain("ixora stack logs api-dev");
     });
 
     it("fails immediately when the container has exited", async () => {
@@ -194,7 +219,7 @@ describe("health", () => {
       const output = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
       logSpy.mockRestore();
       expect(output).toContain("OOM-killed");
-      expect(output).toContain("ixora stack logs api");
+      expect(output).toContain("ixora stack logs api-default");
     });
 
     it("never fails on the OOMKilled flag alone", async () => {
@@ -214,15 +239,19 @@ describe("health", () => {
     });
   });
 
-  describe("findApiContainerName", () => {
+  describe("findApiContainer", () => {
     it("finds the api container in docker compose v2 NDJSON", () => {
-      expect(findApiContainerName(DOCKER_PS_NDJSON)).toBe(
-        "ixora-api-default-1",
-      );
+      expect(findApiContainer(DOCKER_PS_NDJSON)).toEqual({
+        name: "ixora-api-default-1",
+        service: "api-default",
+      });
     });
 
     it("finds the api container in podman-compose ps JSON", () => {
-      expect(findApiContainerName(PODMAN_PS_JSON)).toBe("ixora_api-default_1");
+      expect(findApiContainer(PODMAN_PS_JSON)).toEqual({
+        name: "ixora_api-default_1",
+        service: "api-default",
+      });
     });
 
     it("targets a specific api service when given", () => {
@@ -230,15 +259,15 @@ describe("health", () => {
         { Name: "ixora-api-default-1", Service: "api-default", State: "running" },
         { Name: "ixora-api-dev-1", Service: "api-dev", State: "running" },
       ]);
-      expect(findApiContainerName(out, "api-dev")).toBe("ixora-api-dev-1");
+      expect(findApiContainer(out, "api-dev")?.name).toBe("ixora-api-dev-1");
     });
 
-    it("returns empty string when no api container exists", () => {
+    it("returns undefined when no api container exists", () => {
       const out = JSON.stringify([
         { Name: "ixora-ui-1", Service: "ui", State: "running" },
       ]);
-      expect(findApiContainerName(out)).toBe("");
-      expect(findApiContainerName("")).toBe("");
+      expect(findApiContainer(out)).toBeUndefined();
+      expect(findApiContainer("")).toBeUndefined();
     });
   });
 });

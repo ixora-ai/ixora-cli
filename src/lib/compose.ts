@@ -104,6 +104,20 @@ function buildComposeArgv(
   return { bin, argv };
 }
 
+/**
+ * podman's `compose` wrapper ends a failed run with one more stderr line —
+ * `Error: executing <provider> <full argv>: exit status N` — that restates
+ * the exit code and leaks the compose binary, project, file and env-file
+ * paths. The engine's own reason (`no such service: X`, `manifest unknown`)
+ * is on the lines above it, so this one is dropped from the relay.
+ */
+const PROVIDER_EXIT_LINE = /^Error: executing .*: exit status \d+\s*$/;
+
+export function* dropProviderExitLine(line: unknown): Generator<string> {
+  const text = String(line);
+  if (!PROVIDER_EXIT_LINE.test(text)) yield text;
+}
+
 export async function runCompose(
   composeCmd: ComposeCmd,
   args: string[],
@@ -115,7 +129,12 @@ export async function runCompose(
 
   try {
     const result = await execa(bin, argv, {
-      stdio: "inherit",
+      stdin: "inherit",
+      stdout: "inherit",
+      // Relayed live through the line filter above. compose reports progress
+      // on stderr and, seeing a pipe, renders it as plain lines (one per
+      // event) rather than the animated TTY form.
+      stderr: [dropProviderExitLine, "inherit"],
       env: { ...composeBaseEnv(), ...secretEnv },
       ...execaOpts,
     });
@@ -136,8 +155,12 @@ export async function runCompose(
       );
     }
 
-    error(`Command failed: ${composeCmd} ${args.join(" ")}`);
-    console.log(`  Check ${bold("ixora stack logs")} for details.`);
+    // The engine's reason was relayed above; this is the single verdict.
+    const subcommand = args[0];
+    error(`${composeCmd} ${subcommand} failed (exit ${exitCode})`);
+    if (subcommand !== "logs") {
+      console.log(`  Check ${bold("ixora stack logs")} for details.`);
+    }
     if (args.includes("pull") || args.includes("up")) {
       console.log(
         `  If images failed to pull ("denied"/"unauthorized"): registry auth is missing or expired — run ${bold("ixora stack register")}`,

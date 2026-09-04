@@ -21,7 +21,7 @@ npm install && npm run build && npm link   # global `ixora` for dev
 
 ## Errors
 
-Route every user-facing error through the `writeError`/`die` helpers (`src/lib/agentos-errors.ts`): `Error:` prefix on stderr, never Commander's lowercase `error:`. Validate input client-side and never report success on a no-op or errored operation. Exit 1 for user/input errors, 2 for genuine system faults. Don't leak backend internals (Python reprs, raw compose commands) — reformat at the CLI layer.
+Route every user-facing error through the existing helpers — `error`/`die` in `src/lib/ui.ts` (stack commands), `writeError` in `src/lib/agentos-output.ts` and `handleError` in `src/lib/agentos-errors.ts` (runtime commands): `Error:` prefix on stderr, never Commander's lowercase `error:`. Validate input client-side and never report success on a no-op or errored operation. Exit 1 for user/input errors, 2 for genuine system faults. Don't leak backend internals (Python reprs, raw compose commands) — reformat at the CLI layer.
 
 ## Testing and docs stay in sync
 
