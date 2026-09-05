@@ -45,7 +45,7 @@ ixora stack start --no-pull        # don't refresh images first
 
 `start` is idempotent — already-running services stay running. If the profile changed since the last run, `--remove-orphans` is applied so dropped containers are cleaned up.
 
-`start` then waits up to 30 s for the API container to report healthy. If it exits, keeps crashing, or is still not healthy when the wait runs out, the command prints the failure (`Error: ixora is not running — the API container did not become healthy`, after the wait's own diagnosis and logs pointer) and exits `2` instead of printing the running banner — so `ixora stack start && …` never continues against a dead API. Starting a single service waits only when that service is an `api-<id>`; `restart` and `install` behave the same way.
+`start` then waits up to 30 s for the API container to report healthy. If it exits, keeps crashing, or is still not healthy when the wait runs out, the command prints the failure (`Error: ixora is not running — the API container did not become healthy`, after the wait's own diagnosis and logs pointer) and exits `2` instead of printing the running banner — so `ixora stack start && …` never continues against a dead API. Starting one instance (`start prod`) waits on its `api-prod` and fails the same way instead of printing `Instance 'prod' started`; starting a single service waits only when that service is an `api-<id>`. `restart` and `install` behave the same way.
 
 ---
 
@@ -75,7 +75,7 @@ ixora stack restart prod             # just the `prod` instance
 ixora stack restart api-default      # one service
 ```
 
-Regenerates `~/.ixora/docker-compose.yml` from current config before restarting — so config changes from `ixora stack config set ...` take effect. A full restart waits for the API to report healthy like `start` does, and exits `2` without the banner when it does not.
+Regenerates `~/.ixora/docker-compose.yml` from current config before restarting — so config changes from `ixora stack config set ...` take effect. A full restart, or an instance restart (`restart prod`), waits for the API to report healthy like `start` does, and exits `2` without the banner (or the `Instance … restarted` line) when it does not.
 
 ---
 

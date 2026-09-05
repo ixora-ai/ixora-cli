@@ -21,7 +21,7 @@ import {
   verifyRuntimeRunning,
   detectPlatform,
 } from "../lib/platform.js";
-import { waitForHealthy } from "../lib/health.js";
+import { waitForHealthy, dieUnhealthy } from "../lib/health.js";
 import { ENV_FILE } from "../lib/constants.js";
 import { isRef, sealIfAvailable } from "../lib/secrets.js";
 import { info, success, die, bold, dim, cyan, warn } from "../lib/ui.js";
@@ -253,7 +253,8 @@ export async function cmdSystemStart(id: string): Promise<void> {
   const services = systemServices(id);
   info(`Starting instance '${id}' (${services.join(", ")})...`);
   await runCompose(composeCmd, ["up", "-d", ...services]);
-  await waitForHealthy(composeCmd, { service: `api-${id}` });
+  const healthy = await waitForHealthy(composeCmd, { service: `api-${id}` });
+  if (!healthy) dieUnhealthy();
   success(`Instance '${id}' started`);
 }
 
@@ -306,7 +307,8 @@ export async function cmdSystemRestart(id: string): Promise<void> {
   const services = systemServices(id);
   info(`Restarting instance '${id}' (${services.join(", ")})...`);
   await runCompose(composeCmd, ["up", "-d", "--force-recreate", ...services]);
-  await waitForHealthy(composeCmd, { service: `api-${id}` });
+  const healthy = await waitForHealthy(composeCmd, { service: `api-${id}` });
+  if (!healthy) dieUnhealthy();
   success(`Instance '${id}' restarted`);
 }
 
