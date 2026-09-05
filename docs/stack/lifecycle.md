@@ -152,10 +152,12 @@ image — the CLI neither applies nor reverts that migration. Two consequences:
 - **The previous image may not read a migrated database.** The first image on
   agno 3.0 moves every run out of `agno_sessions` into its own table and re-keys
   metrics per user; a 2.x image started on that schema can no longer write
-  metrics. `upgrade` prints this notice, with a backup command, before it
-  touches anything. To keep a way back, interrupt it there and take a cold copy
-  of the volume (Postgres files copied from a running cluster are not a usable
-  backup — hence the `stop`):
+  metrics. `upgrade` prints this notice, with a backup command, and — in a
+  terminal — asks `Continue with the upgrade?` before it touches anything;
+  nothing is written until you answer (an unattended run, with no terminal,
+  continues without asking). To keep a way back, answer no there, take a cold
+  copy of the volume (Postgres files copied from a running cluster are not a
+  usable backup — hence the `stop`), then run the upgrade again:
 
   ```bash
   ixora stack stop && docker run --rm -v ixora_pgdata:/from -v "$PWD":/to alpine tar czf /to/ixora-pgdata.tgz -C /from .
@@ -180,14 +182,22 @@ image — the CLI neither applies nor reverts that migration. Two consequences:
 
 When the new image does not come up healthy, `upgrade` re-pins the previous tag
 and stops the containers — but it cannot undo a migration the new image already
-ran, and it says so, naming the `ixora_pgdata` volume. Either restore the backup
-above, or revert the schema through the new image before going back:
+ran. When the previous image is a 2.x one (`v0.0.42` or earlier — every later
+image is on the agno 3.0 schema, so between two of those there is nothing to
+revert), it says so, naming the `ixora_pgdata` volume. Either restore the backup
+above — one archive, every instance — or revert the schema through the new
+image before going back:
 
 ```bash
 ixora stack upgrade <new-version>                                  # a finished migration is not repeated
 ixora databases migrate agentos-db --target-version 2.5.6          # revert to the pre-3.0 schema
 ixora stack upgrade <previous-version>
 ```
+
+`databases migrate` reverts the database of the one instance it talks to, so
+on a multi-instance stack run it once per instance (`-i <id>` — each has its
+own `ai_<id>` database) before re-pinning, or use the volume restore, which
+covers them all at once.
 
 The revert is refused once per-user metrics rows exist (and it never restores
 entity-memory keys) — restore the backup in that case. If the API failed *during*

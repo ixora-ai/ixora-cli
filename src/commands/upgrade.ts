@@ -13,7 +13,11 @@ import {
   getRuntimeBin,
 } from "../lib/platform.js";
 import { waitForHealthy } from "../lib/health.js";
-import { COMPOSE_PROJECT, UPGRADE_HEALTH_TIMEOUT } from "../lib/constants.js";
+import {
+  COMPOSE_PROJECT,
+  LAST_AGNO2_IMAGE_VERSION,
+  UPGRADE_HEALTH_TIMEOUT,
+} from "../lib/constants.js";
 import { info, warn, error, die, bold } from "../lib/ui.js";
 import { printRunningBanner } from "../lib/banner.js";
 import { ensureRegistryAuth } from "../lib/ghcr.js";
@@ -66,41 +70,65 @@ function rollback(previousVersion: string): void {
 const PGDATA_VOLUME = `${COMPOSE_PROJECT}_pgdata`;
 
 /**
- * Printed before anything is modified. The API migrates the database schema in
- * place the first time it boots on a new image — nothing in the CLI applies or
- * reverts it — and the previous image cannot always read the result (a 2.x
- * image on the agno 3.0 schema can no longer write metrics). Postgres files
- * copied from a running cluster are not a usable backup, hence the stop.
- * Deliberately not a prompt: upgrades run unattended too.
+ * Printed, and confirmed, before anything is modified. The API migrates the
+ * database schema in place the first time it boots on a new image — nothing in
+ * the CLI applies or reverts it — and the previous image cannot always read
+ * the result (a 2.x image on the agno 3.0 schema can no longer write metrics).
+ * Postgres files copied from a running cluster are not a usable backup, hence
+ * the stop. The prompt is the pause the backup needs; without a terminal
+ * (scripted upgrades) it is skipped and the upgrade continues.
  */
-function printMigrationNotice(runtime: string): void {
+async function confirmMigrationNotice(runtime: string): Promise<boolean> {
   warn(
     "The API migrates the database schema in place the first time it boots on the new image; " +
       "the previous image may not be able to read a migrated database.",
   );
   console.log(
-    `  To keep a way back, back up the data volume before continuing (Ctrl-C now, then):\n` +
+    `  To keep a way back, back up the data volume first:\n` +
       `    ${bold(`ixora stack stop && ${runtime} run --rm -v ${PGDATA_VOLUME}:/from -v "$PWD":/to alpine tar czf /to/ixora-pgdata.tgz -C /from .`)}`,
   );
+  return confirmYesNo("Continue with the upgrade?", true);
 }
 
 /**
- * Failure-path guidance. `rollback` only re-pins the image tag — by the time
- * the health wait gave up, the new image may already have rewritten the
- * schema, so the reverted stack is not automatically usable. agno's migrate
- * route runs `down` when the target is older than the stamped version.
+ * Every image up to LAST_AGNO2_IMAGE_VERSION runs agno 2.x; every later one is
+ * on the 3.0 schema. A tag that is not a plain vX.Y.Z (`latest`, a suffixed
+ * build) cannot be placed and answers false, so the schema-revert command is
+ * only ever printed when it is known to apply.
+ */
+function isPreAgno3Image(version: string): boolean {
+  const parse = (v: string) =>
+    /^v?(\d+)\.(\d+)\.(\d+)$/.exec(v.trim())?.slice(1, 4).map(Number);
+  const a = parse(version);
+  const b = parse(LAST_AGNO2_IMAGE_VERSION);
+  if (!a || !b) return false;
+  for (let i = 0; i < 3; i++) {
+    if (a[i] !== b[i]) return a[i] < b[i];
+  }
+  return true;
+}
+
+/**
+ * Failure-path guidance for a stack coming off a 2.x image. `rollback` only
+ * re-pins the image tag — by the time the health wait gave up, the 3.0 image
+ * may already have rewritten the schema, which the 2.x image cannot fully use.
+ * agno's migrate route runs `down` when the target is older than the stamped
+ * version, and it reverts only the database of the instance it is sent to.
+ * Between two 3.0 images there is no schema change to revert, so nothing is
+ * printed.
  */
 function printForwardMigratedHint(
   previousVersion: string,
   targetVersion: string,
 ): void {
+  if (!isPreAgno3Image(previousVersion)) return;
   warn(
     `The ${PGDATA_VOLUME} volume may already be on ${targetVersion}'s database schema, which ${previousVersion} may not read cleanly (a 2.x image on the 3.0 schema cannot write metrics).`,
   );
   info(
-    `To get back to ${previousVersion} with your data: restore your pre-upgrade backup of ${PGDATA_VOLUME}, ` +
+    `To get back to ${previousVersion} with your data: restore your pre-upgrade backup of ${PGDATA_VOLUME} (it holds every instance's database), ` +
       `or bring ${targetVersion} up again (a finished migration is not repeated) and revert the schema with ` +
-      `${bold("ixora databases migrate agentos-db --target-version 2.5.6")} (the pre-3.0 schema) before re-pinning ${previousVersion}.`,
+      `${bold("ixora databases migrate agentos-db --target-version 2.5.6")} (the pre-3.0 schema) — once per stack instance, ${bold("-i <id>")} — before re-pinning ${previousVersion}.`,
   );
 }
 
@@ -175,9 +203,12 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
   }
 
   info(`Upgrading ixora: ${previousVersion} -> ${targetVersion} (profile: ${profile})`);
-  // Before .env or the compose file change, so an interrupt here is a clean
-  // no-op and the backup runs against an untouched stack.
-  printMigrationNotice(getRuntimeBin(composeCmd));
+  // Nothing has been written yet: a "no" (or Ctrl-C) here leaves .env, the
+  // compose file and the running stack untouched for the backup.
+  if (!(await confirmMigrationNotice(getRuntimeBin(composeCmd)))) {
+    info("Cancelled — nothing was changed.");
+    return;
+  }
 
   // Persist previous version for rollback support
   updateEnvKey("IXORA_PREVIOUS_VERSION", previousVersion);

@@ -48,6 +48,12 @@ function readCliVersion(): string {
 
 export const SCRIPT_VERSION = readCliVersion();
 export const HEALTH_TIMEOUT = 30;
+// The last ixora image built on agno 2.x; every release after it runs agno
+// 3.0, whose first boot rewrites a 2.x database schema in place. `stack
+// upgrade` uses it to tell a 2.x -> 3.0 upgrade (the schema can be reverted
+// with `--target-version 2.5.6`) from one between two 3.0 images (nothing to
+// revert). Revisit when a later agno release ships its own migration.
+export const LAST_AGNO2_IMAGE_VERSION = "v0.0.42";
 // `stack upgrade` waits longer than start/restart: the API migrates the
 // database schema in place the first time it boots on a new image, and the
 // container reports nothing (not even /health) until that finishes. agno 3.0's

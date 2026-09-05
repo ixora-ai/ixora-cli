@@ -69,9 +69,9 @@ ixora stack version                   # CLI + image versions
 
 `upgrade [version]` accepts bare versions (`0.1.3`) or `v`-prefixed (`v0.1.3`); both normalize internally. Writes `IXORA_VERSION` and regenerates compose.
 
-The Postgres volume is kept, and the API **migrates its schema in place** on the first boot of a new image — `upgrade` prints a backup hint before stopping anything and waits up to 10 minutes for the first boot. Across an agno major version (2.x → 3.0) the previous image cannot fully use the migrated database, so back up the `ixora_pgdata` volume first if a way back matters.
+The Postgres volume is kept, and the API **migrates its schema in place** on the first boot of a new image — `upgrade` prints a backup hint and, in a terminal, asks for confirmation before touching anything (no terminal: it continues), then waits up to 10 minutes for the first boot. Across an agno major version (2.x → 3.0, i.e. from `v0.0.42` or earlier) the previous image cannot fully use the migrated database, so back up the `ixora_pgdata` volume first if a way back matters.
 
-To roll back: `ixora stack upgrade <older-version>` re-pins the image only. If the schema was already migrated, revert it first (`ixora databases migrate agentos-db --target-version 2.5.6` against the new image) or restore the volume backup — see [`../docs/stack/lifecycle.md`](../docs/stack/lifecycle.md#database-migration).
+To roll back: `ixora stack upgrade <older-version>` re-pins the image only. If a 2.x → 3.0 migration already ran, revert it first (`ixora databases migrate agentos-db --target-version 2.5.6` against the new image, once per instance with `-i <id>`) or restore the volume backup, which covers every instance — see [`../docs/stack/lifecycle.md`](../docs/stack/lifecycle.md#database-migration).
 
 `logs` is bounded by default. Asking for a container that isn't in the active profile fails fast (e.g. `logs ui --profile mcp` errors instead of silently no-op'ing).
 
