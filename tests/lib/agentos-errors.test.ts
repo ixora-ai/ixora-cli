@@ -143,11 +143,14 @@ describe("handleError — connection errors branch the hint on instanceKind", ()
 
 // agno >= 3.0 validates table schemas on first read and raises
 // MigrationRequiredError — a 500 whose detail points at
-// `POST /databases/all/migrate` (and, once the server owns the FastAPI app,
-// whose body carries error_id "migration_required_error"). Classifying it as
-// a generic "Server error ... ixora stack status" neither explains nor fixes
-// anything; the CLI must point at `ixora databases migrate --all` instead.
-// Its non-migratable sibling schema_mismatch_error must stay generic.
+// `POST /databases/all/migrate` when the route wraps it (`GET /metrics`), or
+// whose body carries error_id "migration_required_error" when it escapes the
+// route and the server's handlers emit agno's error identity (ixora:
+// ibmi-agi/ixora#244; older images answer a plain-text `Internal Server Error`
+// instead). Classifying it as a generic "Server error ... ixora stack status"
+// neither explains nor fixes anything; the CLI must point at
+// `ixora databases migrate --all` instead. Its non-migratable sibling
+// schema_mismatch_error must stay generic.
 describe("handleError — migration_required_error (agno 3.0 stale schema)", () => {
   let stderrSpy: ReturnType<typeof vi.spyOn>;
   const savedExitCode = process.exitCode;
@@ -214,6 +217,21 @@ describe("handleError — migration_required_error (agno 3.0 stale schema)", () 
     expect(out).toContain("Database schema is behind this AgentOS version");
     expect(out).toContain("ixora databases migrate --all");
     expect(out).not.toContain("ixora stack status");
+    expect(process.exitCode).toBe(2);
+  });
+
+  it("leaves the plain-text 500 of an image without ixora#244 on the generic path", () => {
+    // An escaped MigrationRequiredError on an API whose handlers do not emit
+    // agno's error identity: Starlette's default body, no error_id, no detail
+    // — nothing the CLI can key on, so it must not guess.
+    const err = new InternalServerError("Internal Server Error");
+
+    expect(() => handleError(err)).toThrow("__exit__");
+
+    const out = stderr();
+    expect(out).toContain("Server error: Internal Server Error");
+    expect(out).toContain("ixora stack status");
+    expect(out).not.toContain("ixora databases migrate");
     expect(process.exitCode).toBe(2);
   });
 
