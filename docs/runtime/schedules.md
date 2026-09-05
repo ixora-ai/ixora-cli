@@ -50,7 +50,7 @@ Default fields: `ID`, `Name`, `Owner`, `Managed By`, `Cron`, `Endpoint`, `Method
 |---|---|
 | `Owner` | User id that created the schedule (the API key id on an ixora stack). |
 | `Managed By` | Component that owns the schedule, when it was created by one (e.g. the agent builder) rather than by hand. |
-| `Target` | `<type>:<id>` of the agent, team, or workflow the endpoint points at; blank for schedules that predate target tracking. |
+| `Target` | `<type>:<id>` of the agent, team, or workflow the endpoint points at. Stamped only when a component (e.g. the agent builder) created the schedule; blank for every schedule created by hand, including with `schedules create`. |
 | `Disabled Reason` | Set when the **server** disabled the schedule: `target_archived:<type>:<id>` after the target was deleted, `endpoint_drift:<endpoint>!=<type>:<id>` when the endpoint no longer matches the target. Blank for schedules paused by hand. |
 
 Check `Disabled Reason` before re-arming a schedule the server disabled; see [`pause` / `resume`](#pause-id--resume-id).
