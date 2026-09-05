@@ -435,9 +435,11 @@ it exit 1 pointing at the restore command — and every schedule targeting the
 agent is disabled (`disabled_reason=target_archived:agent:<id>`) and refuses
 `schedules resume` until the agent is back. Undo with
 `ixora components restore <id>` (see [`components`](components.md)), which
-brings back the agent, its config versions, and its schedules. Any legacy
-`user_tools/<id>/` directory is left on disk. A delete blocked by a live team
-that still pins the agent exits 1 with the server's `409`.
+brings back the agent and its config versions. The schedules stay disabled —
+restore only lifts the refusal, so `ixora schedules resume <id>` each one
+afterwards. Any legacy `user_tools/<id>/` directory is left on disk. A delete
+blocked by a live team that still pins the agent exits 1 with the server's
+`409`.
 
 With `-o json` the result is `{"agent_id": "<id>", "action": "archived"}`.
 

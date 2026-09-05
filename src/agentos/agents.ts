@@ -1048,7 +1048,7 @@ agentsCommand
 
       // The builder route archives (agno 3.0 component semantics): the id
       // stays reserved and `POST /components/{id}/restore` brings the agent
-      // and its schedules back.
+      // back; the schedules the archive disabled stay disabled until resumed.
       await client.request("DELETE", `/agents/${agentId}`);
       reportMutation(
         cmd,
