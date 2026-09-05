@@ -34,6 +34,9 @@ vi.mock("../../src/lib/constants.js", async () => {
 });
 
 const { watchRun } = await import("../../src/lib/agentos-runs-command.js");
+const { buildConfirmStepRequirementsPayload } = await import(
+  "../../src/lib/agentos-continue.js"
+);
 const { createProgram } = await import("../../src/cli.js");
 const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import(
@@ -302,6 +305,72 @@ describe("watchRun auto-confirm loop", () => {
     );
     expect(workflowContinueFn).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(4);
+  });
+
+  it("workflow: leaves an error pause alone (exit 4) — the confirmed step failed with on_error=pause", async () => {
+    // 'apply' was confirmed in an earlier round (last step_requirements entry
+    // resolved), then failed: agno leaves step_requirements untouched and
+    // records the pause in error_requirements, which the continue route has
+    // no field for. Re-"approving" the unchanged entry would only earn a 400.
+    requestFn.mockResolvedValueOnce({
+      ...PAUSED_WORKFLOW,
+      step_requirements: [
+        PAUSED_WORKFLOW.step_requirements[0],
+        { ...PAUSED_WORKFLOW.step_requirements[1], confirmed: true },
+      ],
+      error_requirements: [
+        {
+          step_id: "step-apply",
+          step_name: "apply",
+          step_index: 1,
+          error_message: "division by zero",
+          error_type: "ZeroDivisionError",
+          retry_count: 0,
+          decision: null,
+        },
+      ],
+    });
+    const client = new AgentOSClient({ baseUrl: "http://test" });
+    await watchRun(
+      client,
+      new Command(),
+      "workflow",
+      { resourceId: "wf-1", runId: "run-1", sessionId: "sess-1" },
+      { bypass: true, intervalMs: 1 },
+    );
+    expect(workflowContinueFn).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(4);
+    const stderr = vi
+      .mocked(process.stderr.write)
+      .mock.calls.map((c) => String(c[0]))
+      .join("");
+    expect(stderr).not.toMatch(/auto-approved/);
+    expect(stderr).toMatch(/step 'apply' failed/);
+    expect(stderr).toMatch(/ZeroDivisionError: division by zero/);
+    expect(stderr).toMatch(/ixora workflows cancel wf-1 run-1/);
+    // The step_requirements resume hint would mislead here: it cannot
+    // resolve an error requirement.
+    expect(stderr).not.toMatch(/step_requirements JSON/);
+  });
+
+  it("buildConfirmStepRequirementsPayload confirms only an entry still awaiting its decision", () => {
+    const pending = { step_id: "s", requires_confirmation: true, confirmed: null };
+    expect(
+      JSON.parse(buildConfirmStepRequirementsPayload([pending]) ?? "null"),
+    ).toEqual([{ ...pending, confirmed: true }]);
+    // Already decided (confirmed or rejected) or never confirmation-gated:
+    // nothing to approve, leave the run paused.
+    expect(
+      buildConfirmStepRequirementsPayload([{ ...pending, confirmed: true }]),
+    ).toBeNull();
+    expect(
+      buildConfirmStepRequirementsPayload([{ ...pending, confirmed: false }]),
+    ).toBeNull();
+    expect(
+      buildConfirmStepRequirementsPayload([
+        { step_id: "s", requires_confirmation: false },
+      ]),
+    ).toBeNull();
   });
 
   it("stops at the pause with exit 4 when bypass is off", async () => {

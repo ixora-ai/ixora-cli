@@ -198,6 +198,25 @@ function surfacePausedRun(
   prompt?: string,
 ): void {
   if (kind === "workflow") {
+    const failed = recordArray(run, "error_requirements").find(
+      (r) => r.decision == null,
+    );
+    if (failed) {
+      // on_error="pause": the step ran and failed, and agno wants a
+      // retry/skip decision — but the workflow continue route reads only
+      // step_requirements, so nothing sent from here can resolve it.
+      process.stderr.write(
+        `\n${chalk.yellow.bold(`[Run Paused -- step '${String(failed.step_name ?? failed.step_id)}' failed and awaits a retry/skip decision]`)}\n`,
+      );
+      const cause = [failed.error_type, failed.error_message]
+        .filter((part) => typeof part === "string" && part !== "")
+        .join(": ");
+      if (cause) process.stderr.write(`  ${chalk.red(cause)}\n`);
+      process.stderr.write(
+        `${chalk.dim(`The workflow continue route has no field for that decision (agno 3.0 reads only step_requirements), so this run cannot be resumed over the API. Cancel it with \`ixora workflows cancel ${resourceId} ${runId}\` and re-run once the step is fixed.`)}\n`,
+      );
+      return;
+    }
     const steps = recordArray(run, "step_requirements");
     const active = steps[steps.length - 1];
     if (!active) {

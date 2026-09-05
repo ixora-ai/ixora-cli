@@ -70,12 +70,15 @@ function isRecord(value: unknown): value is Rec {
   return typeof value === "object" && value !== null;
 }
 
-/** A tool execution still waiting on a confirmation decision. */
-function awaitsConfirmation(toolExecution: unknown): toolExecution is Rec {
+/**
+ * A tool execution or step requirement still waiting on a confirmation
+ * decision (same `requires_confirmation` / `confirmed` pair on both).
+ */
+function awaitsConfirmation(requirement: unknown): requirement is Rec {
   return (
-    isRecord(toolExecution) &&
-    toolExecution.requires_confirmation === true &&
-    toolExecution.confirmed == null
+    isRecord(requirement) &&
+    requirement.requires_confirmation === true &&
+    requirement.confirmed == null
   );
 }
 
@@ -113,7 +116,8 @@ function confirmRequirements(requirements: Rec[]): Rec[] {
 /**
  * Workflow auto-approve: confirm the active (last) step requirement. Returns
  * null when the pause needs a human answer — user input or route selection
- * cannot be auto-resolved — so the caller leaves the run paused.
+ * cannot be auto-resolved — or when the active entry has nothing left to
+ * confirm, so the caller leaves the run paused.
  */
 export function buildConfirmStepRequirementsPayload(
   stepRequirements: Rec[],
@@ -139,6 +143,13 @@ export function buildConfirmStepRequirementsPayload(
       executor_requirements: confirmRequirements(executorRequirements),
     };
   } else {
+    // Only an entry still awaiting its decision can be approved. The active
+    // entry may already be resolved: a step confirmed in an earlier round
+    // that then failed with on_error="pause" leaves step_requirements
+    // untouched and records the pause in error_requirements, which the
+    // continue route has no field for — resending the unchanged list would
+    // only earn a 400 after a misleading "auto-approved" line.
+    if (!awaitsConfirmation(active)) return null;
     resolved = { ...active, confirmed: true };
   }
   return JSON.stringify([...stepRequirements.slice(0, -1), resolved]);

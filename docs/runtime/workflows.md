@@ -99,7 +99,7 @@ ixora workflows continue security-assessment "$(jq -r .run_id paused.json)" "$re
 ixora workflows continue security-assessment run_abc "$reqs" --stream
 ```
 
-`workflows run --bypass-confirmations` stamps confirmation and executor-tool pauses automatically; a user-input or route-selection pause is left paused (exit 4) for `continue`.
+`workflows run --bypass-confirmations` stamps confirmation and executor-tool pauses automatically; a user-input or route-selection pause is left paused (exit 4) for `continue`. So is an error pause (a step with `on_error="pause"` that failed, reported under `error_requirements`): the continue route reads only `step_requirements`, so that retry/skip decision cannot be sent over the API — cancel the run and re-run once the step is fixed.
 
 | Flag | Effect |
 |---|---|
