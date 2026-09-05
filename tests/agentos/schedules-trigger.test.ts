@@ -5,9 +5,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 //   * without --timeout the trigger call goes through a client sized to the
 //     schedule's own timeout_seconds plus one poll interval of slack
 //   * with --timeout the user's bound wins and the shared client is reused
-//   * a request timeout says the run continues server-side and names
-//     `schedules runs <id>` instead of the generic API error — no Success
-//     line, exit 1
+//   * a request timeout on the trigger call says the run continues
+//     server-side and names `schedules runs <id>` instead of the generic API
+//     error — no Success line, exit 1
+//   * a timeout on the preceding schedule fetch stays the generic API error:
+//     nothing was triggered, so there is no run to point at
 //   * --dry-run still verifies the schedule and never triggers
 
 const ctorFn = vi.fn();
@@ -157,6 +159,25 @@ describe("schedules trigger", () => {
     expect(stderr).toMatch(/--timeout <seconds>/);
     expect(stderr).not.toMatch(/Success/);
     expect(stderr).not.toMatch(/API error \(0\)/);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("reports a timeout on the schedule fetch as a plain API error", async () => {
+    getFn.mockRejectedValue(
+      new APIError(0, "Request timed out after 60000ms"),
+    );
+
+    await expect(run(["trigger", "sch-1"])).rejects.toThrow("__exit__");
+
+    expect(triggerFn).not.toHaveBeenCalled();
+    const stderr = stripAnsi(
+      stderrSpy.mock.calls.map((c) => String(c[0])).join(""),
+    );
+    expect(stderr).toMatch(
+      /^Error: API error \(0\): Request timed out after 60000ms$/m,
+    );
+    expect(stderr).not.toMatch(/still running server-side/);
+    expect(stderr).not.toMatch(/ixora schedules runs/);
     expect(process.exitCode).toBe(1);
   });
 

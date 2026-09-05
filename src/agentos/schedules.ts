@@ -554,6 +554,9 @@ schedulesCommand
     "Verify the schedule exists and emit the plan as JSON without triggering",
   )
   .action(async (id: string, _options, cmd) => {
+    // Set once the trigger request is in flight, so a timeout on the
+    // schedule fetch is not reported as a run still in progress.
+    let triggered = false;
     try {
       const client = getClient(cmd);
       // Fetched first so a 404 surfaces before any wait, and because the
@@ -575,6 +578,7 @@ schedulesCommand
             cmd,
             schedule.timeout_seconds + TRIGGER_POLL_SLACK_SECONDS,
           );
+      triggered = true;
       const result = await triggerClient.schedules.trigger(id);
 
       const format = getOutputFormat(cmd);
@@ -615,7 +619,7 @@ schedulesCommand
       );
       writeSuccess("Schedule triggered.");
     } catch (err) {
-      if (isTimeoutError(err)) {
+      if (triggered && isTimeoutError(err)) {
         // The server does not cancel the run when the client goes away, so
         // say where it is rather than the generic `API error (0)`.
         writeError(
