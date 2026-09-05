@@ -735,7 +735,7 @@ agentsCommand
         if (err instanceof APIError && err.status === 409) {
           const id = spec.id ?? spec.name ?? "";
           writeError(
-            archivedConflictMessage(err, id) ??
+            archivedConflictMessage(err) ??
               `Agent '${id}' already exists. Use \`ixora agents apply\` or \`ixora agents update\`.`,
           );
           process.exitCode = 1;
@@ -941,7 +941,7 @@ agentsCommand
         );
         reportApply(cmd, response);
       } catch (err) {
-        const archived = archivedConflictMessage(err, agentId);
+        const archived = archivedConflictMessage(err);
         if (archived !== null) {
           writeError(archived);
           process.exitCode = 1;
@@ -1434,14 +1434,16 @@ function warnStrippedOverrides(response: ApplyAgentResponse): void {
  * ("already exists" — fixable with apply/update) or it is archived and still
  * reserved (agno 3.0 archive semantics; only `components restore` fixes that).
  * Returns the CLI-level message for the archived case, null for any other
- * error. The server detail names `POST /components/{id}/restore`; the id is
- * taken from there because a flags-only create without `--id` only knows the
- * display name the server slugified.
+ * error. The archived detail is told apart by the `POST /components/{id}/restore`
+ * route it cites — never by a word match, because the detail embeds the
+ * user-chosen id (a live `archived-reports` agent must still read "already
+ * exists"). The id is taken from that route because a flags-only create
+ * without `--id` only knows the display name the server slugified.
  */
-function archivedConflictMessage(err: unknown, fallbackId: string): string | null {
+function archivedConflictMessage(err: unknown): string | null {
   if (!(err instanceof APIError) || err.status !== 409) return null;
-  if (!/\barchived\b/i.test(err.message)) return null;
-  const id = /\/components\/([^/\s]+)\/restore/.exec(err.message)?.[1] ?? fallbackId;
+  const id = /\/components\/([^/\s]+)\/restore\b/.exec(err.message)?.[1];
+  if (!id) return null;
   return `Agent '${id}' is archived; the id stays reserved. Restore it with \`ixora components restore ${id}\`.`;
 }
 
