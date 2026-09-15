@@ -735,7 +735,8 @@ agentsCommand
         if (err instanceof APIError && err.status === 409) {
           const id = spec.id ?? spec.name ?? "";
           writeError(
-            `Agent '${id}' already exists. Use \`ixora agents apply\` or \`ixora agents update\`.`,
+            archivedConflictMessage(err) ??
+              `Agent '${id}' already exists. Use \`ixora agents apply\` or \`ixora agents update\`.`,
           );
           process.exitCode = 1;
           return;
@@ -940,6 +941,12 @@ agentsCommand
         );
         reportApply(cmd, response);
       } catch (err) {
+        const archived = archivedConflictMessage(err);
+        if (archived !== null) {
+          writeError(archived);
+          process.exitCode = 1;
+          return;
+        }
         if (err instanceof APIError && err.status === 404) {
           writeError(
             `Agent '${agentId}' not found. Run \`ixora agents list\` to see available IDs.`,
@@ -1011,8 +1018,10 @@ agentsCommand
 
 agentsCommand
   .command("delete")
-  .argument("<agent_id>", "Agent ID to delete")
-  .description("Delete an agent")
+  .argument("<agent_id>", "Agent ID to archive")
+  .description(
+    "Archive an agent (the id stays reserved; undo with `components restore`)",
+  )
   .option("--dry-run", "Verify the agent exists and emit the plan as JSON")
   .action(async (agentId: string, _options, cmd) => {
     try {
@@ -1037,11 +1046,14 @@ agentsCommand
         throw err;
       }
 
+      // The builder route archives (agno 3.0 component semantics): the id
+      // stays reserved and `POST /components/{id}/restore` brings the agent
+      // back; the schedules the archive disabled stay disabled until resumed.
       await client.request("DELETE", `/agents/${agentId}`);
       reportMutation(
         cmd,
-        { agent_id: agentId, action: "deleted" },
-        `Deleted agent '${agentId}'`,
+        { agent_id: agentId, action: "archived" },
+        `Agent ${agentId} archived (restore with \`ixora components restore ${agentId}\`).`,
       );
     } catch (err) {
       handleError(err, {
@@ -1415,6 +1427,24 @@ function warnStrippedOverrides(response: ApplyAgentResponse): void {
       `Ignored protected override key(s): ${response.stripped_overrides.join(", ")}`,
     );
   }
+}
+
+/**
+ * `/agents:apply` answers 409 for two different reasons: the id is live
+ * ("already exists" — fixable with apply/update) or it is archived and still
+ * reserved (agno 3.0 archive semantics; only `components restore` fixes that).
+ * Returns the CLI-level message for the archived case, null for any other
+ * error. The archived detail is told apart by the `POST /components/{id}/restore`
+ * route it cites — never by a word match, because the detail embeds the
+ * user-chosen id (a live `archived-reports` agent must still read "already
+ * exists"). The id is taken from that route because a flags-only create
+ * without `--id` only knows the display name the server slugified.
+ */
+function archivedConflictMessage(err: unknown): string | null {
+  if (!(err instanceof APIError) || err.status !== 409) return null;
+  const id = /\/components\/([^/\s]+)\/restore\b/.exec(err.message)?.[1];
+  if (!id) return null;
+  return `Agent '${id}' is archived; the id stays reserved. Restore it with \`ixora components restore ${id}\`.`;
 }
 
 function reportApply(cmd: Command, response: ApplyAgentResponse): void {

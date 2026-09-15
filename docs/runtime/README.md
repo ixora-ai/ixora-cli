@@ -40,7 +40,7 @@ See [`../global-options.md`](../global-options.md) and [`../stack/systems.md`](.
 ### Agent execution
 
 - [`chat`](chat.md) — interactive chat TUI: streamed runs, entity picker, slash commands, inline tool confirmations (TTY only)
-- [`agents`](agents.md) — list, get, run, continue (with `--confirm`/`--reject`), resume SSE, cancel; set-model (live model switch); plus create / apply / update / delete (manage the agent definition itself)
+- [`agents`](agents.md) — list, get, run, continue (with `--confirm`/`--reject`), resume SSE, cancel; set-model (live model switch); plus create / apply / update / delete (manage the agent definition itself; `delete` archives — undo with `components restore`)
 - [`teams`](teams.md) — list, get, run, continue, resume, cancel, set-model (leader or `--member`)
 - [`workflows`](workflows.md) — list, get, run, continue, resume, cancel — experimental; enable with `ixora features enable workflows`
 

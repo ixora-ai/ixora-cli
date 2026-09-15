@@ -8,9 +8,12 @@ import { join } from "node:path";
 //   * --ibmi-tools file contents land in the ibmiTools array of the POST body
 //   * mode=create + POST /agents:apply via client.request
 //   * 409 on create maps to an actionable "already exists" error (exit 1)
+//   * 409 for an archived id (ixora#258: the builder route archives, the id
+//     stays reserved) points create/update at `ixora components restore`
 //   * --dry-run short-circuits before any request
 //   * no input (TTY stdin, no -f, no flags) errors at the CLI layer
 //   * delete pre-checks existence via client.agents.get; NotFound skips DELETE
+//   * delete reports "archived" and the restore command
 
 const requestFn = vi.fn();
 const agentsGetFn = vi.fn();
@@ -353,6 +356,115 @@ describe("agents create/apply/update/delete", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  // ixora#258's exact 409 detail for an archived id. No --id on purpose: the
+  // server slugifies the display name, so the restore hint must take the id
+  // from the detail's restore route, not echo "Dup Agent".
+  const ARCHIVED_409 = new APIError(
+    409,
+    "Agent 'dup-agent' is archived; restore it first (POST /components/dup-agent/restore)",
+  );
+
+  it("create maps an archived-id 409 to the components restore hint", async () => {
+    requestFn.mockRejectedValueOnce(ARCHIVED_409);
+
+    const program = createProgram();
+    await expect(
+      program.parseAsync([
+        "node",
+        "ixora",
+        "agents",
+        "create",
+        "--name",
+        "Dup Agent",
+        ...BASE,
+      ]),
+    ).resolves.toBeDefined();
+
+    const stderr = stderrSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(stderr).toMatch(/Agent 'dup-agent' is archived/);
+    expect(stderr).toMatch(/ixora components restore dup-agent/);
+    expect(stderr).not.toMatch(/already exists/i);
+    expect(stderr).not.toMatch(/agents apply|agents update/);
+    expect(stderr).not.toMatch(/POST \/components/); // no raw route leaked
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("update maps an archived-id 409 to the components restore hint", async () => {
+    requestFn.mockRejectedValueOnce(ARCHIVED_409);
+
+    const program = createProgram();
+    await expect(
+      program.parseAsync([
+        "node",
+        "ixora",
+        "agents",
+        "update",
+        "dup-agent",
+        "--name",
+        "Renamed",
+        ...BASE,
+      ]),
+    ).resolves.toBeDefined();
+
+    const stderr = stderrSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(stderr).toMatch(/Agent 'dup-agent' is archived/);
+    expect(stderr).toMatch(/ixora components restore dup-agent/);
+    expect(stderr).not.toMatch(/not found/i);
+    expect(process.exitCode).toBe(1);
+  });
+
+  // The 409 detail embeds the user-chosen id, so the archived branch must key
+  // on the restore route the server cites, never on the word "archived".
+  it("create keeps the already-exists wording for a live id containing 'archived'", async () => {
+    requestFn.mockRejectedValueOnce(
+      new APIError(409, "Agent 'archived-reports-agent' already exists"),
+    );
+
+    const program = createProgram();
+    await program.parseAsync([
+      "node",
+      "ixora",
+      "agents",
+      "create",
+      "--name",
+      "Archived Reports Agent",
+      ...BASE,
+    ]);
+
+    const stderr = stderrSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(stderr).toMatch(/already exists/i);
+    expect(stderr).toMatch(/agents apply/);
+    expect(stderr).not.toMatch(/is archived/);
+    expect(stderr).not.toMatch(/components restore/);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("create maps an archived id containing 'archived' to the restore hint", async () => {
+    requestFn.mockRejectedValueOnce(
+      new APIError(
+        409,
+        "Agent 'archived-reports-agent' is archived; restore it first (POST /components/archived-reports-agent/restore)",
+      ),
+    );
+
+    const program = createProgram();
+    await program.parseAsync([
+      "node",
+      "ixora",
+      "agents",
+      "create",
+      "--name",
+      "Archived Reports Agent",
+      ...BASE,
+    ]);
+
+    const stderr = stderrSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(stderr).toMatch(/Agent 'archived-reports-agent' is archived/);
+    expect(stderr).toMatch(/ixora components restore archived-reports-agent/);
+    expect(stderr).not.toMatch(/already exists/i);
+    expect(process.exitCode).toBe(1);
+  });
+
   it("--dry-run does not POST and emits dry_run JSON", async () => {
     const program = createProgram();
     await program.parseAsync([
@@ -428,7 +540,10 @@ describe("agents create/apply/update/delete", () => {
     expect(method).toBe("DELETE");
     expect(path).toBe("/agents/demo-agent");
     const stderr = stderrSpy.mock.calls.map((c) => String(c[0])).join("");
-    expect(stderr).toMatch(/Deleted agent 'demo-agent'/);
+    // The builder route archives (ixora#258); the id stays reserved.
+    expect(stderr).toMatch(/Agent demo-agent archived/);
+    expect(stderr).toMatch(/ixora components restore demo-agent/);
+    expect(stderr).not.toMatch(/deleted/i);
     expect(process.exitCode).toBe(0);
   });
 
