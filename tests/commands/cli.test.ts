@@ -152,6 +152,34 @@ describe("CLI program", () => {
     exitSpy.mockRestore();
   });
 
+  it("normalizes Commander's own parser errors to the Error: prefix and exits 1", async () => {
+    // Guards the `error:` → `Error:` rewrite branch of applyOutputConfig's
+    // outputError hook; the unprefixed cmd.error() branch is covered by the
+    // evals-run / docs-show validation tests.
+    const program = createProgram();
+    const stderrSpy = vi
+      .spyOn(process.stderr, "write")
+      .mockImplementation(() => true);
+    const exitSpy = vi
+      .spyOn(process, "exit")
+      .mockImplementation((() => {
+        throw new Error("__exit__");
+      }) as never);
+    try {
+      await expect(
+        program.parseAsync(["node", "test", "--bogus"]),
+      ).rejects.toThrow("__exit__");
+      const stderr = stderrSpy.mock.calls.map((c) => String(c[0])).join("");
+      expect(stderr).toMatch(/^Error: unknown option '--bogus'/m);
+      expect(stderr).not.toMatch(/^error:/m);
+      expect(stderr).toMatch(/\(run with --help for usage\)/);
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    } finally {
+      stderrSpy.mockRestore();
+      exitSpy.mockRestore();
+    }
+  });
+
   it("assigns top-level commands to the Management, Development, and Runtime help groups", () => {
     const program = createProgram();
     const groupOf = (name: string) =>

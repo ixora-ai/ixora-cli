@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // Asserts the `evals run` subcommand:
 //   * mutex/required validation runs at the CLI layer (no SDK call on failure)
+//     and reports with the CLI-wide `Error:` prefix + exit 1 (#138)
 //   * happy path POSTs to /eval-runs via client.request with a snake_case JSON body
 //     (we bypass client.evals.create() because the SDK double-stringifies)
 //   * --expected-tool-calls CSV splits to an array
@@ -101,7 +102,9 @@ describe("evals run", () => {
 
     expect(requestFn).not.toHaveBeenCalled();
     const stderr = stderrSpy.mock.calls.map((c) => String(c[0])).join("");
-    expect(stderr).toMatch(/Exactly one of --agent-id or --team-id/);
+    expect(stderr).toMatch(/^Error: Exactly one of --agent-id or --team-id/m);
+    expect(stderr).toMatch(/\(run with --help for usage\)/);
+    expect(exitSpy).toHaveBeenCalledWith(1);
   });
 
   it("rejects accuracy without --expected-output", async () => {
@@ -124,7 +127,8 @@ describe("evals run", () => {
 
     expect(requestFn).not.toHaveBeenCalled();
     const stderr = stderrSpy.mock.calls.map((c) => String(c[0])).join("");
-    expect(stderr).toMatch(/--expected-output is required.*accuracy/);
+    expect(stderr).toMatch(/^Error: --expected-output is required.*accuracy/m);
+    expect(exitSpy).toHaveBeenCalledWith(1);
   });
 
   it("rejects agent_as_judge without --criteria", async () => {
@@ -147,7 +151,8 @@ describe("evals run", () => {
 
     expect(requestFn).not.toHaveBeenCalled();
     const stderr = stderrSpy.mock.calls.map((c) => String(c[0])).join("");
-    expect(stderr).toMatch(/--criteria is required.*agent_as_judge/);
+    expect(stderr).toMatch(/^Error: --criteria is required.*agent_as_judge/m);
+    expect(exitSpy).toHaveBeenCalledWith(1);
   });
 
   it("splits --expected-tool-calls CSV into an array and POSTs to /eval-runs", async () => {
