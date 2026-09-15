@@ -21,6 +21,7 @@ import {
 } from "../lib/agentos-stream.js";
 import { startBackgroundRun } from "../lib/agentos-background.js";
 import { writeBackgroundRun } from "../lib/agentos-background-runs.js";
+import { isJsonArray, sendContinue } from "../lib/agentos-continue.js";
 import {
   cancelRun,
   emitBackgroundStart,
@@ -268,8 +269,11 @@ workflowsCommand
   .command("continue")
   .argument("<workflow_id>", "Workflow ID")
   .argument("<run_id>", "Run ID to continue")
-  .argument("<message>", "Message to continue with")
-  .description("Continue a workflow run")
+  .argument(
+    "<step_requirements>",
+    "JSON: the paused run's whole step_requirements[] with the last entry resolved (confirmed / user_input / selected_choices)",
+  )
+  .description("Continue a paused workflow run with its resolved step requirements")
   .option("--stream", "Stream the response via SSE")
   .option("--session-id <id>", "Session ID")
   .option("--user-id <id>", "User ID")
@@ -277,15 +281,22 @@ workflowsCommand
     async (
       workflowId: string,
       runId: string,
-      message: string,
+      stepRequirements: string,
       options,
       cmd,
     ) => {
       try {
+        if (!isJsonArray(stepRequirements)) {
+          writeError(
+            "step_requirements must be a JSON array: the paused run's step_requirements[] with the last entry resolved.",
+          );
+          process.exitCode = 1;
+          return;
+        }
         const client = getClient(cmd);
+        const payload = { kind: "workflow", stepRequirements } as const;
         if (options.stream) {
-          const stream = await client.workflows.continue(workflowId, runId, {
-            tools: message,
+          const stream = await sendContinue(client, workflowId, runId, payload, {
             sessionId: options.sessionId,
             userId: options.userId,
             stream: true,
@@ -294,8 +305,7 @@ workflowsCommand
             resourceId: workflowId,
           });
         } else {
-          const result = await client.workflows.continue(workflowId, runId, {
-            tools: message,
+          const result = await sendContinue(client, workflowId, runId, payload, {
             sessionId: options.sessionId,
             userId: options.userId,
             stream: false,

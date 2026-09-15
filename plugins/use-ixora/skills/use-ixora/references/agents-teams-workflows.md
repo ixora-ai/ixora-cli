@@ -158,12 +158,15 @@ ixora agents continue <run_id> '{"tool_call_id":"...","output":"..."}'      # ra
 # Legacy 2-positional form still works:
 ixora agents continue <agent_id> <run_id> --confirm
 
-# teams + workflows: required <message>, no --confirm/--reject
-ixora teams     continue <team_id>     <run_id> "<message>" [--stream]
-ixora workflows continue <workflow_id> <run_id> "<message>"
+# teams: a follow-up message and/or the resolved requirements[] (no --confirm/--reject)
+ixora teams     continue <team_id>     <run_id> ["<message>"] [--requirements '<json>'] [--stream]
+# workflows: the paused run's whole step_requirements[] with the LAST entry resolved (no message)
+ixora workflows continue <workflow_id> <run_id> '<step_requirements json>'
 ```
 
 `--confirm` / `--reject` are agent-only. They reconstruct the paused tool-call payload from a local cache so you don't have to hand-build `tool_results` JSON. The agent_id is read from that same cache when the single-positional form is used.
+
+Each route reads a **different** field, so the payloads are not interchangeable: agents take tool results; teams take the paused run's `requirements[]` resent as issued (keep `id` and `tool_execution.tool_call_id`) with `tool_execution.confirmed` stamped `true`/`false`; workflows take the whole `step_requirements[]` with the decision (`confirmed`, `user_input`, or `selected_choices`) on the last entry. Take the arrays from the paused run's `-o json` output. On a tool-confirmation pause send `--requirements` **alone**: a message alone leaves the run paused, and a message combined with `--requirements` is placed before the tool result server-side, so the next model call fails and the run ends in `ERROR` — send the follow-up as a new `teams run --session-id <id>` turn instead.
 
 The non-stream `continue` result honors `--json fields` projection — `ixora agents continue <run> --confirm --json run_id,session_id` returns just those fields.
 
@@ -333,6 +336,15 @@ ixora agents continue <run_id> --reject "use soft delete instead"   # or reject
 ixora teams run security-team "audit prod" --session-id audit_2026_05
 # ... follow-up later
 ixora teams continue security-team <run_id> "expand on finding #3"
+```
+
+### Approve a paused team run
+
+```bash
+ixora teams run ibmi-team "run SELECT 1 FROM SYSIBM.SYSDUMMY1" -o json > paused.json   # exit 4
+reqs=$(jq -c '.requirements | map(if .tool_execution.confirmed == null then .tool_execution.confirmed = true else . end)' paused.json)
+ixora teams continue ibmi-team "$(jq -r .run_id paused.json)" --requirements "$reqs"
+# or skip the round-trip: ixora teams run ibmi-team "..." --bypass-confirmations
 ```
 
 ### Reconnect a dropped stream

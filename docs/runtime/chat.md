@@ -120,7 +120,7 @@ Each chat threads its runs through one session, so the entity keeps conversation
 
 ## Teams and workflows
 
-- **Teams** stream with **member blocks** — each delegated member's content and tool calls render attributed under that member. Tool confirmations are **not available for team runs**: the AgentOS streaming protocol does not emit pause events for teams (protocol limitation). Confirmation-gated tools on team members should be exercised via a direct agent chat, or bypassed.
+- **Teams** stream with **member blocks** — each delegated member's content and tool calls render attributed under that member. A confirmation-gated tool on a member pauses the team run (`TeamRunPaused`) and prompts inline exactly like an agent run; the decisions go back on the team route's `requirements` field (the same shape [`teams continue --requirements`](teams.md#continue-team_id-run_id-message---requirements-json) takes).
 - **Workflows** are single-shot: each message starts a workflow run, rendered step by step (step started / output / completed). There is no conversational threading between workflow runs.
 
 ---

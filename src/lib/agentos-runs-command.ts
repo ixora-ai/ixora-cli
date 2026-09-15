@@ -16,6 +16,13 @@ import {
   readBackgroundRun,
   updateBackgroundRunStatus,
 } from "./agentos-background-runs.js";
+import {
+  type ContinuePayload,
+  buildConfirmRequirementsPayload,
+  buildConfirmStepRequirementsPayload,
+  recordArray,
+  sendContinue,
+} from "./agentos-continue.js";
 import { handleError, isNotFoundError } from "./agentos-errors.js";
 import {
   getOutputFormat,
@@ -57,23 +64,53 @@ function ageString(iso: string): string {
   return `${Math.round(hr / 24)}d`;
 }
 
-/** Continue a paused run with a confirmed-tools payload (non-streaming). */
-async function continueRun(
-  client: AgentOSClient,
+/**
+ * The auto-approve continue payload for a polled PAUSED run, built from the
+ * field each route reads (see agentos-continue.ts), plus a one-line audit
+ * summary. Null when nothing can be auto-approved — no pending confirmation
+ * (or, for workflows, a pause that needs a human answer).
+ */
+function autoApproval(
   kind: ResourceType,
-  resourceId: string,
-  runId: string,
-  toolsPayload: string,
-  sessionId?: string,
-): Promise<void> {
-  const opts = { tools: toolsPayload, sessionId, stream: false as const };
-  if (kind === "agent") {
-    await client.agents.continue(resourceId, runId, opts);
-  } else if (kind === "team") {
-    await client.teams.continue(resourceId, runId, opts);
-  } else {
-    await client.workflows.continue(resourceId, runId, opts);
+  run: Record<string, unknown>,
+): { payload: ContinuePayload; summary: string } | null {
+  if (kind === "workflow") {
+    const steps = recordArray(run, "step_requirements");
+    const stepRequirements = buildConfirmStepRequirementsPayload(steps);
+    if (!stepRequirements) return null;
+    const active = steps[steps.length - 1];
+    return {
+      payload: { kind: "workflow", stepRequirements },
+      summary: `auto-approved step '${String(active?.step_name ?? active?.step_id)}'`,
+    };
   }
+  const tools = extractPendingTools(run);
+  if (tools.length === 0) return null;
+  const summary = `auto-confirmed ${tools.length} tool(s): ${tools
+    .map((t) => t.tool_name)
+    .join(", ")}`;
+  if (kind === "agent") {
+    return {
+      payload: {
+        kind: "agent",
+        tools: buildConfirmPayload(
+          tools as unknown as Array<Record<string, unknown>>,
+        ),
+      },
+      summary,
+    };
+  }
+  // Team: the route binds decisions to the stored requirements by id, so the
+  // run's own requirements[] entries are resent — never a rebuilt tools list.
+  const requirements = recordArray(run, "requirements");
+  if (requirements.length === 0) return null;
+  return {
+    payload: {
+      kind: "team",
+      requirements: buildConfirmRequirementsPayload(requirements),
+    },
+    summary,
+  };
 }
 
 /**
@@ -157,9 +194,46 @@ function surfacePausedRun(
   resourceId: string,
   runId: string,
   sessionId: string | null,
-  tools: ReturnType<typeof extractPendingTools>,
+  run: Record<string, unknown>,
   prompt?: string,
 ): void {
+  if (kind === "workflow") {
+    const failed = recordArray(run, "error_requirements").find(
+      (r) => r.decision == null,
+    );
+    if (failed) {
+      // on_error="pause": the step ran and failed, and agno wants a
+      // retry/skip decision — but the workflow continue route reads only
+      // step_requirements, so nothing sent from here can resolve it.
+      process.stderr.write(
+        `\n${chalk.yellow.bold(`[Run Paused -- step '${String(failed.step_name ?? failed.step_id)}' failed and awaits a retry/skip decision]`)}\n`,
+      );
+      const cause = [failed.error_type, failed.error_message]
+        .filter((part) => typeof part === "string" && part !== "")
+        .join(": ");
+      if (cause) process.stderr.write(`  ${chalk.red(cause)}\n`);
+      process.stderr.write(
+        `${chalk.dim(`The workflow continue route has no field for that decision (agno 3.0 reads only step_requirements), so this run cannot be resumed over the API. Cancel it with \`ixora workflows cancel ${resourceId} ${runId}\` and re-run once the step is fixed.`)}\n`,
+      );
+      return;
+    }
+    const steps = recordArray(run, "step_requirements");
+    const active = steps[steps.length - 1];
+    if (!active) {
+      writeWarning(
+        "Run paused but no step requirements could be extracted from the response.",
+      );
+      return;
+    }
+    process.stderr.write(
+      `\n${chalk.yellow.bold(`[Run Paused -- step '${String(active.step_name ?? active.step_id)}' needs input]`)}\n`,
+    );
+    process.stderr.write(
+      `${chalk.dim(`Resolve with \`ixora workflows continue ${resourceId} ${runId} '<step_requirements JSON>'\`: take step_requirements[] from the paused run's JSON output (-o json), resolve the LAST entry (confirmed / user_input / selected_choices) and send the whole array.`)}\n`,
+    );
+    return;
+  }
+  const tools = extractPendingTools(run);
   if (tools.length === 0) {
     writeWarning(
       "Run paused but no pending tool calls could be extracted from the response.",
@@ -183,7 +257,8 @@ function surfacePausedRun(
     );
     return;
   }
-  // Teams/workflows have no paused-run cache; point at the watch driver.
+  // Teams have no paused-run cache; the approval is the run's own
+  // requirements[] resent with the decision stamped.
   process.stderr.write(
     `\n${chalk.yellow.bold(`[Run Paused -- ${tools.length} tool call(s) need confirmation]`)}\n`,
   );
@@ -191,7 +266,7 @@ function surfacePausedRun(
     process.stderr.write(`  Tool: ${chalk.cyan(String(tool.tool_name))}\n`);
   }
   process.stderr.write(
-    `${chalk.dim(`Resolve with \`ixora ${PATH_PREFIX[kind]} continue ${resourceId} ${runId} "<tool results>"\`, or re-run the task with --bypass-confirmations to auto-approve.`)}\n`,
+    `${chalk.dim(`Resolve with \`ixora teams continue ${resourceId} ${runId} --requirements '<requirements JSON>'\`: take requirements[] from the paused run's JSON output (-o json), set tool_execution.confirmed true/false on each pending entry and send the array; or re-run the task with --bypass-confirmations to auto-approve.`)}\n`,
   );
 }
 
@@ -231,26 +306,18 @@ export async function watchRun(
     }
 
     if (status.toUpperCase() === "PAUSED") {
-      const tools = extractPendingTools(run);
-      if (opts.bypass && tools.length > 0) {
+      const approval = opts.bypass ? autoApproval(kind, run) : null;
+      if (approval) {
         process.stderr.write(
-          chalk.dim(
-            `[poll] status=PAUSED  ->  auto-confirmed ${tools.length} tool(s): ${tools
-              .map((t) => t.tool_name)
-              .join(", ")}\n`,
-          ),
+          chalk.dim(`[poll] status=PAUSED  ->  ${approval.summary}\n`),
         );
-        await continueRun(
-          client,
-          kind,
-          resourceId,
-          runId,
-          buildConfirmPayload(tools as unknown as Array<Record<string, unknown>>),
+        await sendContinue(client, resourceId, runId, approval.payload, {
           sessionId,
-        );
+          stream: false,
+        });
         continue;
       }
-      surfacePausedRun(kind, resourceId, runId, sessionId ?? null, tools, ctx.prompt);
+      surfacePausedRun(kind, resourceId, runId, sessionId ?? null, run, ctx.prompt);
       emitRunResult(cmd, run);
       process.exitCode = EXIT_CODE_PAUSED;
       return;
@@ -378,7 +445,7 @@ export function runsAction(
           (typeof run.session_id === "string" ? run.session_id : null) ??
             sessionId ??
             null,
-          extractPendingTools(run),
+          run,
           cached.prompt,
         );
       }

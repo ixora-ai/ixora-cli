@@ -72,9 +72,8 @@ export function reduce(
     case "RunError":
       return onRunError(state, event);
     case "RunPaused":
-    // TeamRunPaused does not exist in today's protocol (team HITL is a
-    // server-side gap), but the runner and hitl layers already accept it —
-    // route it identically so all three layers agree if agno ships it.
+    // TeamRunPaused carries the same tools[]/requirements[] shape; the
+    // runner sends the decisions back as `requirements` (team route).
     case "TeamRunPaused":
       return onRunPaused(state, event);
     case "RunContinued":
