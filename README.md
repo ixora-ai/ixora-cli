@@ -187,7 +187,7 @@ Scaffold, run, and tear down standalone AgentOS workspaces (cloned starter templ
 | `approvals list\|get\|resolve` | Manage approvals **(gated — off by default)** |
 | `schedules list\|get\|create\|update\|delete\|pause\|resume\|runs` | Manage schedules **(gated — off by default)** |
 | `metrics get\|refresh\|refresh-status` | View / refresh metrics |
-| `databases migrate <db_id>` | Run database migrations |
+| `databases migrate --all\|<db_id>` | Re-run schema migrations on every database or one; reports per-database failures |
 | `registries list` | List registry items |
 | `components list\|get\|create\|update\|delete\|restore\|config ...` | Manage components in AgentOS (`delete` archives; `restore` undoes it) |
 | `models list` | List available models in AgentOS (agents, team members, and the configured catalog) |

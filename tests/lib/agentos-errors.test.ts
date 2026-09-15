@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { RemoteServerUnavailableError } from "@worksofadam/agentos-sdk";
+import {
+  InternalServerError,
+  RemoteServerUnavailableError,
+} from "@worksofadam/agentos-sdk";
 import { handleError } from "../../src/lib/agentos-errors.js";
 
 // Regression: a 503 from AgentOS carries an actionable backend detail (e.g.
@@ -134,6 +137,116 @@ describe("handleError — connection errors branch the hint on instanceKind", ()
     const out = stderr();
     expect(out).not.toContain("ixora stack status");
     expect(out).toContain("curl http://example.com:9999/health");
+    expect(process.exitCode).toBe(2);
+  });
+});
+
+// agno >= 3.0 validates table schemas on first read and raises
+// MigrationRequiredError — a 500 whose detail points at
+// `POST /databases/all/migrate` when the route wraps it (`GET /metrics`), or
+// whose body carries error_id "migration_required_error" when it escapes the
+// route and the server's handlers emit agno's error identity (ixora:
+// ibmi-agi/ixora#244; older images answer a plain-text `Internal Server Error`
+// instead). Classifying it as a generic "Server error ... ixora stack status"
+// neither explains nor fixes anything; the CLI must point at
+// `ixora databases migrate --all` instead. Its non-migratable sibling
+// schema_mismatch_error must stay generic.
+describe("handleError — migration_required_error (agno 3.0 stale schema)", () => {
+  let stderrSpy: ReturnType<typeof vi.spyOn>;
+  const savedExitCode = process.exitCode;
+
+  beforeEach(() => {
+    stderrSpy = vi
+      .spyOn(process.stderr, "write")
+      .mockImplementation(() => true);
+    vi.spyOn(process, "exit").mockImplementation((() => {
+      throw new Error("__exit__");
+    }) as never);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    process.exitCode = savedExitCode;
+  });
+
+  const stderr = () =>
+    stderrSpy.mock.calls.map((c) => String(c[0])).join("");
+
+  // agno.db.utils.table_schema_mismatch_error, migratable branch
+  const MIGRATION_DETAIL =
+    "Table agno_metrics has an invalid schema: it does not match what this version of Agno " +
+    "expects (see the warning or error logged above for details). " +
+    "If this database was created by an older version of Agno, apply the pending " +
+    "migrations with `asyncio.run(MigrationManager(db).up())` (import it from " +
+    "`agno.db.migrations.manager`; await the call directly in async code), or via the " +
+    "AgentOS endpoint `POST /databases/all/migrate`.";
+
+  // agno.db.utils.table_schema_mismatch_error, non-migratable branch
+  const MISMATCH_DETAIL =
+    "Table custom_table has an invalid schema: it does not match what this version of Agno " +
+    "expects (see the warning or error logged above for details). " +
+    "No Agno migration covers this table, so it was likely created or modified outside " +
+    "Agno. Compare it against the expected schema and repair it, or move Agno to a new " +
+    "table name so the table is recreated.";
+
+  it("recognises agno's detail text and points at `ixora databases migrate --all`", () => {
+    const err = new InternalServerError(MIGRATION_DETAIL);
+
+    expect(() => handleError(err)).toThrow("__exit__");
+
+    const out = stderr();
+    expect(out).toContain("Database schema is behind this AgentOS version");
+    expect(out).toContain("agno_metrics");
+    expect(out).toContain("ixora databases migrate --all");
+    expect(out).not.toContain("ixora stack status");
+    expect(out).not.toContain("MigrationManager"); // no Python advice leaks
+    expect(process.exitCode).toBe(2);
+  });
+
+  it("recognises error_id migration_required_error even with a generic message", () => {
+    const err = new InternalServerError(
+      "Internal server error (MigrationRequiredError)",
+      undefined,
+      undefined,
+      { errorId: "migration_required_error", errorType: "migration_required_error" },
+    );
+
+    expect(() => handleError(err)).toThrow("__exit__");
+
+    const out = stderr();
+    expect(out).toContain("Database schema is behind this AgentOS version");
+    expect(out).toContain("ixora databases migrate --all");
+    expect(out).not.toContain("ixora stack status");
+    expect(process.exitCode).toBe(2);
+  });
+
+  it("leaves the plain-text 500 of an image without ixora#244 on the generic path", () => {
+    // An escaped MigrationRequiredError on an API whose handlers do not emit
+    // agno's error identity: Starlette's default body, no error_id, no detail
+    // — nothing the CLI can key on, so it must not guess.
+    const err = new InternalServerError("Internal Server Error");
+
+    expect(() => handleError(err)).toThrow("__exit__");
+
+    const out = stderr();
+    expect(out).toContain("Server error: Internal Server Error");
+    expect(out).toContain("ixora stack status");
+    expect(out).not.toContain("ixora databases migrate");
+    expect(process.exitCode).toBe(2);
+  });
+
+  it("leaves schema_mismatch_error (no migration covers it) on the generic path", () => {
+    const err = new InternalServerError(MISMATCH_DETAIL, undefined, undefined, {
+      errorId: "schema_mismatch_error",
+      errorType: "schema_mismatch_error",
+    });
+
+    expect(() => handleError(err)).toThrow("__exit__");
+
+    const out = stderr();
+    expect(out).toContain("Server error:");
+    expect(out).toContain("ixora stack status");
+    expect(out).not.toContain("ixora databases migrate");
     expect(process.exitCode).toBe(2);
   });
 });

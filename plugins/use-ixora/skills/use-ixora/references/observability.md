@@ -157,18 +157,21 @@ Source: [`../docs/runtime/registries.md`](../docs/runtime/registries.md).
 
 ---
 
-## `ixora databases migrate <db_id>` — apply pending migrations
+## `ixora databases migrate --all | <db_id>` — re-run schema migrations
 
 ```bash
-ixora databases migrate ai_default
-ixora databases migrate ai_prod --target-version 12
+ixora databases migrate --all                          # every database the instance owns
+ixora databases migrate agentos-db                     # one database (ids: `ixora status`)
+ixora databases migrate --all --target-version 2.5.6   # revert to the pre-3.0 schema
 ```
 
-Most users never run this — `ixora stack upgrade` triggers migrations automatically on API startup. Reach for `databases migrate` when:
+Prints the server's own verdict. `--all` keeps going past a failing database and then exits 1 listing each failed database under its id — a partial migration never looks like a success. Most users never run this — the API migrates at boot. Reach for `databases migrate` when:
 
-- A migration failed during `stack upgrade` and the API container is in a half-migrated state
-- You manually created a new `ai_<id>` Postgres database and need to apply migrations
-- You're scripting migrations in CI
+- The boot migration failed part-way (e.g. duplicate schedule names abort the 3.0 migration): fix the cause, then re-run
+- A command failed with `Database schema is behind this AgentOS version … Run \`ixora databases migrate --all\`` — the image is newer than the schema
+- You're rolling the schema back before re-pinning an older image
+
+Covers the `agentos-db` table set only; knowledge `*_contents` tables are migrated at boot. Run once per `--instance` (each has its own `ai_<id>` database).
 
 Source: [`../docs/runtime/databases.md`](../docs/runtime/databases.md).
 

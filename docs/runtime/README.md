@@ -70,7 +70,7 @@ See [`../global-options.md`](../global-options.md) and [`../stack/systems.md`](.
 
 - [`components`](components.md) — list, get, create, update, delete (archive), restore, config (agents/teams/workflows as data)
 - [`models`](models.md) — list available models in AgentOS (agents, team members, configured catalog)
-- [`databases`](databases.md) — migrate
+- [`databases`](databases.md) — migrate (`--all` or one `<db_id>`)
 - [`registries`](registries.md) — list registry items
 - [`docs`](docs.md) — inspect the raw HTTP API via `/openapi.json`
 

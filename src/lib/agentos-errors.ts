@@ -180,6 +180,30 @@ function reclassifyInternalServerError(
 }
 
 /**
+ * agno >= 3.0 validates a table's schema on first read and raises
+ * MigrationRequiredError, which reaches the wire in one of two shapes. A route
+ * that wraps it (`GET /metrics`) answers a 500 whose detail ends by pointing
+ * at `POST /databases/all/migrate` (agno's non-migratable sibling,
+ * `schema_mismatch_error`, deliberately omits the route). A route that lets it
+ * escape (`GET /sessions` and most others) answers
+ * `Internal server error (MigrationRequiredError)` with
+ * `error_id: "migration_required_error"` — but only when the server's
+ * exception handlers emit agno's error identity (ixora: ibmi-agi/ixora#244;
+ * before that an escaped error is a plain-text `Internal Server Error` with
+ * nothing to key on). Either signal means the fix is a migration, not
+ * `ixora stack status`.
+ */
+function formatMigrationRequired(err: InternalServerError): string | null {
+  const isMigrationRequired =
+    err.errorId === "migration_required_error" ||
+    err.message.includes("/databases/all/migrate");
+  if (!isMigrationRequired) return null;
+  const table = /Table (\S+) has an invalid schema/.exec(err.message)?.[1];
+  const where = table ? ` (table ${table})` : "";
+  return `Database schema is behind this AgentOS version${where}. Run \`ixora databases migrate --all\`, then retry.`;
+}
+
+/**
  * Centralised error handler that maps SDK errors to actionable CLI messages.
  * Sets exit codes: 1 for user errors, 2 for system errors.
  */
@@ -215,6 +239,10 @@ export function describeError(err: unknown, ctx?: ErrorContext): DescribedError 
     return { message: "Rate limited. Wait and retry.", exitCode: 2 };
   }
   if (err instanceof InternalServerError) {
+    const migration = formatMigrationRequired(err);
+    if (migration) {
+      return { message: migration, exitCode: 2 };
+    }
     // The AgentOS backend frequently dresses 4xx errors as 500s with bodies
     // like "404: No database found with id 'x'" or "400: Invalid start_time".
     // Recover the real status from the prefix so exit codes and hints match.
