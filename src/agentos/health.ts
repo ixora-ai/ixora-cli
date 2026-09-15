@@ -26,23 +26,15 @@ export const healthCommand = new Command("health")
 
     const startedAt = Date.now();
     try {
-      // SDK type lags the API: server returns
-      // { status: "ok", instantiated_at: ISO8601 } per /health in
-      // openapi.json. Cast through unknown to the actual wire shape.
-      const res = (await client.health()) as unknown as {
-        status: string;
-        instantiated_at: string;
-      };
+      const res = await client.health();
       const latencyMs = Date.now() - startedAt;
-      const instantiatedAt = String(res.instantiated_at ?? "");
-      const status = String(res.status ?? "");
       const summary: HealthSummary = {
-        ok: status === "ok",
-        status,
+        ok: res.status === "ok",
+        status: res.status,
         url,
         instance_id: instanceId,
-        instantiated_at: instantiatedAt,
-        uptime_seconds: uptimeSeconds(instantiatedAt),
+        instantiated_at: res.instantiated_at,
+        uptime_seconds: uptimeSeconds(res.instantiated_at),
         latency_ms: latencyMs,
       };
 

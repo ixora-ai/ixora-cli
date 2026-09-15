@@ -99,11 +99,13 @@ Distinct from `ixora stack packs list`, which inspects the packs in the **image 
 ```bash
 ixora components list                                           # paginated
 ixora components list --type agent
-ixora components get <id>
+ixora components list --include-deleted                         # archived rows too (DELETED_AT column)
+ixora components get <id> [--include-deleted]
 ixora components create --name "QSYS Audit" --type agent \
   --config '{"model":"anthropic:claude-sonnet-4-6","tools":["db.query"]}'
 ixora components update <id> --stage published
-ixora components delete <id>
+ixora components delete <id>                                    # archives (soft delete); the id stays reserved
+ixora components restore <id>                                   # undoes an archive; exits 1 (409) if not archived
 
 # Versioned configuration
 ixora components config list <id>

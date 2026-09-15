@@ -189,7 +189,7 @@ Scaffold, run, and tear down standalone AgentOS workspaces (cloned starter templ
 | `metrics get\|refresh` | View / refresh metrics |
 | `databases migrate <db_id>` | Run database migrations |
 | `registries list` | List registry items |
-| `components list\|get\|create\|update\|delete\|config ...` | Manage components in AgentOS |
+| `components list\|get\|create\|update\|delete\|restore\|config ...` | Manage components in AgentOS (`delete` archives; `restore` undoes it) |
 | `models list` | List available models in AgentOS (agents, team members, and the configured catalog) |
 | `status` | Show AgentOS server status and resource overview |
 | `health` | Ping `/health` on the resolved instance; reports status + uptime + latency (exits non-zero when unhealthy) |

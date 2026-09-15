@@ -113,7 +113,7 @@ const CASES: ReadonlyArray<
   }],
   ["components delete", ["components", "delete", "comp-1"], {
     component_id: "comp-1",
-    action: "deleted",
+    action: "archived",
   }],
   [
     "components config delete",
