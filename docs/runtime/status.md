@@ -1,6 +1,6 @@
 # `ixora status`
 
-AgentOS server resource overview — databases, agents, teams, workflows, knowledge bases, and exposed HTTP interfaces.
+AgentOS server resource overview — databases, models, agents, teams, workflows, knowledge bases, and exposed HTTP interfaces.
 
 ```bash
 ixora status
@@ -33,6 +33,11 @@ $ ixora status
     Evals      ai_default
     Traces     ai_default
 
+  MODELS (2)
+    ID                  PROVIDER
+    claude-sonnet-4-6   Anthropic
+    gpt-4o              OpenAI
+
   AGENTS (3)
     ID         NAME             DB           DESCRIPTION
     sql-agent  SQL Services     ai_default   Db2 for i queries and monitoring
@@ -56,6 +61,8 @@ $ ixora status
     rest    1         /v1
     mcp     —         /mcp
 ```
+
+`MODELS` lists the models the server actually has configured on its agents and team leaders (`/config.available_models`); it is not the full catalog `ixora models list` returns.
 
 The JSON form (`--json`) emits the raw `/config` payload — the cleanest way to programmatically discover what the server exposes.
 
