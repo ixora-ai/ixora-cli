@@ -11,20 +11,29 @@ export interface WaitForHealthyOptions {
   service?: string;
 }
 
+export interface ApiContainer {
+  /** Container name, what the engine's `inspect` takes. */
+  name: string;
+  /** Compose service (`api-<id>`), what `ixora stack logs <service>` takes. */
+  service: string;
+}
+
 /**
- * Find the API container name in `compose ps --format json` output.
+ * Find the API container in `compose ps --format json` output.
  *
  * Uses the normalized parser so it works for both docker compose v2
  * (ixora-api-default-1) and podman-compose (ixora_api-default_1) naming.
  */
-export function findApiContainerName(
+export function findApiContainer(
   psJson: string,
   service?: string,
-): string {
+): ApiContainer | undefined {
   const entry = parseComposePs(psJson).find((e) =>
     service ? e.Service === service : /^api-/.test(e.Service ?? ""),
   );
-  return entry?.Name ?? "";
+  return entry?.Name && entry.Service
+    ? { name: entry.Name, service: entry.Service }
+    : undefined;
 }
 
 /**
@@ -33,13 +42,13 @@ export function findApiContainerName(
  * OOM-killed and keeps it across restarts, so a healthy container can carry
  * it — but on a container that just failed to boot it names the likely cause.
  */
-function printBootFailureHints(oomKilled: boolean): void {
+function printBootFailureHints(oomKilled: boolean, service: string): void {
   if (oomKilled) {
     console.log(
       `\n  The engine reports the container was ${bold("OOM-killed")}: it ran out of memory during boot (a database migration on a large volume needs headroom) — free memory or raise the engine's memory limit.`,
     );
   }
-  console.log(`\n  Run ${bold("ixora stack logs api")} to investigate.`);
+  console.log(`\n  Run ${bold(`ixora stack logs ${service}`)} to investigate.`);
 }
 
 /**
@@ -68,7 +77,7 @@ export async function waitForHealthy(
   // --all it was "not found" and the whole check skipped as a success.
   // podman-compose rejects --all (its ps lists every state anyway), hence
   // the fallback.
-  let apiContainer = "";
+  let api: ApiContainer | undefined;
   try {
     const output = await runComposeCapture(composeCmd, [
       "ps",
@@ -78,16 +87,17 @@ export async function waitForHealthy(
     ]).catch(() =>
       runComposeCapture(composeCmd, ["ps", "--format", "json"]),
     );
-    apiContainer = findApiContainerName(output, options.service);
+    api = findApiContainer(output, options.service);
   } catch {
     // Ignore errors finding container
   }
 
-  if (!apiContainer) {
+  if (!api) {
     spinner.stop();
     warn("Could not find API container — skipping health check");
     return true;
   }
+  const apiContainer = api.name;
 
   spinner.text = `Waiting for services to become healthy (up to ${timeout}s)...`;
 
@@ -120,7 +130,7 @@ export async function waitForHealthy(
       // makes it `exited` — or, under a restart policy, the next start.
       if (state === "exited" || state === "dead" || state === "stopped") {
         spinner.fail("API container failed to start");
-        printBootFailureHints(oomKilled);
+        printBootFailureHints(oomKilled, api.service);
         return false;
       }
 
@@ -136,7 +146,7 @@ export async function waitForHealthy(
         spinner.fail(
           `API container failed to start: it keeps crashing (restarted ${restarts} time${restarts === 1 ? "" : "s"} in ${elapsed}s)`,
         );
-        printBootFailureHints(oomKilled);
+        printBootFailureHints(oomKilled, api.service);
         return false;
       }
 
@@ -164,6 +174,8 @@ export async function waitForHealthy(
   spinner.warn(
     `Services did not become healthy within ${timeout}s — they may still be starting`,
   );
-  console.log(`  Run ${bold("ixora stack logs api")} to investigate.`);
+  console.log(
+    `  Run ${bold(`ixora stack logs ${api.service}`)} to investigate.`,
+  );
   return false;
 }

@@ -4,12 +4,14 @@ import { join } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import {
   discoverWorkspaceEndpoint,
+  dropProviderExitLine,
   parseComposeImages,
   parseComposePs,
   requireInstalled,
   resolveService,
   runCompose,
 } from "../../src/lib/compose.js";
+import { error as uiError } from "../../src/lib/ui.js";
 import { generateMultiCompose } from "../../src/lib/templates/multi-compose.js";
 import {
   DOCKER_PS_NDJSON,
@@ -329,6 +331,52 @@ describe("compose", () => {
 
       const output = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
       expect(output).toContain("ixora stack register");
+      expect(output).toContain("ixora stack logs");
+    });
+
+    it("reports a failure as one Error line without the compose command line", async () => {
+      // The engine's own reason has already been relayed on stderr; the
+      // verdict names the operation and exit code, never the argv.
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      mockExeca.mockRejectedValueOnce({
+        exitCode: 1,
+        stderr: "no such service: api",
+      });
+
+      await runCompose("podman compose", ["logs", "-f", "api"]);
+
+      expect(uiError).toHaveBeenCalledTimes(1);
+      expect(uiError).toHaveBeenCalledWith("podman compose logs failed (exit 1)");
+      // A failed `stack logs` must not recommend `stack logs`.
+      const output = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
+      expect(output).not.toContain("ixora stack logs");
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
+
+    it("relays compose stderr live through a filter that drops podman's provider exit line", async () => {
+      mockExeca.mockResolvedValueOnce({ stdout: "", stderr: "", exitCode: 0 });
+
+      await runCompose("podman compose", ["logs", "-f", "api"]);
+
+      const opts = mockExeca.mock.calls[0][2] as {
+        stdout: unknown;
+        stderr: unknown[];
+      };
+      expect(opts.stdout).toBe("inherit");
+      expect(opts.stderr).toEqual([dropProviderExitLine, "inherit"]);
+      // The reason line passes, the wrapper line that restates the full
+      // provider argv (binary, -p, -f, --env-file paths) does not.
+      expect([...dropProviderExitLine("no such service: api")]).toEqual([
+        "no such service: api",
+      ]);
+      expect([
+        ...dropProviderExitLine(
+          "Error: executing /usr/local/bin/docker-compose -p ixora -f /home/u/.ixora/docker-compose.yml --env-file /home/u/.ixora/.env --profile mcp logs -f api: exit status 1",
+        ),
+      ]).toEqual([]);
+      expect([...dropProviderExitLine("Error response from daemon: manifest unknown")]).toEqual([
+        "Error response from daemon: manifest unknown",
+      ]);
     });
 
     it("targets the configured compose project on every invocation", async () => {
