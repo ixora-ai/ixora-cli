@@ -30,16 +30,14 @@ import {
   printJson,
   writeError,
   writeSuccess,
-  writeWarning,
 } from "./agentos-output.js";
-import { mergePausedRun } from "./agentos-paused-runs.js";
 import {
   EXIT_CODE_PAUSED,
   type ResourceType,
   type StreamRunResult,
-  displayPausedToolInfo,
   extractPendingTools,
   projectCompact,
+  surfacePausedRun,
 } from "./agentos-stream.js";
 
 // Shared implementation of the `<resource> runs` command (list / poll /
@@ -182,92 +180,6 @@ export function emitBackgroundStart(
       chalk.dim(`  Watch:  ixora ${plural} runs ${start.run_id} --watch\n`),
     );
   }
-}
-
-/**
- * Surface a paused run that won't be auto-confirmed: cache the pending tools
- * (agents only — `continue --confirm` reads that cache) and print next-step
- * hints to stderr.
- */
-function surfacePausedRun(
-  kind: ResourceType,
-  resourceId: string,
-  runId: string,
-  sessionId: string | null,
-  run: Record<string, unknown>,
-  prompt?: string,
-): void {
-  if (kind === "workflow") {
-    const failed = recordArray(run, "error_requirements").find(
-      (r) => r.decision == null,
-    );
-    if (failed) {
-      // on_error="pause": the step ran and failed, and agno wants a
-      // retry/skip decision — but the workflow continue route reads only
-      // step_requirements, so nothing sent from here can resolve it.
-      process.stderr.write(
-        `\n${chalk.yellow.bold(`[Run Paused -- step '${String(failed.step_name ?? failed.step_id)}' failed and awaits a retry/skip decision]`)}\n`,
-      );
-      const cause = [failed.error_type, failed.error_message]
-        .filter((part) => typeof part === "string" && part !== "")
-        .join(": ");
-      if (cause) process.stderr.write(`  ${chalk.red(cause)}\n`);
-      process.stderr.write(
-        `${chalk.dim(`The workflow continue route has no field for that decision (agno 3.0 reads only step_requirements), so this run cannot be resumed over the API. Cancel it with \`ixora workflows cancel ${resourceId} ${runId}\` and re-run once the step is fixed.`)}\n`,
-      );
-      return;
-    }
-    const steps = recordArray(run, "step_requirements");
-    const active = steps[steps.length - 1];
-    if (!active) {
-      writeWarning(
-        "Run paused but no step requirements could be extracted from the response.",
-      );
-      return;
-    }
-    process.stderr.write(
-      `\n${chalk.yellow.bold(`[Run Paused -- step '${String(active.step_name ?? active.step_id)}' needs input]`)}\n`,
-    );
-    process.stderr.write(
-      `${chalk.dim(`Resolve with \`ixora workflows continue ${resourceId} ${runId} '<step_requirements JSON>'\`: take step_requirements[] from the paused run's JSON output (-o json), resolve the LAST entry (confirmed / user_input / selected_choices) and send the whole array.`)}\n`,
-    );
-    return;
-  }
-  const tools = extractPendingTools(run);
-  if (tools.length === 0) {
-    writeWarning(
-      "Run paused but no pending tool calls could be extracted from the response.",
-    );
-    return;
-  }
-  if (kind === "agent") {
-    mergePausedRun({
-      agent_id: resourceId,
-      run_id: runId,
-      session_id: sessionId,
-      resource_type: kind,
-      paused_at: new Date().toISOString(),
-      prompt,
-      tools,
-    });
-    displayPausedToolInfo(
-      tools as unknown as Array<Record<string, unknown>>,
-      resourceId,
-      runId,
-    );
-    return;
-  }
-  // Teams have no paused-run cache; the approval is the run's own
-  // requirements[] resent with the decision stamped.
-  process.stderr.write(
-    `\n${chalk.yellow.bold(`[Run Paused -- ${tools.length} tool call(s) need confirmation]`)}\n`,
-  );
-  for (const tool of tools) {
-    process.stderr.write(`  Tool: ${chalk.cyan(String(tool.tool_name))}\n`);
-  }
-  process.stderr.write(
-    `${chalk.dim(`Resolve with \`ixora teams continue ${resourceId} ${runId} --requirements '<requirements JSON>'\`: take requirements[] from the paused run's JSON output (-o json), set tool_execution.confirmed true/false on each pending entry and send the array; or re-run the task with --bypass-confirmations to auto-approve.`)}\n`,
-  );
 }
 
 /**

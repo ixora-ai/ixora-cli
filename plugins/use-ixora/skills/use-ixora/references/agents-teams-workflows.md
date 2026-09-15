@@ -49,7 +49,8 @@ Single positional `<message>`; common options `--stream`, `--session-id <id>`, `
 # one-shot
 ixora agents run sql-agent "list largest tables in QSYS2"
 
-# stream live progress (SSE events: RunStarted, RunContent, RunCompleted, RunError, RunPaused)
+# stream live progress (SSE events: TeamRunStarted, TeamRunContent, TeamRunCompleted,
+# TeamRunError, TeamRunPaused — agents emit the same set as Run*, workflows as Workflow*)
 ixora teams run ibmi-team "Audit security on the prod LPAR" --stream
 
 # continue a conversation by reusing the session ID
@@ -66,7 +67,7 @@ ixora agents run sql-agent "..." -o compact
 # sql-agent · run_abc · ✓ completed · 4s · 1,240 tokens
 ```
 
-Quote the message — it's a single positional string. Without `--stream` you get the final response as one payload (table/JSON/compact per `-o`). With `--stream` the CLI prints SSE events incrementally; the final summary still respects `-o`.
+Quote the message — it's a single positional string. Without `--stream` you get the final response as one payload (table/JSON/compact per `-o`). With `--stream` the CLI prints SSE events incrementally; the final summary still respects `-o`. A pause is reported the same way either way, for all three kinds: the resume hint on stderr and exit `4` (see [exit codes](#exit-codes-runs-poll----watch)), or, with `--bypass-confirmations`, the run is driven to completion.
 
 `--background` and `--bypass-confirmations` are also `run` flags — see [background runs](#background-runs--run---background--runs) below.
 

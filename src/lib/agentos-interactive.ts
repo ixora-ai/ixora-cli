@@ -43,6 +43,14 @@ export async function interactiveResume(
   }
   let { runId, sessionId, pendingTools } = ctx;
   while (true) {
+    if (pendingTools.length === 0) {
+      // A pause with nothing to confirm (the hint already warned about it):
+      // there is no decision to prompt for.
+      writeWarning(
+        "Run paused but no pending tool calls were extracted; exiting interactive loop.",
+      );
+      return;
+    }
     const choice = await select<string>({
       message: chalk.yellow.bold(
         `[Run paused] ${pendingTools.length} tool call(s) require confirmation`,
@@ -100,11 +108,5 @@ export async function interactiveResume(
     runId = next.runId ?? runId;
     sessionId = next.sessionId ?? sessionId;
     pendingTools = next.pendingTools ?? [];
-    if (pendingTools.length === 0) {
-      writeWarning(
-        "Run re-paused but no pending tool calls were extracted; exiting interactive loop.",
-      );
-      return;
-    }
   }
 }
