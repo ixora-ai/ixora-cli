@@ -42,6 +42,18 @@ function printBootFailureHints(oomKilled: boolean): void {
   console.log(`\n  Run ${bold("ixora stack logs api")} to investigate.`);
 }
 
+/**
+ * Exit for a command that owes its caller a running stack and got `false`
+ * from `waitForHealthy`. The wait has already printed the diagnosis (why the
+ * boot failed, an OOM note, the logs pointer); this adds the `Error:` verdict
+ * on stderr and exits 2 — a system fault, not user input — so the running
+ * banner is never printed over a dead API and `ixora stack start && …` stops.
+ */
+export function dieUnhealthy(): never {
+  error("ixora is not running — the API container did not become healthy");
+  process.exit(2);
+}
+
 export async function waitForHealthy(
   composeCmd: ComposeCmd,
   options: WaitForHealthyOptions = {},

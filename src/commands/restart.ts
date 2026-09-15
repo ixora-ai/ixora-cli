@@ -10,7 +10,7 @@ import {
   detectPlatform,
   persistRuntime,
 } from "../lib/platform.js";
-import { waitForHealthy } from "../lib/health.js";
+import { waitForHealthy, dieUnhealthy } from "../lib/health.js";
 import { info, success, die } from "../lib/ui.js";
 import { printRunningBanner, printUsageBanner } from "../lib/banner.js";
 import {
@@ -68,7 +68,8 @@ export async function cmdRestart(
       ["up", "-d", "--force-recreate", "--remove-orphans"],
       { profile },
     );
-    await waitForHealthy(composeCmd);
+    const healthy = await waitForHealthy(composeCmd);
+    if (!healthy) dieUnhealthy();
     printRunningBanner({ profile });
     printUsageBanner();
   }

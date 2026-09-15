@@ -35,7 +35,26 @@ vi.mock("../../src/lib/compose.js", async () => {
   return {
     ...actual,
     writeComposeFile: writeComposeFileMock,
+    runCompose: vi.fn().mockResolvedValue(undefined),
   };
+});
+
+vi.mock("../../src/lib/platform.js", () => ({
+  detectComposeCmd: vi.fn().mockResolvedValue("docker compose"),
+  verifyRuntimeRunning: vi.fn().mockResolvedValue(undefined),
+  detectPlatform: vi.fn().mockReturnValue({}),
+  getComposeParts: vi.fn().mockReturnValue(["docker", ["compose"]]),
+  getRuntimeBin: vi.fn().mockReturnValue("docker"),
+  persistRuntime: vi.fn(),
+}));
+
+// Only the wait is mocked; dieUnhealthy is real so the lifecycle tests see
+// the actual stderr line and exit code the command produces.
+vi.mock("../../src/lib/health.js", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../src/lib/health.js")
+  >("../../src/lib/health.js");
+  return { ...actual, waitForHealthy: vi.fn().mockResolvedValue(true) };
 });
 
 // Every interactive prompt throws — the non-interactive `system add` test
@@ -245,6 +264,77 @@ describe("system commands", () => {
       };
 
       expect(() => assertManaged(sys)).not.toThrow();
+    });
+  });
+
+  // `ixora stack start|restart <instance-id>` dispatches here (cli.ts routes a
+  // configured id to cmdSystemStart/cmdSystemRestart). Like the whole-stack
+  // path, a failed health wait must end in exit 2, not a success line.
+  describe("cmdSystemStart / cmdSystemRestart (health wait)", () => {
+    let exitSpy: ReturnType<typeof vi.spyOn>;
+    let errSpy: ReturnType<typeof vi.spyOn>;
+
+    const output = () =>
+      consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
+
+    beforeEach(() => {
+      writeFileSync(ENV_FILE, SAMPLE_ENV);
+      writeFileSync(SYSTEMS_CONFIG, SAMPLE_SYSTEMS_YAML);
+      exitSpy = vi
+        .spyOn(process, "exit")
+        .mockImplementation(((code?: number) => {
+          throw new Error(`process.exit(${code})`);
+        }) as never);
+      errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      exitSpy.mockRestore();
+      errSpy.mockRestore();
+    });
+
+    it("waits on the instance's own api service and reports it started", async () => {
+      const { waitForHealthy } = await import("../../src/lib/health.js");
+      const { cmdSystemStart } = await import("../../src/commands/system.js");
+
+      await cmdSystemStart("prod");
+
+      expect(waitForHealthy).toHaveBeenCalledWith("docker compose", {
+        service: "api-prod",
+      });
+      expect(output()).toContain("Instance 'prod' started");
+    });
+
+    it("exits 2 instead of claiming the instance started when the wait fails", async () => {
+      const { waitForHealthy } = await import("../../src/lib/health.js");
+      const { cmdSystemStart } = await import("../../src/commands/system.js");
+
+      vi.mocked(waitForHealthy).mockResolvedValueOnce(false);
+      await expect(cmdSystemStart("prod")).rejects.toThrow("process.exit(2)");
+
+      expect(errSpy).toHaveBeenCalledWith(expect.stringContaining("Error:"));
+      expect(errSpy).toHaveBeenCalledWith(
+        expect.stringContaining("did not become healthy"),
+      );
+      expect(output()).not.toContain("Instance 'prod' started");
+    });
+
+    it("exits 2 instead of claiming the instance restarted when the wait fails", async () => {
+      const { waitForHealthy } = await import("../../src/lib/health.js");
+      const { cmdSystemRestart } = await import("../../src/commands/system.js");
+
+      vi.mocked(waitForHealthy).mockResolvedValueOnce(false);
+      await expect(cmdSystemRestart("prod")).rejects.toThrow(
+        "process.exit(2)",
+      );
+
+      expect(waitForHealthy).toHaveBeenCalledWith("docker compose", {
+        service: "api-prod",
+      });
+      expect(errSpy).toHaveBeenCalledWith(
+        expect.stringContaining("did not become healthy"),
+      );
+      expect(output()).not.toContain("Instance 'prod' restarted");
     });
   });
 });

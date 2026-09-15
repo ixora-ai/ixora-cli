@@ -32,9 +32,14 @@ vi.mock("../../src/lib/platform.js", () => ({
   persistRuntime: vi.fn(),
 }));
 
-vi.mock("../../src/lib/health.js", () => ({
-  waitForHealthy: vi.fn().mockResolvedValue(true),
-}));
+// Only the wait is mocked; dieUnhealthy is real so the tests below see the
+// actual stderr line and exit code the command produces.
+vi.mock("../../src/lib/health.js", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../src/lib/health.js")
+  >("../../src/lib/health.js");
+  return { ...actual, waitForHealthy: vi.fn().mockResolvedValue(true) };
+});
 
 vi.mock("execa", () => ({
   execa: vi.fn().mockResolvedValue({ stdout: "", stderr: "", exitCode: 0 }),
@@ -111,6 +116,46 @@ describe("start command", () => {
     vi.mocked(waitForHealthy).mockClear();
     await cmdStart({ runtime: undefined }, "mcp-default");
     expect(waitForHealthy).not.toHaveBeenCalled();
+  });
+
+  it("exits 2 with an error instead of the running banner when the stack does not become healthy", async () => {
+    writeFileSync(ENV_FILE, SAMPLE_ENV);
+    writeFileSync(
+      join(tmpDir, "ixora-systems.yaml"),
+      SAMPLE_SYSTEMS_YAML_SINGLE,
+    );
+    const exitSpy = vi
+      .spyOn(process, "exit")
+      .mockImplementation(((code?: number) => {
+        throw new Error(`process.exit(${code})`);
+      }) as never);
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { waitForHealthy } = await import("../../src/lib/health.js");
+    const { cmdStart } = await import("../../src/commands/start.js");
+
+    vi.mocked(waitForHealthy).mockResolvedValueOnce(false);
+    await expect(cmdStart({ runtime: undefined })).rejects.toThrow(
+      "process.exit(2)",
+    );
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining("Error:"));
+    expect(errSpy).toHaveBeenCalledWith(
+      expect.stringContaining("did not become healthy"),
+    );
+    let output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
+    expect(output).not.toContain("ixora is running");
+
+    // `start <api-service>` waits on that service and must not claim it
+    // started either.
+    consoleSpy.mockClear();
+    vi.mocked(waitForHealthy).mockResolvedValueOnce(false);
+    await expect(
+      cmdStart({ runtime: undefined }, "api-default"),
+    ).rejects.toThrow("process.exit(2)");
+    output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
+    expect(output).not.toContain("Started api-default");
+
+    exitSpy.mockRestore();
+    errSpy.mockRestore();
   });
 
   it("persists the detected runtime", async () => {

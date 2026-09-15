@@ -10,7 +10,7 @@ import {
   detectPlatform,
   persistRuntime,
 } from "../lib/platform.js";
-import { waitForHealthy } from "../lib/health.js";
+import { waitForHealthy, dieUnhealthy } from "../lib/health.js";
 import { info, success, die } from "../lib/ui.js";
 import { printRunningBanner, printUsageBanner } from "../lib/banner.js";
 import {
@@ -63,7 +63,8 @@ export async function cmdStart(
     // "the first api" after starting mcp-<id> would judge a container this
     // command never touched (now that the wait also sees stopped ones).
     if (svc.startsWith("api-")) {
-      await waitForHealthy(composeCmd, { service: svc });
+      const healthy = await waitForHealthy(composeCmd, { service: svc });
+      if (!healthy) dieUnhealthy();
     }
     success(`Started ${svc}`);
     return;
@@ -73,7 +74,8 @@ export async function cmdStart(
   info(`Starting ixora services (profile: ${profile})...`);
   await runCompose(composeCmd, ["up", "-d", "--remove-orphans"], { profile });
 
-  await waitForHealthy(composeCmd);
+  const healthy = await waitForHealthy(composeCmd);
+  if (!healthy) dieUnhealthy();
 
   printRunningBanner({ profile });
   printUsageBanner();
