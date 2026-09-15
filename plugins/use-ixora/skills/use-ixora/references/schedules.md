@@ -60,6 +60,8 @@ ixora schedules trigger <schedule_id>
 
 Returns the freshly created run record (`id`, `attempt`, `status`, plus the agent's own `run_id` once it's been issued). Use this to smoke-test a schedule's endpoint+payload without waiting for the cron tick.
 
+`trigger` **blocks until the run is terminal** — the server polls the run every 30 s, so expect ≥30 s even for a trivial prompt. Without `--timeout` the CLI waits as long as the schedule's own `--timeout-seconds` allows; if the wait runs out the run keeps going server-side and the CLI says so (`... still running server-side. Check it with ixora schedules runs <id>`, exit 1). Pass `--timeout <seconds>` to bound the wait yourself.
+
 The returned `run_id` field is the **agent/team run ID** — feed it to `ixora traces list --run-id ...` or use `ixora sessions runs <session_id>` to follow the work.
 
 `trigger` does **not** bypass `enabled`. Even paused schedules accept manual triggers (they ignore the disabled flag), so a `trigger` on a paused schedule still runs.

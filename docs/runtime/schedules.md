@@ -163,13 +163,24 @@ Default fields: `ID`, `Schedule ID`, `Attempt`, `Status`, `Status Code`, `Run ID
 
 ## `trigger <id>`
 
-Run a schedule **right now**, regardless of its cron expression.
+Run a schedule **right now**, regardless of its cron expression, and wait for it to finish.
 
 ```bash
 ixora schedules trigger sch_abc
+ixora schedules trigger sch_abc --timeout 120
 ```
 
-Returns the new run's `id`, `schedule_id`, `attempt`, `status`, agent run `run_id`, and `triggered_at`. Useful for smoke-testing a schedule definition before waiting for the next cron tick.
+Returns the completed run's `id`, `schedule_id`, `attempt`, `status`, agent run `run_id`, and `triggered_at`. Useful for smoke-testing a schedule definition before waiting for the next cron tick.
+
+The server only answers once the run is terminal: it submits the run in the background and polls it every 30 s, so even a quick agent run takes about half a minute to come back and a real one (tool calls, IBM i queries) longer. Without `--timeout` the CLI therefore waits for the schedule's own `--timeout-seconds` bound (plus one poll interval) rather than the usual request timeout; pass `--timeout <seconds>` to wait less. If the wait runs out the run is **not** cancelled — the CLI says so and exits 1:
+
+```
+Error: Timed out waiting for the run to finish; the schedule is still running server-side. Check it with `ixora schedules runs sch_abc`, or re-run with a larger --timeout <seconds>.
+```
+
+| Flag | Purpose |
+|---|---|
+| `--dry-run` | Verify the schedule exists and emit the plan as JSON without triggering |
 
 ---
 

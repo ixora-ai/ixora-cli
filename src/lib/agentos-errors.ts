@@ -75,6 +75,19 @@ export function isNotFoundError(err: unknown): boolean {
   return false;
 }
 
+/**
+ * True when the SDK gave up waiting for a response: it raises a status-0
+ * `APIError("Request timed out after <n>ms")`. Lets long-blocking commands
+ * say what the server is still doing instead of the generic `API error (0)`.
+ */
+export function isTimeoutError(err: unknown): boolean {
+  return (
+    err instanceof APIError &&
+    err.status === 0 &&
+    /timed out/i.test(err.message)
+  );
+}
+
 function formatValidationError(message: string): string {
   try {
     const parsed = JSON.parse(message);

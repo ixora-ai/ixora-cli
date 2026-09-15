@@ -60,7 +60,7 @@ Type-conditional required flags (CLI rejects mismatches before any HTTP call):
 | `reliability`    | `--expected-tool-calls <a,b,c>` (csv)    |
 | `performance`    | nothing extra — pure latency measurement |
 
-Optional everywhere: `--model-id`, `--model-provider`, `--scoring-strategy <numeric|binary>`, `--threshold <1-10>`, `--warmup-runs <n>`, `--db-id`.
+Optional everywhere: `--model-id` + `--model-provider` (always together — the judge model for `accuracy` / `agent_as_judge`; default: the evaluated agent's or team's own model, so the judge runs on the stack's provider), `--scoring-strategy <numeric|binary>`, `--threshold <1-10>`, `--warmup-runs <n>`, `--db-id`.
 
 ```bash
 # Accuracy: response must match (or closely match) the expected string
@@ -110,6 +110,7 @@ ixora evals delete --ids $(ixora evals list --json id | jq -r '.data[].id' | pas
 - **Accuracy evals don't populate `eval_data.eval_status`.** That field is for `reliability` / `agent_as_judge`. Accuracy scores live under `eval_data.results[].score` and `eval_data.avg_score`.
 - **Need a field the table view drops?** Use `--json <fields>` projection — or `ixora docs show run_eval` to see the full server response shape. See [`docs.md`](docs.md).
 - **`--threshold` is only meaningful with `--scoring-strategy numeric`.** Binary scoring (the default) ignores it.
+- **A scored run that prints `Warning: The judge model returned no score …` did not score.** The judge call failed and the server stored the run with an empty `eval_data.results`; `ixora traces list --limit 2` shows the judge's run and its error. Passing a `--model-id`/`--model-provider` pair the stack can reach fixes it.
 
 ---
 

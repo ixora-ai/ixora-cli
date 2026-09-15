@@ -3,9 +3,11 @@ import { Command, Option } from "commander";
 import {
   getBaseUrl,
   getClient,
+  getClientWithTimeout,
+  hasExplicitTimeout,
   urlContext,
 } from "../lib/agentos-client.js";
-import { handleError } from "../lib/agentos-errors.js";
+import { handleError, isTimeoutError } from "../lib/agentos-errors.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
   getOutputFormat,
@@ -20,6 +22,13 @@ import {
 export const schedulesCommand = new Command("schedules").description(
   "Manage schedules",
 );
+
+/**
+ * Seconds `trigger` waits beyond the schedule's own `timeout_seconds`: agno's
+ * executor only checks its deadline between 30 s status polls, so the
+ * response can land up to one interval after the bound.
+ */
+const TRIGGER_POLL_SLACK_SECONDS = 60;
 
 schedulesCommand
   .command("list")
@@ -537,20 +546,40 @@ schedulesCommand
 schedulesCommand
   .command("trigger")
   .argument("<id>", "Schedule ID")
-  .description("Manually trigger a schedule run now")
+  .description(
+    "Manually trigger a schedule run now and wait for it to finish",
+  )
   .option(
     "--dry-run",
     "Verify the schedule exists and emit the plan as JSON without triggering",
   )
   .action(async (id: string, _options, cmd) => {
+    // Set once the trigger request is in flight, so a timeout on the
+    // schedule fetch is not reported as a run still in progress.
+    let triggered = false;
     try {
       const client = getClient(cmd);
+      // Fetched first so a 404 surfaces before any wait, and because the
+      // schedule's own timeout_seconds sizes that wait.
+      const schedule = await client.schedules.get(id);
       if (isDryRun(cmd)) {
-        await client.schedules.get(id);
         emitDryRunPlan({ action: "schedules.trigger", target: id });
         return;
       }
-      const result = await client.schedules.trigger(id);
+
+      // agno's trigger route blocks until the run is terminal: the executor
+      // submits a background run and polls it every 30 s, giving up after
+      // the schedule's timeout_seconds. Real agent runs routinely outlast
+      // the CLI's default request timeout, so unless the user bounded the
+      // wait with --timeout, wait as long as the server will.
+      const triggerClient = hasExplicitTimeout(cmd)
+        ? client
+        : getClientWithTimeout(
+            cmd,
+            schedule.timeout_seconds + TRIGGER_POLL_SLACK_SECONDS,
+          );
+      triggered = true;
+      const result = await triggerClient.schedules.trigger(id);
 
       const format = getOutputFormat(cmd);
       if (format === "json") {
@@ -590,6 +619,15 @@ schedulesCommand
       );
       writeSuccess("Schedule triggered.");
     } catch (err) {
+      if (triggered && isTimeoutError(err)) {
+        // The server does not cancel the run when the client goes away, so
+        // say where it is rather than the generic `API error (0)`.
+        writeError(
+          `Timed out waiting for the run to finish; the schedule is still running server-side. Check it with \`ixora schedules runs ${id}\`, or re-run with a larger --timeout <seconds>.`,
+        );
+        process.exitCode = 1;
+        return;
+      }
       handleError(err, {
         resource: "Schedule",
         identifier: id,
