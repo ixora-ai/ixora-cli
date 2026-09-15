@@ -22,6 +22,82 @@ type EvalType = (typeof EVAL_TYPES)[number];
 
 const SCORING_STRATEGIES = ["numeric", "binary"] as const;
 
+/**
+ * Project an EvalSchema into the flat record the `get`/`run` tables render.
+ *
+ * The API exposes no top-level input/output/expected_output/score. Accuracy
+ * keeps input and expected_output in `eval_input`; every scored type keeps
+ * the per-iteration results (input, output, expected_output|criteria, score)
+ * in `eval_data.results[]` with the aggregate in `eval_data.avg_score`; and
+ * reliability reports `eval_status` plus the tool-call lists. The POST
+ * /eval-runs response omits `eval_input`, so `results[0]` is the fallback.
+ * Reliability and performance runs store no input anywhere, so Input stays
+ * blank for those types.
+ */
+export function flattenEvalRun(
+  e: Record<string, unknown>,
+): Record<string, unknown> {
+  const evalInput = (e.eval_input ?? {}) as Record<string, unknown>;
+  const evalData = (e.eval_data ?? {}) as Record<string, unknown>;
+  const first = (
+    Array.isArray(evalData.results) ? (evalData.results[0] ?? {}) : {}
+  ) as Record<string, unknown>;
+  return {
+    id: e.id ?? "",
+    name: e.name ?? "",
+    eval_type: e.eval_type ?? "",
+    agent_id: e.agent_id ?? "",
+    team_id: e.team_id ?? "",
+    model_id: e.model_id ?? "",
+    user_id: e.user_id ?? "",
+    input: evalInput.input ?? first.input ?? "",
+    output: first.output ?? "",
+    expected_output: evalInput.expected_output ?? first.expected_output ?? "",
+    score: evalData.avg_score ?? "",
+    eval_status: evalData.eval_status ?? "",
+    passed_tool_calls: evalData.passed_tool_calls ?? "",
+    failed_tool_calls: evalData.failed_tool_calls ?? "",
+    created_at: e.created_at ?? "",
+  };
+}
+
+const EVAL_DETAIL = {
+  labels: [
+    "ID",
+    "Name",
+    "Eval Type",
+    "Agent ID",
+    "Team ID",
+    "Model ID",
+    "Owner",
+    "Input",
+    "Output",
+    "Expected Output",
+    "Score",
+    "Eval Status",
+    "Passed Tool Calls",
+    "Failed Tool Calls",
+    "Created At",
+  ],
+  keys: [
+    "id",
+    "name",
+    "eval_type",
+    "agent_id",
+    "team_id",
+    "model_id",
+    "user_id",
+    "input",
+    "output",
+    "expected_output",
+    "score",
+    "eval_status",
+    "passed_tool_calls",
+    "failed_tool_calls",
+    "created_at",
+  ],
+};
+
 export const evalsCommand = new Command("evals").description(
   "Manage eval runs",
 );
@@ -83,11 +159,26 @@ evalsCommand
           name: (e as Record<string, unknown>).name ?? "",
           eval_type: (e as Record<string, unknown>).eval_type ?? "",
           agent_id: (e as Record<string, unknown>).agent_id ?? "",
+          user_id: (e as Record<string, unknown>).user_id ?? "",
           created_at: (e as Record<string, unknown>).created_at ?? "",
         })),
         {
-          columns: ["ID", "NAME", "EVAL_TYPE", "AGENT_ID", "CREATED_AT"],
-          keys: ["id", "name", "eval_type", "agent_id", "created_at"],
+          columns: [
+            "ID",
+            "NAME",
+            "EVAL_TYPE",
+            "AGENT_ID",
+            "OWNER",
+            "CREATED_AT",
+          ],
+          keys: [
+            "id",
+            "name",
+            "eval_type",
+            "agent_id",
+            "user_id",
+            "created_at",
+          ],
           meta,
         },
       );
@@ -116,44 +207,10 @@ evalsCommand
         return;
       }
 
-      const e = result as Record<string, unknown>;
       outputDetail(
         cmd,
-        {
-          id: e.id ?? "",
-          name: e.name ?? "",
-          eval_type: e.eval_type ?? "",
-          agent_id: e.agent_id ?? "",
-          input: e.input ?? "",
-          output: e.output ?? "",
-          expected_output: e.expected_output ?? "",
-          score: e.score ?? "",
-          created_at: e.created_at ?? "",
-        },
-        {
-          labels: [
-            "ID",
-            "Name",
-            "Eval Type",
-            "Agent ID",
-            "Input",
-            "Output",
-            "Expected Output",
-            "Score",
-            "Created At",
-          ],
-          keys: [
-            "id",
-            "name",
-            "eval_type",
-            "agent_id",
-            "input",
-            "output",
-            "expected_output",
-            "score",
-            "created_at",
-          ],
-        },
+        flattenEvalRun(result as Record<string, unknown>),
+        EVAL_DETAIL,
       );
     } catch (err) {
       handleError(err, {
@@ -296,51 +353,10 @@ evalsCommand
         return;
       }
 
-      const e = result as Record<string, unknown>;
-      const evalData = (e.eval_data ?? {}) as Record<string, unknown>;
       outputDetail(
         cmd,
-        {
-          id: e.id ?? "",
-          name: e.name ?? "",
-          eval_type: e.eval_type ?? "",
-          agent_id: e.agent_id ?? "",
-          team_id: e.team_id ?? "",
-          model_id: e.model_id ?? "",
-          eval_status: evalData.eval_status ?? "",
-          score: evalData.score ?? e.score ?? "",
-          passed_tool_calls: evalData.passed_tool_calls ?? "",
-          failed_tool_calls: evalData.failed_tool_calls ?? "",
-          created_at: e.created_at ?? "",
-        },
-        {
-          labels: [
-            "ID",
-            "Name",
-            "Eval Type",
-            "Agent ID",
-            "Team ID",
-            "Model ID",
-            "Eval Status",
-            "Score",
-            "Passed Tool Calls",
-            "Failed Tool Calls",
-            "Created At",
-          ],
-          keys: [
-            "id",
-            "name",
-            "eval_type",
-            "agent_id",
-            "team_id",
-            "model_id",
-            "eval_status",
-            "score",
-            "passed_tool_calls",
-            "failed_tool_calls",
-            "created_at",
-          ],
-        },
+        flattenEvalRun(result as Record<string, unknown>),
+        EVAL_DETAIL,
       );
     } catch (err) {
       // The most common 404 here is the agent/team the eval points at, not

@@ -49,7 +49,7 @@ See [`../global-options.md`](../global-options.md) and [`../stack/systems.md`](.
 - [`status`](status.md) — overall AgentOS resources (databases, agents, knowledge, interfaces)
 - [`health`](health.md) — ping `/health`, report uptime + latency (exits non-zero when unhealthy)
 - [`traces`](traces.md) — list, get, stats, search
-- [`metrics`](metrics.md) — get aggregated metrics, refresh
+- [`metrics`](metrics.md) — get aggregated metrics, refresh, refresh-status
 
 ### State & data
 

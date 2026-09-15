@@ -66,7 +66,7 @@ Direct calls into the AgentOS API on the targeted instance.
 - [`evals`](runtime/evals.md) — list, get, run, delete — experimental; enable with `ixora features enable evals`
 - [`approvals`](runtime/approvals.md) — list, get, resolve — experimental; enable with `ixora features enable approvals`
 - [`schedules`](runtime/schedules.md) — list, get, create, update, delete, pause, resume, runs, get-run, trigger — experimental; enable with `ixora features enable schedules`
-- [`metrics`](runtime/metrics.md) — get, refresh
+- [`metrics`](runtime/metrics.md) — get, refresh, refresh-status
 - [`databases`](runtime/databases.md) — migrate
 - [`registries`](runtime/registries.md) — list
 - [`components`](runtime/components.md) — list, get, create, update, delete (archive), restore, config

@@ -47,7 +47,7 @@ ixora evals list --json id,name,eval_type
 | `--sort-order asc\|desc` | Sort direction |
 | `--db-id <id>` | Database ID |
 
-Output columns: `ID`, `NAME`, `EVAL_TYPE`, `AGENT_ID`, `CREATED_AT`.
+Output columns: `ID`, `NAME`, `EVAL_TYPE`, `AGENT_ID`, `OWNER`, `CREATED_AT`. `OWNER` is the user id that created the run — the API key id on an ixora stack — and is blank for runs created before ownership was tracked.
 
 ---
 
@@ -58,7 +58,18 @@ ixora evals get er_abc
 ixora evals get er_abc --json
 ```
 
-Default fields: `ID`, `Name`, `Eval Type`, `Agent ID`, `Input`, `Output`, `Expected Output`, `Score`, `Created At`.
+Default fields: `ID`, `Name`, `Eval Type`, `Agent ID`, `Team ID`, `Model ID`, `Owner`, `Input`, `Output`, `Expected Output`, `Score`, `Eval Status`, `Passed Tool Calls`, `Failed Tool Calls`, `Created At`.
+
+Which fields are populated depends on the eval type — the API stores results as `eval_input` / `eval_data` dicts, and the table flattens them:
+
+| Eval type | Populated |
+|---|---|
+| `accuracy` | `Input`, `Output`, `Expected Output`, `Score` (the run's `avg_score`, 1–10) |
+| `agent_as_judge` | `Input`, `Output`, `Score` (`avg_score`; blank under `binary` scoring) |
+| `reliability` | `Eval Status`, `Passed Tool Calls`, `Failed Tool Calls` |
+| `performance` | none of the above (timing data is in `--json`) |
+
+`--json` prints the raw eval run, including the full `eval_data` (per-iteration results, reasons, timings).
 
 | Flag | Purpose |
 |---|---|
@@ -118,7 +129,7 @@ ixora evals run --team-id security-team --eval-type performance \
 | `--warmup-runs <n>` | — | Warmup runs before measurement (useful for `performance`) |
 | `--db-id <id>` | — | Database ID |
 
-Result fields: `ID`, `Name`, `Eval Type`, `Agent ID`, `Team ID`, `Model ID`, `Eval Status`, `Score`, `Passed Tool Calls`, `Failed Tool Calls`, `Created At`.
+Result fields are the same as [`get`](#get-eval_run_id): `ID`, `Name`, `Eval Type`, `Agent ID`, `Team ID`, `Model ID`, `Owner`, `Input`, `Output`, `Expected Output`, `Score`, `Eval Status`, `Passed Tool Calls`, `Failed Tool Calls`, `Created At`.
 
 ---
 

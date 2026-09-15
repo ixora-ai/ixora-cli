@@ -60,11 +60,29 @@ schedulesCommand
           name: s.name ?? "",
           cron: s.cron_expr ?? "",
           enabled: s.enabled ?? "",
+          disabled_reason: s.disabled_reason ?? "",
+          user_id: s.user_id ?? "",
           next_run_at: s.next_run_at ?? "",
         })),
         {
-          columns: ["ID", "NAME", "CRON", "ENABLED", "NEXT_RUN_AT"],
-          keys: ["id", "name", "cron", "enabled", "next_run_at"],
+          columns: [
+            "ID",
+            "NAME",
+            "CRON",
+            "ENABLED",
+            "DISABLED_REASON",
+            "OWNER",
+            "NEXT_RUN_AT",
+          ],
+          keys: [
+            "id",
+            "name",
+            "cron",
+            "enabled",
+            "disabled_reason",
+            "user_id",
+            "next_run_at",
+          ],
           meta,
         },
       );
@@ -92,15 +110,26 @@ schedulesCommand
       }
 
       const s = result as Record<string, unknown>;
+      // agno 3.0 stamps target_type/target_id on schedules aimed at a
+      // component; older rows have neither, so render one blank cell rather
+      // than a dangling ":".
+      const target =
+        s.target_type || s.target_id
+          ? `${s.target_type ?? ""}:${s.target_id ?? ""}`
+          : "";
       outputDetail(
         cmd,
         {
           id: s.id ?? "",
           name: s.name ?? "",
+          user_id: s.user_id ?? "",
+          managed_by: s.managed_by ?? "",
           cron_expr: s.cron_expr ?? "",
           endpoint: s.endpoint ?? "",
           method: s.method ?? "",
+          target,
           enabled: s.enabled ?? "",
+          disabled_reason: s.disabled_reason ?? "",
           timezone: s.timezone ?? "",
           next_run_at: s.next_run_at ?? "",
           created_at: s.created_at ?? "",
@@ -109,10 +138,14 @@ schedulesCommand
           labels: [
             "ID",
             "Name",
+            "Owner",
+            "Managed By",
             "Cron",
             "Endpoint",
             "Method",
+            "Target",
             "Enabled",
+            "Disabled Reason",
             "Timezone",
             "Next Run At",
             "Created",
@@ -120,10 +153,14 @@ schedulesCommand
           keys: [
             "id",
             "name",
+            "user_id",
+            "managed_by",
             "cron_expr",
             "endpoint",
             "method",
+            "target",
             "enabled",
+            "disabled_reason",
             "timezone",
             "next_run_at",
             "created_at",

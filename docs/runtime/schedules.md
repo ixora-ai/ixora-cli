@@ -33,7 +33,7 @@ ixora schedules list --json id,name,cron,enabled
 | `--limit <n>` | Default `20` |
 | `--page <n>` | Default `1` |
 
-Output columns: `ID`, `NAME`, `CRON`, `ENABLED`, `NEXT_RUN_AT`.
+Output columns: `ID`, `NAME`, `CRON`, `ENABLED`, `DISABLED_REASON`, `OWNER`, `NEXT_RUN_AT`. `--json` rows carry the same keys (`user_id` for the owner).
 
 ---
 
@@ -44,7 +44,16 @@ ixora schedules get sch_abc
 ixora schedules get sch_abc --json
 ```
 
-Default fields: `ID`, `Name`, `Cron`, `Endpoint`, `Method`, `Enabled`, `Timezone`, `Next Run At`, `Created`.
+Default fields: `ID`, `Name`, `Owner`, `Managed By`, `Cron`, `Endpoint`, `Method`, `Target`, `Enabled`, `Disabled Reason`, `Timezone`, `Next Run At`, `Created`.
+
+| Field | Meaning |
+|---|---|
+| `Owner` | User id that created the schedule (the API key id on an ixora stack). |
+| `Managed By` | Component that owns the schedule, when it was created by one (e.g. the agent builder) rather than by hand. |
+| `Target` | `<type>:<id>` of the agent, team, or workflow the endpoint points at. Stamped only when a component (e.g. the agent builder) created the schedule; blank for every schedule created by hand, including with `schedules create`. |
+| `Disabled Reason` | Set when the **server** disabled the schedule: `target_archived:<type>:<id>` after the target was deleted, `endpoint_drift:<endpoint>!=<type>:<id>` when the endpoint no longer matches the target. Blank for schedules paused by hand. |
+
+Check `Disabled Reason` before re-arming a schedule the server disabled; see [`pause` / `resume`](#pause-id--resume-id).
 
 ---
 
@@ -121,6 +130,8 @@ Disable or re-enable a schedule without deleting it.
 ixora schedules pause sch_abc
 ixora schedules resume sch_abc
 ```
+
+`resume` exits 1 with the server's `409` detail while the schedule's target agent/team/workflow is archived or still a draft, or while its endpoint has drifted from the target. A target that was hard-deleted (which is what `ixora agents delete` does) passes that check, so the schedule re-arms and fails again on its next tick — read `get`'s `Disabled Reason` first, then restore the target or repoint the schedule with `update <id> --endpoint ...` before resuming.
 
 ---
 
