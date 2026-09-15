@@ -56,6 +56,10 @@ export async function waitForHealthy(
 
   spinner.text = `Waiting for services to become healthy (up to ${timeout}s)...`;
 
+  // Wall-clock, not a sleep counter: each `inspect` below can take seconds on
+  // a loaded engine, and counting only the sleeps let a "600s" wait run for
+  // hours.
+  const startedAt = Date.now();
   let elapsed = 0;
   while (elapsed < timeout) {
     try {
@@ -90,7 +94,7 @@ export async function waitForHealthy(
     }
 
     await new Promise((r) => setTimeout(r, 2000));
-    elapsed += 2;
+    elapsed = Math.round((Date.now() - startedAt) / 1000);
     spinner.text = `Waiting for services to become healthy (${elapsed}s/${timeout}s)...`;
   }
 

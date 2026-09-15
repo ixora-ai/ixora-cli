@@ -10,8 +10,14 @@ import {
   verifyRuntimeRunning,
   detectPlatform,
   persistRuntime,
+  getRuntimeBin,
 } from "../lib/platform.js";
 import { waitForHealthy } from "../lib/health.js";
+import {
+  COMPOSE_PROJECT,
+  LAST_AGNO2_IMAGE_VERSION,
+  UPGRADE_HEALTH_TIMEOUT,
+} from "../lib/constants.js";
 import { info, warn, error, die, bold } from "../lib/ui.js";
 import { printRunningBanner } from "../lib/banner.js";
 import { ensureRegistryAuth } from "../lib/ghcr.js";
@@ -57,6 +63,73 @@ function rollback(previousVersion: string): void {
   updateEnvKey("IXORA_VERSION", previousVersion);
   writeComposeFile();
   info(`Reverted IXORA_VERSION to ${previousVersion}`);
+}
+
+// Every per-instance `ai_<id>` database lives in this one volume, so a single
+// backup (and a single bad boot) covers every stack instance.
+const PGDATA_VOLUME = `${COMPOSE_PROJECT}_pgdata`;
+
+/**
+ * Printed, and confirmed, before anything is modified. The API migrates the
+ * database schema in place the first time it boots on a new image — nothing in
+ * the CLI applies or reverts it — and the previous image cannot always read
+ * the result (a 2.x image on the agno 3.0 schema can no longer write metrics).
+ * Postgres files copied from a running cluster are not a usable backup, hence
+ * the stop. The prompt is the pause the backup needs; without a terminal
+ * (scripted upgrades) it is skipped and the upgrade continues.
+ */
+async function confirmMigrationNotice(runtime: string): Promise<boolean> {
+  warn(
+    "The API migrates the database schema in place the first time it boots on the new image; " +
+      "the previous image may not be able to read a migrated database.",
+  );
+  console.log(
+    `  To keep a way back, back up the data volume first:\n` +
+      `    ${bold(`ixora stack stop && ${runtime} run --rm -v ${PGDATA_VOLUME}:/from -v "$PWD":/to alpine tar czf /to/ixora-pgdata.tgz -C /from .`)}`,
+  );
+  return confirmYesNo("Continue with the upgrade?", true);
+}
+
+/**
+ * Every image up to LAST_AGNO2_IMAGE_VERSION runs agno 2.x; every later one is
+ * on the 3.0 schema. A tag that is not a plain vX.Y.Z (`latest`, a suffixed
+ * build) cannot be placed and answers false, so the schema-revert command is
+ * only ever printed when it is known to apply.
+ */
+function isPreAgno3Image(version: string): boolean {
+  const parse = (v: string) =>
+    /^v?(\d+)\.(\d+)\.(\d+)$/.exec(v.trim())?.slice(1, 4).map(Number);
+  const a = parse(version);
+  const b = parse(LAST_AGNO2_IMAGE_VERSION);
+  if (!a || !b) return false;
+  for (let i = 0; i < 3; i++) {
+    if (a[i] !== b[i]) return a[i] < b[i];
+  }
+  return true;
+}
+
+/**
+ * Failure-path guidance for a stack coming off a 2.x image. `rollback` only
+ * re-pins the image tag — by the time the health wait gave up, the 3.0 image
+ * may already have rewritten the schema, which the 2.x image cannot fully use.
+ * agno's migrate route runs `down` when the target is older than the stamped
+ * version, and it reverts only the database of the instance it is sent to.
+ * Between two 3.0 images there is no schema change to revert, so nothing is
+ * printed.
+ */
+function printForwardMigratedHint(
+  previousVersion: string,
+  targetVersion: string,
+): void {
+  if (!isPreAgno3Image(previousVersion)) return;
+  warn(
+    `The ${PGDATA_VOLUME} volume may already be on ${targetVersion}'s database schema, which ${previousVersion} may not read cleanly (a 2.x image on the 3.0 schema cannot write metrics).`,
+  );
+  info(
+    `To get back to ${previousVersion} with your data: restore your pre-upgrade backup of ${PGDATA_VOLUME} (it holds every instance's database), ` +
+      `or bring ${targetVersion} up again (a finished migration is not repeated) and revert the schema with ` +
+      `${bold("ixora databases migrate agentos-db --target-version 2.5.6")} (the pre-3.0 schema) — once per stack instance, ${bold("-i <id>")} — before re-pinning ${previousVersion}.`,
+  );
 }
 
 export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
@@ -130,6 +203,12 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
   }
 
   info(`Upgrading ixora: ${previousVersion} -> ${targetVersion} (profile: ${profile})`);
+  // Nothing has been written yet: a "no" (or Ctrl-C) here leaves .env, the
+  // compose file and the running stack untouched for the backup.
+  if (!(await confirmMigrationNotice(getRuntimeBin(composeCmd)))) {
+    info("Cancelled — nothing was changed.");
+    return;
+  }
 
   // Persist previous version for rollback support
   updateEnvKey("IXORA_PREVIOUS_VERSION", previousVersion);
@@ -208,8 +287,15 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
       profile,
     });
 
-    // Health validation -- check return value
-    const healthy = await waitForHealthy(composeCmd);
+    // Health validation -- check return value. The first boot on a new image
+    // migrates the schema before /health answers, so this wait is longer than
+    // start/restart's: a timeout here tears the container down mid-migration.
+    info(
+      "First boot on the new image migrates the database schema if needed — allow a few minutes on a large database.",
+    );
+    const healthy = await waitForHealthy(composeCmd, {
+      timeout: UPGRADE_HEALTH_TIMEOUT,
+    });
     if (!healthy) {
       throw new Error(
         "Services did not become healthy after upgrade",
@@ -227,6 +313,7 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
     }
 
     error((err as Error).message);
+    printForwardMigratedHint(previousVersion, targetVersion);
     info(
       `Run ${bold("ixora stack logs")} to investigate, then retry with ${bold(`ixora stack upgrade ${targetVersion}`)}`,
     );

@@ -48,6 +48,23 @@ function readCliVersion(): string {
 
 export const SCRIPT_VERSION = readCliVersion();
 export const HEALTH_TIMEOUT = 30;
+// The last ixora image built on agno 2.x; every release after it runs agno
+// 3.0, whose first boot rewrites a 2.x database schema in place. `stack
+// upgrade` uses it to tell a 2.x -> 3.0 upgrade (the schema can be reverted
+// with `--target-version 2.5.6`) from one between two 3.0 images (nothing to
+// revert). Revisit when a later agno release ships its own migration.
+export const LAST_AGNO2_IMAGE_VERSION = "v0.0.42";
+// `stack upgrade` waits longer than start/restart: the API migrates the
+// database schema in place the first time it boots on a new image, and the
+// container reports nothing (not even /health) until that finishes. agno 3.0's
+// migration copies every run out of agno_sessions into its own table, which
+// takes minutes on a large volume — tearing the container down mid-migration
+// is far worse than waiting. Sized from a measured first boot, see
+// docs/stack/lifecycle.md#database-migration.
+export const UPGRADE_HEALTH_TIMEOUT = 600;
+// Compose project name: prefixes every container (`ixora-api-default-1`) and
+// volume (`ixora_pgdata`) the stack creates.
+export const COMPOSE_PROJECT = "ixora";
 // Host-side defaults sit in the 1xxxx range so the official deployment
 // doesn't collide with dev stacks running ixora on the historical
 // 8000/5432/3000 ports.

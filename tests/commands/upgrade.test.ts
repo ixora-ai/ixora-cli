@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { SAMPLE_ENV, SAMPLE_SYSTEMS_YAML_SINGLE } from "../helpers/fixtures.js";
@@ -75,10 +81,22 @@ describe("upgrade command", () => {
   let consoleSpy: ReturnType<typeof vi.spyOn>;
   let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
   let ENV_FILE: string;
+  let COMPOSE_FILE: string;
+
+  // vitest's stdin is not a TTY, so the migration-notice prompt is skipped
+  // (the unattended path). Tests that exercise the prompt fake a terminal.
+  const stdinIsTTY = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  const fakeTerminal = () =>
+    Object.defineProperty(process.stdin, "isTTY", {
+      value: true,
+      configurable: true,
+      writable: true,
+    });
 
   beforeEach(async () => {
     const constants = await import("../../src/lib/constants.js");
     ENV_FILE = constants.ENV_FILE;
+    COMPOSE_FILE = constants.COMPOSE_FILE;
     consoleSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     consoleErrorSpy = vi
       .spyOn(console, "error")
@@ -89,6 +107,8 @@ describe("upgrade command", () => {
       exitCode: 0,
     });
     ensureRegistryAuthMock.mockClear();
+    const { confirm } = await import("@inquirer/prompts");
+    vi.mocked(confirm).mockReset();
     writeFileSync(ENV_FILE, SAMPLE_ENV);
     writeFileSync(
       join(tmpDir, "ixora-systems.yaml"),
@@ -99,6 +119,11 @@ describe("upgrade command", () => {
   afterEach(() => {
     consoleSpy.mockRestore();
     consoleErrorSpy.mockRestore();
+    if (stdinIsTTY) {
+      Object.defineProperty(process.stdin, "isTTY", stdinIsTTY);
+    } else {
+      delete (process.stdin as { isTTY?: boolean }).isTTY;
+    }
   });
 
   it("upgrades successfully with interactive version select", async () => {
@@ -184,6 +209,123 @@ describe("upgrade command", () => {
     expect(pullIndex).toBeGreaterThanOrEqual(0);
     expect(downIndex).toBeGreaterThanOrEqual(0);
     expect(pullIndex).toBeLessThan(downIndex);
+  });
+
+  it("prints the in-place migration notice and volume backup hint before stopping services", async () => {
+    const { cmdUpgrade } = await import("../../src/commands/upgrade.js");
+    await cmdUpgrade({ runtime: undefined, version: "v0.0.10" });
+
+    const logs = consoleSpy.mock.calls.map((c) => String(c[0]));
+    const noticeIdx = logs.findIndex((l) =>
+      l.includes("migrates the database schema in place"),
+    );
+    expect(noticeIdx).toBeGreaterThanOrEqual(0);
+    // The backup command names the real volume and the detected runtime.
+    const hint = logs.join("\n");
+    expect(hint).toContain("ixora stack stop && docker run --rm -v ixora_pgdata:/from");
+    expect(hint).toContain("tar czf");
+
+    const downIdx = execaMock.mock.calls.findIndex((c: unknown[]) =>
+      ((c[1] as string[]) ?? []).includes("down"),
+    );
+    expect(downIdx).toBeGreaterThanOrEqual(0);
+    // Notice before the first compose `down`, so it is read while the stack
+    // is still running. That nothing is written before the answer is covered
+    // by the "migration notice prompt" tests below.
+    expect(consoleSpy.mock.invocationCallOrder[noticeIdx]).toBeLessThan(
+      execaMock.mock.invocationCallOrder[downIdx],
+    );
+  });
+
+  describe("migration notice prompt", () => {
+    const composeVerbs = () =>
+      execaMock.mock.calls
+        .map((c: unknown[]) => (c[1] as string[]) ?? [])
+        .filter((argv) =>
+          argv.some((a) => ["pull", "down", "up"].includes(a)),
+        );
+
+    it("answering no leaves .env, the compose file and the running stack untouched", async () => {
+      fakeTerminal();
+      const { confirm } = await import("@inquirer/prompts");
+      vi.mocked(confirm).mockResolvedValueOnce(false);
+      rmSync(COMPOSE_FILE, { force: true });
+
+      const { cmdUpgrade } = await import("../../src/commands/upgrade.js");
+      await cmdUpgrade({ runtime: undefined, version: "v1.0.0" });
+
+      expect(confirm).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "Continue with the upgrade?" }),
+      );
+      // Byte-for-byte: no IXORA_VERSION re-pin, no IXORA_PREVIOUS_VERSION.
+      expect(readFileSync(ENV_FILE, "utf-8")).toBe(SAMPLE_ENV);
+      expect(existsSync(COMPOSE_FILE)).toBe(false);
+      expect(composeVerbs()).toHaveLength(0);
+
+      const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
+      expect(output).toContain("Cancelled");
+      expect(output).not.toContain("Upgrade complete");
+    });
+
+    it("Ctrl-C at the prompt cancels the same way", async () => {
+      fakeTerminal();
+      const { confirm } = await import("@inquirer/prompts");
+      vi.mocked(confirm).mockRejectedValueOnce(
+        Object.assign(new Error("User force closed the prompt"), {
+          name: "ExitPromptError",
+        }),
+      );
+      rmSync(COMPOSE_FILE, { force: true });
+
+      const { cmdUpgrade } = await import("../../src/commands/upgrade.js");
+      await cmdUpgrade({ runtime: undefined, version: "v1.0.0" });
+
+      expect(readFileSync(ENV_FILE, "utf-8")).toBe(SAMPLE_ENV);
+      expect(existsSync(COMPOSE_FILE)).toBe(false);
+      expect(composeVerbs()).toHaveLength(0);
+    });
+
+    it("answering yes carries on with the upgrade", async () => {
+      fakeTerminal();
+      const { confirm } = await import("@inquirer/prompts");
+      vi.mocked(confirm).mockResolvedValueOnce(true);
+
+      const { cmdUpgrade } = await import("../../src/commands/upgrade.js");
+      await cmdUpgrade({ runtime: undefined, version: "v1.0.0" });
+
+      expect(confirm).toHaveBeenCalledTimes(1);
+      const content = readFileSync(ENV_FILE, "utf-8");
+      expect(content).toContain("IXORA_VERSION='v1.0.0'");
+      expect(content).toContain("IXORA_PREVIOUS_VERSION='latest'");
+      expect(composeVerbs().length).toBeGreaterThan(0);
+    });
+
+    it("without a terminal it does not prompt (unattended upgrades keep working)", async () => {
+      const { confirm } = await import("@inquirer/prompts");
+
+      const { cmdUpgrade } = await import("../../src/commands/upgrade.js");
+      await cmdUpgrade({ runtime: undefined, version: "v1.0.0" });
+
+      expect(confirm).not.toHaveBeenCalled();
+      expect(readFileSync(ENV_FILE, "utf-8")).toContain(
+        "IXORA_VERSION='v1.0.0'",
+      );
+    });
+  });
+
+  it("waits the longer upgrade health timeout (first boot may migrate the schema)", async () => {
+    const healthMod = await import("../../src/lib/health.js");
+    const { UPGRADE_HEALTH_TIMEOUT, HEALTH_TIMEOUT } = await import(
+      "../../src/lib/constants.js"
+    );
+    const { cmdUpgrade } = await import("../../src/commands/upgrade.js");
+    await cmdUpgrade({ runtime: undefined, version: "v0.0.10" });
+
+    expect(UPGRADE_HEALTH_TIMEOUT).toBeGreaterThan(HEALTH_TIMEOUT);
+    expect(healthMod.waitForHealthy).toHaveBeenLastCalledWith(
+      "docker compose",
+      { timeout: UPGRADE_HEALTH_TIMEOUT },
+    );
   });
 
   it("a failed pull rolls back the version and never stops the stack", async () => {
@@ -491,6 +633,88 @@ describe("upgrade command", () => {
       expect(exitSpy).toHaveBeenCalledWith(1);
 
       exitSpy.mockRestore();
+    });
+
+    describe("forward-migrated hint after a failed health wait", () => {
+      const withPreviousVersion = (version: string) =>
+        writeFileSync(
+          ENV_FILE,
+          SAMPLE_ENV.replace("IXORA_VERSION='latest'", `IXORA_VERSION='${version}'`),
+        );
+
+      async function failHealthWait(version: string): Promise<string> {
+        const healthMod = await import("../../src/lib/health.js");
+        vi.mocked(healthMod.waitForHealthy).mockResolvedValueOnce(false);
+        const exitSpy = vi
+          .spyOn(process, "exit")
+          .mockImplementation((() => {
+            throw new Error("EXIT");
+          }) as never);
+        try {
+          const { cmdUpgrade } = await import("../../src/commands/upgrade.js");
+          try {
+            await cmdUpgrade({ version });
+          } catch {
+            // Expected -- process.exit mock throws
+          }
+          expect(exitSpy).toHaveBeenCalledWith(1);
+        } finally {
+          exitSpy.mockRestore();
+        }
+        return [...consoleSpy.mock.calls, ...consoleErrorSpy.mock.calls]
+          .map((c) => String(c[0]))
+          .join("\n");
+      }
+
+      it("names the volume and the per-instance schema revert when a 2.x image fails to reach 3.0", async () => {
+        withPreviousVersion("v0.0.42");
+        const output = await failHealthWait("v1.0.0");
+
+        // The rollback only re-pins the tag; the volume may already carry the
+        // 3.0 schema, so the message must name it and both ways back.
+        expect(output).toContain(
+          "ixora_pgdata volume may already be on v1.0.0's database schema",
+        );
+        expect(output).toContain(
+          "restore your pre-upgrade backup of ixora_pgdata",
+        );
+        expect(output).toContain(
+          "ixora databases migrate agentos-db --target-version 2.5.6",
+        );
+        // One AgentOS reverts one `ai_<id>` database.
+        expect(output).toContain("once per stack instance");
+        expect(output).toContain("-i <id>");
+        expect(output).toContain("ixora stack logs");
+        expect(readFileSync(ENV_FILE, "utf-8")).toContain(
+          "IXORA_VERSION='v0.0.42'",
+        );
+      });
+
+      it.each([
+        ["v0.0.43", "v0.0.44"],
+        ["v1.0.0", "v1.0.1"],
+      ])(
+        "does not tell a stack already on 3.0 (%s -> %s) to revert to the pre-3.0 schema",
+        async (previous, target) => {
+          withPreviousVersion(previous);
+          const output = await failHealthWait(target);
+
+          expect(output).toContain("Services did not become healthy");
+          expect(output).toContain("ixora stack logs");
+          expect(output).not.toContain("--target-version 2.5.6");
+          expect(output).not.toContain("may already be on");
+          expect(readFileSync(ENV_FILE, "utf-8")).toContain(
+            `IXORA_VERSION='${previous}'`,
+          );
+        },
+      );
+
+      it("does not print the schema revert when the previous tag cannot be placed (latest)", async () => {
+        const output = await failHealthWait("v1.0.0"); // SAMPLE_ENV pins `latest`
+
+        expect(output).toContain("Services did not become healthy");
+        expect(output).not.toContain("--target-version 2.5.6");
+      });
     });
 
     it("reverts IXORA_VERSION when the down step fails and exits", async () => {

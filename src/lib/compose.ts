@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   COMPOSE_FILE,
+  COMPOSE_PROJECT,
   ENV_FILE,
   IXORA_DIR,
   SYSTEMS_CONFIG,
@@ -92,7 +93,7 @@ function buildComposeArgv(
   const argv = [
     ...subArgs,
     "-p",
-    "ixora",
+    COMPOSE_PROJECT,
     "-f",
     COMPOSE_FILE,
     "--env-file",
