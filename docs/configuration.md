@@ -160,6 +160,21 @@ The bundled UI connects to the first instance (`:18000`). Use the other ports to
 
 ---
 
+## Running a second, isolated stack
+
+Every container, network, and volume the stack creates is prefixed with the compose project name, `ixora` by default (`ixora-api-default-1`, `ixora_default`, `ixora_pgdata`). To bring up a throwaway stack next to your real one — for verification or CI — give it its own project name **and** its own config directory, and different host ports:
+
+```bash
+export HOME=/path/to/scratch-home          # a separate ~/.ixora
+export IXORA_COMPOSE_PROJECT=ixora-test    # a separate set of containers and volumes
+ixora stack install                        # pick ports that don't collide (IXORA_API_PORT, DB_PORT)
+ixora stack start
+```
+
+`IXORA_COMPOSE_PROJECT` is read from the process environment, not from `.env`, and never reaches the containers. One name per stack: switching it for an existing stack does not move that stack's containers or data, it addresses a different set.
+
+---
+
 ## Where to next
 
 - Stack profile detail → [`stack/profiles.md`](stack/profiles.md)

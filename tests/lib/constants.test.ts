@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   SCRIPT_VERSION,
   HEALTH_TIMEOUT,
@@ -48,6 +48,30 @@ describe("constants", () => {
 
   it("names the compose project every container and volume is prefixed with", () => {
     expect(COMPOSE_PROJECT).toBe("ixora");
+  });
+
+  it("lets IXORA_COMPOSE_PROJECT rename the compose project for an isolated stack", async () => {
+    vi.stubEnv("IXORA_COMPOSE_PROJECT", "s2up");
+    vi.resetModules();
+    try {
+      const fresh = await import("../../src/lib/constants.js");
+      expect(fresh.COMPOSE_PROJECT).toBe("s2up");
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+
+  it("ignores an empty IXORA_COMPOSE_PROJECT", async () => {
+    vi.stubEnv("IXORA_COMPOSE_PROJECT", "  ");
+    vi.resetModules();
+    try {
+      const fresh = await import("../../src/lib/constants.js");
+      expect(fresh.COMPOSE_PROJECT).toBe("ixora");
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 
   it("sets correct paths under ~/.ixora", () => {

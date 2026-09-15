@@ -103,6 +103,7 @@ ixora --url http://localhost:8081 --timeout 120 --json id,name agents list
 | Variable | Effect |
 |---|---|
 | `IXORA_DEFAULT_INSTANCE` | Acts like a persistent `--instance <id>` when set. `ixora instances default <id>` is the canonical way to set this. |
+| `IXORA_COMPOSE_PROJECT` | Compose project name for `stack` commands (default `ixora`) — the prefix on every container, network, and volume the stack creates. Set it, together with a separate `HOME`, to run a second isolated stack on the same engine; see [`configuration.md`](configuration.md#running-a-second-isolated-stack). |
 | `NO_COLOR` | Honored alongside `--no-color`. |
 
 System-scoped variables in `~/.ixora/.env` (e.g. `SYSTEM_PROD_HOST`, `SYSTEM_PROD_AGENTOS_KEY`) are managed by the relevant command — external AgentOS keys come from `ixora instances add`, managed-stack creds from `ixora stack add` and `ixora stack config` — not set by hand. See [`configuration.md`](configuration.md).

@@ -27,6 +27,21 @@ export function findApiContainerName(
   return entry?.Name ?? "";
 }
 
+/**
+ * Printed once a boot failure is established. `OOMKilled` alone never decides
+ * failure: podman sets it whenever any process in the container's cgroup was
+ * OOM-killed and keeps it across restarts, so a healthy container can carry
+ * it — but on a container that just failed to boot it names the likely cause.
+ */
+function printBootFailureHints(oomKilled: boolean): void {
+  if (oomKilled) {
+    console.log(
+      `\n  The engine reports the container was ${bold("OOM-killed")}: it ran out of memory during boot (a database migration on a large volume needs headroom) — free memory or raise the engine's memory limit.`,
+    );
+  }
+  console.log(`\n  Run ${bold("ixora stack logs api")} to investigate.`);
+}
+
 export async function waitForHealthy(
   composeCmd: ComposeCmd,
   options: WaitForHealthyOptions = {},
@@ -35,14 +50,22 @@ export async function waitForHealthy(
   const spinner = ora("Waiting for services to become healthy...").start();
   const runtime = getRuntimeBin(composeCmd);
 
-  // Find the primary API container
+  // Find the primary API container. `ps --all`, not `ps`: compose's default
+  // listing hides containers that are not running, and a crash-looping one
+  // spends most of its time between restarts (podman: `stopped`) — without
+  // --all it was "not found" and the whole check skipped as a success.
+  // podman-compose rejects --all (its ps lists every state anyway), hence
+  // the fallback.
   let apiContainer = "";
   try {
     const output = await runComposeCapture(composeCmd, [
       "ps",
+      "--all",
       "--format",
       "json",
-    ]);
+    ]).catch(() =>
+      runComposeCapture(composeCmd, ["ps", "--format", "json"]),
+    );
     apiContainer = findApiContainerName(output, options.service);
   } catch {
     // Ignore errors finding container
@@ -61,19 +84,47 @@ export async function waitForHealthy(
   // hours.
   const startedAt = Date.now();
   let elapsed = 0;
+  // RestartCount at the first successful inspect. Only growth during this
+  // wait counts: docker resets the counter on `start`, podman keeps it across
+  // stop/start, so the absolute value means nothing.
+  let restartsAtStart: number | undefined;
   while (elapsed < timeout) {
     try {
       const stateResult = await execa(runtime, [
         "inspect",
         "--format",
-        "{{.State.Status}}",
+        "{{.State.Status}}|{{.RestartCount}}|{{.State.OOMKilled}}",
         apiContainer,
       ]);
-      const state = stateResult.stdout.trim();
+      const [state, restartCountRaw, oomKilledRaw] = stateResult.stdout
+        .trim()
+        .split("|");
+      const restartCount = Number(restartCountRaw) || 0;
+      restartsAtStart ??= restartCount;
+      const restarts = restartCount - restartsAtStart;
+      const oomKilled = oomKilledRaw === "true";
 
-      if (state === "exited" || state === "dead") {
+      // `stopped` is podman's state between an exit and the cleanup that
+      // makes it `exited` — or, under a restart policy, the next start.
+      if (state === "exited" || state === "dead" || state === "stopped") {
         spinner.fail("API container failed to start");
-        console.log(`\n  Run ${bold("ixora stack logs api")} to investigate.`);
+        printBootFailureHints(oomKilled);
+        return false;
+      }
+
+      // The api services run with `restart: unless-stopped`, which hides a
+      // boot crash from the check above: the engine restarts the container
+      // within its restart delay (podman: immediately), so a poll almost
+      // always samples it as `running` again and a crash loop looks like a
+      // slow boot until the timeout expires. A restart count that grows
+      // during the wait — or docker's `restarting` state, reported only
+      // between an exit and the next restart — is the crash loop showing.
+      if (state === "restarting" || restarts > 0) {
+        elapsed = Math.round((Date.now() - startedAt) / 1000);
+        spinner.fail(
+          `API container failed to start: it keeps crashing (restarted ${restarts} time${restarts === 1 ? "" : "s"} in ${elapsed}s)`,
+        );
+        printBootFailureHints(oomKilled);
         return false;
       }
 

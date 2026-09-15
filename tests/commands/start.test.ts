@@ -91,6 +91,28 @@ describe("start command", () => {
     expect(output).toContain("http://localhost:18000");
   });
 
+  it("waits only on the named api service when starting a single service", async () => {
+    writeFileSync(ENV_FILE, SAMPLE_ENV);
+    writeFileSync(
+      join(tmpDir, "ixora-systems.yaml"),
+      SAMPLE_SYSTEMS_YAML_SINGLE,
+    );
+    const { waitForHealthy } = await import("../../src/lib/health.js");
+    const { cmdStart } = await import("../../src/commands/start.js");
+
+    vi.mocked(waitForHealthy).mockClear();
+    await cmdStart({ runtime: undefined }, "api-default");
+    expect(waitForHealthy).toHaveBeenCalledWith("docker compose", {
+      service: "api-default",
+    });
+
+    // The wait sees stopped containers too, so judging "the first api" after
+    // starting mcp-<id> would fail a container this command never touched.
+    vi.mocked(waitForHealthy).mockClear();
+    await cmdStart({ runtime: undefined }, "mcp-default");
+    expect(waitForHealthy).not.toHaveBeenCalled();
+  });
+
   it("persists the detected runtime", async () => {
     writeFileSync(ENV_FILE, SAMPLE_ENV);
     writeFileSync(

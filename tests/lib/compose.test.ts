@@ -35,6 +35,9 @@ vi.mock("../../src/lib/constants.js", async () => {
     ENV_FILE: join(CONSTANTS_DIR, ".env"),
     COMPOSE_FILE: join(CONSTANTS_DIR, "docker-compose.yml"),
     SYSTEMS_CONFIG: join(CONSTANTS_DIR, "ixora-systems.yaml"),
+    // Not the default: proves the project name reaches compose through the
+    // constant (IXORA_COMPOSE_PROJECT sets it) rather than a literal.
+    COMPOSE_PROJECT: "s2up",
   };
 });
 
@@ -326,6 +329,16 @@ describe("compose", () => {
 
       const output = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
       expect(output).toContain("ixora stack register");
+    });
+
+    it("targets the configured compose project on every invocation", async () => {
+      mockExeca.mockResolvedValueOnce({ stdout: "", stderr: "", exitCode: 0 });
+
+      await runCompose("docker compose", ["ps"], { throwOnError: true });
+
+      const argv = mockExeca.mock.calls[0][1] as string[];
+      expect(argv.indexOf("-p")).toBeGreaterThanOrEqual(0);
+      expect(argv[argv.indexOf("-p") + 1]).toBe("s2up");
     });
 
     it("passes the shell's HOME through to the compose subprocess", async () => {
