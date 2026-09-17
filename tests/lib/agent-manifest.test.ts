@@ -107,7 +107,7 @@ describe("resolveManifestFiles", () => {
     expect(resolved.tools?.toolsets).toEqual(["daily_health"]);
   });
 
-  it("rejects a duplicate tool name, a missing file, and skills paths (this release)", () => {
+  it("rejects a duplicate tool name and a missing file; makes skill paths absolute", () => {
     writeFileSync(join(dir, "t.yaml"), "tools:\n  dup:\n    source: default\n");
     expect(() =>
       resolveManifestFiles(
@@ -118,9 +118,8 @@ describe("resolveManifestFiles", () => {
     expect(() =>
       resolveManifestFiles({ name: "A", instructions: { file: "nope.md" } }, dir),
     ).toThrow(/instructions path not found/);
-    expect(() =>
-      resolveManifestFiles({ name: "A", skills: [{ path: "./s" }] }, dir),
-    ).toThrow(/skills push/);
+    const withPath = resolveManifestFiles({ name: "A", skills: [{ path: "./s" }] }, dir);
+    expect(withPath.skills).toEqual([{ path: join(dir, "s") }]);
   });
 
   it("readIbmiToolsFile rejects non-mapping files", () => {

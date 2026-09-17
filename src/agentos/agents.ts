@@ -30,6 +30,14 @@ import {
   type ApplyResult,
   type CompileResponse,
 } from "../lib/agent-manifest.js";
+import {
+  deleteSkill,
+  getSkill,
+  listSkills,
+  pushManifestSkillPaths,
+  pushSkill,
+  type PushSkillResult,
+} from "../lib/agent-skills.js";
 import { interactiveResume } from "../lib/agentos-interactive.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
@@ -698,8 +706,9 @@ MANIFEST_FLAGS(
 ).action(async (options, cmd) => {
   try {
     const client = getClient(cmd);
-    const spec = await resolveSpec(cmd, options, { allowFlagsOnly: true });
-    if (spec === null) return;
+    const resolved = await resolveSpec(cmd, options, { allowFlagsOnly: true });
+    if (resolved === null) return;
+    const spec = await pushSkillPaths(cmd, client, resolved, options);
     const compiled = await compileManifest(client, spec);
     if (isDryRun(cmd)) {
       emitDryRunPlan({
@@ -739,8 +748,9 @@ MANIFEST_FLAGS(
     }
 
     if (!isDir) {
-      const spec = await resolveSpec(cmd, options, { allowFlagsOnly: false });
-      if (spec === null) return;
+      const resolved = await resolveSpec(cmd, options, { allowFlagsOnly: false });
+      if (resolved === null) return;
+      const spec = await pushSkillPaths(cmd, client, resolved, options);
       const compiled = await compileManifest(client, withApplyId(spec));
       if (isDryRun(cmd)) {
         emitDryRunPlan({
@@ -771,7 +781,10 @@ MANIFEST_FLAGS(
     }
 
     const compiledAll: CompileResponse[] = [];
-    for (const spec of specs) compiledAll.push(await compileManifest(client, spec));
+    for (const spec of specs) {
+      const pushedSpec = await pushSkillPaths(cmd, client, spec, {});
+      compiledAll.push(await compileManifest(client, pushedSpec));
+    }
 
     if (isDryRun(cmd)) {
       const plans = compiledAll.map((compiled) => ({
@@ -812,11 +825,12 @@ MANIFEST_FLAGS(
 ).action(async (agentId: string, options, cmd) => {
   try {
     const client = getClient(cmd);
-    const spec = await resolveSpec(cmd, options, {
+    const resolved = await resolveSpec(cmd, options, {
       allowFlagsOnly: true,
       skipIdNameValidation: true,
     });
-    if (spec === null) return;
+    if (resolved === null) return;
+    const spec = await pushSkillPaths(cmd, client, resolved, options);
     delete spec.id;
 
     // Require at least one editable field client-side: an empty update would
@@ -959,6 +973,141 @@ agentsCommand
     }
   });
 
+// `agents skills ...` — platform skills: SKILL.md bundles uploaded to the
+// stack's /skills store and referenced from a manifest's `skills:` list.
+// (Top-level `ixora skills` is the coding-agent skill-bundle installer.)
+const skillsSubCommand = new Command("skills").description(
+  "Manage platform skills (SKILL.md bundles) agents can reference from a manifest",
+);
+
+skillsSubCommand
+  .command("push")
+  .argument("<dir>", "Skill folder: SKILL.md plus optional references/ and scripts/")
+  .description("Upload a skill folder as the next version (no-op when unchanged)")
+  .option("--dry-run", "List the files that would be uploaded without contacting the server")
+  .action(async (dir: string, _options, cmd) => {
+    try {
+      const client = getClient(cmd);
+      if (isDryRun(cmd)) {
+        const { readSkillFolder } = await import("../lib/agent-skills.js");
+        const bundle = readSkillFolder(dir);
+        emitDryRunPlan({
+          action: "agents.skills.push",
+          target: bundle.name,
+          payload: { name: bundle.name, files: Object.keys(bundle.files) },
+        });
+        return;
+      }
+      const result = await pushSkill(client, dir);
+      reportMutation(cmd, result as unknown as Record<string, unknown>, skillPushLine(result));
+    } catch (err) {
+      handleManifestError(err, cmd, { resource: "Skill", listCommand: "ixora agents skills list" });
+    }
+  });
+
+skillsSubCommand
+  .command("list")
+  .description("List platform skills visible to you (latest version per name)")
+  .action(async (_options, cmd) => {
+    try {
+      const client = getClient(cmd);
+      const skills = await listSkills(client);
+      outputList(
+        cmd,
+        skills.map((s) => ({
+          name: s.name,
+          version: s.version,
+          owner: s.builtin ? "builtin" : (s.user_id ?? "shared"),
+          description: s.description,
+          scripts: s.scripts.length,
+          references: s.references.length,
+        })),
+        {
+          columns: ["NAME", "VERSION", "OWNER", "DESCRIPTION", "SCRIPTS", "REFERENCES"],
+          keys: ["name", "version", "owner", "description", "scripts", "references"],
+        },
+      );
+    } catch (err) {
+      handleError(err, { ...urlContext(cmd) });
+    }
+  });
+
+skillsSubCommand
+  .command("get")
+  .argument("<name>", "Skill name")
+  .description("Show a skill (latest version unless --version) and its version list")
+  .option("--version <n>", "A specific version", parsePositiveInt)
+  .option("--files", "Include file contents")
+  .action(async (name: string, options, cmd) => {
+    try {
+      const client = getClient(cmd);
+      const skill = await getSkill(client, name, {
+        version: options.version as number | undefined,
+        files: Boolean(options.files),
+      });
+      if (getOutputFormat(cmd) === "json" || options.files) {
+        printJson(skill);
+        return;
+      }
+      outputDetail(
+        cmd,
+        {
+          name: skill.name,
+          version: skill.version,
+          versions: skill.versions.join(", "),
+          owner: skill.builtin ? "builtin" : (skill.user_id ?? "shared"),
+          description: skill.description,
+          references: skill.references.join(", ") || "(none)",
+          scripts: skill.scripts.join(", ") || "(none)",
+          content_hash: skill.content_hash,
+        },
+        {
+          labels: ["Name", "Version", "Versions", "Owner", "Description", "References", "Scripts", "Hash"],
+          keys: ["name", "version", "versions", "owner", "description", "references", "scripts", "content_hash"],
+        },
+      );
+    } catch (err) {
+      handleError(err, {
+        resource: "Skill",
+        identifier: name,
+        listCommand: "ixora agents skills list",
+        ...urlContext(cmd),
+      });
+    }
+  });
+
+skillsSubCommand
+  .command("delete")
+  .argument("<name>", "Skill name")
+  .description("Delete every version of a skill you own (refused while an agent references it)")
+  .option("--dry-run", "Check the skill exists and print the plan without deleting")
+  .action(async (name: string, _options, cmd) => {
+    try {
+      const client = getClient(cmd);
+      if (isDryRun(cmd)) {
+        await getSkill(client, name);
+        emitDryRunPlan({ action: "agents.skills.delete", target: name });
+        return;
+      }
+      await deleteSkill(client, name);
+      reportMutation(cmd, { skill: name, action: "deleted" }, `Skill '${name}' deleted.`);
+    } catch (err) {
+      if (err instanceof APIError && err.status === 409) {
+        writeError(err.message);
+        process.exitCode = 1;
+        return;
+      }
+      handleError(err, {
+        resource: "Skill",
+        identifier: name,
+        listCommand: "ixora agents skills list",
+        ...urlContext(cmd),
+      });
+    }
+  });
+
+agentsCommand.addCommand(skillsSubCommand);
+
 // `agents toolsets ...` — browse the curated IBM i toolset catalog used by
 // `--toolsets` / the `toolsets:` manifest key. Always emits raw JSON.
 const toolsetsSubCommand = new Command("toolsets").description(
@@ -1032,6 +1181,33 @@ const MANIFEST_KEYS_EDITABLE = [
   "options",
   "metadata",
 ] as const;
+
+function skillPushLine(result: PushSkillResult): string {
+  const verb = result.action === "created" ? "Pushed" : "Unchanged";
+  return `${verb} skill '${result.name}' version ${result.version}`;
+}
+
+/**
+ * Push every `skills: [{path}]` entry (relative to the manifest, or cwd for
+ * stdin/flags) and rewrite it to `{name, version}` before compiling. Pushes
+ * are reported on stderr so JSON stdout stays clean.
+ */
+async function pushSkillPaths(
+  cmd: Command,
+  client: ReturnType<typeof getClient>,
+  spec: AgentManifest,
+  options: Record<string, unknown>,
+): Promise<AgentManifest> {
+  const { spec: pushed, pushed: results } = await pushManifestSkillPaths(
+    client,
+    spec,
+    manifestBaseDir(options.file as string | undefined),
+  );
+  if (getOutputFormat(cmd) !== "json") {
+    for (const result of results) writeSuccess(skillPushLine(result));
+  }
+  return pushed;
+}
 
 /**
  * `apply` needs a stable id to diff against: when the manifest has none, use

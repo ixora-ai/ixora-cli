@@ -544,6 +544,48 @@ Error: knowledge: unknown knowledge base 'User Docs'. Available: User Documents,
 The server stores the display name in the agent config; agno resolves it to the
 live base at run time.
 
+## `skills push <dir>` / `skills list` / `skills get <name>` / `skills delete <name>`
+
+**Platform skills** are Agent-Skills-style folders — `SKILL.md` (YAML
+frontmatter `name` / `description` + the instructions body) plus optional
+`references/` and `scripts/` text files — uploaded to the stack's `/skills`
+store so agents can use them by name from a manifest's `skills:` list. The
+stack seeds its own builtin skills (`ibmi`, `sysadmin`, …) with reserved names.
+Scripts are stored and readable by the agent, never executed on the stack.
+
+(Top-level `ixora skills` is different: it installs the *coding-agent* skill
+bundle into your local editor agent.)
+
+| Verb | Behavior |
+|---|---|
+| `push <dir>` | Upload the folder as the next version of the skill (versions are per name and owner). **Idempotent by content**: an unchanged folder reports `Unchanged … version N`. The server validates the frontmatter (400 with the reasons) and refuses a builtin name (409). |
+| `list` | Latest visible version of every skill; `OWNER` is `builtin`, `shared`, or the owner id. |
+| `get <name>` | One skill (latest, or `--version N`) with its version list; `--files` prints the contents as JSON. |
+| `delete <name>` | Delete every version you own. Refused while an agent's current config references the skill (the error names the agents), and for builtin skills. |
+
+```bash
+ixora agents skills push ./skills/ops-runbook
+# Success: Pushed skill 'ops-runbook' version 1
+ixora agents skills list
+ixora agents skills get ops-runbook --version 1 --files
+ixora agents skills delete ops-runbook
+```
+
+Reference a skill from a manifest by name (latest visible version, pinned when
+the agent is compiled), pin a version, or point at a local folder — the CLI
+pushes it right before compiling and rewrites the entry to `{name, version}`:
+
+```yaml
+skills:
+  - ibmi                               # builtin
+  - {name: ops-runbook, version: 3}    # pinned
+  - {path: ./skills/my-skill}          # pushed first (relative to the manifest)
+```
+
+`--skills a,b` sets the list from flags. The success line of `create` /
+`apply` / `update` shows the resolved pins (`skills: ops-runbook@3`), and
+`--dry-run` shows them under `resolved.skills` in the compiled body.
+
 ## `toolsets list` / `toolsets get <name>`
 
 Browse the curated IBM i toolset catalog — the names you pass to `--toolsets`

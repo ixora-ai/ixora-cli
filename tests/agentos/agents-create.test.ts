@@ -277,7 +277,6 @@ describe("agents init/create/apply/update/delete (manifest v1)", () => {
     [["create", "-f", "MANIFEST"], "name: A\nibmiTools: []\n", "Unknown field(s) in manifest: ibmiTools"],
     [["create", "-f", "MANIFEST"], "name: A\nmodel: claude-sonnet-4-6\n", "Invalid model"],
     [["create", "-f", "MANIFEST"], "name: A\ntools: {toolsetz: []}\n", "Unknown field(s) in tools: toolsetz"],
-    [["create", "-f", "MANIFEST"], "name: A\nskills: [{path: ./s}]\n", "skills push"],
     [["create", "--name", "A", "--options", "{nope"], "", "Invalid JSON for --options"],
     [["create", "--name", "A", "--options", "[1]"], "", "--options must be a JSON object"],
     [["create", "--name", "A", "--ibmi-tools", "/nope/tools.yaml"], "", "--ibmi-tools path not found"],

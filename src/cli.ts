@@ -1084,14 +1084,19 @@ function isUnderFeatures(cmd: Command): boolean {
 }
 
 /**
- * Walk a command's parent chain looking for the `skills` group. Used by the
- * preAction hook to skip AgentOS resolution for `ixora skills` (it shells out
- * to `npx skills` and has no AgentOS target).
+ * Walk a command's parent chain looking for the TOP-LEVEL `skills` group.
+ * Used by the preAction hook to skip AgentOS resolution for `ixora skills`
+ * (it shells out to `npx skills` and has no AgentOS target). The nested
+ * `ixora agents skills …` group (platform skills on a running stack) shares
+ * the name and must keep resolving an instance, so only a `skills` command
+ * whose parent is the root program counts.
  */
 function isUnderSkills(cmd: Command): boolean {
   let c: Command | null = cmd;
   while (c) {
-    if (c.name() === "skills") return true;
+    if (c.name() === "skills" && c.parent !== null && c.parent.parent === null) {
+      return true;
+    }
     c = c.parent;
   }
   return false;

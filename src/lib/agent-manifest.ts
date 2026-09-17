@@ -300,12 +300,12 @@ export function resolveManifestFiles(
     delete tools.ibmi_files;
     out.tools = tools;
   }
-  for (const ref of spec.skills ?? []) {
-    if (typeof ref !== "string" && ref.path) {
-      throw new ManifestError(
-        `skills: {path: ${ref.path}} entries are pushed by \`ixora agents skills push\`; not available in this release — push the skill and reference it by name.`,
-      );
-    }
+  if (spec.skills?.some((ref) => typeof ref !== "string" && ref.path)) {
+    // A {path} entry is pushed to the store right before compiling (see
+    // agent-skills.ts); make it absolute here so it survives a cwd change.
+    out.skills = spec.skills.map((ref) =>
+      typeof ref !== "string" && ref.path ? { ...ref, path: resolve(baseDir, ref.path) } : ref,
+    );
   }
   return out;
 }
