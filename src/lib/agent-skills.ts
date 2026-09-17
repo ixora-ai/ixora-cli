@@ -36,8 +36,18 @@ export interface SkillRecord {
   files?: Record<string, string>;
 }
 
+/** A component whose current config pins one version of a skill. */
+export interface SkillReference {
+  component_id: string;
+  name: string | null;
+  /** The skill version that component pins. */
+  version: number;
+}
+
 export interface PushSkillResult extends SkillRecord {
   action: "created" | "unchanged";
+  /** Every component pinning any version of this skill (see `stalePinsWarning`). */
+  referenced_by: SkillReference[];
 }
 
 export interface SkillDetail extends SkillRecord {

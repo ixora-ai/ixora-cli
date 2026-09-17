@@ -59,6 +59,7 @@ const RECORD = {
   references: ["jobs.md"],
   content_hash: "h",
   created_at: "2026-09-17T00:00:00Z",
+  referenced_by: [] as Array<{ component_id: string; name: string | null; version: number }>,
 };
 
 let tmpDir: string;
@@ -112,6 +113,25 @@ describe("agents skills", () => {
     expect(body.name).toBe("ops-runbook");
     expect(Object.keys(body.files).sort()).toEqual(["SKILL.md", "references/jobs.md"]);
     expect(stderr()).toContain("Pushed skill 'ops-runbook' version 1");
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("push warns which agents still pin an older version", async () => {
+    requestFn.mockResolvedValue({
+      ...RECORD,
+      version: 2,
+      action: "created",
+      referenced_by: [
+        { component_id: "jobs-monitor", name: "Jobs Monitor", version: 1 },
+        { component_id: "fresh", name: "Fresh", version: 2 },
+      ],
+    });
+    await run("skills", "push", skillFolder());
+    expect(stderr()).toContain("Pushed skill 'ops-runbook' version 2");
+    expect(stderr()).toContain(
+      "1 agent(s) still pin an older version of 'ops-runbook': jobs-monitor (v1). Re-apply",
+    );
+    expect(stderr()).not.toContain("fresh");
     expect(process.exitCode).toBe(0);
   });
 
@@ -205,7 +225,17 @@ describe("agents skills", () => {
     requestFn.mockImplementation(async (method: string, path: string, options?: { body?: unknown }) => {
       const body = options?.body as Record<string, unknown> | undefined;
       calls.push({ method, path, body });
-      if (path === "/skills") return { ...RECORD, version: 4, action: "created" };
+      if (path === "/skills") {
+        return {
+          ...RECORD,
+          version: 4,
+          action: "created",
+          referenced_by: [
+            { component_id: "a", name: "A", version: 3 },
+            { component_id: "other-agent", name: "Other", version: 3 },
+          ],
+        };
+      }
       if (path === "/components:compile") {
         return {
           component: {
@@ -240,6 +270,7 @@ describe("agents skills", () => {
       { name: "ops-runbook", version: 4 },
     ]);
     expect(stderr()).toContain("Pushed skill 'ops-runbook' version 4");
+    expect(stderr()).toContain("still pin an older version of 'ops-runbook': other-agent (v3)");
     expect(stderr()).toContain("skills: ops-runbook@4");
     void folder;
   });

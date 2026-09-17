@@ -558,7 +558,7 @@ bundle into your local editor agent.)
 
 | Verb | Behavior |
 |---|---|
-| `push <dir>` | Upload the folder as the next version of the skill (versions are per name and owner). **Idempotent by content**: an unchanged folder reports `Unchanged … version N`. The server validates the frontmatter (400 with the reasons) and refuses a builtin name (409). |
+| `push <dir>` | Upload the folder as the next version of the skill (versions are per name and owner). **Idempotent by content**: an unchanged folder reports `Unchanged … version N`. The server validates the frontmatter (400 with the reasons) and refuses a builtin name (409). A push never moves the agents that pin the skill: it warns which agents are still on an older version so you know what to re-apply (`-o json` carries them as `referenced_by`, with the version each one pins). |
 | `list` | Latest visible version of every skill; `OWNER` is `builtin`, `shared`, or the owner id. |
 | `get <name>` | One skill (latest, or `--version N`) with its version list; `--files` prints the contents as JSON. |
 | `delete <name>` | Delete every version you own. Refused while an agent's current config references the skill (the error names the agents), and for builtin skills. |
@@ -566,6 +566,9 @@ bundle into your local editor agent.)
 ```bash
 ixora agents skills push ./skills/ops-runbook
 # Success: Pushed skill 'ops-runbook' version 1
+#   …edit SKILL.md, push again:
+# Success: Pushed skill 'ops-runbook' version 2
+# Warning: 1 agent(s) still pin an older version of 'ops-runbook': jobs-monitor (v1). Re-apply their manifests to move them to version 2.
 ixora agents skills list
 ixora agents skills get ops-runbook --version 1 --files
 ixora agents skills delete ops-runbook

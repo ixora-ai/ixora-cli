@@ -830,7 +830,7 @@ MANIFEST_FLAGS(
       skipIdNameValidation: true,
     });
     if (resolved === null) return;
-    const spec = await pushSkillPaths(cmd, client, resolved, options);
+    const spec = await pushSkillPaths(cmd, client, resolved, options, agentId);
     delete spec.id;
 
     // Require at least one editable field client-side: an empty update would
@@ -1000,6 +1000,8 @@ skillsSubCommand
       }
       const result = await pushSkill(client, dir);
       reportMutation(cmd, result as unknown as Record<string, unknown>, skillPushLine(result));
+      const stale = stalePinsWarning(result);
+      if (stale) writeWarning(stale);
     } catch (err) {
       handleManifestError(err, cmd, { resource: "Skill", listCommand: "ixora agents skills list" });
     }
@@ -1188,6 +1190,24 @@ function skillPushLine(result: PushSkillResult): string {
 }
 
 /**
+ * A pushed skill never moves the agents that pin an older version — their
+ * config keeps the old row's id until the manifest is re-applied. Name them so
+ * the user knows what to re-apply; `exclude` is the agent being applied right
+ * now, which is about to re-pin anyway.
+ */
+function stalePinsWarning(result: PushSkillResult, exclude?: string): string | undefined {
+  const stale = (result.referenced_by ?? []).filter(
+    (ref) => ref.version !== result.version && ref.component_id !== exclude,
+  );
+  if (stale.length === 0) return undefined;
+  const pins = stale.map((ref) => `${ref.component_id} (v${ref.version})`).join(", ");
+  return (
+    `${stale.length} agent(s) still pin an older version of '${result.name}': ${pins}. ` +
+    `Re-apply their manifests to move them to version ${result.version}.`
+  );
+}
+
+/**
  * Push every `skills: [{path}]` entry (relative to the manifest, or cwd for
  * stdin/flags) and rewrite it to `{name, version}` before compiling. Pushes
  * are reported on stderr so JSON stdout stays clean.
@@ -1197,14 +1217,17 @@ async function pushSkillPaths(
   client: ReturnType<typeof getClient>,
   spec: AgentManifest,
   options: Record<string, unknown>,
+  targetId: string = spec.id ?? slugify(String(spec.name ?? "")),
 ): Promise<AgentManifest> {
   const { spec: pushed, pushed: results } = await pushManifestSkillPaths(
     client,
     spec,
     manifestBaseDir(options.file as string | undefined),
   );
-  if (getOutputFormat(cmd) !== "json") {
-    for (const result of results) writeSuccess(skillPushLine(result));
+  for (const result of results) {
+    if (getOutputFormat(cmd) !== "json") writeSuccess(skillPushLine(result));
+    const stale = stalePinsWarning(result, targetId);
+    if (stale) writeWarning(stale);
   }
   return pushed;
 }
