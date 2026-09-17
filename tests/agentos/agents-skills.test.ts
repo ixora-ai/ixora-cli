@@ -129,7 +129,7 @@ describe("agents skills", () => {
     await run("skills", "push", skillFolder());
     expect(stderr()).toContain("Pushed skill 'ops-runbook' version 2");
     expect(stderr()).toContain(
-      "1 agent(s) still pin an older version of 'ops-runbook': jobs-monitor (v1). Re-apply",
+      "1 agent(s) still pin an older version of 'ops-runbook':\n- jobs-monitor (v1)\nRe-apply their manifests to move them to version 2.",
     );
     expect(stderr()).not.toContain("fresh");
     expect(process.exitCode).toBe(0);
@@ -270,7 +270,8 @@ describe("agents skills", () => {
       { name: "ops-runbook", version: 4 },
     ]);
     expect(stderr()).toContain("Pushed skill 'ops-runbook' version 4");
-    expect(stderr()).toContain("still pin an older version of 'ops-runbook': other-agent (v3)");
+    expect(stderr()).toContain("still pin an older version of 'ops-runbook':\n- other-agent (v3)");
+    expect(stderr()).not.toContain("- a (v3)");
     expect(stderr()).toContain("skills: ops-runbook@4");
     void folder;
   });

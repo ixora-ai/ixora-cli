@@ -568,7 +568,9 @@ ixora agents skills push ./skills/ops-runbook
 # Success: Pushed skill 'ops-runbook' version 1
 #   …edit SKILL.md, push again:
 # Success: Pushed skill 'ops-runbook' version 2
-# Warning: 1 agent(s) still pin an older version of 'ops-runbook': jobs-monitor (v1). Re-apply their manifests to move them to version 2.
+# Warning: 1 agent(s) still pin an older version of 'ops-runbook':
+# - jobs-monitor (v1)
+# Re-apply their manifests to move them to version 2.
 ixora agents skills list
 ixora agents skills get ops-runbook --version 1 --files
 ixora agents skills delete ops-runbook

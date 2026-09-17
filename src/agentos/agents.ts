@@ -1200,11 +1200,11 @@ function stalePinsWarning(result: PushSkillResult, exclude?: string): string | u
     (ref) => ref.version !== result.version && ref.component_id !== exclude,
   );
   if (stale.length === 0) return undefined;
-  const pins = stale.map((ref) => `${ref.component_id} (v${ref.version})`).join(", ");
-  return (
-    `${stale.length} agent(s) still pin an older version of '${result.name}': ${pins}. ` +
-    `Re-apply their manifests to move them to version ${result.version}.`
-  );
+  return [
+    `${stale.length} agent(s) still pin an older version of '${result.name}':`,
+    ...stale.map((ref) => `- ${ref.component_id} (v${ref.version})`),
+    `Re-apply their manifests to move them to version ${result.version}.`,
+  ].join("\n");
 }
 
 /**
