@@ -104,19 +104,24 @@ ixora learnings create --type user_profile --namespace ibmi --user-id alice --co
 
 A `409` means an identity-keyed type (`user_profile`, `user_memory`, `session_context`, `entity_memory`) already has a record for that user/session/entity — find it with `list --type ...` and change it with `update`.
 
-### Teach an agent from a mistake
+### Seeding records by hand — what agents actually read
 
-An agent tripped on `SQL0206` because it queried a catalog view without the schema. Record the lesson where the local-stack agents read:
+The stores differ in where they read from, and that decides whether a record you create here reaches an agent:
+
+| Type | Read by agents from | Seed it with `ixora learnings create`? |
+|---|---|---|
+| `entity_memory`, `user_profile`, `user_memory`, `session_context`, `decision_log` | the learnings table (what this command writes) | yes |
+| `learned_knowledge` | the platform's pgvector knowledge base (`ibmi_learned_knowledge`), filled by the agent's own `save_learning` | **not yet** — a record created here is listed by `list` but never returned by `search_learnings` (ibmi-agi/ixora#282 tracks a write-through route) |
+
+So to teach agents a fact about *this system* today, use `entity_memory`:
 
 ```bash
-ixora learnings create --namespace ibmi \
-  --title 'Qualify QSYS2 catalog views' \
-  --learning 'Reference catalog views as QSYS2.<view>; unqualified names fail with SQL0206 outside the default library list.' \
-  --context 'Any generated SQL that touches SYSTABLES, SYSCOLUMNS, or other QSYS2 views' \
-  --tags sql,sql0206
+ixora learnings create --namespace ibmi --type entity_memory \
+  --entity-type table --entity-id QSYS2.ACTIVE_JOB_INFO \
+  --content '{"facts": ["ELAPSED_TIME is not available on this system; use ELAPSED_CPU_TIME"]}'
 ```
 
-The next run of an agent in the `ibmi` namespace can retrieve it. Confirm with `ixora learnings list --type learned_knowledge --namespace ibmi`.
+The `learned_knowledge` shorthand (`--title/--learning/--context/--tags`) is kept for stacks whose store is table-backed and for when #282 lands; the CLI warns after creating one.
 
 ---
 

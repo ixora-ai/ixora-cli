@@ -19,7 +19,7 @@ The `ixora` CLI exposes **two command trees** with different targeting:
 | Tree | Lives at | Talks to | Honors `--instance` / `--url`? |
 |---|---|---|---|
 | **Stack** | `ixora stack <cmd>` | local docker/podman compose deployment under `~/.ixora/` | no — always local |
-| **Runtime** | `ixora <group> <cmd>` (top-level: `agents`, `teams`, `workflows`, `traces`, `sessions`, `memories`, `knowledge`, `schedules`, `evals`, `approvals`, `metrics`, `components`, `models`, `databases`, `registries`, `status`, `health`, `docs`) | a running AgentOS resolved from `~/.ixora/ixora-systems.yaml` | yes |
+| **Runtime** | `ixora <group> <cmd>` (top-level: `agents`, `teams`, `workflows`, `traces`, `sessions`, `memories`, `learnings`, `knowledge`, `schedules`, `evals`, `approvals`, `metrics`, `components`, `models`, `databases`, `registries`, `status`, `health`, `docs`) | a running AgentOS resolved from `~/.ixora/ixora-systems.yaml` | yes |
 
 Runtime verbs are **plural** (`ixora agents list`, not `ixora agent list`). CRUD verbs are `create`/`update`/`delete` (never `add`/`edit`/`remove`).
 
@@ -123,6 +123,7 @@ For exact flags on any of these, read the matching page in `docs/runtime/` or `d
 | Debug a failed run: traces, sessions, span trees, sessions-vs-traces decision table | [`references/traces-sessions.md`](references/traces-sessions.md) |
 | Upload, search, multi-KB rules, the `--from-url` vs `--url` trap | [`references/knowledge.md`](references/knowledge.md) |
 | Long-lived user memories: CRUD, topics, stats, optimize | [`references/memories.md`](references/memories.md) |
+| Learnings (agno learning stores): list/curate, seed a `learned_knowledge` record to teach agents from a mistake, the namespace rule | [`references/learnings.md`](references/learnings.md) |
 | Cron-triggered AgentOS calls: create, pause/resume, trigger, run history | [`references/schedules.md`](references/schedules.md) |
 | Eval runs: `accuracy`, `agent_as_judge`, `reliability`, `performance` | [`references/evals.md`](references/evals.md) |
 | Raw HTTP API discovery — use `ixora docs` before writing curl | [`references/docs.md`](references/docs.md) |
