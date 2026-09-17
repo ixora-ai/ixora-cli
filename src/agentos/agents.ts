@@ -3,14 +3,33 @@ import { APIError } from "@worksofadam/agentos-sdk";
 import type { AgentStream } from "@worksofadam/agentos-sdk";
 import chalk from "chalk";
 import { Command, Option } from "commander";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { parse } from "yaml";
 import {
   getClient,
   urlContext,
 } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
+import {
+  AlreadyExistsError,
+  ConflictError,
+  ManifestError,
+  applyComponent,
+  compileManifest,
+  createComponent,
+  manifestBaseDir,
+  parseManifestYaml,
+  readIbmiToolsFile,
+  readManifestFile,
+  resolveManifestFiles,
+  scaffoldManifest,
+  slugify,
+  updateComponent,
+  validateManifest,
+  type AgentManifest,
+  type ApplyResult,
+  type CompileResponse,
+} from "../lib/agent-manifest.js";
 import { interactiveResume } from "../lib/agentos-interactive.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
@@ -626,345 +645,220 @@ agentsCommand
 
 const STAGES = ["published", "draft"] as const;
 
-// Recognized manifest keys. A manifest with any other top-level key is almost
-// always a typo (e.g. `instructionz`) and is rejected rather than silently
-// dropped — the server ignores unknown keys, so a typo would otherwise produce
-// a misconfigured agent with no warning. `mode` is accepted (the verb sets it)
-// but not advertised in the hint.
-const MANIFEST_KEYS = new Set([
-  "kind",
-  "id",
-  "name",
-  "description",
-  "model",
-  "db",
-  "knowledge",
-  "stage",
-  "instructions",
-  "toolsets",
-  "ibmiTools",
-  "options",
-  "metadata",
-  "mode",
-]);
-const MANIFEST_KEYS_HINT =
-  "kind, id, name, description, model, db, knowledge, stage, instructions, toolsets, ibmiTools, options, metadata";
+// ---------------------------------------------------------------------------
+// create / apply / update / init — manifest v1 → POST /components:compile →
+// agno's native /components routes (see src/lib/agent-manifest.ts).
+// ---------------------------------------------------------------------------
 
-interface ApplyAgentResponse {
-  component_id: string;
-  stage: string;
-  version: number | null;
-  action: string;
-  config_keys?: string[];
-  stripped_overrides?: string[];
-  tools_written?: number;
-}
-
-interface FriendlySpec {
-  kind?: string;
-  id?: string | null;
-  name?: string;
-  description?: string;
-  model?: string;
-  db?: string | null;
-  knowledge?: string;
-  stage?: string;
-  instructions?: string;
-  toolsets?: string[];
-  ibmiTools?: Record<string, unknown>[];
-  options?: Record<string, unknown>;
-  metadata?: Record<string, unknown>;
-  mode?: string;
-  [key: string]: unknown;
-}
+const MANIFEST_FLAGS = (cmd: Command): Command =>
+  cmd
+    .option("--name <name>", "Display name")
+    .option("--id <id>", "Stable agent id")
+    .option("--model <provider:id>", "Model, e.g. anthropic:claude-sonnet-4-6")
+    .option("--instructions <text>", "System prompt / mission")
+    .option("--description <text>", "Description")
+    .option("--toolsets <a,b,c>", "Comma-separated curated toolset names")
+    .option(
+      "--ibmi-tools <path>",
+      "IBM i SQL tools YAML file (repeatable; merged into tools.ibmi)",
+      collectPaths,
+      [],
+    )
+    .option("--skills <a,b,c>", "Comma-separated platform skill names")
+    .option("--knowledge <name>", "Knowledge base name (display name)")
+    .option(
+      "--learning <value>",
+      "true | false | <machine name> — shared learning machine",
+    )
+    .option("--db <id>", "Database id")
+    .option(
+      "--options <json>",
+      "Raw agno Agent fields as a JSON object, e.g. '{\"markdown\":true,\"num_history_runs\":5}'",
+    )
+    .addOption(new Option("--stage <stage>", "Component stage").choices(STAGES));
 
 agentsCommand
-  .command("create")
-  .description("Create a new agent from a manifest, stdin, or flags")
-  .option("-f, --file <file>", "Manifest YAML file (or '-' / stdin if piped)")
-  .option("--name <name>", "Display name")
-  .option("--id <id>", "Stable agent id (slug)")
-  .option("--model <provider:id>", "Model, e.g. anthropic:claude-sonnet-4-6")
-  .option("--instructions <text>", "System prompt / mission")
-  .option("--description <text>", "Description")
-  .option("--toolsets <a,b,c>", "Comma-separated curated toolset names")
-  .option(
-    "--ibmi-tools <path>",
-    "IBM i SQL tools YAML file (repeatable)",
-    collectPaths,
-    [],
-  )
-  .option("--db <id>", "Database id")
-  .option("--knowledge <name>", "Knowledge base name (display name)")
-  .option(
-    "--options <json>",
-    "Agno agent config as a JSON object, e.g. '{\"markdown\":true,\"num_history_runs\":5}'",
-  )
-  .addOption(new Option("--stage <stage>", "Component stage").choices(STAGES))
-  .addOption(new Option("--kind <kind>", "Component kind").choices(["Agent"]))
-  .option("--dry-run", "Emit the resolved spec as JSON without creating")
-  .action(async (options, cmd) => {
-    try {
-      const client = getClient(cmd);
-      const spec = await resolveSpec(cmd, options, { allowFlagsOnly: true });
-      if (spec === null) return;
-      spec.mode = "create";
-
-      if (isDryRun(cmd)) {
-        emitDryRunPlan({
-          action: "agents.create",
-          target: spec.id ?? spec.name,
-          payload: spec as Record<string, unknown>,
-        });
-        return;
-      }
-
-      try {
-        const response = await client.request<ApplyAgentResponse>(
-          "POST",
-          "/agents:apply",
-          {
-            // Raw object — the SDK's request() stringifies the body itself
-            // (passing a string double-encodes → server 422; see evals.ts).
-            body: spec as unknown as BodyInit,
-            headers: { "Content-Type": "application/json" },
-          },
-        );
-        reportApply(cmd, response);
-      } catch (err) {
-        if (err instanceof APIError && err.status === 409) {
-          const id = spec.id ?? spec.name ?? "";
-          writeError(
-            archivedConflictMessage(err) ??
-              `Agent '${id}' already exists. Use \`ixora agents apply\` or \`ixora agents update\`.`,
-          );
-          process.exitCode = 1;
-          return;
-        }
-        throw err;
-      }
-    } catch (err) {
-      handleError(err, {
-        resource: "Agent",
-        listCommand: "ixora agents list",
-        ...urlContext(cmd),
-      });
-    }
+  .command("init")
+  .description("Print a starter *.agent.yaml manifest (v1) to stdout")
+  .option("--name <name>", "Display name", "My IBM i Agent")
+  .option("--id <id>", "Stable agent id (defaults to a slug of the name)")
+  .action((options) => {
+    process.stdout.write(
+      scaffoldManifest({ name: String(options.name), id: options.id as string | undefined }),
+    );
   });
 
-agentsCommand
-  .command("apply")
-  .description(
-    "Apply a manifest (upsert). Pass a directory to apply every *.agent.yaml",
-  )
-  .requiredOption("-f, --file <file|dir>", "Manifest file or directory")
-  .option("-R, --recursive", "Recurse into subdirectories (directory input)")
-  .option("--dry-run", "Emit the resolved spec(s) as JSON without applying")
-  .action(async (options, cmd) => {
+MANIFEST_FLAGS(
+  agentsCommand
+    .command("create")
+    .description("Create a new agent from a manifest, stdin, or flags")
+    .option("-f, --file <file>", "Manifest YAML file (or '-' / stdin if piped)")
+    .addOption(new Option("--kind <kind>", "Component kind").choices(["Agent"]))
+    .option("--dry-run", "Compile and print the ComponentCreate body without creating"),
+).action(async (options, cmd) => {
+  try {
+    const client = getClient(cmd);
+    const spec = await resolveSpec(cmd, options, { allowFlagsOnly: true });
+    if (spec === null) return;
+    const compiled = await compileManifest(client, spec);
+    if (isDryRun(cmd)) {
+      emitDryRunPlan({
+        action: "agents.create",
+        target: compiled.component.component_id ?? spec.name,
+        payload: compiled as unknown as Record<string, unknown>,
+      });
+      return;
+    }
+    reportApply(cmd, await createComponent(client, compiled));
+  } catch (err) {
+    handleManifestError(err, cmd, { resource: "Agent", listCommand: "ixora agents list" });
+  }
+});
+
+MANIFEST_FLAGS(
+  agentsCommand
+    .command("apply")
+    .description(
+      "Apply a manifest (upsert). Pass a directory to apply every *.agent.yaml",
+    )
+    .requiredOption("-f, --file <file|dir>", "Manifest file or directory")
+    .option("-R, --recursive", "Recurse into subdirectories (directory input)")
+    .option("--dry-run", "Compile and print the ComponentCreate body/bodies without applying"),
+).action(async (options, cmd) => {
+  try {
+    const client = getClient(cmd);
+    const filePath = String(options.file);
+
+    let isDir = false;
     try {
-      const client = getClient(cmd);
-      const filePath = String(options.file);
+      isDir = statSync(filePath).isDirectory();
+    } catch {
+      writeError(`Manifest path not found: ${filePath}`);
+      process.exitCode = 1;
+      return;
+    }
 
-      let isDir = false;
-      try {
-        isDir = statSync(filePath).isDirectory();
-      } catch {
-        writeError(`Manifest path not found: ${filePath}`);
-        process.exitCode = 1;
-        return;
-      }
-
-      if (!isDir) {
-        const spec = await resolveSpec(cmd, options, { allowFlagsOnly: false });
-        if (spec === null) return;
-        spec.mode = "apply";
-        if (isDryRun(cmd)) {
-          emitDryRunPlan({
-            action: "agents.apply",
-            target: spec.id ?? spec.name,
-            payload: spec as Record<string, unknown>,
-          });
-          return;
-        }
-        const response = await client.request<ApplyAgentResponse>(
-          "POST",
-          "/agents:apply",
-          {
-            // Raw object — the SDK's request() stringifies the body itself
-            // (passing a string double-encodes → server 422; see evals.ts).
-            body: spec as unknown as BodyInit,
-            headers: { "Content-Type": "application/json" },
-          },
-        );
-        reportApply(cmd, response);
-        return;
-      }
-
-      const files = listAgentManifests(filePath, Boolean(options.recursive));
-      if (files.length === 0) {
-        writeError(`No *.agent.yaml manifests found under ${filePath}`);
-        process.exitCode = 1;
-        return;
-      }
-
-      // Two-phase: parse AND validate every manifest before any POST, so a
-      // single bad file can't leave the deployment half-applied (some agents
-      // created, the rest silently skipped on the first parse/validation error).
-      const specs: FriendlySpec[] = [];
-      for (const file of files) {
-        const spec = parseManifestFile(file);
-        if (spec === null) return; // parseManifestFile set the error + exitCode 1
-        if (!validateSpec(spec)) return; // validateSpec set the error + exitCode 1
-        spec.mode = "apply";
-        specs.push(spec);
-      }
-
+    if (!isDir) {
+      const spec = await resolveSpec(cmd, options, { allowFlagsOnly: false });
+      if (spec === null) return;
+      const compiled = await compileManifest(client, withApplyId(spec));
       if (isDryRun(cmd)) {
-        const plans = specs.map((spec) => ({
+        emitDryRunPlan({
           action: "agents.apply",
-          target: spec.id ?? spec.name,
-          payload: spec as Record<string, unknown>,
-        }));
-        printJson({ dry_run: true, action: "agents.apply", plans });
+          target: compiled.component.component_id ?? spec.name,
+          payload: compiled as unknown as Record<string, unknown>,
+        });
         return;
       }
-
-      const results: ApplyAgentResponse[] = [];
-      for (const spec of specs) {
-        const response = await client.request<ApplyAgentResponse>(
-          "POST",
-          "/agents:apply",
-          {
-            // Raw object — the SDK's request() stringifies the body itself
-            // (passing a string double-encodes → server 422; see evals.ts).
-            body: spec as unknown as BodyInit,
-            headers: { "Content-Type": "application/json" },
-          },
-        );
-        results.push(response);
-        if (getOutputFormat(cmd) !== "json") {
-          warnStrippedOverrides(response);
-          writeSuccess(applyLine(response));
-        }
-      }
-
-      if (getOutputFormat(cmd) === "json") {
-        printJson(results);
-        return;
-      }
-      writeSuccess(
-        `Applied ${results.length} manifest(s) from ${filePath}.`,
-      );
-    } catch (err) {
-      handleError(err, {
-        resource: "Agent",
-        listCommand: "ixora agents list",
-        ...urlContext(cmd),
-      });
+      reportApply(cmd, await applyComponent(client, compiled));
+      return;
     }
-  });
 
-agentsCommand
-  .command("update")
-  .argument("<agent_id>", "Agent ID to update")
-  .description("Update an agent with sparse fields (partial edit)")
-  .option("-f, --file <file>", "Manifest YAML file (or stdin if piped)")
-  .option("--name <name>", "Display name")
-  .option("--model <provider:id>", "Model, e.g. anthropic:claude-sonnet-4-6")
-  .option("--instructions <text>", "System prompt / mission")
-  .option("--description <text>", "Description")
-  .option("--toolsets <a,b,c>", "Comma-separated curated toolset names")
-  .option(
-    "--ibmi-tools <path>",
-    "IBM i SQL tools YAML file (repeatable)",
-    collectPaths,
-    [],
-  )
-  .option("--db <id>", "Database id")
-  .option("--knowledge <name>", "Knowledge base name (display name)")
-  .addOption(new Option("--stage <stage>", "Component stage").choices(STAGES))
-  .option("--dry-run", "Emit the resolved spec as JSON without updating")
-  .action(async (agentId: string, options, cmd) => {
-    try {
-      const client = getClient(cmd);
-      const spec = await resolveSpec(cmd, options, {
-        allowFlagsOnly: true,
-        skipIdNameValidation: true,
+    const files = listAgentManifests(filePath, Boolean(options.recursive));
+    if (files.length === 0) {
+      writeError(`No *.agent.yaml manifests found under ${filePath}`);
+      process.exitCode = 1;
+      return;
+    }
+
+    // Two-phase: parse, validate and resolve every manifest before any
+    // request, so a single bad file can't leave the deployment half-applied.
+    const specs: AgentManifest[] = [];
+    for (const file of files) {
+      const spec = resolveManifestFiles(readManifestFile(file), manifestBaseDir(file));
+      validateManifest(spec, { requireIdOrName: true });
+      specs.push(withApplyId(spec));
+    }
+
+    const compiledAll: CompileResponse[] = [];
+    for (const spec of specs) compiledAll.push(await compileManifest(client, spec));
+
+    if (isDryRun(cmd)) {
+      const plans = compiledAll.map((compiled) => ({
+        action: "agents.apply",
+        target: compiled.component.component_id,
+        payload: compiled as unknown as Record<string, unknown>,
+      }));
+      printJson({ dry_run: true, action: "agents.apply", plans });
+      return;
+    }
+
+    const results: ApplyResult[] = [];
+    for (const compiled of compiledAll) {
+      const result = await applyComponent(client, compiled);
+      results.push(result);
+      if (getOutputFormat(cmd) !== "json") {
+        warnCompile(result);
+        writeSuccess(applyLine(result));
+      }
+    }
+    if (getOutputFormat(cmd) === "json") {
+      printJson(results);
+      return;
+    }
+    writeSuccess(`Applied ${results.length} manifest(s) from ${filePath}.`);
+  } catch (err) {
+    handleManifestError(err, cmd, { resource: "Agent", listCommand: "ixora agents list" });
+  }
+});
+
+MANIFEST_FLAGS(
+  agentsCommand
+    .command("update")
+    .argument("<agent_id>", "Agent ID to update")
+    .description("Update an agent with sparse fields (partial edit)")
+    .option("-f, --file <file>", "Manifest YAML file (or stdin if piped)")
+    .option("--dry-run", "Compile the merged config and print it without updating"),
+).action(async (agentId: string, options, cmd) => {
+  try {
+    const client = getClient(cmd);
+    const spec = await resolveSpec(cmd, options, {
+      allowFlagsOnly: true,
+      skipIdNameValidation: true,
+    });
+    if (spec === null) return;
+    delete spec.id;
+
+    // Require at least one editable field client-side: an empty update would
+    // just re-read and re-report the current version.
+    const editable = MANIFEST_KEYS_EDITABLE.filter((k) => spec[k] !== undefined);
+    if (editable.length === 0) {
+      writeError(
+        "Provide at least one field to update (--name, --model, --instructions, --description, --toolsets, --ibmi-tools, --skills, --knowledge, --learning, --db, --stage, --options).",
+      );
+      process.exitCode = 1;
+      return;
+    }
+
+    if (isDryRun(cmd)) {
+      const compiled = await compileManifest(client, { ...spec, id: agentId });
+      emitDryRunPlan({
+        action: "agents.update",
+        target: agentId,
+        payload: compiled as unknown as Record<string, unknown>,
       });
-      if (spec === null) return;
-      spec.id = agentId;
-      spec.mode = "update";
-
-      // The server has no unchanged-detection on the update path, so an empty
-      // update would silently bump the version. Require at least one editable
-      // field client-side.
-      const editable = [
-        "name",
-        "description",
-        "model",
-        "instructions",
-        "db",
-        "knowledge",
-        "stage",
-        "toolsets",
-        "ibmiTools",
-        "options",
-        "metadata",
-      ];
-      if (!editable.some((k) => spec[k] !== undefined)) {
+      return;
+    }
+    try {
+      reportApply(cmd, await updateComponent(client, agentId, spec));
+    } catch (err) {
+      if (err instanceof APIError && err.status === 404) {
         writeError(
-          "Provide at least one field to update (--name, --model, --instructions, --description, --toolsets, --ibmi-tools, --db, --knowledge, --stage).",
+          `Agent '${agentId}' not found. Run \`ixora agents list\` to see available IDs.`,
         );
         process.exitCode = 1;
         return;
       }
-
-      if (isDryRun(cmd)) {
-        emitDryRunPlan({
-          action: "agents.update",
-          target: agentId,
-          payload: spec as Record<string, unknown>,
-        });
-        return;
-      }
-
-      try {
-        const response = await client.request<ApplyAgentResponse>(
-          "POST",
-          "/agents:apply",
-          {
-            // Raw object — the SDK's request() stringifies the body itself
-            // (passing a string double-encodes → server 422; see evals.ts).
-            body: spec as unknown as BodyInit,
-            headers: { "Content-Type": "application/json" },
-          },
-        );
-        reportApply(cmd, response);
-      } catch (err) {
-        const archived = archivedConflictMessage(err);
-        if (archived !== null) {
-          writeError(archived);
-          process.exitCode = 1;
-          return;
-        }
-        if (err instanceof APIError && err.status === 404) {
-          writeError(
-            `Agent '${agentId}' not found. Run \`ixora agents list\` to see available IDs.`,
-          );
-          process.exitCode = 1;
-          return;
-        }
-        throw err;
-      }
-    } catch (err) {
-      handleError(err, {
-        resource: "Agent",
-        identifier: agentId,
-        listCommand: "ixora agents list",
-        ...urlContext(cmd),
-      });
+      throw err;
     }
-  });
+  } catch (err) {
+    handleManifestError(err, cmd, {
+      resource: "Agent",
+      identifier: agentId,
+      listCommand: "ixora agents list",
+    });
+  }
+});
 
 agentsCommand
   .command("set-model")
@@ -1124,18 +1018,44 @@ async function readStdin(): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
+const MANIFEST_KEYS_EDITABLE = [
+  "name",
+  "description",
+  "model",
+  "instructions",
+  "tools",
+  "skills",
+  "knowledge",
+  "learning",
+  "db",
+  "stage",
+  "options",
+  "metadata",
+] as const;
+
 /**
- * Resolve a FriendlySpec from `-f`/stdin/flags, then overlay flag overrides
- * (flags win). Performs client-side validation; on a validation failure it
- * writes the error, sets exit code 1, and returns `null` so the caller can
- * short-circuit. The `mode` field is set by each verb's action.
+ * `apply` needs a stable id to diff against: when the manifest has none, use
+ * agno's own mint (a slug of the name) as an explicit id and say so, so the
+ * next apply finds the same component. Pin `id:` in the file to silence it.
+ */
+function withApplyId(spec: AgentManifest): AgentManifest {
+  if (typeof spec.id === "string" && spec.id.trim() !== "") return spec;
+  const id = slugify(String(spec.name ?? ""));
+  writeWarning(`No id in manifest for '${spec.name}'; using '${id}'. Pin \`id: ${id}\` in the file.`);
+  return { ...spec, id };
+}
+
+/**
+ * Resolve an AgentManifest from `-f`/stdin/flags, then overlay flag overrides
+ * (flags win), resolve local file references, and validate client-side. On a
+ * validation failure it writes the error, sets exit code 1, and returns null.
  */
 async function resolveSpec(
   cmd: Command,
   options: Record<string, unknown>,
   opts: { allowFlagsOnly: boolean; skipIdNameValidation?: boolean },
-): Promise<FriendlySpec | null> {
-  let spec: FriendlySpec = {};
+): Promise<AgentManifest | null> {
+  let spec: AgentManifest = {};
 
   const ibmiToolsPaths = (options.ibmiTools as string[] | undefined) ?? [];
   // Any manifest-defining flag present? If so, this is a flags-only (or
@@ -1148,174 +1068,88 @@ async function resolveSpec(
     options.instructions !== undefined ||
     options.description !== undefined ||
     options.toolsets !== undefined ||
+    options.skills !== undefined ||
     options.db !== undefined ||
     options.knowledge !== undefined ||
+    options.learning !== undefined ||
     options.stage !== undefined ||
     options.kind !== undefined ||
     options.options !== undefined ||
     ibmiToolsPaths.length > 0;
 
   const filePath = options.file as string | undefined;
-  if (filePath && filePath !== "-") {
-    const parsed = parseManifestFile(filePath);
-    if (parsed === null) return null;
-    spec = parsed;
-  } else if (filePath === "-" || (!filePath && !hasManifestFlags && !process.stdin.isTTY)) {
-    // Explicit `-f -`, or implicit stdin only when no flags were given (a piped
-    // manifest). Never read stdin in flags-only mode → no hang in automation.
-    const raw = await readStdin();
-    if (raw.trim()) {
-      const parsed = parseYamlSpec(raw, "stdin");
-      if (parsed === null) return null;
-      spec = parsed;
-    }
-  } else if (!filePath && !hasManifestFlags && !opts.allowFlagsOnly) {
-    writeError(
-      "Provide a manifest via -f <file>, stdin, or flags (--name, --model, ...).",
-    );
-    process.exitCode = 1;
-    return null;
-  }
-
-  // Overlay flag overrides (flags win over file fields).
-  if (options.kind !== undefined) spec.kind = String(options.kind);
-  if (options.id !== undefined) spec.id = String(options.id);
-  if (options.name !== undefined) spec.name = String(options.name);
-  if (options.description !== undefined)
-    spec.description = String(options.description);
-  if (options.model !== undefined) spec.model = String(options.model);
-  if (options.instructions !== undefined)
-    spec.instructions = String(options.instructions);
-  if (options.db !== undefined) spec.db = String(options.db);
-  if (options.knowledge !== undefined)
-    spec.knowledge = String(options.knowledge);
-  if (options.stage !== undefined) spec.stage = String(options.stage);
-  if (options.toolsets !== undefined) {
-    spec.toolsets = String(options.toolsets)
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-  }
-
-  if (ibmiToolsPaths.length > 0) {
-    const collected = [...(spec.ibmiTools ?? [])];
-    for (const path of ibmiToolsPaths) {
-      const tool = readIbmiToolFile(path);
-      if (tool === null) return null;
-      collected.push(tool);
-    }
-    spec.ibmiTools = collected;
-  }
-
-  if (options.options !== undefined) {
-    const parsed = parseOptionsFlag(String(options.options));
-    if (parsed === null) return null;
-    // Merge over any options from the file (flag keys win, file keys kept).
-    spec.options = { ...(spec.options ?? {}), ...parsed };
-  }
-
-  // Client-side validation (shared with directory apply via validateSpec).
-  if (!validateSpec(spec, { skipIdNameValidation: opts.skipIdNameValidation })) {
-    return null;
-  }
-
-  return spec;
-}
-
-/**
- * Client-side spec validation: kind, stage enum, model 'provider:id' shape,
- * and (unless skipped) id/name presence. Writes the error + sets exit code 1
- * and returns false on the first failure; returns true when the spec passes.
- * Shared by resolveSpec and the directory-apply path so both enforce the same
- * checks before anything is POSTed.
- */
-function validateSpec(
-  spec: FriendlySpec,
-  opts: { skipIdNameValidation?: boolean } = {},
-): boolean {
-  const unknown = Object.keys(spec).filter((k) => !MANIFEST_KEYS.has(k));
-  if (unknown.length > 0) {
-    writeError(
-      `Unknown field(s) in manifest: ${unknown.join(", ")}. Valid keys: ${MANIFEST_KEYS_HINT}.`,
-    );
-    process.exitCode = 1;
-    return false;
-  }
-  if (spec.kind !== undefined && spec.kind !== "Agent") {
-    writeError(`Unsupported kind '${spec.kind}'. Only 'Agent' is supported.`);
-    process.exitCode = 1;
-    return false;
-  }
-  if (spec.stage !== undefined && !STAGES.includes(spec.stage as never)) {
-    writeError(`Invalid --stage '${spec.stage}'. Use published or draft.`);
-    process.exitCode = 1;
-    return false;
-  }
-  if (spec.model !== undefined) {
-    const m = String(spec.model);
-    const idx = m.indexOf(":");
-    const provider = idx >= 0 ? m.slice(0, idx).trim() : "";
-    const id = idx >= 0 ? m.slice(idx + 1).trim() : "";
-    if (!provider || !id) {
-      writeError(
-        `Invalid --model '${spec.model}'. Use 'provider:id', e.g. anthropic:claude-sonnet-4-6.`,
-      );
-      process.exitCode = 1;
-      return false;
-    }
-  }
-  if (spec.knowledge !== undefined && String(spec.knowledge).trim() === "") {
-    writeError(
-      "Invalid --knowledge. Provide a knowledge base name. Run `ixora knowledge bases` to see available names.",
-    );
-    process.exitCode = 1;
-    return false;
-  }
-  if (!opts.skipIdNameValidation) {
-    const hasId = typeof spec.id === "string" && spec.id.trim() !== "";
-    const hasName = typeof spec.name === "string" && spec.name.trim() !== "";
-    if (!hasId && !hasName) {
-      writeError(
+  try {
+    if (filePath && filePath !== "-") {
+      spec = readManifestFile(filePath);
+    } else if (filePath === "-" || (!filePath && !hasManifestFlags && !process.stdin.isTTY)) {
+      // Explicit `-f -`, or implicit stdin only when no flags were given (a piped
+      // manifest). Never read stdin in flags-only mode → no hang in automation.
+      const raw = await readStdin();
+      if (raw.trim()) spec = parseManifestYaml(raw, "stdin");
+    } else if (!filePath && !hasManifestFlags && !opts.allowFlagsOnly) {
+      throw new ManifestError(
         "Provide a manifest via -f <file>, stdin, or flags (--name, --model, ...).",
       );
-      process.exitCode = 1;
-      return false;
     }
-  }
-  return true;
-}
 
-/**
- * Read + parse a manifest file. Returns null (after writing an error and
- * setting exit code 1) on a read or YAML parse failure.
- */
-function parseManifestFile(filePath: string): FriendlySpec | null {
-  let raw: string;
-  try {
-    raw = readFileSync(filePath, "utf8");
-  } catch {
-    writeError(`Cannot read manifest file: ${filePath}`);
-    process.exitCode = 1;
-    return null;
-  }
-  return parseYamlSpec(raw, filePath);
-}
+    // Overlay flag overrides (flags win over file fields).
+    if (options.kind !== undefined) spec.kind = String(options.kind);
+    if (options.id !== undefined) spec.id = String(options.id);
+    if (options.name !== undefined) spec.name = String(options.name);
+    if (options.description !== undefined) spec.description = String(options.description);
+    if (options.model !== undefined) spec.model = String(options.model);
+    if (options.instructions !== undefined) spec.instructions = String(options.instructions);
+    if (options.db !== undefined) spec.db = String(options.db);
+    if (options.knowledge !== undefined) spec.knowledge = String(options.knowledge);
+    if (options.stage !== undefined) spec.stage = String(options.stage) as AgentManifest["stage"];
+    if (options.learning !== undefined) spec.learning = parseLearningFlag(String(options.learning));
+    if (options.toolsets !== undefined || ibmiToolsPaths.length > 0) {
+      const tools = { ...(spec.tools ?? {}) };
+      if (options.toolsets !== undefined) tools.toolsets = splitList(String(options.toolsets));
+      if (ibmiToolsPaths.length > 0) {
+        const merged = { ...(tools.ibmi ?? {}) };
+        for (const path of ibmiToolsPaths) {
+          for (const [name, def] of Object.entries(readIbmiToolsFile(path))) {
+            merged[name] = def;
+          }
+        }
+        tools.ibmi = merged;
+      }
+      spec.tools = tools;
+    }
+    if (options.skills !== undefined) spec.skills = splitList(String(options.skills));
+    if (options.options !== undefined) {
+      const parsed = parseOptionsFlag(String(options.options));
+      if (parsed === null) return null;
+      // Merge over any options from the file (flag keys win, file keys kept).
+      spec.options = { ...(spec.options ?? {}), ...parsed };
+    }
 
-function parseYamlSpec(raw: string, source: string): FriendlySpec | null {
-  try {
-    const parsed = parse(raw);
-    if (parsed === null || parsed === undefined) return {};
-    if (typeof parsed !== "object" || Array.isArray(parsed)) {
-      writeError(`Manifest ${source} must be a YAML mapping.`);
+    spec = resolveManifestFiles(spec, manifestBaseDir(filePath));
+    validateManifest(spec, { requireIdOrName: !opts.skipIdNameValidation });
+  } catch (err) {
+    if (err instanceof ManifestError) {
+      writeError(err.message);
       process.exitCode = 1;
       return null;
     }
-    return parsed as FriendlySpec;
-  } catch {
-    writeError(`Invalid YAML in ${source}.`);
-    process.exitCode = 1;
-    return null;
+    throw err;
   }
+  return spec;
+}
+
+function splitList(raw: string): string[] {
+  return raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function parseLearningFlag(raw: string): boolean | string {
+  const v = raw.trim().toLowerCase();
+  if (v === "true" || v === "on" || v === "yes") return true;
+  if (v === "false" || v === "off" || v === "no") return false;
+  return raw.trim();
 }
 
 /**
@@ -1341,46 +1175,6 @@ function parseOptionsFlag(raw: string): Record<string, unknown> | null {
 }
 
 /**
- * Read + parse a single `--ibmi-tools` file into an object. Returns null
- * (after writing an error) when the path is not a readable file or the YAML
- * is invalid.
- */
-function readIbmiToolFile(path: string): Record<string, unknown> | null {
-  try {
-    if (!statSync(path).isFile()) {
-      writeError(`--ibmi-tools path is not a file: ${path}`);
-      process.exitCode = 1;
-      return null;
-    }
-  } catch {
-    writeError(`--ibmi-tools path not found: ${path}`);
-    process.exitCode = 1;
-    return null;
-  }
-  let raw: string;
-  try {
-    raw = readFileSync(path, "utf8");
-  } catch {
-    writeError(`Cannot read --ibmi-tools file: ${path}`);
-    process.exitCode = 1;
-    return null;
-  }
-  try {
-    const parsed = parse(raw);
-    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-      writeError(`--ibmi-tools file ${path} must be a YAML mapping.`);
-      process.exitCode = 1;
-      return null;
-    }
-    return parsed as Record<string, unknown>;
-  } catch {
-    writeError(`Invalid YAML in --ibmi-tools file ${path}.`);
-    process.exitCode = 1;
-    return null;
-  }
-}
-
-/**
  * Collect `*.agent.yaml` manifests under a directory, sorted. Recurses into
  * subdirectories when `recursive` is set.
  */
@@ -1401,59 +1195,61 @@ function listAgentManifests(dir: string, recursive: boolean): string[] {
   return found.sort();
 }
 
-function applyLine(response: ApplyAgentResponse): string {
+function applyLine(result: ApplyResult): string {
   const verb =
-    response.action === "created"
+    result.action === "created"
       ? "Created"
-      : response.action === "updated"
+      : result.action === "updated"
         ? "Updated"
         : "Unchanged";
-  const ver = response.version != null ? `, version=${response.version}` : "";
-  const tools =
-    response.tools_written && response.tools_written > 0
-      ? ` (${response.tools_written} IBM i tool(s) written)`
-      : "";
-  return `${verb} agent '${response.component_id}' (stage=${response.stage}${ver})${tools}`;
-}
-
-/**
- * Surface override keys the server stripped (e.g. tools/dependencies/db, which
- * are managed and cannot be overridden) so the user isn't left thinking they
- * took effect. stderr-only via writeWarning, so JSON output stays clean.
- */
-function warnStrippedOverrides(response: ApplyAgentResponse): void {
-  if (response.stripped_overrides && response.stripped_overrides.length > 0) {
-    writeWarning(
-      `Ignored protected override key(s): ${response.stripped_overrides.join(", ")}`,
-    );
+  const ver = result.version != null ? `, version=${result.version}` : "";
+  const parts: string[] = [];
+  if (result.resolved.ibmi_tools > 0) parts.push(`${result.resolved.ibmi_tools} IBM i tool(s)`);
+  if (result.resolved.skills.length > 0) {
+    parts.push(`skills: ${result.resolved.skills.map((s) => `${s.name}@${s.version}`).join(", ")}`);
   }
+  const extra = parts.length > 0 ? ` (${parts.join("; ")})` : "";
+  return `${verb} agent '${result.component_id}' (stage=${result.stage}${ver})${extra}`;
 }
 
 /**
- * `/agents:apply` answers 409 for two different reasons: the id is live
- * ("already exists" — fixable with apply/update) or it is archived and still
- * reserved (agno 3.0 archive semantics; only `components restore` fixes that).
- * Returns the CLI-level message for the archived case, null for any other
- * error. The archived detail is told apart by the `POST /components/{id}/restore`
- * route it cites — never by a word match, because the detail embeds the
- * user-chosen id (a live `archived-reports` agent must still read "already
- * exists"). The id is taken from that route because a flags-only create
- * without `--id` only knows the display name the server slugified.
+ * Surface compile warnings (e.g. protected override keys the server ignored)
+ * so the user isn't left thinking they took effect. stderr-only via
+ * writeWarning, so JSON output stays clean.
  */
-function archivedConflictMessage(err: unknown): string | null {
-  if (!(err instanceof APIError) || err.status !== 409) return null;
-  const id = /\/components\/([^/\s]+)\/restore\b/.exec(err.message)?.[1];
-  if (!id) return null;
-  return `Agent '${id}' is archived; the id stays reserved. Restore it with \`ixora components restore ${id}\`.`;
+function warnCompile(result: ApplyResult): void {
+  for (const warning of result.warnings) writeWarning(warning);
 }
 
-function reportApply(cmd: Command, response: ApplyAgentResponse): void {
+function reportApply(cmd: Command, result: ApplyResult): void {
   if (getOutputFormat(cmd) === "json") {
-    printJson(response);
+    printJson(result);
     return;
   }
-  warnStrippedOverrides(response);
-  writeSuccess(applyLine(response));
+  warnCompile(result);
+  writeSuccess(applyLine(result));
+}
+
+/**
+ * Manifest-flow error mapping: client-side manifest errors and guard
+ * conflicts are user errors with their own wording; everything else goes to
+ * the shared handler.
+ */
+function handleManifestError(
+  err: unknown,
+  cmd: Command,
+  ctx: { resource: string; identifier?: string; listCommand: string },
+): void {
+  if (
+    err instanceof ManifestError ||
+    err instanceof ConflictError ||
+    err instanceof AlreadyExistsError
+  ) {
+    writeError(err.message);
+    process.exitCode = 1;
+    return;
+  }
+  handleError(err, { ...ctx, ...urlContext(cmd) });
 }
 
 /**

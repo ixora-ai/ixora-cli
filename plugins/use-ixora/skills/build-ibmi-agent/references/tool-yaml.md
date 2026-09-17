@@ -6,12 +6,13 @@ A custom-tool agent's tools are named, parameterized, **read-only** statements t
 
 ## Two ways to attach a tool
 
-**Inline in the manifest** — `ibmiTools:` is a **list**, each item a single-key mapping keyed by the tool name:
+**Inline in the manifest** — `tools.ibmi:` is a **mapping** keyed by the tool name (the same shape as a file's `tools:` block):
 
 ```yaml
 # in <agent-id>.agent.yaml
-ibmiTools:
-  - active_jobs:
+tools:
+  ibmi:
+    active_jobs:
       source: default                # 'default' → the auto-injected sources block
       description: "What it returns and when to use it (the model reads this to pick it)"
       statement: |
@@ -25,7 +26,7 @@ ibmiTools:
         readOnly: true
 ```
 
-**From a separate file** — a top-level `tools:` **mapping** keyed by tool name, passed with the repeatable `--ibmi-tools <file>`:
+**From a separate file** — a top-level `tools:` **mapping** keyed by tool name, listed under `tools.ibmi_files:` in the manifest (paths relative to it) or passed with the repeatable `--ibmi-tools <file>`; the CLI merges every file's block into `tools.ibmi` before compiling:
 
 ```yaml
 # active-jobs.tool.yaml
@@ -47,7 +48,7 @@ You don't write the top-level `sources:` block — the platform injects a defaul
 
 ## Gotchas the validator catches
 
-- **`tools:` (file form) is a MAPPING keyed by tool name** — `tools:` then `  my_tool:` then its keys; **not** a list of `- name: my_tool` items. (Inline, `ibmiTools:` **is** a list, each item the single-key `tool_name:` mapping.)
+- **Both forms are a MAPPING keyed by tool name** — `tools:` (file) or `tools.ibmi:` (manifest), then `  my_tool:` then its keys; **not** a list of `- name: my_tool` items.
 - **The SQL field is `statement`** — not `sql`.
 - **`source: default` is a REQUIRED per-tool key**, distinct from the top-level `sources:` block you don't write. Every tool also needs a **`description`**.
 - **`parameters` is a LIST of objects**, not a mapping; each needs at least `name` + `type`.

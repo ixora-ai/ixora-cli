@@ -384,31 +384,59 @@ which persists a new component version instead.
 
 ---
 
-## `create` / `apply` / `update` / `delete`
+## `init` / `create` / `apply` / `update` / `delete`
 
-Manage an agent's **definition** (not its runs). Each verb takes a *friendly
-manifest* — a YAML mapping (`-f <file>`, or `-f -` for stdin) or `--flag`
-overrides — and POSTs to `/agents:apply`; `delete` calls `DELETE /agents/{id}`.
+Manage an agent's **definition** (not its runs). `init` prints a starter
+manifest; `create` / `apply` / `update` take a **v1 manifest** — a YAML mapping
+(`-f <file>`, or `-f -` for stdin) or `--flag` overrides — resolve local file
+references client-side, send it to `POST /components:compile`, and write the
+compiled result through AgentOS's native `/components` routes. `delete` calls
+`DELETE /agents/{id}`.
 
-Manifest keys: `kind`, `id`, `name`, `description`, `model`, `db`, `stage`,
-`instructions`, `toolsets`, `ibmiTools`, `knowledge`, `options`, `metadata`.
-**Any other top-level key is rejected** (not silently dropped):
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ibmi-agi/ixora/main/docs/schemas/agent-manifest.v1.schema.json
+apiVersion: ixora/v1
+kind: Agent
+id: qsys-auditor                     # pin it: apply needs a stable id
+name: QSYS Auditor
+model: anthropic:claude-sonnet-4-6   # provider:id
+instructions: {file: ./instructions.md}   # or an inline string
+tools:
+  toolsets: [daily_health]           # ixora agents toolsets list
+  ibmi: {}                           # custom SQL tools keyed by name (sql-tools-config `tools:` block)
+  ibmi_files: [./tools/jobs.yaml]    # merged into ibmi before compiling
+skills: [ibmi]                       # platform skills — ixora agents skills list
+knowledge: "User Documents"
+learning: true
+stage: published
+options: {num_history_runs: 3}       # raw agno Agent fields, agno's names
+metadata: {owner: ops}
+```
+
+Manifest keys: `apiVersion`, `kind`, `id`, `name`, `description`, `model`,
+`instructions`, `tools`, `skills`, `knowledge`, `learning`, `db`, `stage`,
+`options`, `metadata`. **Any other top-level key is rejected** (not silently
+dropped), and so is an unknown key under `tools` or a skills entry:
 
 ```text
-Error: Unknown field(s) in manifest: instructionz. Valid keys: kind, id, name, description, model, db, knowledge, stage, instructions, toolsets, ibmiTools, options, metadata.
+Error: Unknown field(s) in manifest: instructionz. Valid keys: apiVersion, kind, id, name, description, model, instructions, tools, skills, knowledge, learning, db, stage, options, metadata.
 ```
 
 `--model` must be `provider:id` with both halves non-empty (e.g.
-`anthropic:claude-sonnet-4-6`).
+`anthropic:claude-sonnet-4-6`). The JSON Schema is served by any stack at
+`GET /manifests/schema`; the `$schema` header line gives editors completion.
 
 | Verb | Behavior |
 |---|---|
-| `create` | Fail (exit 1) if the agent already exists, or if the id is **archived** (the error names `ixora components restore <id>`). Accepts a manifest, stdin (`-f -`), or flags-only. |
-| `apply` | Upsert. Reports `created` / `updated` / `unchanged` (`unchanged` only when **both** the config bytes and the stage match). Pass a **directory** to apply every `*.agent.yaml` (`-R` recurses). An archived id is rejected (exit 1) until restored. |
-| `update` | Sparse merge onto an existing agent; fail (exit 1) if absent or archived. Requires at least one editable field. |
+| `init` | Print a starter `*.agent.yaml` to stdout (`--name`, `--id`). No server call. |
+| `create` | Compile, then `POST /components`. Fail (exit 1) if the id already exists or is **archived** (the error names `ixora components restore <id>`). With no `id:` AgentOS mints one from the name. Accepts a manifest, stdin (`-f -`), or flags-only. |
+| `apply` | Upsert. Reads the component's current config; creates when absent, otherwise writes a **new version only when the compiled config or the stage differs**, guarded on the version it read (a concurrent write is a clean error, re-run to apply on top). Reports `created` / `updated` / `unchanged`. Pass a **directory** to apply every `*.agent.yaml` (`-R` recurses). Needs a stable id: with no `id:` it uses a slug of the name and warns. |
+| `update` | Sparse merge: compiles the fields you pass **onto the current config**, then the same guarded write. Fail (exit 1) if absent or archived. Requires at least one editable field. |
 | `delete` | **Archive** — the id stays reserved; undo with `ixora components restore <id>`. Pre-checks existence (errors on a missing or already-archived id). See below. |
 
 ```bash
+ixora agents init --name "QSYS Auditor" > qsys-auditor.agent.yaml
+
 # Flags-only create
 ixora agents create --name "QSYS Auditor" --id qsys-auditor \
   --model anthropic:claude-sonnet-4-6 --instructions "Audit job logs."
@@ -417,12 +445,13 @@ ixora agents create --name "QSYS Auditor" --id qsys-auditor \
 ixora agents apply -f qsys-auditor.agent.yaml
 cat qsys-auditor.agent.yaml | ixora agents create -f -
 
-# Apply a whole directory (atomic — every manifest is validated before any POST)
+# Apply a whole directory (every manifest is parsed, validated and compiled before anything is written)
 ixora agents apply -f ./agents/ -R
 
 # Sparse update — only the supplied fields change
 ixora agents update qsys-auditor --model anthropic:claude-haiku-4-5
 ixora agents update qsys-auditor --stage published
+ixora agents update qsys-auditor --skills ibmi,ops-runbook --learning true
 
 ixora agents delete qsys-auditor
 # Success: Agent qsys-auditor archived (restore with `ixora components restore qsys-auditor`).
@@ -443,33 +472,42 @@ blocked by a live team that still pins the agent exits 1 with the server's
 
 With `-o json` the result is `{"agent_id": "<id>", "action": "archived"}`.
 
-The success line surfaces what the server did, including IBM i tools written and
-any protected override keys it stripped (both on stderr, so `-o json` stdout
-stays clean):
+The success line surfaces what the server resolved — custom IBM i tools and
+pinned skill versions — and any compile warnings, such as a protected
+`options` key the server ignored (both on stderr, so `-o json` stdout stays
+clean):
 
 ```text
-Success: Created agent 'qsys-auditor' (stage=draft, version=1) (2 IBM i tool(s) written)
-Warning: Ignored protected override key(s): tools, db
+Success: Created agent 'qsys-auditor' (stage=draft, version=1) (2 IBM i tool(s); skills: ibmi@1)
+Warning: options.tools ignored: protected key
 ```
 
-`--dry-run` emits the resolved spec as JSON without contacting the server. A
+With `-o json` every verb prints `{component_id, stage, version, action,
+warnings, resolved}`; a directory apply prints an array of them.
+
+`--dry-run` compiles on the server (read-only) and prints the compiled
+`ComponentCreate` body — the real stored shape — without writing anything. A
 **directory** apply emits one combined document:
 
 ```json
-{ "dry_run": true, "action": "agents.apply", "plans": [ { "action": "agents.apply", "target": "qsys-auditor", "payload": { } } ] }
+{ "dry_run": true, "action": "agents.apply", "plans": [ { "action": "agents.apply", "target": "qsys-auditor", "payload": { "component": { }, "warnings": [], "resolved": { } } } ] }
 ```
 
-### Attaching IBM i SQL tools — `--ibmi-tools <path>`
+### Attaching IBM i SQL tools — `tools.ibmi`, `tools.ibmi_files`, `--ibmi-tools <path>`
 
-Repeatable. Each path is a SQL-tools-config YAML mapping (the same schema the
-platform validates). Malformed YAML or a non-mapping is rejected client-side:
+Custom Db2-for-i SQL tools live under `tools.ibmi`, a mapping keyed by tool
+name — the `tools:` block of a sql-tools-config file. `tools.ibmi_files` (paths
+relative to the manifest) and the repeatable `--ibmi-tools <path>` flag read
+such files and merge their `tools:` blocks into `tools.ibmi` client-side; a
+file that is a bare mapping of tool definitions is accepted too. Malformed YAML,
+a non-mapping, or a tool defined twice is rejected before any request:
 
 ```text
 Error: --ibmi-tools file ./tool.yaml must be a YAML mapping.
 ```
 
-A mapping missing `source`/`description`, or carrying an unknown field, is
-rejected by the server with a precise path (e.g. `tools.t: 'source' is a
+A tool missing `source`/`description`, or carrying an unknown field, is
+rejected by the server with a precise path (e.g. `tools.ibmi: t: 'source' is a
 required property`).
 
 ### Attaching a knowledge base — `--knowledge "<name>"`
@@ -487,6 +525,7 @@ ixora agents update docs-helper --knowledge "IBM i Security Knowledge"
 
 ```yaml
 # Manifest form
+apiVersion: ixora/v1
 kind: Agent
 id: docs-helper
 name: Docs Helper
@@ -499,13 +538,11 @@ value is rejected client-side; an unknown name is rejected by the server (400)
 with the list of available bases:
 
 ```text
-Error: Knowledge base 'User Docs' not found. Run `ixora knowledge bases` to list available bases.
+Error: knowledge: unknown knowledge base 'User Docs'. Available: User Documents, IBM i Security Knowledge.
 ```
 
 The server stores the display name in the agent config; agno resolves it to the
 live base at run time.
-
----
 
 ## `toolsets list` / `toolsets get <name>`
 
