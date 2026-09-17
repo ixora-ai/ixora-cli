@@ -62,6 +62,7 @@ Direct calls into the AgentOS API on the targeted instance.
 - [`sessions`](runtime/sessions.md) — list, get, create, update, delete, runs
 - [`traces`](runtime/traces.md) — list, get, stats, search
 - [`memories`](runtime/memories.md) — list, get, create, update, delete, topics, stats, optimize
+- [`learnings`](runtime/learnings.md) — list, get, create, update, delete, users, delete-user (agno 3.0 learning stores)
 - [`knowledge`](runtime/knowledge.md) — upload, list, get, search, status, delete, config
 - [`evals`](runtime/evals.md) — list, get, run, delete — experimental; enable with `ixora features enable evals`
 - [`approvals`](runtime/approvals.md) — list, get, resolve — experimental; enable with `ixora features enable approvals`

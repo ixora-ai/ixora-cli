@@ -15,6 +15,7 @@ import { docsCommand } from "./agentos/docs.js";
 import { evalsCommand } from "./agentos/evals.js";
 import { healthCommand } from "./agentos/health.js";
 import { knowledgeCommand } from "./agentos/knowledge.js";
+import { learningsCommand } from "./agentos/learnings.js";
 import { memoriesCommand } from "./agentos/memories.js";
 import { metricsCommand } from "./agentos/metrics.js";
 import { modelsCommand as agnoModelsCommand } from "./agentos/models.js";
@@ -889,6 +890,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   program.addCommand(tracesCommand);
   program.addCommand(sessionsCommand);
   program.addCommand(memoriesCommand);
+  program.addCommand(learningsCommand);
   program.addCommand(knowledgeCommand);
   mountGated("evals", evalsCommand);
   mountGated("approvals", approvalsCommand);
