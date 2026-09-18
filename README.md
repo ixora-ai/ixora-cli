@@ -176,7 +176,7 @@ Scaffold, run, and tear down standalone AgentOS workspaces (cloned starter templ
 | Command | Description |
 |---------|-------------|
 | `chat [--agent\|--team\|--workflow <id>]` | Interactive chat TUI: streamed runs, tool rendering, inline confirmations (TTY only) |
-| `agents list\|get\|run\|continue\|cancel\|create\|apply\|update\|set-model\|delete` | Manage agents (including the agent definition itself; `delete` archives — undo with `components restore`) |
+| `agents list\|get\|run\|continue\|cancel\|init\|create\|apply\|update\|set-model\|delete` | Manage agents (including the agent definition itself — a v1 `*.agent.yaml` manifest compiled by the stack; `delete` archives — undo with `components restore`) |
 | `teams list\|get\|run\|continue\|cancel\|set-model` | Manage teams |
 | `workflows list\|get\|run\|continue\|cancel` | Manage workflows **(gated — off by default)** |
 | `traces list\|get\|stats\|search` | Inspect traces |

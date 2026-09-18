@@ -60,7 +60,7 @@ ixora agents create -f <agent-id>.agent.yaml    # custom tools in a separate fil
 # -> Success: Created agent '<agent-id>' (stage=published, version=1)
 ```
 
-Add `--dry-run` to print the resolved spec without touching the server. Use `ixora agents apply -f <file>` for an idempotent create-or-update.
+Add `--dry-run` to compile on the server (read-only) and print the exact component config that would be stored, without writing. Use `ixora agents apply -f <file>` for an idempotent create-or-update; `ixora agents init` prints a starter manifest.
 
 ### Custom SQL tools (only when needed)
 
