@@ -29,7 +29,7 @@ tools:
         - { name: limit,   type: integer, default: 25, min: 1, max: 200 }
       security: { readOnly: true }
   ibmi_files: [./tools/jobs.yaml]    # optional; each file's `tools:` block is merged into `ibmi` by the CLI
-skills: [ibmi, {name: ops-runbook, version: 3}]   # optional platform skills — `ixora agents skills list`
+skills: [ibmi, {name: ops-runbook, version: 3}, {path: ./skills/my-skill}]   # platform skills — `ixora agents skills list`; a {path} is pushed first
 knowledge: "User Documents"          # optional; attach a knowledge base by DISPLAY name (`ixora knowledge bases`)
 learning: true                       # optional; true | false | "<machine name>" — the shared learning machine
 db: agentos-db                       # optional; defaults to the primary database
