@@ -95,7 +95,7 @@ The `ixora` binary exposes two trees:
 | Tree | Purpose | Examples |
 |---|---|---|
 | `ixora stack ...` | Manage the local stack: install, start/stop, configure, add IBM i systems | `ixora stack install`, `ixora stack add`, `ixora stack config set ...` |
-| `ixora <runtime> ...` | Talk to the running AgentOS (ported from the standalone `agno-cli`) | `ixora agents`, `ixora teams`, `ixora workflows`, `ixora traces`, `ixora sessions`, `ixora knowledge`, `ixora memories`, `ixora evals`, `ixora approvals`, `ixora schedules`, `ixora metrics`, `ixora databases`, `ixora registries`, `ixora components`, `ixora models`, `ixora status` |
+| `ixora <runtime> ...` | Talk to the running AgentOS (ported from the standalone `agno-cli`) | `ixora agents`, `ixora teams`, `ixora workflows`, `ixora traces`, `ixora sessions`, `ixora knowledge`, `ixora memories`, `ixora learnings`, `ixora evals`, `ixora approvals`, `ixora schedules`, `ixora metrics`, `ixora databases`, `ixora registries`, `ixora components`, `ixora models`, `ixora status` |
 
 `ixora <runtime>` commands always pick a target instance (the only running one by default; `--instance <name>` to choose). `ixora stack` commands are unaffected by `--instance` — they have their own targeting (`ixora stack start <id>`, etc.). The third surface, **`ixora instances`**, is the cross-kind directory: it lists and targets every AgentOS (stack, external, workspace) and registers external URLs. A fourth, **`ixora workspace`**, scaffolds and runs standalone AgentOS workspaces from starter templates via Docker — it talks to Docker directly and never consumes `--instance`/`--url`.
 
@@ -182,6 +182,7 @@ Scaffold, run, and tear down standalone AgentOS workspaces (cloned starter templ
 | `traces list\|get\|stats\|search` | Inspect traces |
 | `sessions list\|get\|create\|update\|delete\|delete-all\|runs` | Manage sessions |
 | `memories list\|get\|create\|update\|delete\|delete-all\|topics\|stats\|optimize` | Manage memories |
+| `learnings list\|get\|create\|update\|delete\|users\|delete-user` | Manage learnings (agno 3.0 learning stores; `create` seeds a lesson agents pick up) |
 | `knowledge bases\|upload\|list\|get\|search\|status\|delete\|delete-all\|config` | Manage knowledge bases (`bases` lists them; upload/search/etc. target one) |
 | `evals list\|get\|delete` | Manage eval runs **(gated — off by default)** |
 | `approvals list\|get\|resolve` | Manage approvals **(gated — off by default)** |

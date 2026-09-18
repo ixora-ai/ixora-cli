@@ -55,6 +55,7 @@ See [`../global-options.md`](../global-options.md) and [`../stack/systems.md`](.
 
 - [`sessions`](sessions.md) — list, get, create, update, delete, runs
 - [`memories`](memories.md) — list, get, create, update, delete, topics, stats, optimize
+- [`learnings`](learnings.md) — list, get, create, update, delete, users, delete-user (agno 3.0 learning stores)
 - [`knowledge`](knowledge.md) — upload, list, get, search, status, delete, config
 
 ### Governance
