@@ -24,10 +24,10 @@ All of these honor the persisted `IXORA_PROFILE` from `~/.ixora/.env` unless ove
 | `[target]` | Scope |
 |------------|-------|
 | *(omitted)* | the whole local stack — every service in the active profile |
-| a configured **instance id** (e.g. `prod`) | just that instance's containers (`api-prod` + `mcp-prod`) |
+| a configured **instance id** (e.g. `prod`) | just that instance's container (`api-prod`) |
 | a **service name** (e.g. `api-prod`, `agentos-db`) | that one container |
 
-A configured instance id always wins the match; anything else is treated as a compose service name. Because each stack instance's services are id-suffixed (`api-<id>`, `mcp-<id>`), the two never collide — the instance form is the friendly shortcut for "both of that instance's containers," the service form is the escape hatch for a single container. Non-stack instances (external/workspace) aren't lifecycle-managed, so passing their id errors with a pointer to the right path.
+A configured instance id always wins the match; anything else is treated as a compose service name. Because each stack instance's service is id-suffixed (`api-<id>`), the two never collide — the instance form is the friendly shortcut, the service form is the escape hatch for a shared container such as `agentos-db`. Non-stack instances (external/workspace) aren't lifecycle-managed, so passing their id errors with a pointer to the right path.
 
 ---
 
@@ -37,9 +37,9 @@ Start the whole stack, one instance, or a single service.
 
 ```bash
 ixora stack start                  # everything in the active profile
-ixora stack start prod             # the `prod` instance (api-prod + mcp-prod)
+ixora stack start prod             # the `prod` instance (api-prod)
 ixora stack start api-default      # one container
-ixora stack start --profile mcp    # change shape, persist IXORA_PROFILE=mcp
+ixora stack start --profile headless # change shape, persist IXORA_PROFILE=headless
 ixora stack start --no-pull        # don't refresh images first
 ```
 
@@ -55,14 +55,14 @@ ixora stack start --no-pull        # don't refresh images first
 ixora stack stop                     # stop everything (in the active profile scope)
 ixora stack stop prod                # stop just the `prod` instance
 ixora stack stop ui                  # stop just the UI service
-ixora stack stop --profile mcp       # only stop services in the mcp scope
+ixora stack stop --profile headless  # only stop services in the headless scope
 ```
 
 Stopping with a narrower profile is safe: services outside that scope keep running.
 
 ```bash
-ixora stack start --profile full     # UI + DB + API + MCP up
-ixora stack stop --profile mcp       # stops DB + API + MCP; UI keeps running
+ixora stack start --profile full     # UI + DB + API up
+ixora stack stop --profile headless  # stops DB + API; UI keeps running
 ```
 
 ---
@@ -94,7 +94,6 @@ $ ixora stack status
   SERVICE         STATUS    PORTS
   agentos-db      Up        :15432
   api-default     Up        :18000
-  mcp-default     Up        (internal)
   ui              Up        :13000
 
   Talk to it:  ixora agents list | ixora traces list | ...
@@ -103,7 +102,7 @@ $ ixora stack status
 Scope output to a specific profile:
 
 ```bash
-ixora stack status --profile mcp     # only DB + API + MCP rows
+ixora stack status --profile headless # only DB + API rows
 ```
 
 ---
@@ -115,15 +114,15 @@ Tail container logs. Omit the service for an aggregated view.
 ```bash
 ixora stack logs                       # all services in the active profile
 ixora stack logs api-default           # one service
-ixora stack logs mcp-prod              # per-instance MCP server
+ixora stack logs api-prod              # another instance's API
 ixora stack logs agentos-db
 ```
 
 Asking for a container that isn't in the active profile fails fast:
 
 ```
-$ ixora stack logs ui --profile mcp
-Error: ui is not in the active stack profile (mcp); only 'full' includes the UI.
+$ ixora stack logs ui --profile headless
+Error: ui is not in the active stack profile (headless); only 'full' includes the UI.
        Use --profile full or omit --profile.
 ```
 
@@ -279,8 +278,7 @@ For single-service ops, the service name matches the container name:
 |---|---|---|
 | `agentos-db` | always | Shared Postgres (per-system DBs live inside this single container) |
 | `db-init` | per-system isolation with 2+ instances | One-shot; only relevant during startup |
-| `api-<id>` | always | One per instance in `ixora-systems.yaml` |
-| `mcp-<id>` | profiles `full` / `mcp` | One per instance — runs in both profiles |
+| `api-<id>` | always | One per instance in `ixora-systems.yaml`; reaches its IBM i in-process over Mapepire |
 | `ui` | profile `full` only | First instance gets the bundled UI |
 
 `<id>` matches the `id:` in `~/.ixora/ixora-systems.yaml`.

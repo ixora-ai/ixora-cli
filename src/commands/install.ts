@@ -195,7 +195,7 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
   console.log();
 
   // Stack profile at install time defaults to "full" (current behavior).
-  // Users can switch later with `ixora start --profile mcp`.
+  // Users can switch later with `ixora start --profile headless`.
   const envConfig: EnvConfig = {
     agentModel,
     apiKeyVar: apiKeyVar || undefined,

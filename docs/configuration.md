@@ -36,7 +36,7 @@ SYSTEM_DEFAULT_PORT='8076'
 SYSTEM_DEFAULT_USER='MYUSER'
 SYSTEM_DEFAULT_PASS='mypassword'
 
-# Stack deployment shape — full | mcp
+# Stack deployment shape — full | headless
 IXORA_PROFILE='full'
 IXORA_VERSION='v0.1.2'
 
@@ -80,7 +80,7 @@ On every start/restart the CLI regenerates `~/.ixora/api.env` from `.env` and ea
 Two exceptions:
 
 - `SYSTEM_<ID>_*` credentials are excluded from `api.env` and instead mapped per container, so each instance only ever sees its **own** IBM i credentials.
-- Values the CLI computes per instance (database name, MCP URL, instance identity) or that define the local stack's shape (`AUTH_ENABLED`, `MCP_AUTH_MODE`) are set explicitly in the generated compose and can't be overridden from `.env`.
+- Values the CLI computes per instance (database name, IBM i credentials, instance identity) or that define the local stack's shape (`AUTH_ENABLED`, `MCP_AUTH_MODE`) are set explicitly in the generated compose and can't be overridden from `.env`.
 
 ---
 
@@ -102,7 +102,7 @@ systems:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `id` | string | Lowercase + hyphenated identifier. Used in container names (`api-<id>`, `mcp-<id>`) and credential env keys (`SYSTEM_<ID>_*`). |
+| `id` | string | Lowercase + hyphenated identifier. Used in the container name (`api-<id>`) and credential env keys (`SYSTEM_<ID>_*`). |
 | `name` | string | Human-readable display name shown in lists and UI. |
 | `kind` | string | `stack` (default — ixora lifecycles it), `external` (AgentOS URL ixora only routes to), or `workspace` (created via `ixora workspace`, an experimental group you must first enable with `ixora features enable workspace`). |
 | `url` | string | External instances only — AgentOS endpoint URL. |
@@ -144,8 +144,7 @@ docker compose -p ixora -f ~/.ixora/docker-compose.yml --env-file ~/.ixora/.env 
 |---|---|---|---|---|
 | `agentos-db` | `docker.io/agnohq/pgvector:18` | `15432` | Postgres + pgvector | all |
 | `db-init` | `docker.io/agnohq/pgvector:18` | — | One-shot DB creator (only with 2+ per-system isolated DBs) | all (when applicable) |
-| `mcp-<id>` | `ghcr.io/ibmi-agi/ixora-mcp-server` | internal | MCP server bridging IBM i via Mapepire | `full`, `mcp` |
-| `api-<id>` | `ghcr.io/ibmi-agi/ixora-api` | `18000+` | FastAPI backend serving the AgentOS endpoints | all |
+| `api-<id>` | `ghcr.io/ibmi-agi/ixora-api` | `18000+` | FastAPI backend serving the AgentOS endpoints; talks to its IBM i directly over Mapepire (port 8076) | all |
 | `ui` | `ghcr.io/ibmi-agi/ixora-ui` | `13000` | Next.js web interface | `full` |
 
 For multi-instance deployments, API ports increment per instance:

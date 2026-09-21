@@ -32,7 +32,7 @@ ixora stack start|stop|restart <id>
 
 | Kind | Provisioned by | Lifecycled by | Container set | Use case |
 |---|---|---|---|---|
-| `stack` | `ixora stack install` / `ixora stack add` | `ixora stack start\|stop\|restart` | `api-<id>`/`mcp-<id>` + per-system DB | An IBM i system ixora provisions and runs locally |
+| `stack` | `ixora stack install` / `ixora stack add` | `ixora stack start\|stop\|restart` | `api-<id>` + per-system DB | An IBM i system ixora provisions and runs locally |
 | `external` | `ixora instances add` | — (runs elsewhere) | none | Any AgentOS URL (another local instance, a teammate's lab, a cloud endpoint) |
 | `workspace` | `ixora workspace create` | `ixora workspace up\|down` (inside the workspace) | the workspace's own compose | A cloned AgentOS codebase you hack on and run |
 
@@ -184,7 +184,7 @@ ixora stack stop prod
 ixora stack restart prod
 ```
 
-Starts/stops just the containers for that one instance (`api-<id>`, `mcp-<id>`, and the shared `agentos-db` if it isn't already up).
+Starts/stops just the container for that one instance (`api-<id>`, and the shared `agentos-db` if it isn't already up).
 
 Calling it on an external errors with a hint:
 
@@ -247,7 +247,7 @@ See [`../configuration.md#per-system-database-isolation-default`](../configurati
 
 ```bash
 ixora stack add                       # interactive — adds 'prod'
-ixora stack restart                          # creates api-prod, mcp-prod, ai_prod DB
+ixora stack restart                          # creates api-prod, ai_prod DB
 ixora --instance prod agents list              # one-off
 ixora instances default prod                   # persistent default
 ixora agents list                            # now uses prod
@@ -284,7 +284,7 @@ ixora --url http://localhost:18099 agents list      # skips instance resolution 
 
 ## See also
 
-- [`profiles.md`](profiles.md) — stack shapes (`full` / `mcp`) and per-instance pack selection
+- [`profiles.md`](profiles.md) — stack shapes (`full` / `headless`) and per-instance pack selection
 - [`config.md`](config.md) — `stack packs` and `.env` configuration
 - [`../workspace.md`](../workspace.md) — create and run workspaces
 - [`../runtime/README.md`](../runtime/README.md) — how runtime commands choose a target
