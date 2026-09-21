@@ -73,10 +73,10 @@ Full rules: [`docs/global-options.md`](docs/global-options.md) (see "AgentOS tar
 
 | Concept | Controls | Set by | Values |
 |---|---|---|---|
-| **Stack profile** | Which *containers* run | `--profile` flag, `IXORA_PROFILE` in `.env` | `full` / `mcp` |
+| **Stack profile** | Which *containers* run | `--profile` flag, `IXORA_PROFILE` in `.env` | `full` / `headless` |
 | **Pack selection** | Which *packs* (bundles of agents / teams / workflows / knowledge) an instance loads inside its API container | `--packs` at install; `ixora stack packs select <id>` | all packs, or a subset of pack ids |
 
-When the user says "drop the UI," they mean **stack profile** (which containers run) — that maps to the `mcp` profile. When they say "pick which agents/packs are enabled" / "trim the components," they mean **pack selection** (which packs load). (Older versions had a third "agent profile" with named values like `security`; it was removed — component selection is now pack selection.)
+When the user says "drop the UI," they mean **stack profile** (which containers run) — that maps to the `headless` profile (its older names `mcp`/`api`/`cli` still work). When they say "pick which agents/packs are enabled" / "trim the components," they mean **pack selection** (which packs load). (Older versions had a third "agent profile" with named values like `security`; it was removed — component selection is now pack selection.)
 
 See [`references/profiles.md`](references/profiles.md) and [`docs/stack/profiles.md`](docs/stack/profiles.md) for the full breakdown.
 
@@ -137,8 +137,7 @@ For anything else, `ixora <group> --help` and `ixora <group> <verb> --help` are 
 - **Service names** (pass to `stack logs|restart|stop|start <service>`):
   - `agentos-db` — shared Postgres (per-system DBs live inside this single container)
   - `db-init` — one-shot DB provisioner; only present with 2+ per-system isolated DBs
-  - `api-<system_id>` — AgentOS API per stack instance (e.g. `api-default`, `api-prod`)
-  - `mcp-<system_id>` — MCP server per stack instance
+  - `api-<system_id>` — AgentOS API per stack instance (e.g. `api-default`, `api-prod`); it reaches its IBM i in-process over Mapepire
   - `ui` — Carbon UI (only under `--profile full`)
 - Run `ixora stack status` for the live list. The `SERVICE` column is canonical; the CLI also accepts compose container names (`ixora-api-default-1`) but prefer the SERVICE form in scripts.
 - **Runtime override:** auto-detection tries `docker compose` then `podman compose` then legacy `docker-compose`. Force one with `--runtime docker` / `--runtime podman` on any `stack` command.

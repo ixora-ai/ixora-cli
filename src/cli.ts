@@ -473,7 +473,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     .configureHelp(commandsFirstHelp)
     .option(
       "--profile <name>",
-      "Stack shape: full (DB + API + MCP + UI) or mcp (DB + API + MCP, no UI) [default: full]",
+      "Stack shape: full (DB + API + UI) or headless (DB + API, no UI) [default: full]",
     )
     .option("--image-version <tag>", "Pin image version (e.g., v1.2.0)")
     .option("--no-pull", "Skip pulling images")
@@ -502,7 +502,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     });
 
   // start/stop/restart accept a target that is EITHER a configured instance id
-  // (start just that instance's api-/mcp- services) OR a raw compose service
+  // (start just that instance's api- service) OR a raw compose service
   // name (legacy) OR omitted (all services). A configured id wins the dispatch;
   // cmdSystem* validates the id is a lifecycle-manageable stack instance.
   stackCmd

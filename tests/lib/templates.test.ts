@@ -25,18 +25,19 @@ describe("templates", () => {
   });
 
   describe("generateMultiCompose", () => {
-    it("generates per-system MCP and API services", () => {
+    it("generates one API service per system and no MCP container", () => {
       writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
 
       const content = generateMultiCompose(envFile, configFile);
 
-      expect(content).toContain("mcp-default:");
       expect(content).toContain("api-default:");
-      expect(content).toContain("mcp-dev:");
       expect(content).toContain("api-dev:");
-      expect(content).toContain("mcp-prod:");
       expect(content).toContain("api-prod:");
+      // The API reaches IBM i in-process (Mapepire); nothing else to run.
+      expect(content).not.toContain("mcp-");
+      expect(content).not.toContain("MCP_URL");
+      expect(content).not.toContain("ixora-mcp-server");
     });
 
     it("assigns sequential ports starting at the default API port", () => {
@@ -72,7 +73,7 @@ describe("templates", () => {
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
 
       const content = generateMultiCompose(envFile, configFile);
-      // The `profiles: ["full"]` tag is what makes `ixora --profile mcp`
+      // The `profiles: ["full"]` tag is what makes `ixora --profile headless`
       // skip the UI container when starting/stopping/restarting.
       expect(content).toMatch(/ui:[\s\S]*?profiles: \["full"\]/);
       // Backend services have no `profiles:` field — they're always-on.
@@ -90,12 +91,17 @@ describe("templates", () => {
       expect(content).toContain("${SYSTEM_PROD_HOST}");
     });
 
-    it("includes MCP pool query timeout", () => {
+    it("hands each api its own read-only JDBC floor", () => {
       writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
 
       const content = generateMultiCompose(envFile, configFile);
-      expect(content).toContain('MCP_POOL_QUERY_TIMEOUT_MS: "120000"');
+      expect(content).toContain(
+        "DB2i_JDBC_OPTIONS: ${SYSTEM_DEFAULT_JDBC_OPTIONS:-access=read call}",
+      );
+      expect(content).toContain(
+        "DB2i_JDBC_OPTIONS: ${SYSTEM_PROD_JDBC_OPTIONS:-access=read call}",
+      );
     });
 
     it("routes app-level config through the api.env env_file", () => {
@@ -117,12 +123,12 @@ describe("templates", () => {
       expect(content).not.toContain("CORS_ORIGINS:");
       // Dead flag (no platform consumer) is gone outright.
       expect(content).not.toContain("IXORA_ENABLE_EXPERIMENTAL");
-      // The MCP service keeps its own explicit env — no api.env there.
-      const mcpBlock = content.slice(
-        content.indexOf("  mcp-default:"),
+      // Only the api services load api.env — the db has its own explicit env.
+      const dbBlock = content.slice(
+        content.indexOf("  agentos-db:"),
         content.indexOf("  api-default:"),
       );
-      expect(mcpBlock).not.toContain("env_file");
+      expect(dbBlock).not.toContain("env_file");
     });
 
     it("delivers secret-reference keys via interpolation lines", () => {
@@ -142,8 +148,7 @@ describe("templates", () => {
       expect(content.match(/ {6}MY_TOKEN: \$\{MY_TOKEN:-\}/g)).toHaveLength(3);
       // The resolved ref value must never appear as a literal.
       expect(content).not.toContain("ref+keyring");
-      // Locked key stays single and locked (line-anchored: the MCP service's
-      // IBMI_HTTP_AUTH_ENABLED must not count).
+      // Locked key stays single and locked (line-anchored).
       expect(content.match(/^ {6}AUTH_ENABLED:/gm)).toHaveLength(3);
       expect(content).toContain('AUTH_ENABLED: "false"');
       expect(content).not.toContain("AUTH_ENABLED: ${AUTH_ENABLED");
@@ -216,7 +221,6 @@ describe("templates", () => {
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML_SINGLE);
 
       const content = generateMultiCompose(envFile, configFile);
-      expect(content).toContain("mcp-default:");
       expect(content).toContain("api-default:");
       expect(content).toContain("ui:");
       expect(content).toContain('"18000:8000"');
@@ -298,7 +302,7 @@ describe("templates", () => {
       expect(content).toContain("- agentos-data-default:/data");
       expect(content).not.toContain("- agentos-data:/data");
       expect(content).toMatch(/volumes:\n {2}pgdata:\n {2}agentos-data-default:\n/);
-      // No db-init means the api only waits on agentos-db (+ its mcp).
+      // No db-init means the api only waits on agentos-db.
       const deps = dependsOnBlock(content, "default");
       expect(deps).toContain("agentos-db:");
       expect(deps).not.toContain("db-init:");
@@ -346,8 +350,7 @@ describe("templates", () => {
       expect(deps).toContain("agentos-db:");
       expect(deps).toContain("db-init:");
       expect(deps).toContain("service_completed_successfully");
-      // MCP dep is still there in the default (non-CLI) profile.
-      expect(deps).toContain("mcp-default:");
+      expect(deps).not.toContain("mcp-");
     });
 
     it("sanitizes system ids into valid Postgres identifiers", () => {

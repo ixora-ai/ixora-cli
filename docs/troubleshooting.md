@@ -26,7 +26,6 @@ Services have a 30-second startup timeout. Investigate with:
 
 ```bash
 ixora stack logs api-default
-ixora stack logs mcp-default
 ixora stack logs agentos-db
 ```
 

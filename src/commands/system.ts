@@ -227,7 +227,7 @@ export function assertManaged(sys: SystemConfig): asserts sys is Extract<
 }
 
 function systemServices(id: string): string[] {
-  return [`mcp-${id}`, `api-${id}`];
+  return [`api-${id}`];
 }
 
 export async function cmdSystemStart(id: string): Promise<void> {

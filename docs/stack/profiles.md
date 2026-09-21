@@ -4,27 +4,27 @@ ixora has **two unrelated** knobs for what an instance deploys:
 
 | | What it controls | Set by |
 |---|---|---|
-| **Stack profile** (`--profile`) | Which *containers* run on your machine | `--profile full\|mcp` |
+| **Stack profile** (`--profile`) | Which *containers* run on your machine | `--profile full\|headless` |
 | **Pack selection** (`--packs`) | Which *packs* (bundles of agents/teams/workflows/knowledge) the API loads | Install pack picker; `--packs` at install; `ixora stack packs select`; subset stored in `profiles/<id>.yaml` |
 
 This page covers both.
 
 ---
 
-## Stack profile — `--profile full | mcp`
+## Stack profile — `--profile full | headless`
 
 | Profile | Containers | When to use |
 |---|---|---|
-| `full` (default) | DB + API + MCP + Carbon UI | Local development, you want the bundled UI on `:13000` |
-| `mcp` | DB + API + MCP | Headless backend — bring your own UI, or embed |
+| `full` (default) | DB + API + Carbon UI | Local development, you want the bundled UI on `:13000` |
+| `headless` | DB + API | Backend only — bring your own UI, or embed |
 
 `--profile` applies to every lifecycle command: `start`, `stop`, `restart`, `status`, `logs`, `upgrade`.
 
 ```bash
 ixora stack start --profile full     # all containers including UI (default)
-ixora stack start --profile mcp      # DB + api-<sys> + mcp-<sys>, no UI
-ixora stack status --profile mcp     # report on the mcp scope only
-ixora stack logs --profile mcp       # tail db/api/mcp
+ixora stack start --profile headless # DB + api-<sys>, no UI
+ixora stack status --profile headless # report on the headless scope only
+ixora stack logs --profile headless  # tail db/api
 ```
 
 ### Persistence
@@ -32,16 +32,16 @@ ixora stack logs --profile mcp       # tail db/api/mcp
 The active profile is written to `~/.ixora/.env` as `IXORA_PROFILE`. Subsequent commands without `--profile` reuse it:
 
 ```bash
-ixora stack start --profile mcp      # writes IXORA_PROFILE=mcp
-ixora stack restart                  # honors the persisted profile (mcp)
-ixora stack stop                     # also honors mcp scope
+ixora stack start --profile headless # writes IXORA_PROFILE=headless
+ixora stack restart                  # honors the persisted profile (headless)
+ixora stack stop                     # also honors the headless scope
 ```
 
-Switching profiles is non-destructive. Profile narrowing (e.g. `stop --profile mcp` while running `full`) only touches containers in that scope:
+Switching profiles is non-destructive. Profile narrowing (e.g. `stop --profile headless` while running `full`) only touches containers in that scope:
 
 ```bash
 ixora stack start --profile full     # all containers up, UI on :13000
-ixora stack stop --profile mcp       # stops db/api/mcp; UI keeps running
+ixora stack stop --profile headless  # stops db/api; UI keeps running
 ixora stack status --profile full    # only ui shown as remaining
 ```
 
@@ -50,14 +50,14 @@ ixora stack status --profile full    # only ui shown as remaining
 Asking for a container that isn't part of the active profile errors out instead of silently no-op'ing:
 
 ```
-$ ixora stack logs ui --profile mcp
-Error: ui is not in the active stack profile (mcp); only 'full' includes the UI.
+$ ixora stack logs ui --profile headless
+Error: ui is not in the active stack profile (headless); only 'full' includes the UI.
 ```
 
 ### Migration notes
 
-- `--profile api` was renamed to `--profile mcp`. The old name still works (with a one-line warning), and `IXORA_PROFILE=api` is treated as `mcp`.
-- `--profile cli` (the old CLI-mode profile) has been **removed** — agents now always reach IBM i through the MCP server. `--profile cli` and a stored `IXORA_PROFILE=cli` are coerced to `mcp` (its closest survivor: backend-only, no UI) with a one-line warning. The `IXORA_CLI_MODE` env var no longer does anything; remove it from `~/.ixora/.env`.
+- The backend-only profile is now `headless`. Its older names `mcp`, `api` and `cli` still work (with a one-line warning), and the same values stored as `IXORA_PROFILE` are treated as `headless`. The name changed because there is no MCP container any more: the API reaches IBM i in-process over Mapepire.
+- The `IXORA_CLI_MODE` env var no longer does anything; remove it from `~/.ixora/.env`.
 - Older versions used `--profile sql-services|security|knowledge` for a named **agent** profile. Named agent profiles are gone — component selection is now **pack selection** (`--packs` at install, or `ixora stack packs select`). A stale `IXORA_PROFILE=sql-services|security|knowledge` in `.env` is coerced to the default stack profile `full` (one-line warning unless it already equals `full`).
 
 ---
@@ -129,8 +129,8 @@ Switching modes does not move data. Migration steps live in [`../configuration.m
 # Local dev with the UI (default)
 ixora stack start --profile full
 
-# Headless service: API + MCP, no UI
-ixora stack start --profile mcp
+# Headless service: DB + API, no UI
+ixora stack start --profile headless
 ```
 
 ---

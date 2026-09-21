@@ -79,7 +79,7 @@ Which packs the API loads. An interactive multi-select **pack picker** lists eve
 
 Skip the picker with `--packs all` or `--packs <ids>` (comma-separated pack ids).
 
-> **Pack selection ≠ stack profile.** This selects which *packs* (components) the API loads. `--profile full|mcp` selects which *containers* run. See [`profiles.md`](profiles.md).
+> **Pack selection ≠ stack profile.** This selects which *packs* (components) the API loads. `--profile full|headless` selects which *containers* run. See [`profiles.md`](profiles.md).
 
 ---
 
@@ -141,7 +141,7 @@ ixora stack uninstall --purge    # nuke containers + volumes; rm -rf ~/.ixora fo
 ixora stack install \
   --runtime docker \
   --image-version v0.1.2
-# install always provisions the full profile; switch with `ixora stack start --profile mcp` afterward
+# install always provisions the full profile; switch with `ixora stack start --profile headless` afterward
 ```
 
 Credentials and API keys still have to be present somewhere — pre-seed `~/.ixora/.env` before running, and the installer will use those values as defaults (so the prompts only ask for what's missing).
@@ -150,7 +150,7 @@ Credentials and API keys still have to be present somewhere — pre-seed `~/.ixo
 
 ## See also
 
-- [`profiles.md`](profiles.md) — pick `full` / `mcp`
+- [`profiles.md`](profiles.md) — pick `full` / `headless`
 - [`systems.md`](systems.md) — add more IBM i systems later
 - [`lifecycle.md`](lifecycle.md) — start, stop, restart after install
 - [`../troubleshooting.md`](../troubleshooting.md#installation) — failure modes during install

@@ -66,11 +66,11 @@ describe("compose", () => {
     });
 
     it("preserves multi-part service names", () => {
-      expect(resolveService("ibmi-mcp-server")).toBe("ibmi-mcp-server");
+      expect(resolveService("api-default")).toBe("api-default");
     });
 
     it("strips both prefix and suffix from full container name", () => {
-      expect(resolveService("ixora-ibmi-mcp-server-1")).toBe("ibmi-mcp-server");
+      expect(resolveService("ixora-api-default-1")).toBe("api-default");
     });
 
     it("strips podman-compose underscore prefix and suffix", () => {
@@ -82,7 +82,7 @@ describe("compose", () => {
   describe("parseComposePs", () => {
     it("parses docker compose v2 NDJSON with top-level Service/Name", () => {
       const entries = parseComposePs(DOCKER_PS_NDJSON);
-      expect(entries).toHaveLength(4);
+      expect(entries).toHaveLength(3);
       const api = entries.find((e) => e.Service === "api-default");
       expect(api?.Name).toBe("ixora-api-default-1");
       expect(api?.State).toBe("running");
@@ -99,13 +99,12 @@ describe("compose", () => {
 
     it("normalizes podman ps JSON: Service from labels, Name from Names[0]", () => {
       const entries = parseComposePs(PODMAN_PS_JSON);
-      expect(entries).toHaveLength(4);
+      expect(entries).toHaveLength(3);
       const api = entries.find((e) => e.Service === "api-default");
       expect(api?.Name).toBe("ixora_api-default_1");
       expect(api?.State).toBe("running");
       expect(entries.map((e) => e.Service)).toEqual([
         "agentos-db",
-        "mcp-default",
         "api-default",
         "ui",
       ]);
@@ -171,7 +170,6 @@ describe("compose", () => {
       const content = generateMultiCompose(envFile, configFile);
       expect(content).toContain("services:");
       expect(content).toContain("agentos-db:");
-      expect(content).toContain("mcp-default:");
       expect(content).toContain("api-default:");
       expect(content).toContain("ui:");
       expect(content).toContain("volumes:");
@@ -182,7 +180,7 @@ describe("compose", () => {
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML_SINGLE);
 
       const content = generateMultiCompose(envFile, configFile);
-      expect(content).toContain("ghcr.io/ibmi-agi/ixora-mcp-server");
+      expect(content).not.toContain("ghcr.io/ibmi-agi/ixora-mcp-server");
       expect(content).toContain("ghcr.io/ibmi-agi/ixora-api");
       expect(content).toContain("ghcr.io/ibmi-agi/ixora-ui");
     });
@@ -203,7 +201,7 @@ describe("compose", () => {
       const content = generateMultiCompose(envFile, configFile);
       expect(content).toContain("healthcheck:");
       expect(content).toContain("pg_isready");
-      expect(content).toContain("healthz");
+      expect(content).toContain("http://127.0.0.1:8000/health");
     });
 
     it("includes system-specific environment variable references", () => {
@@ -216,13 +214,13 @@ describe("compose", () => {
     });
   });
 
-  describe("generateMultiCompose (MCP backend)", () => {
+  describe("generateMultiCompose (in-process IBM i backend)", () => {
     let tmpDir: string;
     let envFile: string;
     let configFile: string;
 
     beforeEach(() => {
-      tmpDir = mkdtempSync(join(tmpdir(), "ixora-compose-mcp-"));
+      tmpDir = mkdtempSync(join(tmpdir(), "ixora-compose-backend-"));
       envFile = join(tmpDir, ".env");
       configFile = join(tmpDir, "ixora-systems.yaml");
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML_SINGLE);
@@ -232,32 +230,34 @@ describe("compose", () => {
       rmSync(tmpDir, { recursive: true, force: true });
     });
 
-    function assertMcpCompose(content: string): void {
-      // Agents always reach IBM i through a per-system MCP container.
-      expect(content).toContain("mcp-default:");
-      expect(content).toContain("ghcr.io/ibmi-agi/ixora-mcp-server");
-      expect(content).toContain("http://mcp-default:3010/mcp");
-      // The removed CLI-mode wiring never appears.
+    function assertInProcessCompose(content: string): void {
+      // The api opens Mapepire jobs itself: credentials + JDBC floor on api-<id>,
+      // no MCP container, no MCP_URL, no removed CLI-mode wiring.
+      expect(content).not.toContain("mcp-default:");
+      expect(content).not.toContain("MCP_URL");
       expect(content).not.toContain('IXORA_CLI_MODE: "true"');
       expect(content).not.toContain("IBMI_HOST:");
-      // api waits on its MCP service.
       const apiBlock = content.slice(content.indexOf("api-default:"));
+      expect(apiBlock).toContain("DB2i_HOST: ${SYSTEM_DEFAULT_HOST}");
+      expect(apiBlock).toContain(
+        "DB2i_JDBC_OPTIONS: ${SYSTEM_DEFAULT_JDBC_OPTIONS:-access=read call}",
+      );
       const dependsOn = apiBlock.slice(
         apiBlock.indexOf("depends_on:"),
         apiBlock.indexOf("healthcheck:"),
       );
       expect(dependsOn).toContain("agentos-db:");
-      expect(dependsOn).toContain("mcp-default");
+      expect(dependsOn).not.toContain("mcp-default");
     }
 
-    it("generates the MCP backend for the default profile", () => {
+    it("generates the in-process backend wiring for the default profile", () => {
       writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
-      assertMcpCompose(generateMultiCompose(envFile, configFile));
+      assertInProcessCompose(generateMultiCompose(envFile, configFile));
     });
 
-    it("ignores a stale IXORA_CLI_MODE env var (MCP stays)", () => {
+    it("ignores a stale IXORA_CLI_MODE env var", () => {
       writeFileSync(envFile, `${SAMPLE_ENV_WITH_SYSTEM}IXORA_CLI_MODE=true\n`);
-      assertMcpCompose(generateMultiCompose(envFile, configFile));
+      assertInProcessCompose(generateMultiCompose(envFile, configFile));
     });
   });
 

@@ -3,6 +3,9 @@ import { VALID_STACK_PROFILES, type StackProfile } from "./constants.js";
 import { die, warn } from "./ui.js";
 
 const DEFAULT_STACK_PROFILE: StackProfile = "full";
+// Former names of the backend-only shape (pre-Mapepire the profile was named
+// after the MCP container it kept).
+const LEGACY_HEADLESS_NAMES = new Set(["mcp", "api", "cli"]);
 
 export interface StackProfileOpts {
   profile?: string;
@@ -14,11 +17,11 @@ export interface StackProfileOpts {
  * Precedence: explicit `--profile` flag > IXORA_PROFILE in .env > "full".
  *
  * Migration safety:
- *  - `--profile api` / a stored `IXORA_PROFILE=api` is the old name for the
- *    `mcp` profile — coerced to `mcp` with a one-line warning.
- *  - `--profile cli` / a stored `IXORA_PROFILE=cli` is the removed CLI-mode
- *    profile (agents now always reach IBM i through MCP) — coerced to `mcp`,
- *    its closest survivor (backend-only, no UI), with a one-line warning.
+ *  - `--profile mcp`, `--profile api`, `--profile cli` (and the same values
+ *    stored as IXORA_PROFILE) are older names for the backend-only shape.
+ *    The API now reaches IBM i in-process, so there is no MCP container to
+ *    name the profile after — all three coerce to `headless` with a one-line
+ *    warning.
  *  - pre-existing `.env` files may carry an agent-profile value
  *    (sql-services|security|knowledge) under the same `IXORA_PROFILE` key.
  *    We coerce those to the default with a one-line warning instead of
@@ -31,16 +34,13 @@ export function resolveStackProfile(opts: StackProfileOpts): StackProfile {
     if (VALID_STACK_PROFILES.includes(explicit as StackProfile)) {
       return explicit as StackProfile;
     }
-    if (explicit === "api") {
-      warn("--profile api has been renamed to --profile mcp; using 'mcp'.");
-      return "mcp";
-    }
-    if (explicit === "cli") {
+    if (LEGACY_HEADLESS_NAMES.has(explicit)) {
       warn(
-        "--profile cli has been removed (agents now always reach IBM i " +
-          "through MCP); using 'mcp'.",
+        `--profile ${explicit} has been renamed to --profile headless ` +
+          "(the API reaches IBM i in-process; there is no MCP container); " +
+          "using 'headless'.",
       );
-      return "mcp";
+      return "headless";
     }
     die(
       `Invalid --profile: ${explicit} (choose: ${VALID_STACK_PROFILES.join(", ")})`,
@@ -52,20 +52,12 @@ export function resolveStackProfile(opts: StackProfileOpts): StackProfile {
   if (VALID_STACK_PROFILES.includes(stored as StackProfile)) {
     return stored as StackProfile;
   }
-  if (stored === "api") {
+  if (LEGACY_HEADLESS_NAMES.has(stored)) {
     warn(
-      "IXORA_PROFILE='api' has been renamed to 'mcp'; using 'mcp'. " +
-        "Run any command with --profile mcp to update .env.",
+      `IXORA_PROFILE='${stored}' has been renamed to 'headless'; using ` +
+        "'headless'. Run any command with --profile headless to update .env.",
     );
-    return "mcp";
-  }
-  if (stored === "cli") {
-    warn(
-      "IXORA_PROFILE='cli' has been removed (agents now always reach IBM i " +
-        "through MCP); using 'mcp'. Run any command with --profile mcp to " +
-        "update .env.",
-    );
-    return "mcp";
+    return "headless";
   }
 
   // Stale agent-profile value in .env — coerce silently if "full" (matches

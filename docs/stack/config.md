@@ -37,7 +37,7 @@ $ ixora stack config show
       access    read call  (read-only)
 
   Deployment
-    IXORA_PROFILE        full  # stack shape (full|mcp)
+    IXORA_PROFILE        full  # stack shape (full|headless)
     IXORA_VERSION        v0.1.2
     IXORA_API_PORT       18000
     IXORA_DB_ISOLATION   per-system  # each instance gets its own Postgres database
@@ -140,8 +140,8 @@ Selecting a subset writes `~/.ixora/profiles/<id>.yaml`; selecting **all** remov
 
 Per-instance IBM i **JDBC connection options** — the library list, naming
 convention, date format, and the read-only `access` level. These are passed to
-the MCP server as `DB2i_JDBC_OPTIONS` and applied to every SQL source at the
-JDBC/driver level, so they hold even when an agent calls `execute_sql`.
+the instance's API as `DB2i_JDBC_OPTIONS` and applied to every IBM i job it
+opens at the JDBC/driver level, so they hold for every SQL an agent runs.
 
 ```bash
 ixora stack connection show [instance]               # options for one instance, or all
@@ -150,8 +150,8 @@ ixora stack connection unset <instance> <key>        # remove one option
 ```
 
 Options are stored per instance as `SYSTEM_<ID>_JDBC_OPTIONS` in `~/.ixora/.env`
-(a `;`-separated `key=value` string) and injected into that instance's MCP
-server. **Restart the instance after changing them** (`ixora stack restart <id>`).
+(a `;`-separated `key=value` string) and injected into that instance's API
+container. **Restart the instance after changing them** (`ixora stack restart <id>`).
 
 ### Read-only by default
 
@@ -191,7 +191,7 @@ The effective `access` level for each instance also appears under
 |---|---|
 | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GOOGLE_API_KEY` | Model provider credentials |
 | `IXORA_AGENT_MODEL` / `IXORA_TEAM_MODEL` / `IXORA_LEADER_MODEL` | `provider:model` strings — base model, and optional team-member / team-leader overrides |
-| `IXORA_PROFILE` | Stack shape (`full` / `mcp`) — usually set via `--profile` |
+| `IXORA_PROFILE` | Stack shape (`full` / `headless`) — usually set via `--profile` |
 | `IXORA_VERSION` | Image tag — usually set via `stack upgrade <version>` |
 | `IXORA_DB_ISOLATION` | `shared` for one big DB; unset for per-system DBs |
 | `IXORA_API_PORT` / `DB_PORT` | Override default host ports (`18000` / `15432`) |

@@ -15,7 +15,6 @@ const API_EXPLICIT_KEYS = new Set([
   "DB_USER",
   "DB_PASS",
   "DB_DATABASE",
-  "MCP_URL",
   "IXORA_SYSTEM_ID",
   "IXORA_SYSTEM_NAME",
   "IAASSIST_DEPLOYMENT_CONFIG",
@@ -28,6 +27,7 @@ const API_EXPLICIT_KEYS = new Set([
   "DB2i_USER",
   "DB2i_PASS",
   "DB2_PORT",
+  "DB2i_JDBC_OPTIONS",
 ]);
 
 export function generateMultiCompose(
@@ -141,43 +141,6 @@ ${extensionLines}
   for (const sys of systems) {
     const idUpper = sys.id.toUpperCase().replace(/-/g, "_");
 
-    content += `  mcp-${sys.id}:
-    image: ghcr.io/ibmi-agi/ixora-mcp-server:\${IXORA_VERSION:-latest}
-    restart: unless-stopped
-    environment:
-      DB2i_HOST: \${SYSTEM_${idUpper}_HOST}
-      DB2i_USER: \${SYSTEM_${idUpper}_USER}
-      DB2i_PASS: \${SYSTEM_${idUpper}_PASS}
-      DB2_PORT: \${SYSTEM_${idUpper}_PORT:-8076}
-      # Read-only by default: read-call JDBC connection (SELECT + CALL, no direct
-      # writes). Managed per-instance by 'ixora stack connection'; this fallback
-      # keeps a never-configured instance read-only.
-      DB2i_JDBC_OPTIONS: \${SYSTEM_${idUpper}_JDBC_OPTIONS:-access=read call}
-      MCP_TRANSPORT_TYPE: http
-      MCP_SESSION_MODE: stateless
-      YAML_AUTO_RELOAD: "true"
-      TOOLS_YAML_PATH: /usr/src/app/tools
-      YAML_ALLOW_DUPLICATE_SOURCES: "true"
-      IBMI_ENABLE_EXECUTE_SQL: "true"
-      IBMI_ENABLE_DEFAULT_TOOLS: "true"
-      MCP_AUTH_MODE: "none"
-      IBMI_HTTP_AUTH_ENABLED: "false"
-      MCP_POOL_QUERY_TIMEOUT_MS: "120000"
-    healthcheck:
-      test: ["CMD-SHELL", "node -e \\"fetch('http://localhost:3010/healthz').then(function(r){process.exit(r.ok?0:1)}).catch(function(){process.exit(1)})\\""]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-      start_period: 3s
-
-`;
-
-    // The api reaches IBM i through its per-system MCP server.
-    const apiBackendEnv = `      MCP_URL: http://mcp-${sys.id}:3010/mcp`;
-    const apiMcpDep = `
-      mcp-${sys.id}:
-        condition: service_healthy`;
-
     // Per-system DB isolation: own database + own /data volume; wait on db-init
     // only when it exists (i.e. 2+ systems).
     const apiDbDatabase = perSystemDb ? dbName(sys.id) : "${DB_DATABASE:-ai}";
@@ -224,7 +187,6 @@ ${extensionLines}
       DB_USER: \${DB_USER:-ai}
       DB_PASS: \${DB_PASS:-ai}
       DB_DATABASE: ${apiDbDatabase}
-${apiBackendEnv}
       IXORA_SYSTEM_ID: ${sys.id}
       IXORA_SYSTEM_NAME: ${sys.name}
       IAASSIST_DEPLOYMENT_CONFIG: ${deploymentConfigPath}
@@ -235,10 +197,15 @@ ${apiBackendEnv}
       # config set (explicit environment wins over env_file).
       AUTH_ENABLED: "false"
       MCP_AUTH_MODE: "none"
+      # The api opens Mapepire jobs against this instance's IBM i directly.
       DB2i_HOST: \${SYSTEM_${idUpper}_HOST}
       DB2i_USER: \${SYSTEM_${idUpper}_USER}
       DB2i_PASS: \${SYSTEM_${idUpper}_PASS}
-      DB2_PORT: \${SYSTEM_${idUpper}_PORT:-8076}${secretEnvBlock}
+      DB2_PORT: \${SYSTEM_${idUpper}_PORT:-8076}
+      # Read-only by default: read-call JDBC jobs (SELECT + CALL, no direct
+      # writes). Managed per-instance by 'ixora stack connection'; this fallback
+      # keeps a never-configured instance read-only.
+      DB2i_JDBC_OPTIONS: \${SYSTEM_${idUpper}_JDBC_OPTIONS:-access=read call}${secretEnvBlock}
     volumes:
       - ${apiDataVolume}:/data
       - type: bind
@@ -248,7 +215,7 @@ ${apiBackendEnv}
           create_host_path: true${customProfileMount}
     depends_on:
       agentos-db:
-        condition: service_healthy${apiDbInitDep}${apiMcpDep}
+        condition: service_healthy${apiDbInitDep}
     healthcheck:
       test: ["CMD-SHELL", "python -c \\"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).getcode()==200 else 1)\\""]
       interval: 10s
@@ -263,7 +230,7 @@ ${apiBackendEnv}
   }
 
   // UI points to first system. `profiles: ["full"]` gates the UI behind the
-  // `full` stack profile — the `mcp` profile skips it.
+  // `full` stack profile — the `headless` profile skips it.
   content += `  ui:
     image: ghcr.io/ibmi-agi/ixora-ui:\${IXORA_VERSION:-latest}
     profiles: ["full"]

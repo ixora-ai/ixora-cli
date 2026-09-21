@@ -130,7 +130,7 @@ export function cmdConfigShow(): void {
       : `per-system  ${dim("# each instance gets its own Postgres database")}`;
 
   console.log(
-    `  ${cyan("IXORA_PROFILE")}        ${stackProfile}  ${dim("# stack shape (full|mcp)")}`,
+    `  ${cyan("IXORA_PROFILE")}        ${stackProfile}  ${dim("# stack shape (full|headless)")}`,
   );
   console.log(`  ${cyan("IXORA_VERSION")}        ${version}`);
   console.log(`  ${cyan("IXORA_API_PORT")}       ${apiPort}`);

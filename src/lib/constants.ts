@@ -94,18 +94,18 @@ export const IXORA_SKILLS = [
 ] as const;
 
 // Stack profiles control which containers boot (deployment shape).
-// `full` boots DB + API + MCP + UI (the historical default).
-// `mcp`  boots DB + API + MCP — the Carbon UI is excluded.
+// `full`     boots DB + API + UI (the historical default).
+// `headless` boots DB + API — the Carbon UI is excluded.
 export const STACK_PROFILES = {
   full: {
     name: "full",
     label: "Full",
-    description: "DB + API + MCP + Carbon UI (default)",
+    description: "DB + API + Carbon UI (default)",
   },
-  mcp: {
-    name: "mcp",
-    label: "MCP backend",
-    description: "DB + API + MCP (no Carbon UI) — backend-only deployment",
+  headless: {
+    name: "headless",
+    label: "Headless",
+    description: "DB + API (no Carbon UI) — backend-only deployment",
   },
 } as const;
 

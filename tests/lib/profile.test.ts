@@ -35,60 +35,61 @@ describe("profile", () => {
     it("returns explicit --profile when valid", async () => {
       const { resolveStackProfile } = await import("../../src/lib/profile.js");
       expect(resolveStackProfile({ profile: "full" })).toBe("full");
-      expect(resolveStackProfile({ profile: "mcp" })).toBe("mcp");
+      expect(resolveStackProfile({ profile: "headless" })).toBe("headless");
     });
 
     it("trims whitespace from explicit --profile", async () => {
       const { resolveStackProfile } = await import("../../src/lib/profile.js");
-      expect(resolveStackProfile({ profile: "  mcp  " })).toBe("mcp");
+      expect(resolveStackProfile({ profile: "  headless  " })).toBe("headless");
     });
 
     it("falls back to IXORA_PROFILE when --profile omitted", async () => {
       writeFileSync(
         ENV_FILE,
-        SAMPLE_ENV.replace("IXORA_PROFILE='full'", "IXORA_PROFILE='mcp'"),
+        SAMPLE_ENV.replace("IXORA_PROFILE='full'", "IXORA_PROFILE='headless'"),
       );
       const { resolveStackProfile } = await import("../../src/lib/profile.js");
-      expect(resolveStackProfile({})).toBe("mcp");
+      expect(resolveStackProfile({})).toBe("headless");
     });
 
-    it("coerces the legacy --profile api to 'mcp' with a warning", async () => {
+    it("coerces the legacy --profile api / mcp to 'headless' with a warning", async () => {
       const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
       const { resolveStackProfile } = await import("../../src/lib/profile.js");
-      expect(resolveStackProfile({ profile: "api" })).toBe("mcp");
-      expect(logSpy.mock.calls.flat().join(" ")).toContain("mcp");
+      expect(resolveStackProfile({ profile: "api" })).toBe("headless");
+      expect(resolveStackProfile({ profile: "mcp" })).toBe("headless");
+      expect(logSpy.mock.calls.flat().join(" ")).toContain("headless");
       logSpy.mockRestore();
     });
 
-    it("coerces a stored IXORA_PROFILE='api' to 'mcp' with a warning", async () => {
+    it("coerces a stored IXORA_PROFILE='mcp' to 'headless' with a warning", async () => {
       writeFileSync(
         ENV_FILE,
-        SAMPLE_ENV.replace("IXORA_PROFILE='full'", "IXORA_PROFILE='api'"),
+        SAMPLE_ENV.replace("IXORA_PROFILE='full'", "IXORA_PROFILE='mcp'"),
       );
       const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
       const { resolveStackProfile } = await import("../../src/lib/profile.js");
-      expect(resolveStackProfile({})).toBe("mcp");
-      expect(logSpy.mock.calls.flat().join(" ")).toContain("mcp");
+      expect(resolveStackProfile({})).toBe("headless");
+      expect(logSpy.mock.calls.flat().join(" ")).toContain("headless");
       logSpy.mockRestore();
     });
 
-    it("coerces the removed --profile cli to 'mcp' with a warning", async () => {
+    it("coerces the removed --profile cli to 'headless' with a warning", async () => {
       const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
       const { resolveStackProfile } = await import("../../src/lib/profile.js");
-      expect(resolveStackProfile({ profile: "cli" })).toBe("mcp");
-      expect(logSpy.mock.calls.flat().join(" ")).toContain("mcp");
+      expect(resolveStackProfile({ profile: "cli" })).toBe("headless");
+      expect(logSpy.mock.calls.flat().join(" ")).toContain("headless");
       logSpy.mockRestore();
     });
 
-    it("coerces a stored IXORA_PROFILE='cli' to 'mcp' with a warning", async () => {
+    it("coerces a stored IXORA_PROFILE='cli' to 'headless' with a warning", async () => {
       writeFileSync(
         ENV_FILE,
         SAMPLE_ENV.replace("IXORA_PROFILE='full'", "IXORA_PROFILE='cli'"),
       );
       const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
       const { resolveStackProfile } = await import("../../src/lib/profile.js");
-      expect(resolveStackProfile({})).toBe("mcp");
-      expect(logSpy.mock.calls.flat().join(" ")).toContain("mcp");
+      expect(resolveStackProfile({})).toBe("headless");
+      expect(logSpy.mock.calls.flat().join(" ")).toContain("headless");
       logSpy.mockRestore();
     });
 
@@ -130,16 +131,16 @@ describe("profile", () => {
   describe("persistStackProfile", () => {
     it("writes IXORA_PROFILE to the env file", async () => {
       const { persistStackProfile } = await import("../../src/lib/profile.js");
-      persistStackProfile("mcp");
+      persistStackProfile("headless");
       const content = readFileSync(ENV_FILE, "utf-8");
-      expect(content).toContain("IXORA_PROFILE='mcp'");
+      expect(content).toContain("IXORA_PROFILE='headless'");
     });
   });
 
   describe("wasProfileExplicit", () => {
     it("is true when --profile is set", async () => {
       const { wasProfileExplicit } = await import("../../src/lib/profile.js");
-      expect(wasProfileExplicit({ profile: "mcp" })).toBe(true);
+      expect(wasProfileExplicit({ profile: "headless" })).toBe(true);
     });
     it("is false when --profile is undefined or whitespace", async () => {
       const { wasProfileExplicit } = await import("../../src/lib/profile.js");

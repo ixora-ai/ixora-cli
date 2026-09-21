@@ -144,11 +144,11 @@ describe("upgrade command", () => {
     await cmdUpgrade({
       runtime: undefined,
       version: "v0.0.10",
-      profile: "mcp",
+      profile: "headless",
     });
 
     const content = readFileSync(ENV_FILE, "utf-8");
-    expect(content).toContain("IXORA_PROFILE='mcp'");
+    expect(content).toContain("IXORA_PROFILE='headless'");
   });
 
   it("skips pull when --no-pull", async () => {

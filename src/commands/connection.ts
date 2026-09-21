@@ -20,7 +20,7 @@ function jdbcEnvKey(id: string): string {
 
 /**
  * Parse the stored `key=value;key=value` string into an ordered map. Mirrors
- * the MCP server's DB2i_JDBC_OPTIONS parser: `;` splits pairs, first `=` splits
+ * the API's DB2i_JDBC_OPTIONS parser: `;` splits pairs, first `=` splits
  * key/value, whitespace trimmed, empty segments ignored.
  */
 function parseJdbcOptions(raw: string): Map<string, string> {

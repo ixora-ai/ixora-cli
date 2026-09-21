@@ -10,7 +10,7 @@
 - [Register](register.md) — `ixora stack register`: private-preview registry access token
 - [Lifecycle](lifecycle.md) — `start`, `stop`, `restart`, `status`, `logs`, `upgrade`, `uninstall`, `version`
 - [Systems](systems.md) — `ixora instances` (list/add/remove/default — all kinds) · `stack add | remove | list | start | stop | restart` (stack instances)
-- [Profiles & deployment shapes](profiles.md) — `--profile full|mcp`, pack selection, DB isolation
+- [Profiles & deployment shapes](profiles.md) — `--profile full|headless`, pack selection, DB isolation
 - [Configuration](config.md) — `stack config show | set | edit`, `stack packs list | select`, `stack connection show | set | unset`
 - [Secrets](secrets.md) — `stack secrets status | migrate`: IBM i credentials in the OS keyring
 - [Model registry](models.md) — `stack models list | add | set | show`
@@ -48,7 +48,7 @@
 
 | Flag | Effect |
 |---|---|
-| `--profile <name>` | Pick the stack shape (`full` / `mcp`). Persisted as `IXORA_PROFILE` in `.env`. |
+| `--profile <name>` | Pick the stack shape (`full` / `headless`). Persisted as `IXORA_PROFILE` in `.env`. |
 | `--packs <ids>` | Packs to enable at install: comma-separated pack ids, or `all`. Omit for the interactive picker. |
 | `--image-version <tag>` | Pin a specific image version. |
 | `--no-pull` | Skip `docker pull`. |

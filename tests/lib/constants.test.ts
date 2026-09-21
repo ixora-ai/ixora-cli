@@ -41,8 +41,8 @@ describe("constants", () => {
     expect(ENV_FILE).toBe(join(expected, ".env"));
   });
 
-  it("defines stack profiles full and mcp", () => {
-    expect(VALID_STACK_PROFILES).toEqual(["full", "mcp"]);
+  it("defines stack profiles full and headless", () => {
+    expect(VALID_STACK_PROFILES).toEqual(["full", "headless"]);
     for (const p of VALID_STACK_PROFILES) {
       expect(STACK_PROFILES[p]).toBeDefined();
       expect(STACK_PROFILES[p].name).toBe(p);
