@@ -2,7 +2,7 @@
 
 > Canonical command reference: [`../docs/stack/install.md`](../docs/stack/install.md), [`../docs/stack/lifecycle.md`](../docs/stack/lifecycle.md), [`../docs/stack/config.md`](../docs/stack/config.md), [`../docs/stack/models.md`](../docs/stack/models.md). This page covers workflows and gotchas the docs don't transcribe.
 
-Local-stack management. All commands live under `ixora stack <cmd>`. None of them respect `--instance` / `--url` — they target the local deployment directly. Containers (`agentos-db`, `api-<id>`, `mcp-<id>`, `ui`) are spawned via `docker compose` (or `podman compose`) against the generated `~/.ixora/docker-compose.yml`.
+Local-stack management. All commands live under `ixora stack <cmd>`. None of them respect `--instance` / `--url` — they target the local deployment directly. Containers (`agentos-db`, `api-<id>`, `ui`) are spawned via `docker compose` (or `podman compose`) against the generated `~/.ixora/docker-compose.yml`.
 
 **Prereqs**: Node ≥ 22 and a running Docker (or Podman) daemon.
 
@@ -42,13 +42,13 @@ ixora stack status                     # service list + active profile + image v
 
 `start` writes/rewrites `~/.ixora/docker-compose.yml` from the current profile and runs `compose up -d`. With no `--profile`, the persisted `IXORA_PROFILE` is reused.
 
-`status` shows: each service's state, container name, port mapping, active **stack profile** (`full`/`mcp`), runtime (`docker compose` / `podman compose`), and image tag.
+`status` shows: each service's state, container name, port mapping, active **stack profile** (`full`/`headless`), runtime (`docker compose` / `podman compose`), and image tag.
 
 ```bash
-ixora stack status --profile mcp       # restrict the table to mcp-scope services
+ixora stack status --profile headless  # restrict the table to the headless scope (DB + API)
 ```
 
-Stack profile is persisted in `IXORA_PROFILE`. Switching is non-destructive — narrower profiles (e.g. `stop --profile mcp` while running `full`) only touch services in scope.
+Stack profile is persisted in `IXORA_PROFILE`. Switching is non-destructive — narrower profiles (e.g. `stop --profile headless` while running `full`) only touch services in scope.
 
 `--profile` semantics in detail: [`profiles.md`](profiles.md) and [`../docs/stack/profiles.md`](../docs/stack/profiles.md).
 
@@ -71,7 +71,7 @@ ixora stack version                   # CLI + image versions
 
 To roll back: `ixora stack upgrade <older-version>`.
 
-`logs` is bounded by default. Asking for a container that isn't in the active profile fails fast (e.g. `logs ui --profile mcp` errors instead of silently no-op'ing).
+`logs` is bounded by default. Asking for a container that isn't in the active profile fails fast (e.g. `logs ui --profile headless` errors instead of silently no-op'ing).
 
 **`uninstall --purge` is destructive** — confirm before running. To back up first:
 
@@ -97,7 +97,7 @@ Common keys (`config set <KEY> <VALUE>`):
 | Key | Purpose |
 |---|---|
 | `IXORA_DB_ISOLATION` | `per-system` (default) or `shared` |
-| `IXORA_PROFILE` | Stack shape (`full`/`mcp`) — usually set via `--profile` |
+| `IXORA_PROFILE` | Stack shape (`full`/`headless`) — usually set via `--profile` |
 | `IXORA_VERSION` | Pin the image tag used on `start`/`upgrade` |
 | `IXORA_DEFAULT_INSTANCE` | Implicit `--instance` when 2+ are available |
 | `IXORA_API_PORT` / `DB_PORT` | Override host ports (`18000` / `15432`) |
@@ -168,8 +168,7 @@ Compose service names are **templated per instance**, not fixed:
 |---|---|---|
 | `agentos-db` | Always | Shared Postgres for every stack instance |
 | `db-init` | Per-system isolation with 2+ instances | One-shot DB provisioner; transient |
-| `api-<system_id>` | Always (per stack instance) | E.g. `api-default`, `api-prod` |
-| `mcp-<system_id>` | Always (per stack instance) | Stack profile `full` or `mcp` |
+| `api-<system_id>` | Always (per stack instance) | E.g. `api-default`, `api-prod`; reaches its IBM i in-process over Mapepire |
 | `ui` | Stack profile `full` only | Single instance shared across instances |
 
 Pass any of these to `stack logs|restart|stop|start <service>`. Run `ixora stack status` for the live list.
@@ -223,10 +222,10 @@ ixora agents list
 ixora agents run <id> "<message>" --stream
 ```
 
-### Switch from `--profile full` to `--profile mcp` (no UI)
+### Switch from `--profile full` to `--profile headless` (no UI)
 
 ```bash
-ixora stack start --profile mcp                   # regenerates compose; removes the orphan ui container
+ixora stack start --profile headless              # regenerates compose; removes the orphan ui container
 ixora stack status                                # confirm
 ```
 
