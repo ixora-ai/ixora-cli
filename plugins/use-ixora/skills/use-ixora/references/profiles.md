@@ -6,7 +6,7 @@
 
 | Concept | Controls | Where it lives | Valid values | Set / changed by |
 |---|---|---|---|---|
-| **Stack profile** | Which *containers* run on the host | `IXORA_PROFILE` in `~/.ixora/.env` | `full` / `mcp` | `--profile <name>` on `stack start\|stop\|restart\|status\|logs\|upgrade` |
+| **Stack profile** | Which *containers* run on the host | `IXORA_PROFILE` in `~/.ixora/.env` | `full` / `headless` | `--profile <name>` on `stack start\|stop\|restart\|status\|logs\|upgrade` |
 | **Pack selection** | Which *packs* (bundles of agents / teams / workflows / knowledge) an instance's API container loads | absence/presence of `~/.ixora/profiles/<id>.yaml` (a `packs:` list) | all packs, or a subset of pack ids | `--packs <ids>` at install; `ixora stack packs select <id>` |
 
 `full` is a **stack profile** value (a container set) — it is not a pack-selection value. An instance deploys **all packs** by default (no profile file) or a **subset** (a `packs:` list). Read carefully.
@@ -21,8 +21,8 @@ Match against the user's verbs and adjacent terms:
 
 | User says | Probably means |
 |---|---|
-| "switch to CLI profile", "no UI", "no MCP container" | **Stack profile** = `cli` |
-| "headless", "API + MCP only", "drop the UI" | **Stack profile** = `mcp` |
+| "headless", "no UI", "drop the UI", "backend only" | **Stack profile** = `headless` |
+| "switch to the MCP / API / CLI profile" (older names) | **Stack profile** = `headless` — `mcp`, `api` and `cli` are deprecated aliases, coerced with a one-line warning |
 | "pick which agents/packs are enabled", "load only some components", "trim the footprint" | **Pack selection** = a subset |
 | "load every agent", "the full set" | **Pack selection** = all packs |
 | "what profile is this instance on?" | Ambiguous — show both `IXORA_PROFILE` and the instance's packs (`ixora stack packs list <id>`) |
@@ -31,21 +31,21 @@ If unsure, run `ixora stack config show` for `IXORA_PROFILE`, and `ixora stack p
 
 ---
 
-## Stack profile — `--profile full | mcp`
+## Stack profile — `--profile full | headless`
 
 | Profile | Containers | When to use |
 |---|---|---|
-| `full` (default) | `agentos-db`, `api-<id>`, `mcp-<id>`, `ui` | Local dev with the bundled UI |
-| `mcp` | `agentos-db`, `api-<id>`, `mcp-<id>` | Backend-only (no UI). `--profile api` is accepted as a deprecated alias. |
+| `full` (default) | `agentos-db`, `api-<id>`, `ui` | Local dev with the bundled UI |
+| `headless` | `agentos-db`, `api-<id>` | Backend-only (no UI) — bring your own UI, or embed. `mcp`, `api` and `cli` are accepted as deprecated aliases. |
 
 ```bash
-ixora stack start --profile mcp                 # no UI; API on :18000
+ixora stack start --profile headless            # no UI; API on :18000
 ixora stack config show | grep IXORA_PROFILE    # what's currently persisted
 ```
 
 Stack profile is **sticky**: once written to `IXORA_PROFILE`, subsequent `stop|status|logs|restart|upgrade` calls without `--profile` keep the same shape. Pass `--profile` again to switch.
 
-The removed `--profile cli` (old CLI mode) is coerced to `mcp` with a one-line warning — agents now always reach IBM i through the MCP server. A leftover `IXORA_CLI_MODE` in `~/.ixora/.env` no longer does anything; remove it.
+The backend-only profile is now `headless`. Its older names `mcp`, `api` and `cli` (on `--profile` or stored as `IXORA_PROFILE`) are coerced to `headless` with a one-line warning — there is no MCP container any more: the API reaches IBM i in-process over Mapepire. A leftover `IXORA_CLI_MODE` in `~/.ixora/.env` no longer does anything; remove it.
 
 Source: [`../docs/stack/profiles.md`](../docs/stack/profiles.md).
 
@@ -92,8 +92,8 @@ Source: [`../docs/stack/config.md`](../docs/stack/config.md#stack-packs).
 # Default local dev: stack=full, all packs
 ixora stack install
 
-# Headless service: only DB + API + MCP
-ixora stack start --profile mcp
+# Headless service: DB + API, no UI
+ixora stack start --profile headless
 
 # Per-system pack subset: pick packs on prod
 ixora stack packs select prod                # interactive picker; writes profiles/prod.yaml
@@ -104,7 +104,7 @@ ixora stack restart prod
 
 ## Gotchas
 
-- **`stack profile != pack selection`.** `IXORA_PROFILE` is the container set (`full` / `mcp`); pack selection is the per-system set of packs (all packs, or a subset in `profiles/<id>.yaml`). Setting `IXORA_PROFILE=security` is not valid — `security` was an old agent profile, now removed; newer versions coerce it to `full`.
+- **`stack profile != pack selection`.** `IXORA_PROFILE` is the container set (`full` / `headless`); pack selection is the per-system set of packs (all packs, or a subset in `profiles/<id>.yaml`). Setting `IXORA_PROFILE=security` is not valid — `security` was an old agent profile, now removed; newer versions coerce it to `full`.
 - **Changing an instance's packs requires a restart.** The API container reads its pack list at startup; in-flight runs are unaffected, new runs use the new set after `ixora stack restart` (or `ixora stack restart <id>`).
 - **A pack subset persists across restarts.** The profile file stays until you change it. Run `ixora stack packs select <id> --packs all` to drop the subset and deploy every pack again (removes the profile file).
 - **Both `stack list` and `ixora instances` show a pack count for stack instances.** `stack list` shows stack instances only (ID, URL, PACKS columns); the cross-kind directory `ixora instances` shows every instance (stack/external/workspace) with a NOTE column — stack rows show the pack count (`all packs` / `N packs`), externals show `-`.

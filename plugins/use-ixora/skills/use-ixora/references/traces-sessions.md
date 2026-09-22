@@ -147,10 +147,9 @@ The non-obvious sequence from "something broke" to "I see why":
    ```bash
    ixora traces list --session-id <session_id> --agent-id toystore-analytics-engineer
    ```
-6. **If the failure is below the AgentOS layer** (network, MCP, container restart):
+6. **If the failure is below the AgentOS layer** (network, the IBM i / Mapepire connection, container restart):
    ```bash
-   ixora stack logs api-<instance_id>      # e.g. api-default
-   ixora stack logs mcp-<instance_id>      # e.g. mcp-default
+   ixora stack logs api-<instance_id>      # e.g. api-default — IBM i calls run in-process here, so Mapepire errors land in this log
    ```
 
 ---
@@ -163,7 +162,7 @@ When `tree` is populated, each node looks like:
 {
   "span_id": "...",
   "parent_span_id": "...",
-  "name": "Claude.ainvoke_stream" | "MCPTools.call_tool" | "Agent.arun" | ...,
+  "name": "Claude.ainvoke_stream" | "validate_and_run_sql" | "Agent.arun" | ...,
   "status": "ok" | "error",
   "duration": "12.34s",
   "attributes": { ... },
@@ -171,7 +170,7 @@ When `tree` is populated, each node looks like:
 }
 ```
 
-Tool-call names (`MCPTools.call_tool.<tool_name>`) are where tool-usage bugs surface — missing calls, duplicated calls, wrong tool selected. Tally them to diagnose routing.
+Tool-call spans are named by the bare tool name (`validate_and_run_sql`, `list_columns`, `search_learnings`, …) and are where tool-usage bugs surface — missing calls, duplicated calls, wrong tool selected. Tally them to diagnose routing.
 
 ---
 
