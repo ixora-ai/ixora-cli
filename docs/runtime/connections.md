@@ -26,6 +26,8 @@ ixora connections default [<name> | --clear]
 
 `<name>` also accepts the connection's ID. An admin reaches another user's connection as `<owner>/<name>`.
 
+To read the IBM i as one of your connections while building an agent, see [`ixora explore`](explore.md).
+
 ---
 
 ## `add`

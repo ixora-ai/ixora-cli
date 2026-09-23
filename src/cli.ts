@@ -14,6 +14,7 @@ import { connectionsCommand } from "./agentos/connections.js";
 import { databasesCommand } from "./agentos/databases.js";
 import { docsCommand } from "./agentos/docs.js";
 import { evalsCommand } from "./agentos/evals.js";
+import { exploreCommand } from "./agentos/explore.js";
 import { healthCommand } from "./agentos/health.js";
 import { knowledgeCommand } from "./agentos/knowledge.js";
 import { learningsCommand } from "./agentos/learnings.js";
@@ -844,6 +845,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   program.addCommand(teamsCommand);
   mountGated("workflows", workflowsCommand);
   program.addCommand(connectionsCommand);
+  program.addCommand(exploreCommand);
   program.addCommand(tracesCommand);
   program.addCommand(sessionsCommand);
   program.addCommand(memoriesCommand);

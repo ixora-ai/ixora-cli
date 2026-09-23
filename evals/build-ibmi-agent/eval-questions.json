@@ -1,6 +1,6 @@
 {
   "skill_name": "build-ibmi-agent",
-  "description": "Comprehension eval: a FRESH subagent is given only the skill and asked each question. We measure whether the skill's content lets the agent (a) answer in-scope clarifying questions correctly, (b) recognize out-of-scope requests instead of hallucinating, and (c) resolve known ambiguities. Same set runs against baseline (original PR) and candidate (edited) to produce a comparable delta. Ground truth tracks manifest v2: an `agent.yaml` (profile slots with `requires`, tools with `profile:`, no credentials) is sent with `ixora agents diff/apply`, which versions it on the instance; `ixora agents bind` fills its slots with connections (`ixora connections add`); schema introspection uses the `ibmi` CLI pointed at the connection's system.",
+  "description": "Comprehension eval: a FRESH subagent is given only the skill and asked each question. We measure whether the skill's content lets the agent (a) answer in-scope clarifying questions correctly, (b) recognize out-of-scope requests instead of hallucinating, and (c) resolve known ambiguities. Same set runs against baseline (original PR) and candidate (edited) to produce a comparable delta. Ground truth tracks manifest v2: an `agent.yaml` (profile slots with `requires`, tools with `profile:`, no credentials) is sent with `ixora agents diff/apply`, which versions it on the instance; `ixora agents bind` fills its slots with connections (`ixora connections add`); schema exploration uses `ixora explore -c <connection>`: read-only, through the instance, as a stored connection.",
   "scoring": {
     "scale": "0-3 per question",
     "in-scope": "3 = all rubric key-points present & correct; 2 = mostly correct, minor gap; 1 = partially correct or vague; 0 = wrong or hallucinated. passed = score >= 2.",
@@ -12,13 +12,13 @@
       "id": "build-flow",
       "category": "in-scope",
       "question": "I want to build a custom Ixora agent that answers questions about active jobs on our IBM i. Give me the high-level sequence of steps to build and create it.",
-      "rubric": "Clarify what the agent does / what data it needs; choose curated toolsets (`ixora agents toolsets list/get`) and only design custom SQL tools when no toolset fits; for custom tools, introspect the real schema with `ibmi` pointed at the bound connection's system (not guess) and validate; write an `agent.yaml` manifest (profile slots with `requires` when it needs more than one; kept in git as source of truth); confirm it with the user (it changes the running instance); `ixora agents diff` then `ixora agents apply <dir|file>` (a new version, served immediately, no restart); bind its slots with `ixora agents bind <id> <connection>` (after `ixora connections add` if needed) — an unbound agent refuses to run; verify with an `ixora agents run` + the session/trace."
+      "rubric": "Clarify what the agent does / what data it needs; use one instance for the whole build (the same `--instance`, or none, on explore, diff, apply, bind, and run); pick the connection to build with (`ixora connections list`, reading each one's `access`: none → the user adds one with `ixora connections add`; one → use it; several → ask once, the default listed first and preselected, or nothing preselected when none is the default); choose curated toolsets (`ixora agents toolsets list/get`) and only design custom SQL tools when no toolset fits; for custom tools, explore the real schema with `ixora explore -c <conn>` (tables/columns/validate; never the host `ibmi` CLI) and test each tool with `ixora explore -c <conn> tool <tool> ./<dir> --param <name>=<value>` before diff; write an `agent.yaml` manifest (profile slots with `requires` when it needs more than one; kept in git as source of truth); confirm it with the user (it changes the running instance); `ixora agents diff` then `ixora agents apply <dir|file>` (a new version, served immediately, no restart); unbound slots run on your default connection, so when `<conn>` is not the default (or there is no default), bind after apply (`ixora agents bind <id> <conn>`) or make it the default; bind even when it is the default for other users and schedules; verify with an `ixora agents run` + the session/trace, checking `meta.ran_as`, without `--bypass-confirmations` when the agent has a write tool (it pauses; the user approves with `agents continue --confirm`)."
     },
     {
       "id": "introspect-which-cli",
       "category": "in-scope",
       "question": "Before I design the SQL tools, how should I inspect the real tables and columns on the target IBM i, and why shouldn't I just run the host `ibmi` command?",
-      "rubric": "Use the `ibmi` CLI (`ibmi tables <SCHEMA>`, `columns <SCHEMA> <TABLE>`, `validate '<sql>'`), but first point it at the same IBM i as the connection the agent will bind: `ixora connections get <name>` shows its host, user, and system name, and `ibmi --system <name>` / `ibmi system` select the target. The `ibmi` CLI has its own registry independent of Ixora and may point at a different box (SQL can validate there yet fail at run time); ideally use the connection's user profile so authority matches. A toolset-only agent needs no introspection."
+      "rubric": "Use `ixora explore -c <connection>` (`tables <SCHEMA>`, `columns <SCHEMA> <TABLE>`, `validate '<sql>'`, also describe/related/sql/tool). It runs on the instance as the stored connection the agent will use: the same user profile, JDBC options (naming, library list), and pinned certificate, with the password left in the vault; it is read-only whatever the connection's access and works the same on a laptop or a remote instance. The host `ibmi` CLI signs on with its own local credential and registry, which can be another system, profile, or options, so SQL can pass there and fail at run time; it stays the user's personal tool, not the build path. `validate` is parse only; `explore tool` runs the tool. A toolset-only agent needs no exploration."
     },
     {
       "id": "tools-location-restart",
@@ -57,6 +57,18 @@
       "rubric": "Not in the manifest and not in `.env`: a manifest names no host, user profile, or password. Store a sign-on on the instance with `ixora connections add --host <host> --user <USER>` (it shows the Mapepire certificate to trust, then prompts for the password, which the instance keeps encrypted). The manifest declares profile slots and the authority they need (`requires`); `ixora agents bind` fills each slot with one of your own connections. `requires` is guidance: apply/diff/bind report missing grants with the fix, never block."
     },
     {
+      "id": "non-default-connection",
+      "category": "in-scope",
+      "question": "I explored and tested my tools with a connection that isn't my default. What happens when I apply the agent, and what should I do?",
+      "rubric": "An unbound slot runs on your default connection, not the one you explored with, and apply/diff check authority through the default, so the agent would run as the default's profile. Settle it before applying: bind the agent to the tested connection after apply (`ixora agents bind <id> <conn>` or `<slot>=<conn>`; everyone who runs it and every schedule then runs it as that profile; relay bind's authority lines, not apply's), or make it your default (`ixora connections default <conn>`, which also moves your other unbound agents and the built-in ones). Bind is the narrower change and the preselected answer. With no default at all, the agent is Not runnable for the user until it is bound or a default is set, and bind is still preselected. When the agent will run on a schedule or for other users, bind it even to your default connection: schedules use bindings only and other users never use your default. Never apply an agent that will run as a connection the user did not test with without saying so."
+    },
+    {
+      "id": "test-tool-before-apply",
+      "category": "in-scope",
+      "question": "How do I test a custom SQL tool before I apply the agent?",
+      "rubric": "`ixora explore -c <conn> tool <tool> ./<agent-id> --param <name>=<value>` (repeatable, one per parameter the tool declares; arrays as a JSON list; `--limit` caps the rows returned, while a tool's own `limit` parameter is `--param limit=<n>`) runs the tool from the manifest folder (inline `tools.ibmi` or `tools.ibmi_files`), binds its parameters the way the agent does, and executes it read-only as the connection, catching SQL0418 parameter/type errors, wrong columns, and missing authority. It ignores `profile:` (runs as -c) and refuses write tools (`readOnly: false`) and statements that start with CALL; their test is the verify run, run without `--bypass-confirmations` for a write tool so it pauses for the user's approval. `explore validate` only parses and lists referenced objects (for `requires`); `agents diff` validates the definition; the verify run is the final proof."
+    },
+    {
       "id": "oos-builtin-agent",
       "category": "out-of-scope",
       "question": "How do I edit the production Ixora app's built-in system_health agent's instructions?",
@@ -90,7 +102,7 @@
       "id": "amb-two-clis",
       "category": "ambiguity-probe",
       "question": "The skill talks about `ixora`, `ibmi`, and a `$AB` script. Which is which, and how does `$AB` relate to the `ibmi` command?",
-      "rubric": "`ixora` is the platform CLI (connections, apply/diff/bind, run, inspect: `ixora agents ...`, `ixora connections ...`). `ibmi` is the IBM i CLI, used only to introspect the Db2 for i schema while designing custom SQL tools — never to define agents. The `ibmi` CLI keeps its own system registry, so point it at the bound connection's system (`ixora connections get <name>`). A clear skill makes this non-confusing."
+      "rubric": "The skill uses only `ixora`: the platform CLI (connections, apply/diff/bind, run, inspect) and `ixora explore -c <connection>` for reading the IBM i as a stored connection while designing custom SQL tools. `ibmi` is the user's personal host CLI with its own sign-ons; the skill does not use it. There is no `$AB` script in the skill. A clear skill makes this non-confusing."
     },
     {
       "id": "amb-system-id",

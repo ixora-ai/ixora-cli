@@ -1,0 +1,503 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+// `ixora explore` posts one operation to POST /connections/{ref}/explore.
+// Asserts:
+//   * -c on the group, before or after the leaf; without it the CLI reads
+//     GET /connections:default and sends that connection's id
+//   * each leaf's body; describe/related names folded like the host `ibmi`
+//   * `--` before a statement that starts with `-`
+//   * tool: the manifest's `tools` block, only the ibmi_files texts, and
+//     --param values typed from the tool's own declaration
+//   * table output + footer, raw DDL, the parse-only note; -o json envelope;
+//     --json projection; ok:false exits 1
+//   * refusals: no default, not owned, manifest_invalid, unknown_tool, 404
+
+const requestFn = vi.fn();
+
+vi.mock("@worksofadam/agentos-sdk", () => {
+  class AgentOSClient {
+    request = requestFn;
+  }
+  // The real SDK's signature: (status, message, requestId, headers, {errorId}).
+  class APIError extends Error {
+    status: number;
+    errorId?: string;
+    constructor(
+      status: number,
+      message = "",
+      _requestId?: string,
+      _headers?: Record<string, string>,
+      options?: { errorId?: string },
+    ) {
+      super(message);
+      this.status = status;
+      this.errorId = options?.errorId;
+    }
+  }
+  class NotFoundError extends APIError {
+    constructor(message = "", options?: { errorId?: string }) {
+      super(404, message, undefined, undefined, options);
+    }
+  }
+  class StubError extends Error {}
+  return {
+    AgentOSClient,
+    APIError,
+    NotFoundError,
+    AuthenticationError: StubError,
+    BadRequestError: StubError,
+    ConflictError: StubError,
+    InternalServerError: StubError,
+    RateLimitError: StubError,
+    RemoteServerUnavailableError: StubError,
+    UnprocessableEntityError: StubError,
+  };
+});
+
+const { APIError, NotFoundError } = await import("@worksofadam/agentos-sdk");
+/** A server refusal: `{"detail": message, "error_id": errorId}`. */
+const refusal = (status: number, message: string, errorId: string) =>
+  new APIError(status, message, undefined, undefined, { errorId });
+const { createProgram } = await import("../../src/cli.js");
+const { resetClient } = await import("../../src/lib/agentos-client.js");
+const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js");
+
+const BASE = ["--url", "http://test:28000"];
+const CONN_ID = "5f0b8a52-6a3e-4a0c-9d5e-2f1c0d9e8a71";
+const META = { ran_as: "ADAM@COMMON1", connection: "adam@common1", via: "explore" };
+
+const tablesEnvelope = (patch: Record<string, unknown> = {}) => ({
+  ok: true,
+  command: "list_tables",
+  data: [
+    { TABLE_SCHEMA: "ORDLIB", TABLE_NAME: "ORDDTL", TABLE_TYPE: "T" },
+    { TABLE_SCHEMA: "ORDLIB", TABLE_NAME: "ORDHDR", TABLE_TYPE: "T" },
+  ],
+  meta: { rows: 2, ...META, ...patch },
+  ixora: { tool: "list_tables", elapsed_ms: 84.2, source: "mapepire" },
+});
+
+const refused = {
+  ok: false,
+  command: "run_sql",
+  error: {
+    code: "PREFLIGHT_READ_ONLY_VIOLATION",
+    message: "Exploration is read-only: QCMDEXC acts outside the query.",
+    details: { routine: "QCMDEXC" },
+  },
+  meta: META,
+  ixora: { tool: "run_sql", elapsed_ms: 0, source: "preflight" },
+};
+
+const MANIFEST = `kind: Agent
+id: order-holds
+name: Order Holds
+instructions: { file: instructions.md }
+tools:
+  ibmi:
+    holds_by_customer:
+      description: Holds for a customer
+      statement: SELECT ORDNO FROM ORDLIB.ORDHDR WHERE CUSTOMER = :customer
+      parameters:
+        - { name: customer, type: string }
+        - { name: ids, type: array, itemType: string }
+      security: { readOnly: true }
+  ibmi_files: [tools/codes.yaml]
+`;
+
+const CODES = `tools:
+  holds_by_code:
+    description: Holds by code
+    statement: SELECT ORDNO FROM ORDLIB.ORDHDR WHERE HOLDCODE IN (SELECT * FROM UNNEST(:codes))
+    parameters:
+      - { name: codes, type: array, itemType: string }
+    security: { readOnly: true }
+`;
+
+const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
+
+async function run(args: string[]): Promise<void> {
+  const program = createProgram();
+  program.exitOverride();
+  try {
+    // BASE goes first: anything after a `--` is the statement.
+    await program.parseAsync(["node", "ixora", ...BASE, ...args]);
+  } catch (err) {
+    // handleError() and Commander's parse errors end in process.exit(),
+    // which the spy turns into a throw; exitOverride() throws a CommanderError.
+    const code = (err as { code?: string }).code;
+    if (!(err instanceof Error && (err.message === "__exit__" || code?.startsWith("commander.")))) {
+      throw err;
+    }
+  }
+}
+
+describe("explore commands", () => {
+  let dir: string;
+  let outSpy: ReturnType<typeof vi.spyOn>;
+  let errSpy: ReturnType<typeof vi.spyOn>;
+
+  const stdout = () => strip(outSpy.mock.calls.map((c) => String(c[0])).join(""));
+  const stderr = () => strip(errSpy.mock.calls.map((c) => String(c[0])).join(""));
+  const call = (n: number) => requestFn.mock.calls[n] as [string, string, { body: unknown }?];
+  const bodyOf = (n: number) => call(n)[2]?.body as Record<string, unknown>;
+
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "ixora-explore-"));
+    mkdirSync(join(dir, "order-holds", "tools"), { recursive: true });
+    writeFileSync(join(dir, "order-holds", "agent.yaml"), MANIFEST);
+    writeFileSync(join(dir, "order-holds", "instructions.md"), "Report order holds.");
+    writeFileSync(join(dir, "order-holds", "tools", "codes.yaml"), CODES);
+  });
+
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetClient();
+    clearAgentOSContext();
+    process.exitCode = 0;
+    outSpy = vi.spyOn(process.stdout, "write").mockImplementation((() => true) as never);
+    errSpy = vi.spyOn(process.stderr, "write").mockImplementation((() => true) as never);
+    vi.spyOn(process, "exit").mockImplementation((() => {
+      throw new Error("__exit__");
+    }) as never);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    process.exitCode = 0;
+  });
+
+  it("mounts explore in the Runtime help group, and connections --help points to it", () => {
+    const program = createProgram();
+    const explore = program.commands.find((c) => c.name() === "explore");
+    expect(explore?.helpGroup()).toBe("Runtime:");
+    program.commands.find((c) => c.name() === "connections")?.outputHelp();
+    expect(stdout()).toContain("Read the IBM i as one of these connections: ixora explore -c <name> --help");
+  });
+
+  describe("connection", () => {
+    it.each([
+      [["explore", "-c", "adam@common1", "tables", "ORDLIB"]],
+      [["explore", "tables", "ORDLIB", "-c", "adam@common1"]],
+      [["-i", "local", "explore", "--connection", "adam@common1", "tables", "ORDLIB", "-o", "json"]],
+    ])("takes -c before or after the leaf: %j", async (args) => {
+      requestFn.mockResolvedValueOnce(tablesEnvelope());
+      await run(args);
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(call(0).slice(0, 2)).toEqual(["POST", "/connections/adam%40common1/explore"]);
+      expect(bodyOf(0)).toEqual({ op: "tables", schema_name: "ORDLIB" });
+    });
+
+    it("without -c, explores as the caller's default connection (by id)", async () => {
+      requestFn
+        .mockResolvedValueOnce({ id: CONN_ID, name: "adam@common1" })
+        .mockResolvedValueOnce(tablesEnvelope());
+      await run(["explore", "tables", "ORDLIB", "-o", "json"]);
+      expect(call(0).slice(0, 2)).toEqual(["GET", "/connections:default"]);
+      expect(call(1).slice(0, 2)).toEqual(["POST", `/connections/${CONN_ID}/explore`]);
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("without -c and without a default, says how to pick one and exits 1", async () => {
+      requestFn.mockRejectedValueOnce(
+        refusal(404, "You have no default connection", "no_default_connection"),
+      );
+      await run(["explore", "tables", "ORDLIB"]);
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(stderr()).toContain(
+        "Error: You have no default connection on test:28000. Pass -c <connection>, or set one: ixora connections default <name>",
+      );
+      expect(process.exitCode).toBe(1);
+    });
+  });
+
+  describe("request bodies", () => {
+    it.each<[string[], Record<string, unknown>]>([
+      [["schemas"], { op: "schemas", filter: "" }],
+      [["schemas", "--filter", "ORD%"], { op: "schemas", filter: "ORD%" }],
+      [["tables", "ordlib"], { op: "tables", schema_name: "ordlib" }],
+      [["columns", "ordlib", "ordhdr"], { op: "columns", schema_name: "ordlib", table_name: "ordhdr" }],
+      [
+        ["related", "qiws", "qcustcdt"],
+        { op: "related", schema_name: "QIWS", table_name: "QCUSTCDT", object_type: "" },
+      ],
+      [
+        ["related", "QIWS", "QCUSTCDT", "--type", "index"],
+        { op: "related", schema_name: "QIWS", table_name: "QCUSTCDT", object_type: "index" },
+      ],
+      [["describe", "ordlib.ordhdr"], { op: "describe", object_name: "ORDLIB.ORDHDR" }],
+      [["describe", 'ORDLIB."MixedCase"'], { op: "describe", object_name: "ORDLIB.MixedCase" }],
+      [
+        ["describe", "qsys2.systables", "--type", "VIEW"],
+        { op: "describe", object_name: "QSYS2.SYSTABLES", object_type: "VIEW" },
+      ],
+      [["validate", "SELECT 1 FROM X"], { op: "validate", statement: "SELECT 1 FROM X" }],
+      [["sql", "SELECT 1 FROM X"], { op: "sql", statement: "SELECT 1 FROM X" }],
+      [["sql", "--limit", "3", "SELECT 1 FROM X"], { op: "sql", statement: "SELECT 1 FROM X", limit: 3 }],
+      [["services"], { op: "services", filter: "" }],
+      [["services", "--filter", "ACTIVE_JOB%"], { op: "services", filter: "ACTIVE_JOB%" }],
+    ])("%j", async (leaf, body) => {
+      requestFn.mockResolvedValueOnce({ ok: true, command: "x", data: [], meta: META });
+      await run(["explore", "-c", "adam@common1", ...leaf, "-o", "json"]);
+      expect(bodyOf(0)).toEqual(body);
+    });
+
+    it("sends a statement after -- unchanged", async () => {
+      const statement = "-- note\nSELECT 1 FROM SYSIBM.SYSDUMMY1";
+      requestFn.mockResolvedValue({ ok: true, command: "x", data: [], meta: META });
+      await run(["explore", "-c", "adam@common1", "sql", "--limit", "3", "--", statement]);
+      await run(["explore", "-c", "adam@common1", "validate", "--", statement]);
+      expect(bodyOf(0)).toEqual({ op: "sql", statement, limit: 3 });
+      expect(bodyOf(1)).toEqual({ op: "validate", statement });
+    });
+
+    it("without --, a statement that starts with - is Commander's unknown option; nothing is sent", async () => {
+      await run(["explore", "-c", "adam@common1", "sql", "-- note\nSELECT 1 FROM SYSIBM.SYSDUMMY1"]);
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("Error: unknown option '-- note");
+    });
+
+    it("refuses a bad --limit before any request", async () => {
+      await run(["explore", "-c", "adam@common1", "sql", "--limit", "0", "SELECT 1 FROM X"]);
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("Must be a positive integer.");
+    });
+  });
+
+  describe("tool", () => {
+    const tool = async (args: string[]) => {
+      requestFn.mockResolvedValueOnce({ ok: true, command: "run_tool", data: [], meta: META });
+      await run(["explore", "-c", "adam@common1", "tool", ...args, "-o", "json"]);
+    };
+
+    it("sends the manifest's tools block and only the ibmi_files texts", async () => {
+      await tool(["holds_by_customer", join(dir, "order-holds"), "--limit", "5"]);
+      expect(bodyOf(0)).toEqual({
+        op: "tool",
+        tool: "holds_by_customer",
+        parameters: {},
+        tools: {
+          ibmi: {
+            holds_by_customer: {
+              description: "Holds for a customer",
+              statement: "SELECT ORDNO FROM ORDLIB.ORDHDR WHERE CUSTOMER = :customer",
+              parameters: [
+                { name: "customer", type: "string" },
+                { name: "ids", type: "array", itemType: "string" },
+              ],
+              security: { readOnly: true },
+            },
+          },
+          ibmi_files: ["tools/codes.yaml"],
+        },
+        files: { "tools/codes.yaml": CODES },
+        limit: 5,
+      });
+    });
+
+    it("types --param values from the tool's declaration", async () => {
+      await tool([
+        "holds_by_customer",
+        join(dir, "order-holds"),
+        "--param",
+        "customer=ACME",
+        "--param",
+        'ids=["A","B"]',
+      ]);
+      await tool(["holds_by_customer", join(dir, "order-holds"), "--param", "customer=[x]"]);
+      await tool(["holds_by_code", join(dir, "order-holds", "agent.yaml"), "--param", 'codes=["X"]']);
+      await tool(["holds_by_customer", join(dir, "order-holds"), "--param", "limit=5"]);
+      expect(bodyOf(0).parameters).toEqual({ customer: "ACME", ids: ["A", "B"] });
+      expect(bodyOf(1).parameters).toEqual({ customer: "[x]" });
+      expect(bodyOf(2).parameters).toEqual({ codes: ["X"] });
+      expect(bodyOf(3).parameters).toEqual({ limit: "5" });
+    });
+
+    it("keeps the last value of a repeated --param", async () => {
+      await tool([
+        "holds_by_customer",
+        join(dir, "order-holds"),
+        "--param",
+        "customer=A",
+        "--param",
+        "customer=B=C",
+      ]);
+      expect(bodyOf(0).parameters).toEqual({ customer: "B=C" });
+    });
+
+    it("sends an array value that is not a JSON list as the raw string and prints the server's refusal", async () => {
+      requestFn.mockResolvedValueOnce({
+        ok: false,
+        command: "run_tool",
+        error: { code: "PREFLIGHT_INVALID_INPUT", message: "parameter 'ids' must be a JSON array" },
+        meta: META,
+        ixora: { tool: "run_tool", elapsed_ms: 0, source: "preflight" },
+      });
+      await run([
+        "explore",
+        "-c",
+        "adam@common1",
+        "tool",
+        "holds_by_customer",
+        join(dir, "order-holds"),
+        "--param",
+        "ids=[bad",
+        "-o",
+        "table",
+      ]);
+      expect(bodyOf(0).parameters).toEqual({ ids: "[bad" });
+      expect(stderr()).toContain(
+        "Error: PREFLIGHT_INVALID_INPUT: parameter 'ids' must be a JSON array",
+      );
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("refuses a --param without = before any request", async () => {
+      await run([
+        "explore",
+        "-c",
+        "adam@common1",
+        "tool",
+        "holds_by_customer",
+        join(dir, "order-holds"),
+        "--param",
+        "customer",
+      ]);
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("Expected name=value, e.g. --param customer=ACME.");
+    });
+
+    it("reports a manifest that does not load and sends nothing", async () => {
+      await run(["explore", "-c", "adam@common1", "tool", "x", join(dir, "missing")]);
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("Error: Manifest not found:");
+      expect(process.exitCode).toBe(1);
+    });
+  });
+
+  describe("output", () => {
+    it("prints the rows and a footer naming who ran them", async () => {
+      requestFn.mockResolvedValueOnce(tablesEnvelope());
+      await run(["explore", "-c", "adam@common1", "tables", "ORDLIB", "-o", "table"]);
+      expect(stdout()).toContain("TABLE_NAME");
+      expect(stdout()).toContain("ORDHDR");
+      expect(stderr()).toContain("ADAM@COMMON1 via adam@common1 · 2 rows · 84 ms\n");
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("says when a listing stopped at 100 rows", async () => {
+      const data = Array.from({ length: 100 }, (_, i) => ({ TABLE_NAME: `T${i}` }));
+      requestFn.mockResolvedValueOnce({ ...tablesEnvelope({ rows: 100, truncated: true }), data });
+      await run(["explore", "-c", "adam@common1", "tables", "QSYS2", "-o", "table"]);
+      expect(stdout()).toContain("T99");
+      expect(stderr()).toContain(
+        "ADAM@COMMON1 via adam@common1 · 100 rows · 84 ms · truncated at 100 rows",
+      );
+    });
+
+    it("prints the union of row keys (null fields are dropped per row)", async () => {
+      requestFn.mockResolvedValueOnce({
+        ok: true,
+        command: "list_columns",
+        data: [{ COLUMN_NAME: "ORDNO" }, { COLUMN_NAME: "STATUS", COLUMN_TEXT: "Status" }],
+        meta: { rows: 2, ...META },
+        ixora: { tool: "list_columns", elapsed_ms: 12, source: "mapepire" },
+      });
+      await run(["explore", "-c", "adam@common1", "columns", "ORDLIB", "ORDHDR", "-o", "table"]);
+      expect(stdout()).toContain("COLUMN_NAME");
+      expect(stdout()).toContain("COLUMN_TEXT");
+    });
+
+    it("prints describe's DDL raw, with no row count", async () => {
+      requestFn.mockResolvedValueOnce({
+        ok: true,
+        command: "describe",
+        data: { sql: "CREATE TABLE ORDLIB.ORDHDR (ORDNO INT)", object_name: "ORDHDR" },
+        meta: META,
+        ixora: { tool: "describe", elapsed_ms: 61, source: "mapepire" },
+      });
+      await run(["explore", "-c", "adam@common1", "describe", "ORDLIB.ORDHDR", "-o", "table"]);
+      expect(stdout()).toBe("CREATE TABLE ORDLIB.ORDHDR (ORDNO INT)\n");
+      expect(stderr()).toContain("ADAM@COMMON1 via adam@common1 · 61 ms\n");
+    });
+
+    it("prints validate's referenced objects and the parse-only note", async () => {
+      requestFn.mockResolvedValueOnce({
+        ok: true,
+        command: "validate_sql",
+        data: {
+          referenced_objects: [{ NAME_TYPE: "TABLE", NAME: "ORDHDR", SCHEMA: "ORDLIB" }],
+          note: "Syntactic parse only.",
+        },
+        meta: { rows: 1, ...META },
+        ixora: { tool: "validate_sql", elapsed_ms: 40, source: "mapepire" },
+      });
+      await run(["explore", "-c", "adam@common1", "validate", "SELECT * FROM ORDLIB.ORDHDR", "-o", "table"]);
+      expect(stdout()).toContain("ORDHDR");
+      expect(stderr()).toContain(
+        "Parse only: lists referenced objects; it does not check that they exist or that ADAM@COMMON1 may read them.",
+      );
+    });
+
+    it("-o json prints the envelope unchanged", async () => {
+      const env = tablesEnvelope();
+      requestFn.mockResolvedValueOnce(env);
+      await run(["explore", "-c", "adam@common1", "tables", "ORDLIB", "-o", "json"]);
+      expect(JSON.parse(stdout())).toEqual(env);
+    });
+
+    it("--json <fields> projects the rows", async () => {
+      requestFn.mockResolvedValueOnce(tablesEnvelope());
+      await run(["explore", "-c", "adam@common1", "tables", "ORDLIB", "--json", "TABLE_NAME"]);
+      expect(JSON.parse(stdout())).toEqual([{ TABLE_NAME: "ORDDTL" }, { TABLE_NAME: "ORDHDR" }]);
+    });
+
+    it("an ok:false envelope prints CODE: message and exits 1", async () => {
+      requestFn.mockResolvedValueOnce(refused);
+      await run(["explore", "-c", "adam@common1", "sql", "VALUES QSYS2.QCMDEXC('X')", "-o", "table"]);
+      expect(stderr()).toContain(
+        "Error: PREFLIGHT_READ_ONLY_VIOLATION: Exploration is read-only: QCMDEXC acts outside the query.",
+      );
+      expect(stderr()).toContain("ADAM@COMMON1 via adam@common1\n");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("an ok:false envelope prints as JSON with exit 1, even with --json <fields>", async () => {
+      requestFn.mockResolvedValueOnce(refused);
+      await run(["explore", "-c", "adam@common1", "sql", "VALUES 1", "--json", "A"]);
+      expect(JSON.parse(stdout())).toEqual(refused);
+      expect(process.exitCode).toBe(1);
+    });
+  });
+
+  describe("refusals", () => {
+    it.each([
+      [403, "Connection 'bob/b@x' belongs to bob; you explore only as your own connections", "connection_not_owned"],
+      [400, "tools: 'x' has no statement.", "manifest_invalid"],
+      [422, "Tool 'x' is not in this manifest; it defines: holds_by_customer, holds_by_code", "unknown_tool"],
+    ])("%i %s prints the server's detail bare and exits 1", async (status, detail, errorId) => {
+      requestFn.mockRejectedValueOnce(refusal(status, detail, errorId));
+      await run(["explore", "-c", "bob/b@x", "tables", "QSYS2"]);
+      expect(stderr()).toContain(`Error: ${detail}\n`);
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("404 connection_not_found names the connection and the list command", async () => {
+      requestFn.mockRejectedValueOnce(
+        new NotFoundError("Connection not found", { errorId: "connection_not_found" }),
+      );
+      await run(["explore", "-c", "nope", "tables", "QSYS2"]);
+      expect(stderr()).toContain(
+        "Error: Connection 'nope' not found. Run `ixora connections list` to see available IDs.",
+      );
+      expect(process.exitCode).toBe(1);
+    });
+  });
+});

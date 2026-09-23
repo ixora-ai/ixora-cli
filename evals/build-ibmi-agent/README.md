@@ -59,7 +59,7 @@ The harness compares two skill **versions**:
 - `baselineDir` — a snapshot of the skill as it was (see `runs/baseline-skill/`)
 - `candidateDir` — the live skill (`plugins/use-ixora/skills/build-ibmi-agent`)
 
-1. **Run the eval workflow** (≈65 subagents: 16 questions × 2 versions, answer→judge).
+1. **Run the eval workflow** (≈73 subagents: 18 questions × 2 versions, answer→judge).
    From a coding agent with the Workflow tool:
 
    ```
@@ -102,10 +102,11 @@ The harness compares two skill **versions**:
 
 > **Superseded by the manifest v2 rewrite.** The skill now drives agent definition
 > through `ixora agents diff/apply` (manifest v2, profile slots) and wiring through
-> `ixora agents bind` and `ixora connections`; introspection uses the `ibmi` CLI (the
-> bundled `container_ibmi.py` script is gone), and the rubrics were updated to match. The
-> earlier numbers were measured against older skills + old rubrics, so they are **not
-> comparable** to a run of the current skill. Re-baseline (snapshot the current skill into
+> `ixora agents bind` and `ixora connections`; exploration uses `ixora explore -c
+> <connection>` (read-only, through the instance; the skill no longer uses the `ibmi`
+> CLI), and the rubrics were updated to match. The earlier numbers were measured
+> against older skills + old rubrics, so they are **not comparable** to a run of the
+> current skill. Re-baseline (snapshot the current skill into
 > `runs/baseline-skill/`) before reading any new delta.
 
 | Iteration | Judge | Baseline | Candidate | Notes |

@@ -93,5 +93,5 @@ The manifest is an **input format**. The instance compiles the bundle into the c
 
 ## See also
 - [`tool-yaml.md`](tool-yaml.md) — author the custom SQL tools
-- [`introspection.md`](introspection.md) — introspect the schema first, with `ibmi`
+- [`introspection.md`](introspection.md) — explore the schema first, with `ixora explore`
 - [`hardening.md`](hardening.md) — probe-test after applying

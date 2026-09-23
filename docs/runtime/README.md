@@ -47,6 +47,7 @@ See [`../global-options.md`](../global-options.md) and [`../stack/systems.md`](.
 ### Connections and access
 
 - [`connections`](connections.md) — add, list, get, check, update, remove: stored IBM i sign-ons agents run under (password in the instance vault, TLS certificate pinned on first use); default: your default connection, which runs unbound profile slots of your own runs
+- [`explore`](explore.md) — read the IBM i as one of your connections, read-only: schemas, tables, columns, related objects, DDL, a statement, SQL services, or a manifest's SQL tool
 - [`tokens`](tokens.md) — `whoami`; tokens create, list, revoke (access tokens for the instance's users)
 - [`secrets`](secrets.md) — set, list, remove instance secrets such as provider API keys (admin; applied at restart)
 

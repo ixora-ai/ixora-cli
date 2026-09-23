@@ -1,43 +1,40 @@
-# Introspection — the `ibmi` CLI, and which system it hits
+# Exploration: `ixora explore`, as the connection the agent runs on
 
-> Custom SQL tools must be built against the **real** schema — Db2 for i column/table names differ per system and version, so never guess. Introspect with the `ibmi` CLI (see the `ibmi` skill for its full surface). A **toolset-only** agent needs none of this.
+> Build custom SQL tools against the **real** schema, as the **real** profile. Db2 for i names differ per system and release, so never guess. A **toolset-only** agent needs none of this.
 
-## Point `ibmi` at the connection's system
+## Why through the instance
 
-An agent's tools run on the connection bound to their profile slot, signed on as that connection's user profile. The `ibmi` CLI has its own system registry (`ibmi system --help`), independent of Ixora, so first make sure it targets the same IBM i:
+`ixora explore -c <conn>` runs on the instance as your stored connection `<conn>`: the same user profile, JDBC options (naming, library list), and pinned certificate the agent uses. The password stays in the instance's vault. It works the same with `--instance <remote>`; use the same instance for every command of a build. It is read-only whatever the connection's `access` says: one SELECT, WITH, or VALUES statement per call, no CALL, no data-change table reference, and no routine that acts outside the query (QCMDEXC, HTTP functions, file writers, destructive queue reads, MQ, `NEXT VALUE FOR`). That list is a guardrail, not a complete one: the profile's authority is the real limit. A missing object (`SQL0204`) or authority (`SQL0551`) here is exactly what the agent will hit. The host `ibmi` CLI is the user's own tool with its own sign-ons; don't use it to build.
 
-```bash
-ixora connections get <connection>     # host, port, user, system name of the connection you will bind
-ibmi system --help                     # list / add / select the systems ibmi knows
-ibmi --system <name> tables <SCHEMA>   # --system picks one for a single command
-```
-
-Use the connection's user profile in `ibmi` when you can: what that profile may read is what the agent may read. SQL that validates against another system can fail at run time against the real one.
-
-## The introspection surface
-
-The common commands while designing tools (`ibmi --help` is authoritative):
+## The surface
 
 ```bash
-ibmi tables <SCHEMA>                 # start here when the user named the schema
-ibmi columns <SCHEMA> <TABLE>
-ibmi describe <SCHEMA>.<OBJECT>      # generated DDL
-ibmi schemas                         # only to discover an unknown schema
-ibmi validate "<candidate SQL>"      # syntax + referenced objects, no execution
-ibmi sql "<SELECT …>"                # ad-hoc query (it's `sql`, not `query`)
+ixora explore -c <conn> tables <SCHEMA>                  # start here when the user named the schema
+ixora explore -c <conn> columns <SCHEMA> <TABLE>
+ixora explore -c <conn> describe <SCHEMA>.<OBJECT>       # generated DDL; --type VIEW|INDEX|PROCEDURE|…
+ixora explore -c <conn> related <LIBRARY> <FILE>         # indexes, views, triggers, keys; --type INDEX|…
+ixora explore -c <conn> schemas --filter 'ORD%'          # only to find an unknown schema
+ixora explore -c <conn> services --filter 'ACTIVE_JOB%'  # IBM i SQL services
+cat > <file>.sql <<'SQL'                                 # a statement, verbatim, in a scratch file
+<statement>
+SQL
+ixora explore -c <conn> validate -- "$(cat <file>.sql)"  # objects it references; parse only
+ixora explore -c <conn> sql --limit 20 -- "$(cat <file>.sql)"  # one read-only statement (default 100 rows)
+ixora explore -c <conn> tool <tool> ./<agent-id> --param <name>=<value> --limit 5   # a tool's statement, read from its YAML
 ```
 
-Append `--raw` for JSON (that's `ibmi`'s flag, distinct from `ixora`'s `--json`).
+`-o json` prints the full result, including `meta.ran_as`; `--json A,B` keeps only those columns of the rows. Pass a statement from a file as above, never pasted inside `"…"`: there the shell expands `$` (`MYLIB.CUST$MST` reaches the IBM i as `MYLIB.CUST`, which fails with `SQL0204` although the file exists) and a `"Delimited"` identifier ends the quotes. Run a tool's own statement with `explore tool`, not by pasting it into `sql`. Put `--` before a statement (one that starts with a `-- comment` is otherwise read as an option), with every option before it. Names in `describe` and `related` are upper-cased unless you double-quote them. `schemas` and `tables` return at most 100 rows and the footer says `truncated at 100 rows` when there are more: narrow with `schemas --filter`, or query `QSYS2.SYSTABLES` with `explore sql`. `describe` takes a qualified `SCHEMA.OBJECT` and needs a connection whose access is `read call` or `all` (it runs `CALL QSYS2.GENERATE_SQL`). `validate` parses with the connection's naming (`*SYS` under `naming=system`, so `LIB/FILE` works there). In `tool`, `--param <name>=<value>` sets a parameter the tool declares and `--limit` caps the rows returned; a tool's own `limit` parameter is `--param limit=<n>`.
 
 ## Where the agent's definition lives
 
 `ixora agents apply` sends the manifest and the files it references (`instructions: {file}`, `tools.ibmi_files`) to the instance, which compiles them and stores a new version. Nothing is written into the stack's filesystem. Your manifest folder in the repo stays the **source of truth**; `ixora agents versions <agent-id>` shows which commit each version came from.
 
-## Validation layers (the verify run is the only real proof)
+## Test layers
 
-1. `ibmi validate "<statement>"` — syntax + referenced-object existence, **no execution**.
-2. `ixora agents diff ./<agent-id>` — the instance validates the manifest and every tool (unknown keys, a `profile:` that names no declared slot, bad parameter shapes) and, for bound slots, parses each statement through the connection and reports objects missing from `requires` or left unqualified.
-3. **The verify run** (`ixora agents run`, then the run's trace via `ixora traces list --run-id` → `ixora traces get <trace_id> --json`) — the only thing that binds parameters and executes, so parameter-marker / type errors (Db2 `SQL0418`) surface only here. Never call an agent "done" before a clean verify run.
+1. `explore validate` parses the statement and lists the objects it references. Use the list to fill the slot's `requires`. It does not prove that the objects exist or that the profile may read them, and an empty list can mean the statement does not parse.
+2. `explore tool` binds the parameters and runs the tool from the manifest folder, read-only, as `<conn>`. It catches parameter-marker and type errors (Db2 `SQL0418`), wrong columns, and missing authority. It refuses write tools (`readOnly: false`) and any statement that starts with `CALL`, even in a read-only tool.
+3. `ixora agents diff` validates the manifest and every tool on the instance and checks each slot's statements against `requires` through the slot's connection (its binding, else your default).
+4. **The verify run** (`ixora agents run`, then the run's trace via `ixora traces list --run-id` → `ixora traces get <trace_id> --json`) is the only proof that the model picks the tool and that the slot's connection runs it, and the only test of a write tool or a `CALL` tool. For an agent with a write tool, run it without `--bypass-confirmations`: it pauses at the write, and the user approves with `ixora agents continue <run_id> --confirm` (or `--reject`). Never call an agent done before a clean verify run.
 
 ## See also
-- [`tool-yaml.md`](tool-yaml.md) · [`manifest.md`](manifest.md) · `ibmi` skill (the CLI's full surface) · `use-ixora` skill → `docs/runtime/connections.md`
+- [`tool-yaml.md`](tool-yaml.md) · [`manifest.md`](manifest.md) · `use-ixora` skill → `docs/runtime/explore.md`, `docs/runtime/connections.md`

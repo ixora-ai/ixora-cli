@@ -53,9 +53,12 @@ interface CertificateConsent {
   yes?: boolean;
 }
 
-export const connectionsCommand = new Command("connections").description(
-  "Manage stored IBM i connections (the sign-ons agents run under)",
-);
+export const connectionsCommand = new Command("connections")
+  .description("Manage stored IBM i connections (the sign-ons agents run under)")
+  .addHelpText(
+    "after",
+    "\nRead the IBM i as one of these connections: ixora explore -c <name> --help\n",
+  );
 
 // ── Option coercers (run at parse time, before any request) ──────────────
 
@@ -123,11 +126,11 @@ function collectKey(value: string, previous: string[] = []): string[] {
 
 // ── Helpers ───────────────────────────────────────────────────────────────
 
-function connectionPath(ref: string, suffix = ""): string {
+export function connectionPath(ref: string, suffix = ""): string {
   return `/connections/${encodeURIComponent(ref)}${suffix}`;
 }
 
-function notFoundContext(cmd: Command, ref: string) {
+export function notFoundContext(cmd: Command, ref: string) {
   return {
     resource: "Connection",
     identifier: ref,

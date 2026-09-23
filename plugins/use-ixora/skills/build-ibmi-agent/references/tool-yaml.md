@@ -59,19 +59,23 @@ A tool file names no host or credentials — no `sources:` block, no `source:` k
 
 A tool that changes data sets `security: { readOnly: false }`. The agent can run it only through `run_write_tool`, which pauses for the user to confirm, and only as far as the bound connection's `access` allows (`read call` permits `CALL`; `INSERT`/`UPDATE`/`DELETE` need `access=all`). Prefer a stored procedure on its own slot, with `EXECUTE` on it in that slot's `requires`.
 
-## Validate before you apply
+## Test before you apply
 
-Neither the schema check nor `ibmi validate` **executes** the SQL, so prove each tool in this order:
+Run each tool as the connection its slot will use before you apply:
 
 ```bash
-ibmi validate "<the tool's exact statement>"   # syntax + objects, no execution
-ixora agents diff ./<agent-id>                 # the instance validates every tool; writes nothing
+cat > <file>.sql <<'SQL'                                                       # the statement, verbatim, in a scratch file
+<the tool's exact statement>
+SQL
+ixora explore -c <conn> validate -- "$(cat <file>.sql)"                        # objects it references -> the slot's `requires`
+ixora explore -c <conn> tool <tool> ./<agent-id> --param <name>=<value> --limit 5   # binds and runs it, read-only, as <conn>
+ixora agents diff ./<agent-id>                                                 # the instance validates every tool; writes nothing
 ixora agents apply ./<agent-id>
 ```
 
-The instance reports a precise path on a bad tool, naming the file it came from (`tools.ibmi_files[tools/jobs.yaml]: …`). Parameter-marker / type errors (e.g. Db2 `SQL0418` from a bare `:param` in a select-list or expression) surface **only at run time** — the verify run in [SKILL.md](../SKILL.md#verify) is the real proof, not these checks.
+`validate` takes the statement from a file so that it arrives verbatim: pasted inside `"…"`, a `$` in a name (`CUST$MST`) is expanded away and a `"Delimited"` identifier ends the quotes. `explore tool` reads the tool from the manifest folder you are about to apply (inline under `tools.ibmi`, or from `tools.ibmi_files`), so it tests the definition apply sends and nothing is pasted. Pass each parameter the tool declares with `--param <name>=<value>` (repeatable; an undeclared name is refused). The declared `type` converts the value, and an `array` takes a JSON list: `--param ids='["A","B"]'`. `--limit <n>` caps the rows returned; a tool's own `limit` parameter is `--param limit=<n>`. It ignores `profile:` and runs as `-c`. It refuses a write tool (`readOnly: false`) and a statement that starts with `CALL`: their test is the verify run. For a write tool, run it without `--bypass-confirmations`, so it pauses at the write for the user's approval (`ixora agents continue <run_id> --confirm`); with the flag the write runs unasked. The instance reports a bad tool with a precise path naming its file (`tools.ibmi_files[tools/jobs.yaml]: …`), and a tool with no `statement` as `tools: '<name>' has no statement.`
 
 ## See also
 
 - [`manifest.md`](manifest.md) — wiring these tools into an agent, slots, and `requires`
-- [`introspection.md`](introspection.md) — discover the real schema first, with `ibmi`
+- [`introspection.md`](introspection.md) — explore the real schema first, with `ixora explore`

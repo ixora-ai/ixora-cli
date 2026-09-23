@@ -96,7 +96,7 @@ The `ixora` binary exposes two trees:
 | Tree | Purpose | Examples |
 |---|---|---|
 | `ixora stack ...` | Manage the local stack: install, start/stop, configure, add instances | `ixora stack install`, `ixora stack add`, `ixora stack config set ...` |
-| `ixora <runtime> ...` | Talk to the running AgentOS (ported from the standalone `agno-cli`) | `ixora agents`, `ixora teams`, `ixora workflows`, `ixora connections`, `ixora tokens`, `ixora secrets`, `ixora traces`, `ixora sessions`, `ixora knowledge`, `ixora memories`, `ixora learnings`, `ixora evals`, `ixora approvals`, `ixora schedules`, `ixora metrics`, `ixora databases`, `ixora registries`, `ixora components`, `ixora models`, `ixora status` |
+| `ixora <runtime> ...` | Talk to the running AgentOS (ported from the standalone `agno-cli`) | `ixora agents`, `ixora teams`, `ixora workflows`, `ixora connections`, `ixora explore`, `ixora tokens`, `ixora secrets`, `ixora traces`, `ixora sessions`, `ixora knowledge`, `ixora memories`, `ixora learnings`, `ixora evals`, `ixora approvals`, `ixora schedules`, `ixora metrics`, `ixora databases`, `ixora registries`, `ixora components`, `ixora models`, `ixora status` |
 
 `ixora <runtime>` commands always pick a target instance (the only running one by default; `--instance <name>` to choose). `ixora stack` commands are unaffected by `--instance` — they have their own targeting (`ixora stack start <id>`, etc.). The third surface, **`ixora instances`**, is the cross-kind directory: it lists and targets every AgentOS (stack, external, workspace) and registers external URLs. A fourth, **`ixora workspace`**, scaffolds and runs standalone AgentOS workspaces from starter templates via Docker — it talks to Docker directly and never consumes `--instance`/`--url`.
 
@@ -179,6 +179,7 @@ Scaffold, run, and tear down standalone AgentOS workspaces (cloned starter templ
 | `teams list\|get\|run\|continue\|cancel\|set-model` | Manage teams |
 | `workflows list\|get\|run\|continue\|cancel` | Manage workflows **(gated — off by default)** |
 | `connections add\|list\|get\|check\|update\|remove\|default` | Stored IBM i sign-ons agents run under (password kept in the instance vault; TLS certificate pinned on first use); your default connection runs the unbound profile slots of your own runs |
+| `explore schemas\|tables\|columns\|related\|describe\|validate\|sql\|services\|tool` | Read the IBM i as one of your connections, read-only: the schema, a statement, or a manifest's SQL tool, as the profile an agent runs under |
 | `whoami` | Show the user and token the CLI authenticates as |
 | `tokens create\|list\|revoke` | Manage access tokens for the instance's users (create/list: admin) |
 | `secrets set\|list\|remove` | Manage instance secrets such as provider API keys (admin; applied at restart) |
