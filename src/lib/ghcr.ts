@@ -82,9 +82,29 @@ export async function engineLogin(
     }
     const authfile = dockerConfigFile();
     mkdirSync(dirname(authfile), { recursive: true });
+    // --compat-auth-file (podman ≥4.8) writes genuine Docker format and
+    // skips the "not using Docker-compatible file format" warning that
+    // --authfile prints for this path; older podman only knows --authfile.
+    try {
+      await execa(runtime, [...args, "--compat-auth-file", authfile], {
+        input: token,
+      });
+      return;
+    } catch (err) {
+      if (!isUnknownFlag(err, "--compat-auth-file")) throw err;
+    }
     args.push("--authfile", authfile);
   }
   await execa(runtime, args, { input: token });
+}
+
+/** True when the engine rejected an argv flag it does not know. */
+function isUnknownFlag(err: unknown, flag: string): boolean {
+  const e = err as { stderr?: unknown; message?: unknown };
+  const text = [e.stderr, e.message]
+    .filter((v): v is string => typeof v === "string")
+    .join("\n");
+  return text.includes(`unknown flag: ${flag}`);
 }
 
 /** True when an auth store already holds a ghcr.io credential. */
@@ -132,7 +152,14 @@ function firstLine(err: unknown): string {
 function firstStderrLine(err: unknown): string {
   const e = err as { stderr?: unknown };
   const stderr = typeof e.stderr === "string" ? e.stderr.trim() : "";
-  return stderr.split("\n")[0] || firstLine(err);
+  // Podman prefixes its real error with logrus noise (`time=… level=warning
+  // msg=…`) — skip those lines so the actual failure is what gets reported.
+  const lines = stderr.split("\n");
+  const meaningful = lines.find(
+    (l) => l.trim() && !/\blevel=(warning|info|debug)\b/.test(l),
+  );
+  // The callers wrap this in their own `Error:`-prefixed message.
+  return (meaningful || lines[0] || firstLine(err)).replace(/^Error:\s*/, "");
 }
 
 /**

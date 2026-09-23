@@ -126,7 +126,9 @@ describe("ghcr", () => {
       await engineLogin("podman compose", "ghp_secret");
 
       // Two logins: native store first (so a stale credential there can't
-      // shadow the authfile), then the persistent docker-config authfile.
+      // shadow the authfile), then the persistent docker-config authfile —
+      // via --compat-auth-file, which writes genuine Docker format without
+      // podman's "not using Docker-compatible file format" warning.
       expect(execaMock).toHaveBeenCalledTimes(2);
       const [bin, nativeArgv] = execaMock.mock.calls[0] as [string, string[]];
       expect(bin).toBe("podman");
@@ -134,8 +136,31 @@ describe("ghcr", () => {
       const [bin2, authfileArgv] = execaMock.mock.calls[1] as [string, string[]];
       expect(bin2).toBe("podman");
       expect(authfileArgv.slice(-2)).toEqual([
-        "--authfile",
+        "--compat-auth-file",
         join(tmpDir, "config.json"), // $DOCKER_CONFIG in tests
+      ]);
+    });
+
+    it("podman <4.8 falls back to --authfile when --compat-auth-file is unknown", async () => {
+      execaMock.mockImplementation((_bin: string, argv: string[]) => {
+        if (argv.includes("--compat-auth-file")) {
+          return Promise.reject(
+            Object.assign(new Error("login failed"), {
+              stderr: "Error: unknown flag: --compat-auth-file",
+            }),
+          );
+        }
+        return Promise.resolve({ stdout: "", stderr: "", exitCode: 0 });
+      });
+      const { engineLogin } = await import("../../src/lib/ghcr.js");
+      await engineLogin("podman compose", "ghp_secret");
+
+      // Native login, rejected --compat-auth-file attempt, --authfile retry.
+      expect(execaMock).toHaveBeenCalledTimes(3);
+      const [, retryArgv] = execaMock.mock.calls[2] as [string, string[]];
+      expect(retryArgv.slice(-2)).toEqual([
+        "--authfile",
+        join(tmpDir, "config.json"),
       ]);
     });
   });
@@ -197,6 +222,27 @@ describe("ghcr", () => {
         performRegistration("ghp_tok", "docker compose"),
       ).rejects.toThrow("process.exit(2)");
       expect(readFileSync(ENV_FILE, "utf-8")).toContain("GHCR_TOKEN='ghp_tok'");
+    });
+
+    it("engine-login failure reports the real error, not podman's logrus warning", async () => {
+      fetchImageTagsMock.mockResolvedValue(["v1.0.0"]);
+      execaMock.mockRejectedValue(
+        Object.assign(new Error("login failed"), {
+          stderr:
+            'time="2026-07-27T10:23:26-05:00" level=warning msg="saving credentials to ~/.docker/config.json, but not using Docker-compatible file format"\n' +
+            'Error: authenticating creds for "ghcr.io": received unexpected HTTP status: 403 Forbidden',
+        }),
+      );
+      const { performRegistration } = await import("../../src/lib/ghcr.js");
+
+      await expect(
+        performRegistration("ghp_tok", "podman compose"),
+      ).rejects.toThrow("process.exit(2)");
+      const errOutput = consoleErrorSpy.mock.calls
+        .map((c) => String(c[0]))
+        .join("\n");
+      expect(errOutput).toContain("403 Forbidden");
+      expect(errOutput).not.toContain("Docker-compatible file format");
     });
 
     it("records the token expiry when GitHub reports it", async () => {
