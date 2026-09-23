@@ -94,7 +94,7 @@ describe("instances commands", () => {
 
       const output = `${consoleSpy.mock.calls.map((c) => c[0]).join("\n")}\n${table}`;
       expect(output).toContain("AgentOS instances");
-      expect(table).toMatch(/ID\s+URL\s+KIND\s+NOTE\s+DEFAULT/);
+      expect(table).toMatch(/ID\s+URL\s+KIND\s+USER\s+NOTE\s+DEFAULT/);
       // managed → computed local URL
       expect(output).toContain("local");
       expect(output).toContain("http://localhost:18000");
@@ -153,6 +153,71 @@ describe("instances commands", () => {
           }),
         ]),
       );
+    });
+
+    it("shows who you are signed in as on each instance, in the table and in JSON", async () => {
+      // An unsigned JWT: the column reads its claims without verifying them.
+      const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+      const token = `${part({ alg: "HS256" })}.${part({ sub: "devuser", role: "member" })}.c2ln`;
+      const key = "ixp_signinkeyexampleexampleexampleexample0123456";
+      const { writeCachedJwt } = await import("../../src/lib/agentos-auth.js");
+      writeCachedJwt(key, token, 900);
+      writeFileSync(
+        ENV_FILE,
+        `SYSTEM_LOCAL_AGENTOS_KEY='${key}'\nSYSTEM_CLOUD_AGENTOS_KEY='agno_pat_5vNq3XkR9tLm2WcY7bP0dJ4hF8sA1gE6uZ3iO5nK7qT'\nSYSTEM_FRESH_AGENTOS_KEY='ixp_nevercachedexampleexampleexampleexample01'\n`,
+      );
+      writeFileSync(
+        SYSTEMS_CONFIG,
+        `systems:
+  - id: local
+    name: 'Local'
+    mode: full
+  - id: cloud
+    name: 'Cloud'
+    kind: external
+    url: 'https://agentos.example.com'
+  - id: fresh
+    name: 'Fresh'
+    kind: external
+    url: 'https://fresh.example.com'
+  - id: lab
+    name: 'Lab'
+    kind: external
+    url: 'https://lab.example.com'
+`,
+      );
+
+      const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+      const { cmdInstancesList } = await import("../../src/commands/instances.js");
+      await cmdInstancesList();
+      const table = stdoutSpy.mock.calls.map((c) => String(c[0])).join("");
+      stdoutSpy.mockClear();
+
+      expect(table).toMatch(/ID\s+URL\s+KIND\s+USER\s+NOTE\s+DEFAULT/);
+      const line = (id: string) => table.split("\n").find((l) => l.trimStart().startsWith(`${id} `)) ?? "";
+      expect(line("local")).toContain("devuser · member");
+      expect(line("cloud")).toContain("sa token");
+      expect(line("fresh")).toContain("signed in");
+      expect(line("fresh")).not.toContain("not signed in");
+      expect(line("lab")).toContain("not signed in");
+
+      const { createProgram } = await import("../../src/cli.js");
+      await createProgram().parseAsync(["node", "ixora", "instances", "list", "--json"]);
+      const rows = JSON.parse(stdoutSpy.mock.calls.map((c) => String(c[0])).join("")) as {
+        id: string;
+        user: unknown;
+      }[];
+      stdoutSpy.mockRestore();
+      const user = Object.fromEntries(rows.map((r) => [r.id, r.user]));
+      expect(user).toEqual({
+        local: { name: "devuser", role: "member", kind: "user" },
+        cloud: { name: null, role: null, kind: "service_account" },
+        fresh: { name: null, role: null, kind: "user" },
+        lab: null,
+      });
+      // Neither the key nor the token is ever printed.
+      expect(table).not.toContain("ixp_");
+      expect(JSON.stringify(rows)).not.toContain(token);
     });
 
     it("shows the empty message when nothing is configured", async () => {

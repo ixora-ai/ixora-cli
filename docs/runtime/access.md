@@ -49,6 +49,33 @@ On an instance started with authentication off (`IXORA_AUTH=none`, local develop
 
 ---
 
+## Who am I signed in as
+
+In a terminal, every command that talks to an instance first prints one dim line on stderr with the instance, the user, and the role. `admin` shows in bold yellow:
+
+```
+$ ixora agents list -i prod
+prod · devuser · member
+ID               NAME             DESCRIPTION
+───────────────────────────────────────────────
+order-holds      Order Holds      Finds orders on hold …
+```
+
+`ixora instances` shows the same thing for every instance in its `USER` column:
+
+| `USER` | The line | Meaning |
+|---|---|---|
+| `devuser · member`, `admin · admin` | `prod · devuser · member` | Signed in with a sign-in key as that user and role |
+| `sa token` | `prod · service account token` | The credential is a service-account token |
+| `signed in` | `prod · signed in` | A credential whose user the CLI does not know yet: a sign-in key with no cached access token (the next command caches one), or another kind of key |
+| `not signed in` | `prod · not signed in` | The instance has no credential |
+
+The CLI reads the user and role from the access token it last cached for the sign-in key, without a request and without checking the token. A role an admin changed shows after the next command. `ixora whoami` asks the instance itself.
+
+The line is not printed with `-o json`, `-o compact`, or piped output, or when stderr is not a terminal. `whoami`, `login`, `chat`, `sessions browse`, and `traces browse` skip it: they show the identity themselves or draw their own screen. `IXORA_NO_IDENTITY=1` turns it off.
+
+---
+
 ## `login`
 
 ```bash

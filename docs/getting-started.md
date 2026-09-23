@@ -130,7 +130,7 @@ ixora stack add
 # Register an external AgentOS endpoint (then offers to sign in)
 ixora instances add --id personal --agentos-url https://ixora.example.com
 
-ixora instances list                # shows KIND + URL columns; default marked with *
+ixora instances list                # shows KIND, URL and USER (who you are signed in as); default marked with *
 ```
 
 Target a specific instance per-call, or set a persistent default:

@@ -107,5 +107,6 @@ ixora --url http://localhost:8081 --timeout 120 --json id,name agents list
 | `IXORA_DEFAULT_INSTANCE` | Acts like a persistent `--instance <id>` when set. `ixora instances default <id>` is the canonical way to set this. |
 | `IXORA_COMPOSE_PROJECT` | Compose project name for `stack` commands (default `ixora`) — the prefix on every container, network, and volume the stack creates. Set it, together with a separate `HOME`, to run a second isolated stack on the same engine; see [`configuration.md`](configuration.md#running-a-second-isolated-stack). |
 | `NO_COLOR` | Honored alongside `--no-color`. |
+| `IXORA_NO_IDENTITY` | Set (e.g. `IXORA_NO_IDENTITY=1`) to stop commands printing the `<instance> · <user> · <role>` line on stderr in a terminal. See [Who am I signed in as](runtime/access.md#who-am-i-signed-in-as). |
 
 The per-instance credential in `~/.ixora/.env` (`SYSTEM_<ID>_AGENTOS_KEY`) is managed by the relevant command, not set by hand: `ixora stack install` / `ixora stack add` generate a stack instance's bootstrap sign-in key, `ixora login` (or `ixora instances add`) stores the sign-in key you get when you sign in, and `ixora logout` removes it. IBM i sign-ons live on the instance (`ixora connections add`), not in `.env`. See [`configuration.md`](configuration.md).

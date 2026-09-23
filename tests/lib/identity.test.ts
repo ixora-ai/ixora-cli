@@ -1,0 +1,207 @@
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import chalk from "chalk";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// Who the CLI is signed in as, read from the JWT cached for the credential (no
+// network call), and the dim line runtime commands print first at a terminal.
+
+vi.mock("../../src/lib/constants.js", async () => {
+  const actual = await vi.importActual<typeof import("../../src/lib/constants.js")>(
+    "../../src/lib/constants.js",
+  );
+  const dir = mkdtempSync(join(tmpdir(), "ixora-identity-"));
+  return {
+    ...actual,
+    IXORA_DIR: dir,
+    ENV_FILE: join(dir, ".env"),
+    COMPOSE_FILE: join(dir, "docker-compose.yml"),
+    SYSTEMS_CONFIG: join(dir, "ixora-systems.yaml"),
+  };
+});
+
+const agentsList = vi.fn(async () => []);
+vi.mock("@worksofadam/agentos-sdk", () => {
+  class AgentOSClient {
+    agents = { list: agentsList };
+  }
+  return { AgentOSClient };
+});
+
+const { IXORA_DIR, ENV_FILE, SYSTEMS_CONFIG } = await import("../../src/lib/constants.js");
+const { cachedIdentity, writeCachedJwt } = await import("../../src/lib/agentos-auth.js");
+const { identityCell, identityLine, signedInAs } = await import("../../src/lib/identity.js");
+const { createProgram } = await import("../../src/cli.js");
+const { resetClient } = await import("../../src/lib/agentos-client.js");
+const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js");
+
+const KEY = "ixp_signinkeyexampleexampleexampleexample0123456";
+const PAT = "agno_pat_5vNq3XkR9tLm2WcY7bP0dJ4hF8sA1gE6uZ3iO5nK7qT";
+
+/** An unsigned JWT with these claims: the helper never checks the signature. */
+function jwt(claims: Record<string, unknown>): string {
+  const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  return `${part({ alg: "HS256", typ: "JWT" })}.${part(claims)}.c2lnbmF0dXJl`;
+}
+
+function resetCache(): void {
+  rmSync(join(IXORA_DIR, "cache"), { recursive: true, force: true });
+}
+
+describe("cachedIdentity", () => {
+  beforeEach(resetCache);
+
+  it("reads sub and role from the cached token", () => {
+    writeCachedJwt(KEY, jwt({ sub: "devuser", role: "member", scopes: [] }), 900);
+    expect(cachedIdentity(KEY)).toEqual({ name: "devuser", role: "member" });
+  });
+
+  it("reads an expired token too: it is a display hint", () => {
+    writeCachedJwt(KEY, jwt({ sub: "admin", role: "admin" }), -3600);
+    expect(cachedIdentity(KEY)).toEqual({ name: "admin", role: "admin" });
+  });
+
+  it("returns null for a token that does not decode", () => {
+    writeCachedJwt(KEY, "not-a-jwt", 900);
+    expect(cachedIdentity(KEY)).toBeNull();
+    writeCachedJwt(KEY, "a.bm90IGpzb24.c", 900);
+    expect(cachedIdentity(KEY)).toBeNull();
+    writeCachedJwt(KEY, jwt({ sub: "devuser" }), 900);
+    expect(cachedIdentity(KEY)).toBeNull();
+  });
+
+  it("returns null for an unreadable cache file", () => {
+    writeCachedJwt(KEY, jwt({ sub: "devuser", role: "member" }), 900);
+    const dir = join(IXORA_DIR, "cache", "jwt");
+    for (const file of readdirSync(dir)) writeFileSync(join(dir, file), "{");
+    expect(cachedIdentity(KEY)).toBeNull();
+  });
+
+  it("returns null when nothing is cached", () => {
+    expect(cachedIdentity(KEY)).toBeNull();
+  });
+});
+
+describe("signedInAs and its renderings", () => {
+  const level = chalk.level;
+  beforeEach(resetCache);
+  afterEach(() => {
+    chalk.level = level;
+  });
+
+  it("classifies the credential", () => {
+    writeCachedJwt(KEY, jwt({ sub: "devuser", role: "member" }), 900);
+    expect(signedInAs(undefined)).toBeNull();
+    expect(signedInAs(KEY)).toEqual({ name: "devuser", role: "member", kind: "user" });
+    expect(signedInAs(PAT)).toEqual({ name: null, role: null, kind: "service_account" });
+    expect(signedInAs("some-other-key")).toEqual({ name: null, role: null, kind: null });
+    resetCache();
+    expect(signedInAs(KEY)).toEqual({ name: null, role: null, kind: "user" });
+  });
+
+  it("renders the USER cell and the identity line", () => {
+    chalk.level = 0;
+    const member = { name: "devuser", role: "member", kind: "user" } as const;
+    expect(identityCell(member)).toBe("devuser · member");
+    expect(identityCell({ name: null, role: null, kind: "service_account" })).toBe("sa token");
+    expect(identityCell({ name: null, role: null, kind: "user" })).toBe("signed in");
+    expect(identityCell(null)).toBe("not signed in");
+    expect(identityLine("prod", member)).toBe("prod · devuser · member");
+    expect(identityLine("prod", { name: null, role: null, kind: "service_account" })).toBe(
+      "prod · service account token",
+    );
+    expect(identityLine("prod", { name: null, role: null, kind: "user" })).toBe("prod · signed in");
+    expect(identityLine("prod", null)).toBe("prod · not signed in");
+  });
+
+  it("styles admin bold yellow and leaves member plain", () => {
+    chalk.level = 1;
+    const admin = { name: "admin", role: "admin", kind: "user" } as const;
+    expect(identityCell(admin)).toBe(`admin · ${chalk.yellow.bold("admin")}`);
+    expect(identityLine("prod", admin)).toBe(`${chalk.dim("prod · admin ·")} ${chalk.yellow.bold("admin")}`);
+    expect(identityLine("prod", { name: "devuser", role: "member", kind: "user" })).toBe(
+      `${chalk.dim("prod · devuser ·")} member`,
+    );
+  });
+});
+
+describe("the identity line on runtime commands", () => {
+  const tty = { stdout: process.stdout.isTTY, stderr: process.stderr.isTTY };
+  const level = chalk.level;
+  let stderr: string[];
+
+  async function run(...args: string[]): Promise<string> {
+    await createProgram().parseAsync(["node", "ixora", ...args]);
+    return stderr.join("");
+  }
+
+  beforeEach(() => {
+    resetCache();
+    resetClient();
+    clearAgentOSContext();
+    chalk.level = 0;
+    process.stdout.isTTY = true;
+    process.stderr.isTTY = true;
+    delete process.env.IXORA_NO_IDENTITY;
+    writeFileSync(
+      SYSTEMS_CONFIG,
+      "systems:\n  - id: prod\n    name: 'Prod'\n    kind: external\n    url: 'http://prod.test'\n",
+    );
+    writeFileSync(ENV_FILE, `SYSTEM_PROD_AGENTOS_KEY='${KEY}'\n`);
+    writeCachedJwt(KEY, jwt({ sub: "devuser", role: "member" }), 900);
+    stderr = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((s) => {
+      stderr.push(String(s));
+      return true;
+    });
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+  });
+
+  afterEach(() => {
+    process.stdout.isTTY = tty.stdout;
+    process.stderr.isTTY = tty.stderr;
+    chalk.level = level;
+    delete process.env.IXORA_NO_IDENTITY;
+    vi.restoreAllMocks();
+  });
+
+  it("names the instance, the user, and the role before the output", async () => {
+    await run("agents", "list");
+    expect(stderr[0]).toBe("prod · devuser · member\n");
+    expect(agentsList).toHaveBeenCalled();
+  });
+
+  it("says a service-account token is in use", async () => {
+    writeFileSync(ENV_FILE, `SYSTEM_PROD_AGENTOS_KEY='${PAT}'\n`);
+    await run("agents", "list");
+    expect(stderr[0]).toBe("prod · service account token\n");
+  });
+
+  it("says signed in when no token is cached yet, without a network call", async () => {
+    resetCache();
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    await run("agents", "list");
+    expect(stderr[0]).toBe("prod · signed in\n");
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("is absent when stdout is piped", async () => {
+    process.stdout.isTTY = false;
+    expect(await run("agents", "list")).not.toContain("devuser");
+  });
+
+  it("is absent with -o json in a terminal", async () => {
+    expect(await run("agents", "list", "-o", "json")).not.toContain("devuser");
+  });
+
+  it("is absent when stderr is not a terminal", async () => {
+    process.stderr.isTTY = false;
+    expect(await run("agents", "list")).not.toContain("devuser");
+  });
+
+  it("is off with IXORA_NO_IDENTITY=1", async () => {
+    process.env.IXORA_NO_IDENTITY = "1";
+    expect(await run("agents", "list")).not.toContain("devuser");
+  });
+});

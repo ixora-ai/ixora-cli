@@ -49,16 +49,18 @@ $ ixora instances
 
   AgentOS instances
 
-     ID            URL                                     KIND        NOTE
-  *  default       http://localhost:18000                  stack       all packs
-     prod          http://localhost:18001                  stack       2 packs
-     personal      http://localhost:8080                   external    -
-     myagent       http://localhost:8000                   workspace   myagent
-     staging       (stopped)                               workspace   staging
+  ID         URL                      KIND        USER              NOTE        DEFAULT
+ ───────────────────────────────────────────────────────────────────────────────────────
+  default    http://localhost:18000   stack       admin · admin     all packs   *
+  prod       http://localhost:18001   stack       devuser · member  2 packs
+  personal   http://localhost:8080    external    sa token          -
+  myagent    http://localhost:8000    workspace   not signed in     myagent
+  staging    (stopped)                workspace   not signed in     staging
 ```
 
 - `*` marks the configured default.
 - `URL` is the computed local port (stack), the URL you registered (external), or the live workspace port (workspace). A stopped workspace shows `(stopped)`.
+- `USER` is who the CLI is signed in as there: `<user> · <role>` (`admin` in bold yellow), `sa token` for a service-account token, `signed in` for a sign-in key the CLI has not exchanged yet, or `not signed in`. It is read from the CLI's cached access token, with no request. See [Who am I signed in as](../runtime/access.md#who-am-i-signed-in-as).
 - `NOTE` is the pack count for stack instances (`all packs`, or `N packs` for a subset), `-` (external), or the workspace folder (workspace).
 
 Scriptable as JSON:
@@ -70,11 +72,15 @@ ixora instances list --json id,kind,url    # project fields
 
 ```json
 [
-  { "id": "default", "name": "myibmi", "kind": "stack", "url": "http://localhost:18000", "mode": "full" },
-  { "id": "personal", "name": "Personal", "kind": "external", "url": "http://localhost:8080" },
-  { "id": "staging", "name": "staging", "kind": "workspace", "url": null, "workspace": "/Users/me/staging" }
+  { "id": "default", "name": "myibmi", "kind": "stack", "url": "http://localhost:18000", "packs": "all",
+    "user": { "name": "admin", "role": "admin", "kind": "user" } },
+  { "id": "personal", "name": "Personal", "kind": "external", "url": "http://localhost:8080",
+    "user": { "name": null, "role": null, "kind": "service_account" } },
+  { "id": "staging", "name": "staging", "kind": "workspace", "url": null, "workspace": "/Users/me/staging", "user": null }
 ]
 ```
+
+`user` is `null` when the instance has no credential. `kind` is `user` for a sign-in key (`name` and `role` are `null` until the CLI has cached an access token for it), `service_account` for a service-account token, or `null` for any other key.
 
 ---
 

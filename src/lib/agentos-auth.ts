@@ -133,6 +133,31 @@ export function writeCachedJwt(credential: string, accessToken: string, expiresI
   chmodSync(file, 0o600);
 }
 
+/**
+ * Who the cached JWT for `credential` names: its `sub` and `role` claims, read
+ * without verifying the signature and whatever the token's age. A display hint
+ * only; null when nothing is cached or the token does not decode.
+ */
+export function cachedIdentity(credential: string): AuthUser | null {
+  try {
+    const cached = JSON.parse(readFileSync(cacheFile(credential), "utf-8")) as {
+      access_token?: unknown;
+    };
+    if (typeof cached.access_token !== "string") return null;
+    const payload = cached.access_token.split(".")[1] ?? "";
+    const claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf-8")) as {
+      sub?: unknown;
+      role?: unknown;
+    };
+    if (typeof claims.sub === "string" && typeof claims.role === "string") {
+      return { name: claims.sub, role: claims.role };
+    }
+  } catch {
+    // absent, unreadable, or not a JWT
+  }
+  return null;
+}
+
 export function dropCachedJwt(credential: string): void {
   rmSync(cacheFile(credential), { force: true });
 }

@@ -11,7 +11,9 @@ import {
   DEFAULT_WORKSPACE_PORT,
 } from "../lib/systems.js";
 import { discoverWorkspaceEndpoint } from "../lib/compose.js";
-import { envGet, updateEnvKey } from "../lib/env.js";
+import { envGet, envGetResolved, updateEnvKey } from "../lib/env.js";
+import { adminTokenKey } from "../lib/stack-keys.js";
+import { identityCell, signedInAs, type SignedInAs } from "../lib/identity.js";
 import {
   getOutputFormat,
   getJsonFields,
@@ -179,6 +181,19 @@ export async function cmdInstancesAdd(
   console.log();
 }
 
+/**
+ * Who the CLI is signed in as on instance `id`, from its SYSTEM_<ID>_AGENTOS_KEY.
+ * A secret reference that does not resolve is still a credential: signed in,
+ * as someone unknown.
+ */
+function instanceUser(id: string): SignedInAs | null {
+  try {
+    return signedInAs(envGetResolved(adminTokenKey(id)));
+  } catch {
+    return { name: null, role: null, kind: null };
+  }
+}
+
 function validateUrl(value: string): true | string {
   return validateUrlStrict(value)
     ? true
@@ -221,6 +236,7 @@ export async function cmdInstancesList(cmd?: Command): Promise<void> {
       : null;
     templateUrls.set(sys.id, ep?.baseUrl ?? null);
   }
+  const users = new Map(systems.map((sys) => [sys.id, instanceUser(sys.id)]));
 
   // JSON output: a flat array of the directory (scriptable). A stopped
   // workspace has `url: null`. `--json id,url` projects fields.
@@ -233,10 +249,11 @@ export async function cmdInstancesList(cmd?: Command): Promise<void> {
           kind: "workspace",
           url: templateUrls.get(sys.id) ?? null,
           workspace: sys.workspace,
+          user: users.get(sys.id),
         };
       }
       if (sys.kind === "external") {
-        return { id: sys.id, name: sys.name, kind: "external", url: sys.url };
+        return { id: sys.id, name: sys.name, kind: "external", url: sys.url, user: users.get(sys.id) };
       }
       return {
         id: sys.id,
@@ -244,6 +261,7 @@ export async function cmdInstancesList(cmd?: Command): Promise<void> {
         kind: "stack",
         url: urlForSystem(sys, systems),
         packs: readUserProfile(sys.id)?.packs ?? "all",
+        user: users.get(sys.id),
       };
     });
     const fields = getJsonFields(cmd);
@@ -296,13 +314,14 @@ export async function cmdInstancesList(cmd?: Command): Promise<void> {
     }
     const isDefault =
       defaultId.length > 0 ? sys.id === defaultId : sys.id === "default";
-    return { id: sys.id, url, kind, note, default: isDefault ? cyan("*") : "" };
+    const user = identityCell(users.get(sys.id) ?? null);
+    return { id: sys.id, url, kind, user, note, default: isDefault ? cyan("*") : "" };
   });
   await writeTable(
     rows,
     {
-      columns: ["ID", "URL", "KIND", "NOTE", "DEFAULT"],
-      keys: ["id", "url", "kind", "note", "default"],
+      columns: ["ID", "URL", "KIND", "USER", "NOTE", "DEFAULT"],
+      keys: ["id", "url", "kind", "user", "note", "default"],
       hints: { id: { protected: true }, url: { protected: true }, note: { priority: 1 } },
     },
     cmd ? isWideOutput(cmd) : false,

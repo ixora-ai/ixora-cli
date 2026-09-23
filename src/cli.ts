@@ -37,7 +37,10 @@ import { teamsCommand } from "./agentos/teams.js";
 import { tracesCommand } from "./agentos/traces.js";
 import { usersCommand } from "./agentos/users.js";
 import { workflowsCommand } from "./agentos/workflows.js";
+import { instanceLabel } from "./lib/agentos-client.js";
 import { setAgentOSContext } from "./lib/agentos-context.js";
+import { getOutputFormat } from "./lib/agentos-output.js";
+import { identityLine, signedInAs } from "./lib/identity.js";
 import {
   type ResolverFlags,
   resolveAgentOSTargetOrExit,
@@ -409,6 +412,22 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     };
     const ctx = await resolveAgentOSTargetOrExit(flags);
     setAgentOSContext(ctx);
+
+    // One dim stderr line naming the instance and who you are on it, for a
+    // person at a terminal. Not for JSON or compact output, and not for
+    // commands that show it themselves: whoami and login report the identity,
+    // and the browse views draw their own header.
+    const leaf = actionCmd.name();
+    const group = actionCmd.parent?.name();
+    if (
+      process.stderr.isTTY &&
+      !process.env.IXORA_NO_IDENTITY &&
+      getOutputFormat(actionCmd) === "table" &&
+      !(actionCmd.parent === program && (leaf === "whoami" || leaf === "login")) &&
+      !(leaf === "browse" && (group === "sessions" || group === "traces"))
+    ) {
+      process.stderr.write(`${identityLine(instanceLabel(actionCmd), signedInAs(ctx.securityKey))}\n`);
+    }
   });
 
   // ── `ixora instances` — the unified AgentOS directory ─────────────────────
