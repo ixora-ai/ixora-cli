@@ -243,8 +243,8 @@ export function sealSecret(account: string, value: string): string {
 
 /**
  * Store in the keyring when available, else return the value unchanged
- * (plaintext fallback — today's behavior). Write paths use this so a missing
- * keyring never blocks install/system-add flows.
+ * (plaintext fallback). Write paths use this so a missing keyring never
+ * blocks them (the preview registry token).
  */
 export function sealIfAvailable(account: string, value: string): string {
   if (!value || isRef(value) || !keyringAvailable()) return value;

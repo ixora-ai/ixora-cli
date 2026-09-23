@@ -1,6 +1,6 @@
 # `ixora stack install`
 
-First-time interactive setup. Detects your container runtime, collects credentials, writes `~/.ixora/`, pulls images, and starts the stack.
+First-time interactive setup. Detects your container runtime, asks for a model provider, writes `~/.ixora/`, pulls images, and starts the stack. It never asks for IBM i credentials: once the stack is up, you add IBM i sign-ons to it with `ixora connections add`.
 
 ```bash
 ixora stack install
@@ -51,24 +51,15 @@ For **Ollama**, the installer also asks for:
 
 And tests connectivity before continuing.
 
-### 3. IBM i connection
+### 3. Display name
 
-| Prompt | Default | Notes |
-|---|---|---|
-| IBM i hostname | — | Required. Hostname or IP. |
-| IBM i username | — | Required. |
-| IBM i password | — | Required. Input is masked. |
-| IBM i port | `8076` | Mapepire service port. |
+Human-readable label for this instance — shown in the UI and `ixora instances`. Defaults to `default` (the instance id), or to the current name when reconfiguring.
 
-### 4. Display name
-
-Human-readable label for this instance — shown in the UI and `ixora instances`. Defaults to the hostname.
-
-### 5. Image version
+### 4. Image version
 
 Lists available release tags from `ghcr.io`. Defaults to the latest semver. If the registry can't be reached, falls back to `latest`. Override with `--image-version v0.1.2`.
 
-### 6. Pack selection (per instance)
+### 5. Pack selection (per instance)
 
 Which packs the API loads. An interactive multi-select **pack picker** lists every pack the image declares (bundles of agents/teams/workflows/knowledge), pre-checked all-on:
 
@@ -87,9 +78,10 @@ Skip the picker with `--packs all` or `--packs <ids>` (comma-separated pack ids)
 
 ```
 ~/.ixora/
-  .env                  # secrets + IXORA_PROFILE + per-system credentials
+  .env                  # API keys, IXORA_PROFILE, the instance's admin token
   ixora-systems.yaml    # the new instance entry
   docker-compose.yml    # generated from your settings
+  secrets/default.vault.key  # the instance's vault key (0600) — back it up
   profiles/<id>.yaml    # only when a subset of packs is selected
 ```
 
@@ -97,13 +89,33 @@ See [`../configuration.md`](../configuration.md) for the file formats.
 
 ---
 
+## Auth and the vault key
+
+Every stack instance runs with token auth (`IXORA_AUTH=token`); the generated
+compose locks it, so `config set` can't turn it off. Before the first start the
+CLI creates two things per instance, once, and never replaces them:
+
+- **Admin token** — `ixp_…`, stored in `.env` as `SYSTEM_<ID>_AGENTOS_KEY`. The
+  runtime commands send it automatically. The container receives only its
+  SHA-256 (`IXORA_ADMIN_TOKEN_SHA256`), from which the API creates the `admin`
+  user at boot. Reconfiguring (`ixora stack install` again) generates a new one.
+- **Vault key** — 32 random bytes in `~/.ixora/secrets/<id>.vault.key` (mode
+  `0600`, directory `0700`), mounted read-only at
+  `/run/secrets/ixora-vault.key` (`IXORA_VAULT_KEY_FILE`). The API encrypts the
+  IBM i passwords you store with `ixora connections add` under this key. It is
+  not in any database dump: back it up. Losing it loses the stored passwords
+  (re-add the connections); the API refuses to start with a key that doesn't
+  match what it has stored.
+
+---
+
 ## What it does, in order
 
 1. Detect / verify the container runtime.
 2. Detect existing `~/.ixora/` → offer Reconfigure / Cancel.
-3. Collect answers (steps 2–6 above).
+3. Collect answers (steps 2–5 above).
 4. Write `~/.ixora/.env` (mode `0600`) and `ixora-systems.yaml`.
-5. Generate `docker-compose.yml` from the chosen `--profile` and instances list.
+5. Generate the instance's admin token and vault key, then `docker-compose.yml` from the chosen `--profile` and instances list.
 6. `docker pull` images (skip with `--no-pull`).
 7. `docker compose up -d` to start everything.
 8. Poll `/health` on each `api-<id>` for up to 30s.
@@ -122,6 +134,9 @@ On success:
   Manage with:     ixora stack ...
   Talk to AgentOS: ixora agents|teams|workflows|traces|sessions|knowledge ...
   Config dir:  ~/.ixora
+
+ Next, add an IBM i connection:
+  ixora connections add --host <host> --user <USER>
 ```
 
 ---
@@ -144,13 +159,13 @@ ixora stack install \
 # install always provisions the full profile; switch with `ixora stack start --profile headless` afterward
 ```
 
-Credentials and API keys still have to be present somewhere — pre-seed `~/.ixora/.env` before running, and the installer will use those values as defaults (so the prompts only ask for what's missing).
+The model provider's API key still has to be present somewhere — pre-seed `~/.ixora/.env` before running, and the installer will use those values as defaults (so the prompts only ask for what's missing).
 
 ---
 
 ## See also
 
 - [`profiles.md`](profiles.md) — pick `full` / `headless`
-- [`systems.md`](systems.md) — add more IBM i systems later
+- [`systems.md`](systems.md) — add more stack instances later
 - [`lifecycle.md`](lifecycle.md) — start, stop, restart after install
 - [`../troubleshooting.md`](../troubleshooting.md#installation) — failure modes during install

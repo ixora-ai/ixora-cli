@@ -81,29 +81,6 @@ describe("templates", () => {
       expect(content).not.toMatch(/agentos-db:[\s\S]*?profiles:[\s\S]*?image:/);
     });
 
-    it("uses system-specific env vars for credentials", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
-      writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
-
-      const content = generateMultiCompose(envFile, configFile);
-      expect(content).toContain("${SYSTEM_DEFAULT_HOST}");
-      expect(content).toContain("${SYSTEM_DEV_HOST}");
-      expect(content).toContain("${SYSTEM_PROD_HOST}");
-    });
-
-    it("hands each api its own read-only JDBC floor", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
-      writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
-
-      const content = generateMultiCompose(envFile, configFile);
-      expect(content).toContain(
-        "DB2i_JDBC_OPTIONS: ${SYSTEM_DEFAULT_JDBC_OPTIONS:-access=read call}",
-      );
-      expect(content).toContain(
-        "DB2i_JDBC_OPTIONS: ${SYSTEM_PROD_JDBC_OPTIONS:-access=read call}",
-      );
-    });
-
     it("routes app-level config through the api.env env_file", () => {
       writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
@@ -137,9 +114,7 @@ describe("templates", () => {
         SAMPLE_ENV_WITH_SYSTEM +
           "MY_TOKEN='ref+keyring://MY_TOKEN'\n" +
           // Collides with a locked explicit key — must NOT be duplicated.
-          "AUTH_ENABLED='ref+keyring://AUTH_ENABLED'\n" +
-          // SYSTEM_* refs are delivered via the existing DB2i_* remap.
-          "SYSTEM_DEFAULT_PASS='ref+keyring://SYSTEM_DEFAULT_PASS'\n",
+          "IXORA_AUTH='ref+keyring://IXORA_AUTH'\n",
       );
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
 
@@ -149,33 +124,69 @@ describe("templates", () => {
       // The resolved ref value must never appear as a literal.
       expect(content).not.toContain("ref+keyring");
       // Locked key stays single and locked (line-anchored).
-      expect(content.match(/^ {6}AUTH_ENABLED:/gm)).toHaveLength(3);
-      expect(content).toContain('AUTH_ENABLED: "false"');
-      expect(content).not.toContain("AUTH_ENABLED: ${AUTH_ENABLED");
+      expect(content.match(/^ {6}IXORA_AUTH:/gm)).toHaveLength(3);
+      expect(content).not.toContain("IXORA_AUTH: ${IXORA_AUTH");
     });
 
-    it("keeps locked auth posture and per-system creds explicit", () => {
+    it("locks token auth and mounts each instance's vault key read-only", () => {
       writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
 
       const content = generateMultiCompose(envFile, configFile);
       // Explicit environment: wins over api.env, so a stray
-      // `config set AUTH_ENABLED true` can't flip the local auth posture.
-      expect(content).toContain('AUTH_ENABLED: "false"');
-      expect(content).toContain('MCP_AUTH_MODE: "none"');
-      // Per-system creds still resolve via compose interpolation
-      expect(content).toContain("DB2i_HOST: ${SYSTEM_DEFAULT_HOST}");
-      expect(content).toContain("DB2i_HOST: ${SYSTEM_DEV_HOST}");
-      expect(content).toContain("DB2i_HOST: ${SYSTEM_PROD_HOST}");
-      // Read-only by default: per-system JDBC options with a read-call fallback
-      expect(content).toContain(
-        "DB2i_JDBC_OPTIONS: ${SYSTEM_DEFAULT_JDBC_OPTIONS:-access=read call}",
-      );
+      // `config set IXORA_AUTH none` can't turn auth off.
+      expect(content.match(/^ {6}IXORA_AUTH: token$/gm)).toHaveLength(3);
+      expect(
+        content.match(
+          /^ {6}IXORA_VAULT_KEY_FILE: \/run\/secrets\/ixora-vault\.key$/gm,
+        ),
+      ).toHaveLength(3);
+      for (const id of ["default", "dev", "prod"]) {
+        const api = content.slice(content.indexOf(`  api-${id}:`));
+        const volumes = api.slice(api.indexOf("volumes:"), api.indexOf("depends_on:"));
+        expect(volumes).toContain(
+          `      - type: bind
+        source: \${HOME}/.ixora/secrets/${id}.vault.key
+        target: /run/secrets/ixora-vault.key
+        read_only: true`,
+        );
+      }
+      // IBM i sign-ons live on the instance now: no per-instance IBM i
+      // credentials, JDBC floor, or pre-token auth flags in the compose.
+      expect(content).not.toMatch(/DB2i?_|MCP_AUTH_MODE|AUTH_ENABLED|\$\{SYSTEM_/);
       // Docker-context wiring that the backend can't default itself.
       expect(content).toContain(
         "OLLAMA_HOST: ${OLLAMA_HOST:-http://host.docker.internal:11434}",
       );
       expect(content).toContain("RUNTIME_ENV: docker");
+    });
+
+    it("hands each api only its own admin token's SHA-256", () => {
+      const tokens = {
+        DEFAULT: "ixp_00000000000000000000000000000000000000000002CZclj",
+        PROD: "ixp_003aUlTJC7tjlCTQj2uNU3MFagCXG9LRKRcwGkBIDlf1Yo7hP",
+      };
+      writeFileSync(
+        envFile,
+        SAMPLE_ENV_WITH_SYSTEM +
+          `SYSTEM_DEFAULT_AGENTOS_KEY='${tokens.DEFAULT}'\n` +
+          `SYSTEM_PROD_AGENTOS_KEY='${tokens.PROD}'\n`,
+      );
+      writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
+
+      const content = generateMultiCompose(envFile, configFile);
+      const block = (id: string, next: string) =>
+        content.slice(content.indexOf(`  api-${id}:`), content.indexOf(next));
+      expect(block("default", "  api-dev:")).toContain(
+        "IXORA_ADMIN_TOKEN_SHA256: a2d5df9c1e21b51689bf983879a37b20e84e00041c23f68ab7153955d08c4fb1",
+      );
+      expect(block("prod", "  ui:")).toContain(
+        "IXORA_ADMIN_TOKEN_SHA256: aff129a8036ec62753f71d4e50bf11bcedfca19b4618d14adae8e67836ebe36c",
+      );
+      // An instance without a token yet gets no hash line.
+      expect(block("dev", "  api-prod:")).not.toContain("IXORA_ADMIN_TOKEN_SHA256");
+      // The plaintext tokens never reach the compose file.
+      expect(content).not.toContain("ixp_");
     });
 
     it("includes user_tools bind mount", () => {

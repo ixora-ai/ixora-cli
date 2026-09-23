@@ -11,8 +11,8 @@
 - [Lifecycle](lifecycle.md) — `start`, `stop`, `restart`, `status`, `logs`, `upgrade`, `uninstall`, `version`
 - [Systems](systems.md) — `ixora instances` (list/add/remove/default — all kinds) · `stack add | remove | list | start | stop | restart` (stack instances)
 - [Profiles & deployment shapes](profiles.md) — `--profile full|headless`, pack selection, DB isolation
-- [Configuration](config.md) — `stack config show | set | edit`, `stack packs list | select`, `stack connection show | set | unset`
-- [Secrets](secrets.md) — `stack secrets status | migrate`: IBM i credentials in the OS keyring
+- [Configuration](config.md) — `stack config show | set | edit`, `stack packs list | select`
+- [Secrets](secrets.md) — `stack secrets status | migrate`: `.env` values in the OS keyring
 - [Model registry](models.md) — `stack models list | add | set | show`
 
 ---
@@ -32,14 +32,12 @@
 | `ixora stack uninstall` | Stop services, remove images (add `--purge` to wipe volumes) |
 | `ixora stack version` | CLI version + image version |
 | `ixora stack config show \| set \| edit` | View / mutate `~/.ixora/.env` (`set --secret` stores the value in the OS keyring) |
-| `ixora stack secrets status \| migrate` | OS-keyring storage for IBM i credentials |
+| `ixora stack secrets status \| migrate` | OS-keyring storage for `.env` values |
 | `ixora instances list \| add \| remove \| default` | Directory of every AgentOS (stack/external/workspace) |
-| `ixora stack add \| remove \| list` | Manage local stack IBM i stacks |
+| `ixora stack add \| remove \| list` | Manage local stack instances |
 | `ixora stack start \| stop \| restart <id>` | Per-instance lifecycle |
 | `ixora stack packs list [instance]` | List the image's packs and which are enabled on an instance |
 | `ixora stack packs select [instance]` | Choose which packs are enabled on an instance |
-| `ixora stack connection show [instance]` | Show an instance's IBM i JDBC options (read-only `access` by default) |
-| `ixora stack connection set \| unset <instance> <key> [value]` | Set / remove a JDBC option (library list, naming, `access`, …) |
 | `ixora stack models list \| add \| set \| show` | Model registry: list configured models, add one, set the base model or a team-member/team-leader override |
 
 ---
@@ -68,7 +66,20 @@ See [`../global-options.md`](../global-options.md) for the complete list. The co
   docker-compose.yml     ← auto-generated on every start; do not edit
   api.env                ← auto-generated on every start; do not edit
   profiles/<id>.yaml     ← per-instance pack subset (managed by: ixora stack packs select)
+  secrets/<id>.vault.key ← per-instance vault key, generated once; back it up
   user_tools/            ← custom tool definitions mounted into api-<id>
 ```
 
 See [`../configuration.md`](../configuration.md) for full details.
+
+---
+
+## Auth and IBM i connections
+
+Every stack instance runs with token auth (`IXORA_AUTH=token`). On an
+instance's first start the CLI generates its admin token, keeps it in `.env` as
+`SYSTEM_<ID>_AGENTOS_KEY`, and sends it with every runtime command; the
+container only gets its SHA-256. The stack holds no IBM i credentials: add a
+sign-on to the running instance with
+`ixora connections add --host <host> --user <USER>`. The instance stores the
+password encrypted with its vault key file. See [`install.md`](install.md#auth-and-the-vault-key).

@@ -22,6 +22,7 @@ vi.mock("../../src/lib/constants.js", async () => {
     ENV_FILE: join(tmpDir, ".env"),
     COMPOSE_FILE: join(tmpDir, "docker-compose.yml"),
     SYSTEMS_CONFIG: join(tmpDir, "ixora-systems.yaml"),
+    API_ENV_FILE: join(tmpDir, "api.env"),
   };
 });
 

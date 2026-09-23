@@ -8,7 +8,7 @@ ixora stack config set <key> <value>
 ixora stack config edit
 ```
 
-`ixora stack config` is **`.env`-only** — it views and edits `~/.ixora/.env`. Choosing which packs an instance deploys lives in a separate command group, [`ixora stack packs`](#stack-packs) (`list` / `select`); per-instance IBM i JDBC connection options live in [`ixora stack connection`](#stack-connection). **Container changes require `ixora stack restart` to take effect.**
+`ixora stack config` is **`.env`-only** — it views and edits `~/.ixora/.env`. Choosing which packs an instance deploys lives in a separate command group, [`ixora stack packs`](#stack-packs) (`list` / `select`). IBM i sign-ons and their JDBC options (library list, naming, the read-only `access` level) are not stack configuration: each is a connection stored on the instance (`ixora connections add | update`). **Container changes require `ixora stack restart` to take effect.**
 
 ---
 
@@ -30,11 +30,8 @@ $ ixora stack config show
   Instances
     default  Dev system
       kind      stack
-      host      pub400.com
-      user      MYUSER
-      password  ••••…
-      port      8076
-      access    read call  (read-only)
+      key       ixp_****  (admin token)
+      vault     /Users/me/.ixora/secrets/default.vault.key
 
   Deployment
     IXORA_PROFILE        full  # stack shape (full|headless)
@@ -54,13 +51,12 @@ Write a key into `~/.ixora/.env`.
 ```bash
 ixora stack config set ANTHROPIC_API_KEY 'sk-ant-xxx'
 ixora stack config set IXORA_DB_ISOLATION shared
-ixora stack config set SYSTEM_PROD_PASS 'new-password'
 ixora stack restart
 ```
 
 `set` adds the key if missing or updates it in place; quoting is preserved. After mutating runtime settings, restart the stack so the API container picks them up.
 
-**Any key you set reaches every API container** — the generated `~/.ixora/api.env` passes the whole `.env` through (minus `SYSTEM_<ID>_*` credentials, which stay per-instance), so new backend settings need no CLI update. See [How settings reach the containers](../configuration.md#how-settings-reach-the-containers).
+**Any key you set reaches every API container** — the generated `~/.ixora/api.env` passes the whole `.env` through (minus the CLI's own `SYSTEM_<ID>_*` keys), so new backend settings need no CLI update. See [How settings reach the containers](../configuration.md#how-settings-reach-the-containers).
 
 With `--secret`, the value is stored in the OS keyring and `.env` gets only a
 `ref+keyring://<KEY>` reference — the value never rests on disk:
@@ -69,9 +65,7 @@ With `--secret`, the value is stored in the OS keyring and `.env` gets only a
 ixora stack config set MY_SERVICE_TOKEN 'tok-123' --secret
 ```
 
-This is an explicit opt-in for any key. IBM i credentials don't need it —
-`ixora stack install` / `ixora stack add` store them in the keyring
-automatically when one is available. See [`secrets.md`](secrets.md).
+This is an explicit opt-in for any key. See [`secrets.md`](secrets.md).
 
 ---
 
@@ -136,55 +130,6 @@ Selecting a subset writes `~/.ixora/profiles/<id>.yaml`; selecting **all** remov
 
 ---
 
-## `stack connection`
-
-Per-instance IBM i **JDBC connection options** — the library list, naming
-convention, date format, and the read-only `access` level. These are passed to
-the instance's API as `DB2i_JDBC_OPTIONS` and applied to every IBM i job it
-opens at the JDBC/driver level, so they hold for every SQL an agent runs.
-
-```bash
-ixora stack connection show [instance]               # options for one instance, or all
-ixora stack connection set <instance> <key> <value>  # set one option
-ixora stack connection unset <instance> <key>        # remove one option
-```
-
-Options are stored per instance as `SYSTEM_<ID>_JDBC_OPTIONS` in `~/.ixora/.env`
-(a `;`-separated `key=value` string) and injected into that instance's API
-container. **Restart the instance after changing them** (`ixora stack restart <id>`).
-
-### Read-only by default
-
-Connections default to **`access=read call`** — SELECT and stored-procedure
-`CALL` only, no direct `INSERT`/`UPDATE`/`DELETE`. This is the safe default and
-is enforced by the driver, not by prompting.
-
-- **Sticky** — setting any other option (e.g. `naming`) keeps `access` intact;
-  it never silently re-enables writes.
-- **Fallback** — an instance you've never configured is still read-only (the
-  generated compose supplies `access=read call`).
-- Enabling writes is explicit: `ixora stack connection set <id> access all`
-  prints a warning before it takes effect. Revert with
-  `ixora stack connection unset <id> access`.
-
-`access` values: `read only` (SELECT only), `read call` (SELECT + CALL —
-default), `all` (read/write).
-
-```bash
-ixora stack connection set prod libraries "MYLIB,QGPL"   # library list
-ixora stack connection set prod naming system            # system vs sql naming
-ixora stack connection set prod "date format" iso        # quote keys with spaces
-ixora stack connection show prod
-```
-
-Any option the IBM i JDBC driver (Mapepire) accepts is forwarded as-is; only
-`libraries` is treated as a comma-separated list. **Stack instances only.**
-
-The effective `access` level for each instance also appears under
-`ixora stack config show`.
-
----
-
 ## Keys you'll commonly set
 
 | Key | Purpose |
@@ -196,9 +141,7 @@ The effective `access` level for each instance also appears under
 | `IXORA_DB_ISOLATION` | `shared` for one big DB; unset for per-system DBs |
 | `IXORA_API_PORT` / `DB_PORT` | Override default host ports (`18000` / `15432`) |
 | `OLLAMA_HOST` | Ollama endpoint (model is set via the `ollama:<model>` string in `IXORA_AGENT_MODEL`/`IXORA_TEAM_MODEL`/`IXORA_LEADER_MODEL`) |
-| `SYSTEM_<ID>_HOST` / `_USER` / `_PASS` / `_PORT` | IBM i credentials for a stack instance |
-| `SYSTEM_<ID>_AGENTOS_KEY` | External-system AgentOS API key |
-| `SYSTEM_<ID>_JDBC_OPTIONS` | Per-instance JDBC options (read-only `access`, `libraries`, `naming`, …) — set via [`ixora stack connection`](#stack-connection), not by hand |
+| `SYSTEM_<ID>_AGENTOS_KEY` | The key the CLI sends to an instance: an external instance's API key, or a stack instance's generated admin token |
 
 `ixora stack config show` lists everything currently set; use `ixora stack config set KEY VALUE` followed by `ixora stack restart` to change any of them.
 

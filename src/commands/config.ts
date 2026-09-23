@@ -9,8 +9,8 @@ import {
   refBackend,
   sealSecret,
 } from "../lib/secrets.js";
+import { adminTokenKey, vaultKeyFile } from "../lib/stack-keys.js";
 import { readSystems } from "../lib/systems.js";
-import { effectiveAccess } from "./connection.js";
 import {
   die,
   success,
@@ -98,20 +98,10 @@ export function cmdConfigShow(): void {
         console.log(`    ${cyan("workspace")} ${sys.workspace}`);
         if (key) console.log(`    ${cyan("key")}       ${displaySecret(key)}`);
       } else {
-        const idUpper = sys.id.toUpperCase().replace(/-/g, "_");
-        const host = envGet(`SYSTEM_${idUpper}_HOST`);
-        const user = envGet(`SYSTEM_${idUpper}_USER`);
-        const pass = envGet(`SYSTEM_${idUpper}_PASS`);
-        const port = envGet(`SYSTEM_${idUpper}_PORT`) || "8076";
+        const key = envGet(adminTokenKey(sys.id));
         console.log(`    ${cyan("kind")}      stack`);
-        console.log(`    ${cyan("host")}      ${host || dim("(not set)")}`);
-        console.log(`    ${cyan("user")}      ${user || dim("(not set)")}`);
-        console.log(`    ${cyan("password")}  ${displaySecret(pass)}`);
-        console.log(`    ${cyan("port")}      ${port}`);
-        const { access } = effectiveAccess(sys.id);
-        const rw =
-          access === "all" ? dim("(read/write)") : dim("(read-only)");
-        console.log(`    ${cyan("access")}    ${access}  ${rw}`);
+        console.log(`    ${cyan("key")}       ${displaySecret(key)}  ${dim("(admin token)")}`);
+        console.log(`    ${cyan("vault")}     ${vaultKeyFile(sys.id)}`);
       }
       console.log();
     }
@@ -138,10 +128,7 @@ export function cmdConfigShow(): void {
   console.log();
 
   // Extra keys — filter out anything already surfaced above, plus the
-  // per-system SYSTEM_<ID>_* credentials which are rendered under "IBM i
-  // Systems". DB2i_*/DB2_PORT are intentionally NOT in this set so any
-  // stale lines from a pre-migration install surface under "Other" as a
-  // one-time signal they're dead weight.
+  // per-instance SYSTEM_<ID>_AGENTOS_KEY rendered under "Instances".
   const knownKeys = new Set([
     "ANTHROPIC_API_KEY",
     "OPENAI_API_KEY",
@@ -164,9 +151,7 @@ export function cmdConfigShow(): void {
     if (!trimmed || trimmed.startsWith("#")) return false;
     const key = trimmed.split("=")[0];
     if (knownKeys.has(key)) return false;
-    // Per-instance credentials are displayed under "Instances" above.
-    if (/^SYSTEM_[A-Z0-9_]+_(HOST|USER|PASS|PORT|JDBC_OPTIONS)$/.test(key))
-      return false;
+    if (/^SYSTEM_[A-Z0-9_]+_AGENTOS_KEY$/.test(key)) return false;
     return true;
   });
 
@@ -200,7 +185,6 @@ export function cmdConfigSet(
   }
 
   // Explicit opt-in only — nothing is auto-routed to the keyring here.
-  // (IBM i credentials are sealed automatically by `stack add`/`install`.)
   if (opts.secret) {
     const status = keyringStatus();
     if (!status.available) {

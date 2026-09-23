@@ -59,10 +59,6 @@ const KNOWN_KEYS = [
   "OLLAMA_HOST",
   "IXORA_OPENAI_BASE_URL",
   "IXORA_MODEL_PROVIDER",
-  "DB2i_HOST",
-  "DB2i_USER",
-  "DB2i_PASS",
-  "DB2_PORT",
   "IXORA_PROFILE",
   "IXORA_VERSION",
   "IXORA_PREVIOUS_VERSION",
@@ -294,10 +290,10 @@ export function getSecretPassthroughKeys(envFile: string = ENV_FILE): string[] {
  * Generate the app-level env file the api-<id> services load via `env_file:`.
  *
  * Every key in ~/.ixora/.env flows through verbatim EXCEPT `SYSTEM_<ID>_*`
- * credentials (per-system isolation — each api container gets only its own
- * system's creds, remapped explicitly in the compose template), CLI_ONLY_KEYS,
- * and secret references (resolved values must never rest on disk — those keys
- * are delivered via compose interpolation from the CLI's process env instead).
+ * keys (per-instance CLI state such as the admin token — a container gets only
+ * its own token's hash, set in the compose template), CLI_ONLY_KEYS, and
+ * secret references (resolved values must never rest on disk — those keys are
+ * delivered via compose interpolation from the CLI's process env instead).
  * Values are written unquoted: docker compose and podman-compose env-file
  * parsers treat that form identically, and compose never interpolates inside
  * an env_file, so `$` in values is safe.

@@ -39,8 +39,12 @@ describe("config commands", () => {
   });
 
   describe("cmdConfigShow", () => {
-    it("displays model + per-system IBM i credentials with masked secrets", async () => {
-      writeFileSync(ENV_FILE, SAMPLE_ENV);
+    it("displays model + each stack instance's masked admin token and vault key file", async () => {
+      const token = "ixp_003aUlTJC7tjlCTQj2uNU3MFagCXG9LRKRcwGkBIDlf1Yo7hP";
+      writeFileSync(
+        ENV_FILE,
+        `${SAMPLE_ENV}SYSTEM_DEFAULT_AGENTOS_KEY='${token}'\n`,
+      );
       writeFileSync(SYSTEMS_CONFIG, SAMPLE_SYSTEMS_YAML_SINGLE);
       const { cmdConfigShow } = await import("../../src/commands/config.js");
       cmdConfigShow();
@@ -52,17 +56,18 @@ describe("config commands", () => {
       expect(output).toContain("IXORA_TEAM_MODEL");
       expect(output).toContain("IXORA_LEADER_MODEL");
       expect(output).toContain("Instances");
-      // Per-system entry rendered from ixora-systems.yaml + SYSTEM_DEFAULT_*
+      // Per-instance entry rendered from ixora-systems.yaml
       expect(output).toContain("default");
       expect(output).toContain("myibmi.example.com");
-      // Password is masked, never raw
-      expect(output).not.toContain("secret123");
+      // The admin token is masked and shown once (not again under "Other")
+      expect(output).not.toContain(token);
+      expect(output.match(/ixp_\*\*\*\*/g)).toHaveLength(1);
+      expect(output).toContain("admin token");
+      expect(output).toContain(join("secrets", "default.vault.key"));
       expect(output).toContain("IXORA_PROFILE");
       // IXORA_API_PORT is always shown (even at default) so users discover it
       expect(output).toContain("IXORA_API_PORT");
       expect(output).toContain("18000");
-      // Legacy DB2i_* block is gone from the canonical display
-      expect(output).not.toContain("DB2i_HOST");
     });
 
     it("reflects a custom IXORA_API_PORT under Deployment", async () => {

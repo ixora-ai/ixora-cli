@@ -278,7 +278,7 @@ For single-service ops, the service name matches the container name:
 |---|---|---|
 | `agentos-db` | always | Shared Postgres (per-system DBs live inside this single container) |
 | `db-init` | per-system isolation with 2+ instances | One-shot; only relevant during startup |
-| `api-<id>` | always | One per instance in `ixora-systems.yaml`; reaches its IBM i in-process over Mapepire |
+| `api-<id>` | always | One per instance in `ixora-systems.yaml`; reaches IBM i in-process over Mapepire, through the connections stored on it |
 | `ui` | profile `full` only | First instance gets the bundled UI |
 
 `<id>` matches the `id:` in `~/.ixora/ixora-systems.yaml`.

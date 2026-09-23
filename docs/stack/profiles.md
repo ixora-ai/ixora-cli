@@ -106,7 +106,7 @@ ixora stack packs select <instance_id> --packs all
 
 ## Per-system database isolation
 
-Default = **per-system**: each IBM i system gets its own `ai_<id>` Postgres database inside the shared `agentos-db` container. Sessions, memories, knowledge, and learnings stay isolated.
+Default = **per-system**: each stack instance gets its own `ai_<id>` Postgres database inside the shared `agentos-db` container. Sessions, memories, knowledge, and learnings stay isolated.
 
 | Setting | Behavior |
 |---|---|

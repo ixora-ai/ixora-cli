@@ -235,10 +235,6 @@ export type AddManagedSystemInput = {
   id: string;
   name: string;
   kind?: "stack";
-  host: string;
-  port: string;
-  user: string;
-  pass: string;
 };
 
 export type AddExternalSystemInput = {
@@ -292,12 +288,8 @@ export function addSystem(
       updateEnvKey(`SYSTEM_${idUpper}_AGENTOS_KEY`, system.key, envFile);
     }
   } else {
-    // Stack instance (default). Store IBM i credentials in .env.
-    updateEnvKey(`SYSTEM_${idUpper}_HOST`, system.host, envFile);
-    updateEnvKey(`SYSTEM_${idUpper}_PORT`, system.port, envFile);
-    updateEnvKey(`SYSTEM_${idUpper}_USER`, system.user, envFile);
-    updateEnvKey(`SYSTEM_${idUpper}_PASS`, system.pass, envFile);
-
+    // Stack instance (default). Its admin token is generated on first start
+    // (writeComposeFile); IBM i sign-ons live on the instance, not here.
     entry = `  - id: ${system.id}\n    name: '${escapedName}'\n    kind: stack\n`;
   }
 
@@ -307,7 +299,7 @@ export function addSystem(
     const content = `# yaml-language-server: $schema=
 # Ixora Systems Configuration
 # Manage with: ixora instances (list/add/remove/default) · ixora stack add (stack) · ixora workspace (templates)
-# Credentials stored in .env (SYSTEM_<ID>_USER, SYSTEM_<ID>_PASS, SYSTEM_<ID>_AGENTOS_KEY)
+# AgentOS keys stored in .env (SYSTEM_<ID>_AGENTOS_KEY)
 systems:
 ${entry}`;
     writeFileSync(configFile, content, "utf-8");
@@ -368,11 +360,9 @@ export function removeSystem(
   );
   chmodSync(configFile, 0o600);
 
-  // Remove credentials from .env (works for both managed and external —
-  // external entries only have SYSTEM_<ID>_AGENTOS_KEY, which this filter
-  // covers along with the managed HOST/PORT/USER/PASS quad). Ref-valued
-  // credentials also get their OS-keyring entry deleted — checked before
-  // filtering so the ref is still readable.
+  // Remove the instance's SYSTEM_<ID>_* keys from .env (its AgentOS key, for
+  // every kind). Ref-valued keys also get their OS-keyring entry deleted —
+  // checked before filtering so the ref is still readable.
   if (existsSync(envFile)) {
     const idUpper = id.toUpperCase().replace(/-/g, "_");
     for (const entry of readEnvEntries(envFile)) {

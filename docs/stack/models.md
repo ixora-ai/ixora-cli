@@ -273,8 +273,8 @@ immediately reflected. `IXORA_ENDPOINTS` is JSON — prefer
 
 ## Per-agent / per-team models
 
-The registry sets stack-wide defaults. To switch a single live agent or team
-member (for model A/B testing) use the runtime commands:
+The registry sets stack-wide defaults. To give one agent its own model, or to
+switch a team member live (for model A/B testing), use the runtime commands:
 
 ```bash
 ixora agents set-model ibmi-agent anthropic:claude-opus-4-6
@@ -282,8 +282,9 @@ ixora teams set-model ibmi-team local:qwen2.5-coder-32b --member ibmi-agent
 ```
 
 See [`../runtime/agents.md`](../runtime/agents.md) and
-[`../runtime/teams.md`](../runtime/teams.md). Runtime switches last until the
-stack restarts; the registry defaults persist.
+[`../runtime/teams.md`](../runtime/teams.md). An agent's override persists
+across applies and restarts (`--clear` removes it); a team switch lasts until
+the stack restarts. The registry defaults persist.
 
 ---
 

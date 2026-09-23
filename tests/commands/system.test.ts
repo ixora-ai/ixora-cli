@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   mkdtempSync,
+  readFileSync,
   writeFileSync,
   existsSync,
   unlinkSync,
@@ -57,8 +58,9 @@ vi.mock("../../src/lib/health.js", async () => {
   return { ...actual, waitForHealthy: vi.fn().mockResolvedValue(true) };
 });
 
-// Every interactive prompt throws — the non-interactive `system add` test
-// relies on this to prove flag parsing never falls back to a prompt.
+// Every interactive prompt except `stack add`'s restart question throws —
+// the `stack add --id --name` test relies on this to prove it asks for
+// nothing else (in particular no IBM i credentials).
 vi.mock("@inquirer/prompts", () => {
   const fail = (name: string) => () => {
     throw new Error(`unexpected interactive prompt: ${name}`);
@@ -67,7 +69,7 @@ vi.mock("@inquirer/prompts", () => {
     input: fail("input"),
     password: fail("password"),
     select: fail("select"),
-    confirm: fail("confirm"),
+    confirm: vi.fn().mockResolvedValue(false),
   };
 });
 
@@ -145,6 +147,29 @@ describe("system commands", () => {
 
       const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
       expect(output).toContain("No local stacks");
+    });
+  });
+
+  describe("cmdSystemAdd", () => {
+    it("registers a stack instance without IBM i credentials and points at connections add", async () => {
+      writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
+      writeFileSync(SYSTEMS_CONFIG, SAMPLE_SYSTEMS_YAML_SINGLE);
+
+      const { cmdSystemAdd } = await import("../../src/commands/system.js");
+      await cmdSystemAdd({ id: "lab", name: "Lab" });
+
+      const { readSystems } = await import("../../src/lib/systems.js");
+      expect(readSystems().find((s) => s.id === "lab")).toEqual({
+        id: "lab",
+        name: "Lab",
+        kind: "stack",
+      });
+      expect(readFileSync(ENV_FILE, "utf-8")).not.toContain("SYSTEM_LAB_");
+      const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
+      expect(output).toContain("Restart to apply");
+      expect(output).toContain(
+        "ixora --instance lab connections add --host <host> --user <USER>",
+      );
     });
   });
 

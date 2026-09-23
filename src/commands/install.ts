@@ -1,9 +1,13 @@
 import { existsSync } from "node:fs";
-import { input, password, select } from "@inquirer/prompts";
+import { input, select } from "@inquirer/prompts";
 import { envGet, writeEnvFile, type EnvConfig } from "../lib/env.js";
 import { writeComposeFile, runCompose } from "../lib/compose.js";
-import { addSystem, systemIdExists } from "../lib/systems.js";
-import { sealIfAvailable } from "../lib/secrets.js";
+import {
+  addSystem,
+  readSystems,
+  removeSystem,
+  systemIdExists,
+} from "../lib/systems.js";
 import {
   detectComposeCmd,
   verifyRuntimeRunning,
@@ -32,58 +36,6 @@ interface InstallOptions {
   /** `--packs a,b` / `--packs all` — non-interactive pack selection. */
   packs?: string;
   pull?: boolean;
-}
-
-async function promptIbmiConnection(): Promise<{
-  host: string;
-  user: string;
-  pass: string;
-  port: string;
-}> {
-  info("IBM i Connection");
-  console.log();
-
-  const curHost = envGet("SYSTEM_DEFAULT_HOST");
-  const curUser = envGet("SYSTEM_DEFAULT_USER");
-  const curPass = envGet("SYSTEM_DEFAULT_PASS");
-  const curPort = envGet("SYSTEM_DEFAULT_PORT");
-
-  const host = await input({
-    message: "IBM i hostname:",
-    default: curHost || undefined,
-    validate: (value) => (value.trim() ? true : "IBM i hostname is required"),
-  });
-
-  const user = await input({
-    message: "IBM i username:",
-    default: curUser || undefined,
-    validate: (value) => (value.trim() ? true : "IBM i username is required"),
-  });
-
-  const pass = await password({
-    message: "IBM i password:",
-    validate: (value) => {
-      if (!value && !curPass) return "IBM i password is required";
-      return true;
-    },
-  });
-
-  const port = await input({
-    message: "IBM i port:",
-    default: curPort || "8076",
-    validate: (value) => {
-      const n = parseInt(value.trim(), 10);
-      if (isNaN(n) || n < 1 || n > 65535) return "Enter a valid port number";
-      return true;
-    },
-  });
-
-  return {
-    host: host.trim(),
-    user: user.trim(),
-    pass: pass || curPass,
-    port: port.trim(),
-  };
 }
 
 export async function cmdInstall(opts: InstallOptions): Promise<void> {
@@ -148,11 +100,9 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
   } = await promptModelProvider();
   console.log();
 
-  const { host, user, pass, port } = await promptIbmiConnection();
-
   const displayName = await input({
     message: "Display name:",
-    default: host,
+    default: readSystems().find((s) => s.id === "default")?.name ?? "default",
   });
   console.log();
 
@@ -246,25 +196,14 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
   }
   console.log();
 
-  // Register default system in YAML (create or overwrite)
-  if (systemIdExists("default")) {
-    // Reconfigure: remove old default entry before re-adding
-    const { removeSystem } = await import("../lib/systems.js");
-    removeSystem("default");
-  }
-  addSystem({
-    id: "default",
-    name: displayName,
-    host,
-    port,
-    user: user,
-    // IBM i password goes to the OS keyring when available; .env then holds
-    // only a ref+keyring:// reference (plaintext fallback keeps installs
-    // unblocked). Keyring storage is for IBM i credentials only.
-    pass: sealIfAvailable("SYSTEM_DEFAULT_PASS", pass),
-  });
+  // Register default system in YAML (create or overwrite). Reconfigure drops
+  // the old entry and its SYSTEM_DEFAULT_* keys, so the next step generates
+  // a fresh admin token.
+  if (systemIdExists("default")) removeSystem("default");
+  addSystem({ id: "default", name: displayName });
   success("Wrote ixora-systems.yaml");
 
+  // Also generates the instance's vault key file and admin token.
   writeComposeFile();
   success("Wrote docker-compose.yml");
 
@@ -284,5 +223,8 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
   printRunningBanner({ profile: "full" });
   printUsageBanner();
   console.log(`  ${bold("Config dir:")}      ${dim(IXORA_DIR)}`);
+  console.log();
+  info("Next, add an IBM i connection:");
+  console.log(`  ${bold("ixora connections add --host <host> --user <USER>")}`);
   console.log();
 }

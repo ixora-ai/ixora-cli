@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { createHash } from "node:crypto";
 
 const baseDir = mkdtempSync(join(tmpdir(), "ixora-install-"));
 // Use a subdirectory that doesn't exist so install sees it as fresh
@@ -23,6 +24,7 @@ vi.mock("../../src/lib/constants.js", async () => {
     ENV_FILE: join(tmpDir, ".env"),
     COMPOSE_FILE: join(tmpDir, "docker-compose.yml"),
     SYSTEMS_CONFIG: join(tmpDir, "ixora-systems.yaml"),
+    API_ENV_FILE: join(tmpDir, "api.env"),
   };
 });
 
@@ -94,22 +96,15 @@ vi.mock("../../src/lib/manifest.js", async () => {
   };
 });
 
-// Mock prompts in order: provider select, API key, IBM i host, user, password, version select
+// Mock prompts in order: provider select, API key, display name, version
+// select. Install never asks for IBM i credentials.
 vi.mock("@inquirer/prompts", () => ({
   select: vi
     .fn()
     .mockResolvedValueOnce("anthropic") // provider
     .mockResolvedValueOnce("v0.0.11"), // image version
-  input: vi
-    .fn()
-    .mockResolvedValueOnce("myibmi.com") // host
-    .mockResolvedValueOnce("QSECOFR") // user
-    .mockResolvedValueOnce("8076") // port
-    .mockResolvedValueOnce("myibmi.com"), // display name
-  password: vi
-    .fn()
-    .mockResolvedValueOnce("sk-ant-test123") // API key
-    .mockResolvedValueOnce("mypassword"), // IBM i password
+  input: vi.fn().mockResolvedValueOnce("My laptop"), // display name
+  password: vi.fn().mockResolvedValueOnce("sk-ant-test123"), // API key
   confirm: vi.fn().mockResolvedValue(true),
 }));
 
@@ -118,14 +113,8 @@ vi.mock("@inquirer/prompts", () => ({
 async function queuePromptsThroughVersionSelect() {
   const { select, input, password } = await import("@inquirer/prompts");
   vi.mocked(select).mockResolvedValueOnce("anthropic");
-  vi.mocked(password)
-    .mockResolvedValueOnce("sk-ant-test123") // API key
-    .mockResolvedValueOnce("mypassword"); // IBM i password
-  vi.mocked(input)
-    .mockResolvedValueOnce("myibmi.com") // host
-    .mockResolvedValueOnce("QSECOFR") // user
-    .mockResolvedValueOnce("8076") // port
-    .mockResolvedValueOnce("myibmi.com"); // display name
+  vi.mocked(password).mockResolvedValueOnce("sk-ant-test123"); // API key
+  vi.mocked(input).mockResolvedValueOnce("My laptop"); // display name
 }
 
 describe("install command", () => {
@@ -145,6 +134,10 @@ describe("install command", () => {
 
     const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
     expect(output).toContain("ixora is running");
+    // IBM i sign-ons are added to the running instance, not at install.
+    expect(output).toContain(
+      "ixora connections add --host <host> --user <USER>",
+    );
 
     // The private-preview registry preflight ran before any pulls.
     expect(ensureRegistryAuthMock).toHaveBeenCalledTimes(1);
@@ -154,26 +147,26 @@ describe("install command", () => {
     expect(existsSync(join(tmpDir, "docker-compose.yml"))).toBe(true);
   });
 
-  it("writes .env before docker-compose.yml", async () => {
-    // Verify .env was written first by checking both exist and
-    // the compose file can reference values from .env
-    const envPath = join(tmpDir, ".env");
-    const composePath = join(tmpDir, "docker-compose.yml");
-
-    expect(existsSync(envPath)).toBe(true);
-    expect(existsSync(composePath)).toBe(true);
-
-    // .env should contain the IBM i host from the prompts — written by
-    // addSystem() as SYSTEM_DEFAULT_HOST, not by writeEnvFile as DB2i_HOST
-    // (the latter was removed as dead duplication).
-    const envContent = readFileSync(envPath, "utf-8");
-    expect(envContent).toContain("SYSTEM_DEFAULT_HOST='myibmi.com'");
+  it("writes the admin token and vault key, never IBM i credentials", async () => {
+    const envContent = readFileSync(join(tmpDir, ".env"), "utf-8");
     expect(envContent).toContain("ANTHROPIC_API_KEY='sk-ant-test123'");
-    expect(envContent).not.toContain("DB2i_HOST");
+    const token = /^SYSTEM_DEFAULT_AGENTOS_KEY='(ixp_[0-9A-Za-z]{49})'$/m.exec(
+      envContent,
+    )?.[1];
+    expect(token).toBeDefined();
+    expect(envContent).not.toMatch(/SYSTEM_DEFAULT_(HOST|USER|PASS|PORT)/);
 
-    // Compose file should be valid
-    const composeContent = readFileSync(composePath, "utf-8");
-    expect(composeContent).toContain("services:");
+    // The container gets the token's hash and the mounted vault key file.
+    const composeContent = readFileSync(
+      join(tmpDir, "docker-compose.yml"),
+      "utf-8",
+    );
+    expect(composeContent).toContain(
+      `IXORA_ADMIN_TOKEN_SHA256: ${createHash("sha256").update(token!).digest("hex")}`,
+    );
+    expect(composeContent).toContain("IXORA_SYSTEM_NAME: My laptop");
+    const keyFile = join(tmpDir, "secrets", "default.vault.key");
+    expect(statSync(keyFile).mode & 0o777).toBe(0o600);
   });
 });
 

@@ -88,13 +88,10 @@ describe("env", () => {
       expect(content).toContain("ANTHROPIC_API_KEY='sk-test'");
       expect(content).toContain("IXORA_PROFILE='full'");
       expect(content).toContain("IXORA_VERSION='latest'");
-      // IBM i credentials are written by addSystem() as SYSTEM_<ID>_*,
-      // never by writeEnvFile. DB2i_* at the host .env level was dead
-      // weight that duplicated the SYSTEM_DEFAULT_* block.
-      expect(content).not.toContain("DB2i_HOST");
-      expect(content).not.toContain("DB2i_USER");
-      expect(content).not.toContain("DB2i_PASS");
-      expect(content).not.toContain("DB2_PORT");
+      // The CLI never writes IBM i credentials: sign-ons are stored on the
+      // instance (`ixora connections add`).
+      expect(content).not.toContain("DB2i_");
+      expect(content).not.toContain("SYSTEM_DEFAULT_");
     });
 
     it("writes ollama host when provided", () => {
@@ -173,49 +170,6 @@ describe("env", () => {
 
       expect(content).toContain("CUSTOM_VAR='custom_value'");
       expect(content).toContain("RAG_API_URL='http://rag.example.com'");
-    });
-
-    it("drops stale DB2i_* lines from a pre-migration .env", () => {
-      // Seed a .env that looks like a pre-migration install: DB2i_* block
-      // from the old writeEnvFile template plus the SYSTEM_DEFAULT_* block
-      // that addSystem() has always written in parallel.
-      writeFileSync(
-        envFile,
-        `IXORA_AGENT_MODEL='anthropic:claude-sonnet-4-6'
-IXORA_TEAM_MODEL='anthropic:claude-haiku-4-5'
-DB2i_HOST='stale.example.com'
-DB2i_USER='STALE'
-DB2i_PASS='stale-pass'
-DB2_PORT='9876'
-IXORA_PROFILE='full'
-IXORA_VERSION='latest'
-SYSTEM_DEFAULT_HOST='current.example.com'
-SYSTEM_DEFAULT_USER='CURRENT'
-SYSTEM_DEFAULT_PASS='current-pass'
-SYSTEM_DEFAULT_PORT='8076'
-`,
-      );
-
-      const config: EnvConfig = {
-        agentModel: "anthropic:claude-sonnet-4-6",
-        profile: "full",
-        version: "latest",
-      };
-      writeEnvFile(config, envFile);
-
-      const content = readFileSync(envFile, "utf-8");
-      // DB2i_* remains in KNOWN_KEYS so the preserved-extras filter drops
-      // the stale lines on rewrite — this is the migration lever.
-      expect(content).not.toContain("DB2i_HOST");
-      expect(content).not.toContain("DB2i_USER");
-      expect(content).not.toContain("DB2i_PASS");
-      expect(content).not.toContain("DB2_PORT");
-      // SYSTEM_DEFAULT_* is an "extra" from writeEnvFile's perspective
-      // (it's written by addSystem, not the template) so it is preserved.
-      expect(content).toContain("SYSTEM_DEFAULT_HOST='current.example.com'");
-      expect(content).toContain("SYSTEM_DEFAULT_USER='CURRENT'");
-      expect(content).toContain("SYSTEM_DEFAULT_PASS='current-pass'");
-      expect(content).toContain("SYSTEM_DEFAULT_PORT='8076'");
     });
 
     it("escapes single quotes in values", () => {
@@ -347,14 +301,16 @@ SYSTEM_DEFAULT_PORT='8076'
       expect(content).toContain("IXORA_BRAND_NEW_OPTION=hello");
     });
 
-    it("excludes SYSTEM_* credentials (per-system isolation)", () => {
-      writeFileSync(envFile, SAMPLE_ENV);
+    it("excludes SYSTEM_* keys (the admin token never reaches a container)", () => {
+      writeFileSync(
+        envFile,
+        `${SAMPLE_ENV}SYSTEM_DEFAULT_AGENTOS_KEY='ixp_admintoken'\n`,
+      );
       writeApiEnvFile(envFile, outFile);
 
       const content = readFileSync(outFile, "utf-8");
-      expect(content).not.toContain("SYSTEM_DEFAULT_HOST");
-      expect(content).not.toContain("SYSTEM_DEFAULT_PASS");
-      expect(content).not.toContain("secret123");
+      expect(content).not.toContain("SYSTEM_");
+      expect(content).not.toContain("ixp_admintoken");
     });
 
     it("excludes CLI-internal keys", () => {

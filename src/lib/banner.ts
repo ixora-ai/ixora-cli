@@ -68,9 +68,7 @@ export function printRunningBanner(opts: BannerOptions = {}): void {
   if (systemsWithPort.length > 1) {
     console.log(`  ${bold("Instances:")} ${systemsWithPort.length}`);
     for (const { sys, port } of systemsWithPort) {
-      const idUpper = sys.id.toUpperCase().replace(/-/g, "_");
-      const sysHost = envGet(`SYSTEM_${idUpper}_HOST`);
-      console.log(`    ${dim(`:${port} → ${sys.id} (${sysHost})`)}`);
+      console.log(`    ${dim(`:${port} → ${sys.id} (${sys.name})`)}`);
     }
 
     console.log(`  ${bold("MCP:")}`);

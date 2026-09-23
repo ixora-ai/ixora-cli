@@ -32,7 +32,7 @@ ixora stack start|stop|restart <id>
 
 | Kind | Provisioned by | Lifecycled by | Container set | Use case |
 |---|---|---|---|---|
-| `stack` | `ixora stack install` / `ixora stack add` | `ixora stack start\|stop\|restart` | `api-<id>` + per-system DB | An IBM i system ixora provisions and runs locally |
+| `stack` | `ixora stack install` / `ixora stack add` | `ixora stack start\|stop\|restart` | `api-<id>` + per-system DB | A local AgentOS ixora provisions and runs |
 | `external` | `ixora instances add` | — (runs elsewhere) | none | Any AgentOS URL (another local instance, a teammate's lab, a cloud endpoint) |
 | `workspace` | `ixora workspace create` | `ixora workspace up\|down` (inside the workspace) | the workspace's own compose | A cloned AgentOS codebase you hack on and run |
 
@@ -107,7 +107,7 @@ Removes any kind from the registry and cleans up its `SYSTEM_<ID>_*` keys in `.e
 ixora instances remove personal
 ```
 
-- **stack** — the compose file is regenerated; the instance's containers stop on the next `ixora stack restart`. Volumes are preserved.
+- **stack** — the compose file is regenerated; the instance's containers stop on the next `ixora stack restart`. Volumes are preserved, and so is its vault key file (`~/.ixora/secrets/<id>.vault.key`) — the preserved database holds passwords encrypted with it.
 - **workspace** — only the registry entry is removed; the cloned workspace files and the infra record remain. Remove those too with `ixora workspace delete`.
 
 ---
@@ -148,7 +148,11 @@ ixora stack add --id prod --name "Production"
 | `--id <id>` | Instance ID — lowercase, alphanumeric + hyphens. Used in container names. |
 | `--name <name>` | Human-readable display name. |
 
-The installer additionally prompts for IBM i hostname, username, password, port, and a pack selection (a multi-select pack picker; keep all for everything, or uncheck to deploy a subset).
+Besides the ID and display name, `stack add` only asks whether to restart now — no IBM i credentials. New instances deploy every pack (choose a subset with `ixora stack packs select <id>`). On its first start the instance gets its own admin token and vault key (see [`install.md`](install.md#auth-and-the-vault-key)); then add IBM i sign-ons to it:
+
+```bash
+ixora --instance prod connections add --host <host> --user <USER>
+```
 
 When adding a 2nd instance to an existing per-system-DB deployment, the next `ixora stack restart` adds a one-shot `db-init` container that creates the new `ai_<id>` database and enables pgvector.
 
@@ -198,27 +202,21 @@ ixora does not lifecycle-manage external entries.
 
 ---
 
-## Credentials in `~/.ixora/.env`
+## Keys in `~/.ixora/.env`
 
-Per-instance blocks managed by add/remove:
+One key per instance, managed by add/remove:
 
 ```env
-# Stack instance credentials
-SYSTEM_PROD_HOST='ibmi-prod.example.com'
-SYSTEM_PROD_PORT='8076'
-SYSTEM_PROD_USER='PRODUSER'
-SYSTEM_PROD_PASS='...'
+# Stack instance admin token (generated on first start)
+SYSTEM_PROD_AGENTOS_KEY='ixp_…'
 
 # External instance AgentOS key
 SYSTEM_PERSONAL_AGENTOS_KEY='sk-xxx'
 ```
 
-To rotate a stack instance's password:
-
-```bash
-ixora stack config set SYSTEM_PROD_PASS 'new-password'
-ixora stack restart
-```
+IBM i passwords are never in `.env`: they are stored, encrypted, on the
+instance. When one changes on the IBM i, update the stored copy with
+`ixora connections update <name>`.
 
 ---
 
@@ -243,11 +241,12 @@ See [`../configuration.md#per-system-database-isolation-default`](../configurati
 
 ## Putting it together — common flows
 
-### Add a second IBM i system, then target it
+### Add a second stack instance, then target it
 
 ```bash
 ixora stack add                       # interactive — adds 'prod'
 ixora stack restart                          # creates api-prod, ai_prod DB
+ixora --instance prod connections add --host <host> --user <USER>
 ixora --instance prod agents list              # one-off
 ixora instances default prod                   # persistent default
 ixora agents list                            # now uses prod

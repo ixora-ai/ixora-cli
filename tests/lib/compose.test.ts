@@ -1,5 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import {
@@ -10,7 +17,9 @@ import {
   requireInstalled,
   resolveService,
   runCompose,
+  writeComposeFile,
 } from "../../src/lib/compose.js";
+import { sha256Hex } from "../../src/lib/stack-keys.js";
 import { error as uiError } from "../../src/lib/ui.js";
 import { generateMultiCompose } from "../../src/lib/templates/multi-compose.js";
 import {
@@ -37,6 +46,7 @@ vi.mock("../../src/lib/constants.js", async () => {
     ENV_FILE: join(CONSTANTS_DIR, ".env"),
     COMPOSE_FILE: join(CONSTANTS_DIR, "docker-compose.yml"),
     SYSTEMS_CONFIG: join(CONSTANTS_DIR, "ixora-systems.yaml"),
+    API_ENV_FILE: join(CONSTANTS_DIR, "api.env"),
     // Not the default: proves the project name reaches compose through the
     // constant (IXORA_COMPOSE_PROJECT sets it) rather than a literal.
     COMPOSE_PROJECT: "s2up",
@@ -209,12 +219,11 @@ describe("compose", () => {
       expect(content).toContain("http://127.0.0.1:8000/health");
     });
 
-    it("includes system-specific environment variable references", () => {
+    it("interpolates the image version", () => {
       writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML_SINGLE);
 
       const content = generateMultiCompose(envFile, configFile);
-      expect(content).toContain("${SYSTEM_DEFAULT_HOST}");
       expect(content).toContain("${IXORA_VERSION:-latest}");
     });
   });
@@ -236,16 +245,16 @@ describe("compose", () => {
     });
 
     function assertInProcessCompose(content: string): void {
-      // The api opens Mapepire jobs itself: credentials + JDBC floor on api-<id>,
-      // no MCP container, no MCP_URL, no removed CLI-mode wiring.
+      // The api opens Mapepire jobs itself (through the connections stored on
+      // the instance): no MCP container, no MCP_URL, no removed CLI-mode wiring.
       expect(content).not.toContain("mcp-default:");
       expect(content).not.toContain("MCP_URL");
       expect(content).not.toContain('IXORA_CLI_MODE: "true"');
       expect(content).not.toContain("IBMI_HOST:");
       const apiBlock = content.slice(content.indexOf("api-default:"));
-      expect(apiBlock).toContain("DB2i_HOST: ${SYSTEM_DEFAULT_HOST}");
+      expect(apiBlock).toContain("IXORA_AUTH: token");
       expect(apiBlock).toContain(
-        "DB2i_JDBC_OPTIONS: ${SYSTEM_DEFAULT_JDBC_OPTIONS:-access=read call}",
+        "IXORA_VAULT_KEY_FILE: /run/secrets/ixora-vault.key",
       );
       const dependsOn = apiBlock.slice(
         apiBlock.indexOf("depends_on:"),
@@ -410,6 +419,40 @@ describe("compose", () => {
       const env = mockExeca.mock.calls[0][2].env as Record<string, string>;
       expect(env["HOME"]).toBeTruthy();
       expect(env["HOME"]).toBe(homedir());
+    });
+  });
+
+  describe("writeComposeFile", () => {
+    it("generates each instance's vault key and admin token once, handing the api only the hash", async () => {
+      const { ENV_FILE, SYSTEMS_CONFIG, COMPOSE_FILE } = await import(
+        "../../src/lib/constants.js"
+      );
+      rmSync(CONSTANTS_DIR, { recursive: true, force: true });
+      mkdirSync(CONSTANTS_DIR, { recursive: true });
+      writeFileSync(ENV_FILE, "IXORA_VERSION='latest'\n");
+      writeFileSync(SYSTEMS_CONFIG, SAMPLE_SYSTEMS_YAML_SINGLE);
+
+      writeComposeFile();
+
+      const keyFile = join(CONSTANTS_DIR, "secrets", "default.vault.key");
+      expect(statSync(keyFile).mode & 0o777).toBe(0o600);
+      const token = /^SYSTEM_DEFAULT_AGENTOS_KEY='(ixp_\w+)'$/m.exec(
+        readFileSync(ENV_FILE, "utf-8"),
+      )?.[1];
+      expect(token).toBeDefined();
+      const compose = readFileSync(COMPOSE_FILE, "utf-8");
+      expect(compose).toContain(`IXORA_ADMIN_TOKEN_SHA256: ${sha256Hex(token!)}`);
+      expect(compose).not.toContain(token!);
+      // The plaintext token is CLI state — never passed to the container env.
+      expect(readFileSync(join(CONSTANTS_DIR, "api.env"), "utf-8")).not.toContain(
+        token!,
+      );
+
+      const key = readFileSync(keyFile, "utf-8");
+      const env = readFileSync(ENV_FILE, "utf-8");
+      writeComposeFile();
+      expect(readFileSync(keyFile, "utf-8")).toBe(key);
+      expect(readFileSync(ENV_FILE, "utf-8")).toBe(env);
     });
   });
 

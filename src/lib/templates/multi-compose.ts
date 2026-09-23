@@ -2,8 +2,14 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { getManagedSystems, readSystems } from "../systems.js";
 import { DEFAULT_DB_ISOLATION, ENV_FILE, SYSTEMS_CONFIG } from "../constants.js";
-import { envGet, getApiPortBase, getSecretPassthroughKeys } from "../env.js";
+import {
+  envGet,
+  envGetResolved,
+  getApiPortBase,
+  getSecretPassthroughKeys,
+} from "../env.js";
 import { PROFILES_DIR } from "../profiles.js";
+import { adminTokenKey, sha256Hex } from "../stack-keys.js";
 
 // Env keys the api-<id> template sets explicitly. Secret-reference keys that
 // collide with these are skipped — duplicate YAML keys are invalid, and the
@@ -21,13 +27,9 @@ const API_EXPLICIT_KEYS = new Set([
   "DATA_DIR",
   "RUNTIME_ENV",
   "WAIT_FOR_DB",
-  "AUTH_ENABLED",
-  "MCP_AUTH_MODE",
-  "DB2i_HOST",
-  "DB2i_USER",
-  "DB2i_PASS",
-  "DB2_PORT",
-  "DB2i_JDBC_OPTIONS",
+  "IXORA_AUTH",
+  "IXORA_ADMIN_TOKEN_SHA256",
+  "IXORA_VAULT_KEY_FILE",
 ]);
 
 export function generateMultiCompose(
@@ -139,8 +141,6 @@ ${extensionLines}
   const secretEnvBlock = secretEnvLines ? `\n${secretEnvLines}` : "";
 
   for (const sys of systems) {
-    const idUpper = sys.id.toUpperCase().replace(/-/g, "_");
-
     // Per-system DB isolation: own database + own /data volume; wait on db-init
     // only when it exists (i.e. 2+ systems).
     const apiDbDatabase = perSystemDb ? dbName(sys.id) : "${DB_DATABASE:-ai}";
@@ -166,6 +166,14 @@ ${extensionLines}
         read_only: true`
       : "";
 
+    // The CLI keeps the admin token (SYSTEM_<ID>_AGENTOS_KEY in .env, generated
+    // by writeComposeFile); the container only ever sees its SHA-256.
+    const adminToken = envGetResolved(adminTokenKey(sys.id), envFile);
+    const adminTokenHashLine = adminToken
+      ? `
+      IXORA_ADMIN_TOKEN_SHA256: ${sha256Hex(adminToken)}`
+      : "";
+
     content += `  api-${sys.id}:
     image: ghcr.io/ibmi-agi/ixora-api:\${IXORA_VERSION:-latest}
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000
@@ -174,7 +182,7 @@ ${extensionLines}
       - "${apiPort}:8000"
     # App-level config (API keys, IXORA_* settings, anything set via
     # \`ixora stack config set\`) flows in generically via api.env — regenerated
-    # from .env on every start, minus SYSTEM_* credentials. Unset keys fall
+    # from .env on every start, minus the CLI's SYSTEM_* keys. Unset keys fall
     # back to the backend's own defaults.
     env_file:
       - api.env
@@ -193,26 +201,22 @@ ${extensionLines}
       DATA_DIR: /data
       RUNTIME_ENV: docker
       WAIT_FOR_DB: "True"
-      # Locked local-stack auth posture — deliberately not overridable via
-      # config set (explicit environment wins over env_file).
-      AUTH_ENABLED: "false"
-      MCP_AUTH_MODE: "none"
-      # The api opens Mapepire jobs against this instance's IBM i directly.
-      DB2i_HOST: \${SYSTEM_${idUpper}_HOST}
-      DB2i_USER: \${SYSTEM_${idUpper}_USER}
-      DB2i_PASS: \${SYSTEM_${idUpper}_PASS}
-      DB2_PORT: \${SYSTEM_${idUpper}_PORT:-8076}
-      # Read-only by default: read-call JDBC jobs (SELECT + CALL, no direct
-      # writes). Managed per-instance by 'ixora stack connection'; this fallback
-      # keeps a never-configured instance read-only.
-      DB2i_JDBC_OPTIONS: \${SYSTEM_${idUpper}_JDBC_OPTIONS:-access=read call}${secretEnvBlock}
+      # Locked auth posture (explicit environment wins over api.env, so
+      # \`config set\` can't turn it off). IBM i passwords stored with
+      # \`ixora connections add\` are encrypted with the mounted vault key.
+      IXORA_AUTH: token${adminTokenHashLine}
+      IXORA_VAULT_KEY_FILE: /run/secrets/ixora-vault.key${secretEnvBlock}
     volumes:
       - ${apiDataVolume}:/data
       - type: bind
         source: \${HOME}/.ixora/user_tools
         target: /data/user_tools
         bind:
-          create_host_path: true${customProfileMount}
+          create_host_path: true
+      - type: bind
+        source: \${HOME}/.ixora/secrets/${sys.id}.vault.key
+        target: /run/secrets/ixora-vault.key
+        read_only: true${customProfileMount}
     depends_on:
       agentos-db:
         condition: service_healthy${apiDbInitDep}

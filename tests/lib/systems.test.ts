@@ -231,18 +231,7 @@ describe("systems", () => {
   describe("addSystem (managed)", () => {
     it("creates new config file with first system and writes kind: stack", () => {
       writeFileSync(envFile, "");
-      addSystem(
-        {
-          id: "test",
-          name: "Test System",
-          host: "test.ibmi.com",
-          port: "8076",
-          user: "TESTUSER",
-          pass: "testpass",
-        },
-        envFile,
-        configFile,
-      );
+      addSystem({ id: "test", name: "Test System" }, envFile, configFile);
 
       const systems = readSystems(configFile);
       expect(systems).toHaveLength(1);
@@ -253,50 +242,18 @@ describe("systems", () => {
       expect(yaml).toContain("kind: stack");
       expect(yaml).not.toContain("mode:");
 
-      const envContent = readFileSync(envFile, "utf-8");
-      expect(envContent).toContain("SYSTEM_TEST_HOST='test.ibmi.com'");
-      expect(envContent).toContain("SYSTEM_TEST_USER='TESTUSER'");
+      // No IBM i credentials: sign-ons live on the instance. The admin token
+      // is generated on the instance's first start, not here.
+      expect(readFileSync(envFile, "utf-8")).toBe("");
     });
 
     it("appends to existing config", () => {
       writeFileSync(envFile, "");
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML_SINGLE);
 
-      addSystem(
-        {
-          id: "new-sys",
-          name: "New System",
-          mode: "full",
-          host: "new.ibmi.com",
-          port: "8076",
-          user: "USER2",
-          pass: "pass2",
-        },
-        envFile,
-        configFile,
-      );
+      addSystem({ id: "new-sys", name: "New System" }, envFile, configFile);
 
       expect(systemCount(configFile)).toBe(2);
-    });
-
-    it("converts id with hyphens to uppercase env keys", () => {
-      writeFileSync(envFile, "");
-      addSystem(
-        {
-          id: "my-system",
-          name: "My System",
-          mode: "full",
-          host: "host",
-          port: "8076",
-          user: "user",
-          pass: "pass",
-        },
-        envFile,
-        configFile,
-      );
-
-      const envContent = readFileSync(envFile, "utf-8");
-      expect(envContent).toContain("SYSTEM_MY_SYSTEM_HOST='host'");
     });
   });
 
@@ -330,19 +287,7 @@ describe("systems", () => {
 
     it("remove-last-then-add round-trips cleanly (no mangled YAML)", () => {
       writeFileSync(envFile, "");
-      addSystem(
-        {
-          id: "keep",
-          name: "Keep",
-          mode: "full",
-          host: "h",
-          port: "8076",
-          user: "u",
-          pass: "p",
-        },
-        envFile,
-        configFile,
-      );
+      addSystem({ id: "keep", name: "Keep" }, envFile, configFile);
       addSystem(
         { id: "temp", name: "Temp", kind: "external", url: "http://localhost:8001" },
         envFile,
@@ -424,10 +369,7 @@ describe("systems", () => {
 
   describe("removeSystem", () => {
     it("removes a managed system from config", () => {
-      writeFileSync(
-        envFile,
-        "SYSTEM_DEV_HOST='dev.ibmi.com'\nSYSTEM_DEV_USER='user'\n",
-      );
+      writeFileSync(envFile, "SYSTEM_DEV_AGENTOS_KEY='ixp_x'\n");
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
 
       removeSystem("dev", envFile, configFile);
@@ -457,10 +399,10 @@ describe("systems", () => {
       expect(envContent).toContain("OTHER='keep'");
     });
 
-    it("removes credentials from env", () => {
+    it("removes the instance's SYSTEM_<ID>_* keys from env", () => {
       writeFileSync(
         envFile,
-        "SYSTEM_DEV_HOST='h'\nSYSTEM_DEV_USER='u'\nSYSTEM_DEV_PASS='p'\nOTHER='keep'\n",
+        "SYSTEM_DEV_AGENTOS_KEY='ixp_x'\nSYSTEM_DEVX_AGENTOS_KEY='ixp_y'\nOTHER='keep'\n",
       );
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
 
@@ -468,6 +410,7 @@ describe("systems", () => {
 
       const envContent = readFileSync(envFile, "utf-8");
       expect(envContent).not.toContain("SYSTEM_DEV_");
+      expect(envContent).toContain("SYSTEM_DEVX_AGENTOS_KEY='ixp_y'");
       expect(envContent).toContain("OTHER='keep'");
     });
 

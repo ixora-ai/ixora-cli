@@ -1,4 +1,4 @@
-import { input, password, confirm } from "@inquirer/prompts";
+import { input, confirm } from "@inquirer/prompts";
 import chalk from "chalk";
 import {
   readSystems,
@@ -10,7 +10,7 @@ import {
   indexAmongManaged,
   type SystemConfig,
 } from "../lib/systems.js";
-import { envGet, getApiPortBase, updateEnvKey } from "../lib/env.js";
+import { envGet, getApiPortBase } from "../lib/env.js";
 import {
   requireInstalled,
   writeComposeFile,
@@ -22,8 +22,6 @@ import {
   detectPlatform,
 } from "../lib/platform.js";
 import { waitForHealthy, dieUnhealthy } from "../lib/health.js";
-import { ENV_FILE } from "../lib/constants.js";
-import { isRef, sealIfAvailable } from "../lib/secrets.js";
 import { info, success, die, bold, dim, cyan, warn } from "../lib/ui.js";
 import { readUserProfile } from "../lib/profiles.js";
 
@@ -35,8 +33,9 @@ export interface SystemAddOptions {
 }
 
 /**
- * `ixora stack add` provisions a new local stack instance (bound to one IBM i
- * system). External AgentOS URLs are registered with `ixora instances add`.
+ * `ixora stack add` provisions a new local stack instance. IBM i sign-ons are
+ * added to it afterwards with `ixora connections add`. External AgentOS URLs
+ * are registered with `ixora instances add`.
  */
 export async function cmdSystemAdd(
   opts: SystemAddOptions = {},
@@ -45,7 +44,7 @@ export async function cmdSystemAdd(
 }
 
 async function addManaged(opts: SystemAddOptions): Promise<void> {
-  info("Add a local stack instance (for an IBM i system)");
+  info("Add a local stack instance");
   console.log();
 
   const id =
@@ -82,69 +81,13 @@ async function addManaged(opts: SystemAddOptions): Promise<void> {
       default: cleanId,
     }));
 
-  const host = await input({
-    message: "IBM i hostname:",
-    validate: (value) => (value.trim() ? true : "IBM i hostname is required"),
-  });
-
-  const user = await input({
-    message: "IBM i username:",
-    validate: (value) => (value.trim() ? true : "IBM i username is required"),
-  });
-
-  const pass = await password({
-    message: "IBM i password:",
-    validate: (value) => (value ? true : "Password is required"),
-  });
-
-  const port = await input({
-    message: "IBM i port:",
-    default: "8076",
-    validate: (value) => {
-      const n = parseInt(value.trim(), 10);
-      if (isNaN(n) || n < 1 || n > 65535) return "Enter a valid port number";
-      return true;
-    },
-  });
-
-  // Optional AgentOS API key. Empty/blank means the system runs unauthenticated
-  // (the default for local containers). Stored as SYSTEM_<ID>_AGENTOS_KEY in
-  // .env so the agno-mounted commands' resolver can pick it up.
-  const agentosKey = await password({
-    message: "AgentOS API key (leave blank for local/unauthenticated):",
-    mask: "*",
-  });
-
-  // The IBM i password goes to the OS keyring when available — .env then
-  // holds only a ref+keyring:// reference. Unavailable keyring → plaintext
-  // (0600 .env). Keyring storage is for IBM i credentials only; other
-  // settings (API keys, AgentOS keys) stay in .env as-is.
-  const idUpper = cleanId.toUpperCase().replace(/-/g, "_");
-  const sealedPass = sealIfAvailable(`SYSTEM_${idUpper}_PASS`, pass);
-
   // New instances deploy every pack. Customize afterwards with
-  // `ixora stack packs select <id>`.
-  addSystem({
-    id: cleanId,
-    name,
-    kind: "stack",
-    host: host.trim(),
-    port: port.trim(),
-    user: user.trim(),
-    pass: sealedPass,
-  });
-
-  const trimmedAgentosKey = agentosKey.trim();
-  if (trimmedAgentosKey.length > 0) {
-    updateEnvKey(`SYSTEM_${idUpper}_AGENTOS_KEY`, trimmedAgentosKey);
-  }
-  if (isRef(sealedPass)) {
-    info("IBM i password stored in the OS keyring (.env holds a reference)");
-  }
+  // `ixora stack packs select <id>`. The admin token and vault key file are
+  // generated on the instance's first start.
+  addSystem({ id: cleanId, name, kind: "stack" });
 
   console.log();
-  success(`Added instance '${cleanId}' (${host.trim()})`);
-  console.log(`  Credentials stored in ${dim(ENV_FILE)}`);
+  success(`Added instance '${cleanId}'`);
   console.log(`  Instances: ${systemCount()}`);
   console.log(
     `  ${dim(`Choose packs: ixora stack packs select ${cleanId}`)}`,
@@ -163,6 +106,11 @@ async function addManaged(opts: SystemAddOptions): Promise<void> {
     console.log(`  Restart to apply: ${bold("ixora stack restart")}`);
     console.log();
   }
+  info("Next, add an IBM i connection to it:");
+  console.log(
+    `  ${bold(`ixora --instance ${cleanId} connections add --host <host> --user <USER>`)}`,
+  );
+  console.log();
 }
 
 export function cmdSystemRemove(id: string): void {

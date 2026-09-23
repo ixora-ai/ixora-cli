@@ -16,6 +16,7 @@ vi.mock("../../src/lib/constants.js", async () => {
     ENV_FILE: join(tmpDir, ".env"),
     COMPOSE_FILE: join(tmpDir, "docker-compose.yml"),
     SYSTEMS_CONFIG: join(tmpDir, "ixora-systems.yaml"),
+    API_ENV_FILE: join(tmpDir, "api.env"),
   };
 });
 
@@ -83,8 +84,8 @@ vi.mock("../../src/lib/manifest.js", async () => {
 
 // Prompt chain for openai-compatible flow:
 //   select:   provider ("openai-compatible") -> image version
-//   input:    baseUrl -> modelName -> host -> user -> port -> displayName
-//   password: api key ("" — exercises optional carve-out) -> ibmi password
+//   input:    baseUrl -> modelName -> displayName
+//   password: api key ("" — exercises optional carve-out)
 vi.mock("@inquirer/prompts", () => ({
   select: vi
     .fn()
@@ -94,14 +95,10 @@ vi.mock("@inquirer/prompts", () => ({
     .fn()
     .mockResolvedValueOnce("http://host.docker.internal:8000/v1")
     .mockResolvedValueOnce("llama3.1")
-    .mockResolvedValueOnce("myibmi.com")
-    .mockResolvedValueOnce("QSECOFR")
-    .mockResolvedValueOnce("8076")
-    .mockResolvedValueOnce("myibmi.com"),
+    .mockResolvedValueOnce("My laptop"),
   password: vi
     .fn()
-    .mockResolvedValueOnce("") // empty API key — optional for openai-compat
-    .mockResolvedValueOnce("ibmi-password"),
+    .mockResolvedValueOnce(""), // empty API key — optional for openai-compat
   confirm: vi.fn().mockResolvedValue(true),
 }));
 
