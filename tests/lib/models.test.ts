@@ -173,7 +173,6 @@ describe("models lib", () => {
       // Original non-model keys preserved
       expect(content).toContain("IXORA_PROFILE='full'");
       expect(content).toContain("IXORA_VERSION='latest'");
-      expect(content).toContain("SYSTEM_DEFAULT_HOST='myibmi.example.com'");
     });
   });
 });

@@ -116,7 +116,7 @@ export async function cmdInstancesAdd(
     (interactive
       ? await password({
           message:
-            "AgentOS API key (optional, leave blank for unauthenticated):",
+            "Access token (ixp_…; leave blank only if the instance runs with IXORA_AUTH=none):",
           mask: "*",
         })
       : "");

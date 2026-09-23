@@ -25,7 +25,7 @@ import { generateMultiCompose } from "../../src/lib/templates/multi-compose.js";
 import {
   DOCKER_PS_NDJSON,
   PODMAN_PS_JSON,
-  SAMPLE_ENV_WITH_SYSTEM,
+  SAMPLE_ENV,
   SAMPLE_SYSTEMS_YAML_SINGLE,
 } from "../helpers/fixtures.js";
 
@@ -179,7 +179,7 @@ describe("compose", () => {
     });
 
     it("generates valid compose with all services", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
+      writeFileSync(envFile, SAMPLE_ENV);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML_SINGLE);
 
       const content = generateMultiCompose(envFile, configFile);
@@ -191,7 +191,7 @@ describe("compose", () => {
     });
 
     it("includes correct image references", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
+      writeFileSync(envFile, SAMPLE_ENV);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML_SINGLE);
 
       const content = generateMultiCompose(envFile, configFile);
@@ -201,7 +201,7 @@ describe("compose", () => {
     });
 
     it("includes correct port mappings", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
+      writeFileSync(envFile, SAMPLE_ENV);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML_SINGLE);
 
       const content = generateMultiCompose(envFile, configFile);
@@ -210,7 +210,7 @@ describe("compose", () => {
     });
 
     it("includes health checks", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
+      writeFileSync(envFile, SAMPLE_ENV);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML_SINGLE);
 
       const content = generateMultiCompose(envFile, configFile);
@@ -220,7 +220,7 @@ describe("compose", () => {
     });
 
     it("interpolates the image version", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
+      writeFileSync(envFile, SAMPLE_ENV);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML_SINGLE);
 
       const content = generateMultiCompose(envFile, configFile);
@@ -265,12 +265,12 @@ describe("compose", () => {
     }
 
     it("generates the in-process backend wiring for the default profile", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
+      writeFileSync(envFile, SAMPLE_ENV);
       assertInProcessCompose(generateMultiCompose(envFile, configFile));
     });
 
     it("ignores a stale IXORA_CLI_MODE env var", () => {
-      writeFileSync(envFile, `${SAMPLE_ENV_WITH_SYSTEM}IXORA_CLI_MODE=true\n`);
+      writeFileSync(envFile, `${SAMPLE_ENV}IXORA_CLI_MODE=true\n`);
       assertInProcessCompose(generateMultiCompose(envFile, configFile));
     });
   });

@@ -32,8 +32,7 @@ ixora stack logs agentos-db
 Common causes:
 
 - Invalid or expired API key (most common — check `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / etc. in `~/.ixora/.env`)
-- IBM i system unreachable from your workstation
-- Port 8076 (Mapepire) blocked by a firewall
+- The vault key file (`~/.ixora/secrets/<id>.vault.key`) is unreadable, or is not the key the instance's stored passwords were encrypted with — the API refuses to start rather than lose them (see [`stack/install.md`](stack/install.md#auth-and-the-vault-key))
 
 ### Ollama unreachable from containers
 
@@ -113,6 +112,10 @@ ixora stack status                # is the api-<id> container Up?
 ixora stack logs api-default      # error in startup?
 ixora health                      # ping /health and report uptime + latency
 ```
+
+### `connections add` or `check` fails
+
+The instance signs on to the IBM i, not your workstation, so the Mapepire port (8076 by default) must be reachable from the API container. The error carries the reason: a refused password or disabled profile, an unreachable daemon, or a certificate that changed since it was pinned (re-pin with `ixora connections update <name> --trust-new-certificate`).
 
 ### Paused agent run — `No cached paused state for run ...`
 

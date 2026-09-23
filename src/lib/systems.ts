@@ -360,13 +360,14 @@ export function removeSystem(
   );
   chmodSync(configFile, 0o600);
 
-  // Remove the instance's SYSTEM_<ID>_* keys from .env (its AgentOS key, for
-  // every kind). Ref-valued keys also get their OS-keyring entry deleted —
-  // checked before filtering so the ref is still readable.
+  // Remove the instance's AgentOS key (SYSTEM_<ID>_AGENTOS_KEY, its only
+  // .env key, for every kind) by exact name: a SYSTEM_<ID>_ prefix would also
+  // match instance `<id>-x`'s key. A ref value also gets its OS-keyring entry
+  // deleted — checked before filtering so the ref is still readable.
   if (existsSync(envFile)) {
-    const idUpper = id.toUpperCase().replace(/-/g, "_");
+    const key = `SYSTEM_${id.toUpperCase().replace(/-/g, "_")}_AGENTOS_KEY`;
     for (const entry of readEnvEntries(envFile)) {
-      if (entry.key.startsWith(`SYSTEM_${idUpper}_`) && isRef(entry.value)) {
+      if (entry.key === key && isRef(entry.value)) {
         try {
           keyringDelete(parseRef(entry.value).path);
         } catch {
@@ -377,7 +378,7 @@ export function removeSystem(
     const envContent = readFileSync(envFile, "utf-8");
     const filtered = envContent
       .split("\n")
-      .filter((line) => !line.startsWith(`SYSTEM_${idUpper}_`))
+      .filter((line) => !line.startsWith(`${key}=`))
       .join("\n");
     writeFileSync(envFile, filtered, "utf-8");
     chmodSync(envFile, 0o600);

@@ -12,7 +12,7 @@
 - [Systems](systems.md) — `ixora instances` (list/add/remove/default — all kinds) · `stack add | remove | list | start | stop | restart` (stack instances)
 - [Profiles & deployment shapes](profiles.md) — `--profile full|headless`, pack selection, DB isolation
 - [Configuration](config.md) — `stack config show | set | edit`, `stack packs list | select`
-- [Secrets](secrets.md) — `stack secrets status | migrate`: `.env` values in the OS keyring
+- [Secrets](secrets.md) — `stack secrets status`: `.env` values in the OS keyring
 - [Model registry](models.md) — `stack models list | add | set | show`
 
 ---
@@ -32,7 +32,7 @@
 | `ixora stack uninstall` | Stop services, remove images (add `--purge` to wipe volumes) |
 | `ixora stack version` | CLI version + image version |
 | `ixora stack config show \| set \| edit` | View / mutate `~/.ixora/.env` (`set --secret` stores the value in the OS keyring) |
-| `ixora stack secrets status \| migrate` | OS-keyring storage for `.env` values |
+| `ixora stack secrets status` | OS-keyring storage for `.env` values |
 | `ixora instances list \| add \| remove \| default` | Directory of every AgentOS (stack/external/workspace) |
 | `ixora stack add \| remove \| list` | Manage local stack instances |
 | `ixora stack start \| stop \| restart <id>` | Per-instance lifecycle |

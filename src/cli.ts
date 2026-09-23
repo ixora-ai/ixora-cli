@@ -50,7 +50,7 @@ import {
   cmdConfigSet,
   cmdConfigEdit,
 } from "./commands/config.js";
-import { cmdSecretsStatus, cmdSecretsMigrate } from "./commands/secrets.js";
+import { cmdSecretsStatus } from "./commands/secrets.js";
 import { cmdPacksList, cmdPacksSelect } from "./commands/packs.js";
 import {
   cmdSystemAdd,
@@ -618,14 +618,6 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     .description("Show keyring availability and which keys are references")
     .action(() => {
       cmdSecretsStatus();
-    });
-
-  secretsCmd
-    .command("migrate")
-    .option("--yes", "Migrate every candidate without per-key confirmation")
-    .description("Move plaintext secrets from .env into the OS keyring")
-    .action(async (opts: { yes?: boolean }) => {
-      await cmdSecretsMigrate(opts);
     });
 
   // `ixora stack packs` — view and select which packs an instance deploys.

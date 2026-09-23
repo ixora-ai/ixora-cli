@@ -40,8 +40,8 @@ describe("env", () => {
 
     it("reads single-quoted values", () => {
       writeFileSync(envFile, SAMPLE_ENV);
-      expect(envGet("SYSTEM_DEFAULT_HOST", envFile)).toBe(
-        "myibmi.example.com",
+      expect(envGet("IXORA_AGENT_MODEL", envFile)).toBe(
+        "anthropic:claude-sonnet-4-6",
       );
     });
 
@@ -230,8 +230,8 @@ describe("env", () => {
       writeFileSync(envFile, SAMPLE_ENV);
       updateEnvKey("IXORA_PROFILE", "knowledge", envFile);
 
-      expect(envGet("SYSTEM_DEFAULT_HOST", envFile)).toBe(
-        "myibmi.example.com",
+      expect(envGet("IXORA_AGENT_MODEL", envFile)).toBe(
+        "anthropic:claude-sonnet-4-6",
       );
       expect(envGet("IXORA_VERSION", envFile)).toBe("latest");
     });

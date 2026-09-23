@@ -74,7 +74,7 @@ SCHEDULE     order-holds-daily  0 7 * * 1-5
 
 The first line names the version and where it was applied from (see
 [`apply`](#init--apply--diff--the-agent-definition)); a built-in agent shows
-`code-defined`. `MODEL` is the resolved model and the rule that picked it:
+`code-defined`, and an agent built in Studio `version <n> (built in Studio)`. `MODEL` is the resolved model and the rule that picked it:
 `override` ([`set-model`](#set-model-agent_id-model----clear)), `manifest
 preference`, or `instance default`. An unbound slot shows `(unbound)`, and the
 page ends with the [`bind`](#bind-agent_id-slotconnection) command that makes
@@ -483,7 +483,7 @@ Not runnable: 1 profile unbound
   ixora agents bind order-holds release=<connection>
 
 $ ixora agents diff ./order-holds
-order-holds on prod: version 4 → working tree
+order-holds on prod: version 4 (v1.1.0) → working tree
   content    instructions.md ~2 lines
 ```
 
@@ -492,8 +492,10 @@ a bare commit, with `, dirty` when bundle files have uncommitted changes;
 `diff` shows `working tree` for those. Instance warnings (a model preference
 missing from the catalog, a static-check note) go to stderr. With `-o json`
 both verbs print the instance's response:
-`{agent_id, action, version, previous_version, label, changes, warnings,
-unbound, bind_command, findings, checks}`.
+`{agent_id, action, version, previous_version, label, previous_label, changes,
+warnings, unbound, bind_command, findings, checks}`. A manifest the instance
+refuses, or an `--expect-version` another apply overtook, prints the
+instance's reason and exits 1.
 
 An agent applied from a manifest is **read-only** on the instance: the
 instance refuses edits to its definition through [`components`](components.md)
@@ -550,8 +552,8 @@ release  ohrelease@acmeprod  OHRELEASE  (none)
 ```
 
 When the instance refuses a binding (an unknown slot, a connection that does
-not exist or is not yours), its reason is printed as is and the exit code
-is 1. `-o json` prints `{bindings, findings}`.
+not exist or is not yours, an agent with no IBM i profile slots), its reason
+is printed as is and the exit code is 1. `-o json` prints `{bindings, findings}`.
 
 ---
 
@@ -589,7 +591,7 @@ ixora agents set-model order-holds --clear     # back to the manifest preference
 
 | Argument / flag | Purpose |
 |---|---|
-| `<agent_id>` | Agent to retarget — applied from a manifest or built in |
+| `<agent_id>` | Agent to retarget — applied from a manifest or built in (an agent built in Studio carries its model in its definition and is refused) |
 | `[model]` | `provider:model-id` from the instance catalog (`ixora models list`); omitted in a TTY → picker |
 | `--clear` | Remove the override |
 

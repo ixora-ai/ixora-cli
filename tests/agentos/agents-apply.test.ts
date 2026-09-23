@@ -20,11 +20,20 @@ vi.mock("@worksofadam/agentos-sdk", () => {
     agents = { get: agentsGetFn };
   }
   class StubError extends Error {}
+  // The real SDK's signature: (status, message, requestId, headers, {errorId}).
   class APIError extends Error {
     status: number;
-    constructor(status: number, message = "") {
+    errorId?: string;
+    constructor(
+      status: number,
+      message = "",
+      _requestId?: string,
+      _headers?: Record<string, string>,
+      options?: { errorId?: string },
+    ) {
       super(message);
       this.status = status;
+      this.errorId = options?.errorId;
     }
   }
   return {
@@ -57,6 +66,7 @@ function applied(patch: Record<string, unknown> = {}) {
     version: 1,
     previous_version: null,
     label: null,
+    previous_label: null,
     changes: [],
     warnings: [],
     unbound: ["inspect", "release"],
@@ -179,11 +189,34 @@ describe("agents apply/diff (manifest v2)", () => {
 
   it("a 409 from the server (another apply landed first) is a user error", async () => {
     routeRequests({
-      error: new APIError(409, "order-holds is at version 4, not 3. Run `ixora agents diff` and apply again."),
+      error: new APIError(
+        409,
+        "order-holds is at version 4, not 3. Run `ixora agents diff` and apply again.",
+        undefined,
+        undefined,
+        { errorId: "version_conflict" },
+      ),
     });
     await run("apply", write("order-holds.yaml", MANIFEST), "--expect-version", "3");
     expect(stderr()).toContain("Error: order-holds is at version 4, not 3.");
     expect(stdout()).toBe("");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("a manifest the server refuses prints its reason as is", async () => {
+    routeRequests({
+      error: new APIError(
+        400,
+        "tools/holds.yaml: tool list_holds names profile 'inspct', which the manifest does not declare",
+        undefined,
+        undefined,
+        { errorId: "manifest_invalid" },
+      ),
+    });
+    await run("apply", write("order-holds.yaml", MANIFEST));
+    expect(stderr()).toBe(
+      "Error: tools/holds.yaml: tool list_holds names profile 'inspct', which the manifest does not declare\n",
+    );
     expect(process.exitCode).toBe(1);
   });
 
@@ -255,6 +288,7 @@ describe("agents apply/diff (manifest v2)", () => {
         action: "updated",
         version: null,
         previous_version: 3,
+        previous_label: "v1.0.0",
         changes: [{ class: "content", summary: "instructions ~2 lines" }],
         unbound: [],
         bind_command: null,
@@ -265,7 +299,7 @@ describe("agents apply/diff (manifest v2)", () => {
 
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /manifests:diff"]);
     expect(stdout()).toBe(
-      ["order-holds on http://test: version 3 → working tree", "  content    instructions ~2 lines", ""].join("\n"),
+      ["order-holds on http://test: version 3 (v1.0.0) → working tree", "  content    instructions ~2 lines", ""].join("\n"),
     );
   });
 

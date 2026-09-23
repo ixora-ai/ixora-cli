@@ -39,11 +39,11 @@ export interface BindResponse {
   findings: Finding[];
 }
 
-/** `GET /agents/{id}/runtime`. */
+/** `GET /agents/{id}/runtime`; `source` "stored" is an agent built in Studio. */
 export interface AgentRuntime {
   id: string;
   name: string | null;
-  source: "manifest" | "code";
+  source: "manifest" | "code" | "stored";
   version: number | null;
   label: string | null;
   source_ref: string | null;
@@ -60,10 +60,18 @@ export interface AgentVersion {
   version: number;
   label: string | null;
   stage: string;
-  created_at: string | number | null;
+  created_at: string;
   commit: string | null;
   dirty: boolean | null;
   current: boolean;
+}
+
+/** `POST /agents/{id}/versions/{version}/current`. */
+export interface RollbackResult {
+  agent_id: string;
+  version: number;
+  previous_version: number | null;
+  label: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -195,7 +203,7 @@ export function formatUnbound(unbound: string[], bindCommand: string | null): st
  *   Not runnable: 1 profile unbound
  *     ixora agents bind order-holds release=<connection>
  *
- * `diff` heads it with `order-holds on <instance>: version 3 → <source>`.
+ * `diff` heads it with `order-holds on <instance>: version 3 (v1.0.0) → <source>`.
  */
 export function formatManifestReport(
   result: ApplyResponse,
@@ -210,7 +218,10 @@ export function formatManifestReport(
   const { dirty } = ctx.git.source;
   const lines: string[] = [];
   if (ctx.mode === "diff") {
-    const from = result.previous_version == null ? "new agent" : `version ${result.previous_version}`;
+    const from =
+      result.previous_version == null
+        ? "new agent"
+        : `version ${result.previous_version}${result.previous_label ? ` (${result.previous_label})` : ""}`;
     const to = display && !dirty ? display : "working tree";
     lines.push(`${result.agent_id} on ${ctx.instance}: ${from} → ${to}`);
     if (result.action === "unchanged") lines.push("  no changes");
@@ -231,10 +242,11 @@ export function formatManifestReport(
   return lines;
 }
 
-/** `version 4 (v1.1.0)`, `version 2 (main@3f9c2e1, dirty)`, or `code-defined`. */
+/** `version 4 (v1.1.0)`, `version 2 (main@3f9c2e1, dirty)`, `version 3 (built in Studio)`, or `code-defined`. */
 function versionLine(runtime: AgentRuntime): string {
   if (runtime.source === "code") return "code-defined";
   if (runtime.version == null) return "no version";
+  if (runtime.source === "stored") return `version ${runtime.version} (built in Studio)`;
   const ref =
     runtime.label ??
     (runtime.source_ref && runtime.source_commit

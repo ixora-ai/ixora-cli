@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
+  APIError,
+  AuthenticationError,
+  ConflictError,
   InternalServerError,
   RemoteServerUnavailableError,
 } from "@worksofadam/agentos-sdk";
@@ -248,5 +251,72 @@ describe("handleError — migration_required_error (agno 3.0 stale schema)", () 
     expect(out).toContain("ixora stack status");
     expect(out).not.toContain("ixora databases migrate");
     expect(process.exitCode).toBe(2);
+  });
+});
+
+// Token auth is the default on every instance: a 401 points at the access
+// token. The run guard's and the definition guard's 409s print the server's
+// message, which names the command to run, without an HTTP prefix.
+describe("handleError — auth and the instance's guards", () => {
+  let stderrSpy: ReturnType<typeof vi.spyOn>;
+  const savedExitCode = process.exitCode;
+
+  beforeEach(() => {
+    stderrSpy = vi
+      .spyOn(process.stderr, "write")
+      .mockImplementation(() => true);
+    vi.spyOn(process, "exit").mockImplementation((() => {
+      throw new Error("__exit__");
+    }) as never);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    process.exitCode = savedExitCode;
+  });
+
+  const stderr = () =>
+    stderrSpy.mock.calls.map((c) => String(c[0])).join("");
+
+  it("a 401 points at the instance's access token", () => {
+    expect(() => handleError(new AuthenticationError("Invalid token"))).toThrow("__exit__");
+
+    const out = stderr();
+    expect(out).toContain("SYSTEM_<ID>_AGENTOS_KEY");
+    expect(out).toContain("ixora tokens create");
+    expect(out).not.toContain("unauth");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("a 403 for an admin route points at whoami", () => {
+    const err = new APIError(403, "Admin role required");
+
+    expect(() => handleError(err)).toThrow("__exit__");
+
+    expect(stderr()).toContain("requires an admin token");
+    expect(stderr()).toContain("ixora whoami");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("profile_unbound prints the server's bind command as is", () => {
+    const detail =
+      "order-holds is not runnable: 1 profile unbound (release). Run: ixora agents bind order-holds release=<connection>";
+    const err = new ConflictError(detail, undefined, undefined, { errorId: "profile_unbound" });
+
+    expect(() => handleError(err)).toThrow("__exit__");
+
+    expect(stderr()).toContain(`Error: ${detail}\n`);
+    expect(stderr()).not.toContain("API error");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("definition_managed prints the definition guard's message as is", () => {
+    const detail = "'order-holds' is defined by a manifest; change it with ixora agents apply.";
+    const err = new ConflictError(detail, undefined, undefined, { errorId: "definition_managed" });
+
+    expect(() => handleError(err)).toThrow("__exit__");
+
+    expect(stderr()).toBe(`Error: ${detail}\n`);
+    expect(process.exitCode).toBe(1);
   });
 });

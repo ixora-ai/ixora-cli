@@ -52,10 +52,10 @@ Success: Created token 0f8fad5b-d9cb-469f-a165-70867728950e for alice (member), 
 | `--user <name>` | yes | User name: up to 64 lowercase letters, digits, `.`, `_`, `-` |
 | `--role member\|admin` | no | Role for a new user; default `member`. A role that differs from an existing user's role is refused |
 | `--label <label>` | no | What the token is for; default `cli` |
-| `--expires-in-days <n>` | no | Lifetime in days; default `90` |
+| `--expires-in-days <n>` | no | Lifetime in days, 1 to 3650; default `90` |
 | `--no-expiry` | no | The token never expires |
 
-Give the token to its user over a channel you trust. They register the instance with `ixora instances add` (it prompts for the AgentOS key; paste the token there rather than on the command line) and check it with `ixora whoami`.
+Give the token to its user over a channel you trust. They register the instance with `ixora instances add` (it prompts for the access token; paste it there rather than on the command line) and check it with `ixora whoami`.
 
 `-o json` prints `{token, id, user, role, prefix, expires_at}` on stdout, the only time the token appears in any response.
 

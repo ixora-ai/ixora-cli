@@ -38,7 +38,9 @@ import {
   type BindResponse,
   type BindingRow,
   type ConnectionSummary,
+  type RollbackResult,
 } from "../lib/agent-runtime.js";
+import { formatTimestamp } from "../lib/agentos-admin.js";
 import {
   deleteSkill,
   getSkill,
@@ -720,7 +722,7 @@ agentsCommand
     } catch (err) {
       // The server names what is wrong (unknown slot, a connection that is
       // missing or not yours, an agent with no slots): say exactly that.
-      if (err instanceof APIError && [400, 403, 404, 409].includes(err.status)) {
+      if (err instanceof APIError && BIND_REFUSALS.has(err.errorId ?? "")) {
         writeError(err.message);
         process.exitCode = 1;
         return;
@@ -745,6 +747,7 @@ agentsCommand
           ? versions.map((v) => ({
               ...v,
               commit: v.commit ? `${v.commit}${v.dirty ? " (dirty)" : ""}` : "",
+              created_at: formatTimestamp(v.created_at),
               current: v.current ? "*" : "",
             }))
           : versions;
@@ -770,24 +773,30 @@ agentsCommand
   .action(async (agentId: string, version: number, _options, cmd) => {
     try {
       const client = getClient(cmd);
-      const result = await client.request<Record<string, unknown> | undefined>(
+      const result = await client.request<RollbackResult>(
         "POST",
         `/agents/${encodeURIComponent(agentId)}/versions/${version}/current`,
       );
+      const label = result.label ? ` (${result.label})` : "";
       reportMutation(
         cmd,
-        result ?? { agent_id: agentId, version },
-        `Agent '${agentId}' now runs version ${version}.`,
+        result as unknown as Record<string, unknown>,
+        `Agent '${agentId}' now runs version ${result.version}${label}.`,
       );
     } catch (err) {
-      if (isNotFoundError(err)) {
+      if (err instanceof APIError && err.errorId === "version_not_found") {
         writeError(
           `Agent '${agentId}' has no version ${version}. Run \`ixora agents versions ${agentId}\` to see them.`,
         );
         process.exitCode = 1;
         return;
       }
-      handleError(err, { resource: "Agent", identifier: agentId, ...urlContext(cmd) });
+      handleError(err, {
+        resource: "Agent",
+        identifier: agentId,
+        listCommand: "ixora agents list",
+        ...urlContext(cmd),
+      });
     }
   });
 
@@ -825,13 +834,19 @@ agentsCommand
         reportMutation(
           cmd,
           { agent_id: agentId, ...wiring },
-          `Agent '${agentId}' model ${verb} ${wiring.model} (${modelRuleLabel(wiring.rule)}).`,
+          `Agent '${agentId}' model ${verb} ${wiring.model ?? "(none)"} (${modelRuleLabel(wiring.rule)}).`,
         );
       } catch (err) {
         if (isNotFoundError(err)) {
           writeError(
             `Agent '${agentId}' not found. Run \`ixora agents list\` to see available IDs.`,
           );
+          process.exitCode = 1;
+          return;
+        }
+        // A model outside the catalog, or an agent built in Studio: the server says which.
+        if (err instanceof APIError && MODEL_REFUSALS.has(err.errorId ?? "")) {
+          writeError(err.message);
           process.exitCode = 1;
           return;
         }
@@ -1032,7 +1047,7 @@ skillsSubCommand
 agentsCommand.addCommand(skillsSubCommand);
 
 // `agents toolsets ...` — browse the curated IBM i toolset catalog used by
-// `--toolsets` / the `toolsets:` manifest key. Always emits raw JSON.
+// a manifest's `tools.toolsets` key. Always emits raw JSON.
 const toolsetsSubCommand = new Command("toolsets").description(
   "Browse the curated IBM i toolset catalog (always outputs JSON)",
 );
@@ -1070,6 +1085,22 @@ toolsetsSubCommand
   });
 
 agentsCommand.addCommand(toolsetsSubCommand);
+
+/** `PUT /agents/{id}/model` refusals (`error_id`) whose message says what to fix. */
+const MODEL_REFUSALS: ReadonlySet<string> = new Set([
+  "model_not_in_catalog",
+  "model_unavailable",
+  "model_not_overridable",
+]);
+
+/** `PUT /agents/{id}/bindings` refusals (`error_id`) whose message says what to fix. */
+const BIND_REFUSALS: ReadonlySet<string> = new Set([
+  "unknown_slot",
+  "connection_not_owned",
+  "connection_not_found",
+  "agent_not_found",
+  "not_an_ibmi_agent",
+]);
 
 function printLines(lines: string[]): void {
   process.stdout.write(`${lines.join("\n")}\n`);
@@ -1242,9 +1273,10 @@ async function pushSkillPaths(
 }
 
 /**
- * Definition-flow error mapping: manifest and argument errors, and 409s (an
- * apply that landed first, a definition guard), are user errors worded by
- * whoever raised them; everything else goes to the shared handler.
+ * Definition-flow error mapping: manifest and argument errors, a manifest the
+ * server refuses (`manifest_invalid`), and 409s (an apply that landed first,
+ * an id another component holds) are user errors worded by whoever raised
+ * them; everything else goes to the shared handler.
  */
 function handleManifestError(
   err: unknown,
@@ -1254,7 +1286,7 @@ function handleManifestError(
   if (
     err instanceof ManifestError ||
     err instanceof BindError ||
-    (err instanceof APIError && err.status === 409)
+    (err instanceof APIError && (err.status === 409 || err.errorId === "manifest_invalid"))
   ) {
     writeError(err.message);
     process.exitCode = 1;

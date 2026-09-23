@@ -4,7 +4,7 @@ dist/
 .DS_Store
 .claude/
 
-# Python tooling artifacts from the bundled build-ibmi-agent skill script
+# Python tooling artifacts (evals/ scripts)
 __pycache__/
 *.pyc
 .ruff_cache/

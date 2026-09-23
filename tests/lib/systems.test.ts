@@ -399,18 +399,20 @@ describe("systems", () => {
       expect(envContent).toContain("OTHER='keep'");
     });
 
-    it("removes the instance's SYSTEM_<ID>_* keys from env", () => {
+    it("removes only the instance's own AGENTOS_KEY from env", () => {
       writeFileSync(
         envFile,
-        "SYSTEM_DEV_AGENTOS_KEY='ixp_x'\nSYSTEM_DEVX_AGENTOS_KEY='ixp_y'\nOTHER='keep'\n",
+        "SYSTEM_DEV_AGENTOS_KEY='ixp_x'\nSYSTEM_DEVX_AGENTOS_KEY='ixp_y'\nSYSTEM_DEV_X_AGENTOS_KEY='ixp_z'\nOTHER='keep'\n",
       );
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
 
       removeSystem("dev", envFile, configFile);
 
       const envContent = readFileSync(envFile, "utf-8");
-      expect(envContent).not.toContain("SYSTEM_DEV_");
+      expect(envContent).not.toContain("SYSTEM_DEV_AGENTOS_KEY");
       expect(envContent).toContain("SYSTEM_DEVX_AGENTOS_KEY='ixp_y'");
+      // Instance `dev-x` shares the SYSTEM_DEV_ prefix; its key stays.
+      expect(envContent).toContain("SYSTEM_DEV_X_AGENTOS_KEY='ixp_z'");
       expect(envContent).toContain("OTHER='keep'");
     });
 

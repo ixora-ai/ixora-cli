@@ -5,10 +5,10 @@ export const AGENT_MANIFEST_SCHEMA = {
   "$defs": {
     "FileRef": {
       "additionalProperties": false,
-      "description": "A file next to the manifest; the CLI ships its text in the bundle.",
+      "description": "A file in the bundle, relative to the manifest.",
       "properties": {
         "file": {
-          "description": "Path relative to the manifest, inside its folder.",
+          "description": "Path relative to the manifest file.",
           "title": "File",
           "type": "string"
         }
@@ -25,6 +25,7 @@ export const AGENT_MANIFEST_SCHEMA = {
         "profile": {
           "anyOf": [
             {
+              "pattern": "^[a-z][a-z0-9_-]{0,31}$",
               "type": "string"
             },
             {
@@ -32,7 +33,7 @@ export const AGENT_MANIFEST_SCHEMA = {
             }
           ],
           "default": null,
-          "description": "Slot for built-in toolkit tools, toolsets, and tools without `profile:`.",
+          "description": "Slot for the built-in IBM i tools, the toolsets, and tools without their own `profile:`. Defaults to the only slot when there is one.",
           "title": "Profile"
         },
         "toolsets": {
@@ -48,12 +49,12 @@ export const AGENT_MANIFEST_SCHEMA = {
             "additionalProperties": true,
             "type": "object"
           },
-          "description": "Inline SQL/CL tools keyed by tool name.",
+          "description": "SQL tools keyed by tool name — the `tools:` block of a sql-tools-config file.",
           "title": "Ibmi",
           "type": "object"
         },
         "ibmi_files": {
-          "description": "Tool YAML files (relative to the manifest) whose `tools:` blocks are merged into `ibmi`.",
+          "description": "sql-tools-config files whose `tools:` blocks join `ibmi`. Paths are relative to the manifest.",
           "items": {
             "type": "string"
           },
@@ -64,36 +65,9 @@ export const AGENT_MANIFEST_SCHEMA = {
       "title": "ManifestTools",
       "type": "object"
     },
-    "ObjectAuthority": {
-      "additionalProperties": false,
-      "properties": {
-        "object": {
-          "description": "LIB or LIB/OBJECT.",
-          "title": "Object",
-          "type": "string"
-        },
-        "type": {
-          "description": "IBM i object type, e.g. *FILE, *LIB.",
-          "title": "Type",
-          "type": "string"
-        },
-        "authority": {
-          "description": "*USE, *CHANGE, *EXECUTE, ...",
-          "title": "Authority",
-          "type": "string"
-        }
-      },
-      "required": [
-        "object",
-        "type",
-        "authority"
-      ],
-      "title": "ObjectAuthority",
-      "type": "object"
-    },
     "Profile": {
       "additionalProperties": false,
-      "description": "A profile slot: the authority a set of the agent's tools needs.",
+      "description": "A slot: the authority a set of the agent's tools needs.",
       "properties": {
         "description": {
           "anyOf": [
@@ -114,13 +88,44 @@ export const AGENT_MANIFEST_SCHEMA = {
       "title": "Profile",
       "type": "object"
     },
+    "RequiredObject": {
+      "additionalProperties": false,
+      "description": "Authority to one IBM i object, as ``GRTOBJAUT`` would grant it.",
+      "properties": {
+        "object": {
+          "description": "LIBRARY for a *LIB, else LIBRARY/OBJECT (e.g. ORDLIB/ORDHDR).",
+          "pattern": "^[^/\\s]+(/[^/\\s]+)?$",
+          "title": "Object",
+          "type": "string"
+        },
+        "type": {
+          "description": "Object type, e.g. \"*LIB\", \"*FILE\".",
+          "pattern": "^\\*[A-Z]+$",
+          "title": "Type",
+          "type": "string"
+        },
+        "authority": {
+          "description": "Authority, e.g. \"*USE\", \"*CHANGE\", \"*EXECUTE\".",
+          "minLength": 1,
+          "title": "Authority",
+          "type": "string"
+        }
+      },
+      "required": [
+        "object",
+        "type",
+        "authority"
+      ],
+      "title": "RequiredObject",
+      "type": "object"
+    },
     "Requires": {
       "additionalProperties": false,
-      "description": "Authority a slot's user profile needs. Guidance: reported, never enforced.",
+      "description": "What a slot's user profile needs. Guidance: reported, never enforced.",
       "properties": {
         "objects": {
           "items": {
-            "$ref": "#/$defs/ObjectAuthority"
+            "$ref": "#/$defs/RequiredObject"
           },
           "title": "Objects",
           "type": "array"
@@ -134,12 +139,23 @@ export const AGENT_MANIFEST_SCHEMA = {
         },
         "special_authorities": {
           "items": {
+            "enum": [
+              "*ALLOBJ",
+              "*SECADM",
+              "*JOBCTL",
+              "*SPLCTL",
+              "*SAVSYS",
+              "*SERVICE",
+              "*AUDIT",
+              "*IOSYSCFG"
+            ],
             "type": "string"
           },
           "title": "Special Authorities",
           "type": "array"
         },
         "function_usage": {
+          "description": "Function usage ids, e.g. QIBM_DB_SQLADM.",
           "items": {
             "type": "string"
           },
@@ -152,7 +168,7 @@ export const AGENT_MANIFEST_SCHEMA = {
     },
     "SkillRef": {
       "additionalProperties": false,
-      "description": "A platform skill by name (latest visible version unless pinned) or, on\nthe client only, by local folder path; the CLI pushes it first.",
+      "description": "A platform skill by name (latest visible version unless pinned) or, on\nthe client only, by local folder path — the CLI pushes it and rewrites the\nreference to ``{name, version}`` before sending the bundle.",
       "properties": {
         "name": {
           "anyOf": [
@@ -190,7 +206,7 @@ export const AGENT_MANIFEST_SCHEMA = {
             }
           ],
           "default": null,
-          "description": "Local skill folder the CLI pushes before applying.",
+          "description": "Local skill folder the CLI pushes first.",
           "title": "Path"
         }
       },
@@ -199,14 +215,17 @@ export const AGENT_MANIFEST_SCHEMA = {
     },
     "SqlPrivilege": {
       "additionalProperties": false,
+      "description": "An SQL privilege, as ``GRANT <privilege> ON <on>`` would grant it.",
       "properties": {
         "privilege": {
-          "description": "EXECUTE, SELECT, ...",
+          "description": "e.g. EXECUTE, SELECT.",
+          "minLength": 1,
           "title": "Privilege",
           "type": "string"
         },
         "on": {
-          "description": "e.g. PROCEDURE ORDLIB.RELEASE_HOLD",
+          "description": "e.g. PROCEDURE ORDLIB.RELEASE_HOLD, TABLE X.Y.",
+          "minLength": 1,
           "title": "On",
           "type": "string"
         }
@@ -220,7 +239,7 @@ export const AGENT_MANIFEST_SCHEMA = {
     }
   },
   "additionalProperties": false,
-  "description": "``kind: Agent``: an IBM i agent defined by a manifest.",
+  "description": "``kind: Agent`` — an IBM i agent: instructions, skills, and SQL tools.",
   "properties": {
     "apiVersion": {
       "const": "ixora/v2",
@@ -235,12 +254,12 @@ export const AGENT_MANIFEST_SCHEMA = {
       "type": "string"
     },
     "id": {
-      "description": "Stable component id.",
+      "description": "Stable agent id (URL-safe, no whitespace).",
       "title": "Id",
       "type": "string"
     },
     "name": {
-      "description": "Display name.",
+      "minLength": 1,
       "title": "Name",
       "type": "string"
     },
@@ -282,58 +301,36 @@ export const AGENT_MANIFEST_SCHEMA = {
         }
       ],
       "default": null,
-      "description": "Model preference (`provider:model-id`), used only if in the instance catalog.",
+      "description": "Preferred `provider:model-id`, used only when the instance's catalog has it; otherwise the instance default runs.",
       "title": "Model"
     },
     "profiles": {
-      "anyOf": [
-        {
-          "additionalProperties": {
-            "$ref": "#/$defs/Profile"
-          },
-          "type": "object"
-        },
-        {
-          "type": "null"
+      "description": "Profile slots. None declared means one implicit slot, `default`.",
+      "patternProperties": {
+        "^[a-z][a-z0-9_-]{0,31}$": {
+          "$ref": "#/$defs/Profile"
         }
-      ],
-      "default": null,
-      "description": "Profile slots; none means one implicit slot `default`.",
-      "title": "Profiles"
+      },
+      "title": "Profiles",
+      "type": "object"
     },
     "tools": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/ManifestTools"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null
+      "$ref": "#/$defs/ManifestTools"
     },
     "skills": {
-      "anyOf": [
-        {
-          "items": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "$ref": "#/$defs/SkillRef"
-              }
-            ]
+      "description": "Platform skills: a name (latest visible version), {name, version} to pin, or {path} for the CLI to push.",
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
           },
-          "type": "array"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "Platform skills: a name, {name, version}, or {path}.",
-      "title": "Skills"
+          {
+            "$ref": "#/$defs/SkillRef"
+          }
+        ]
+      },
+      "title": "Skills",
+      "type": "array"
     },
     "knowledge": {
       "anyOf": [
@@ -358,34 +355,19 @@ export const AGENT_MANIFEST_SCHEMA = {
         }
       ],
       "default": null,
+      "description": "`true` wires the shared learning machine.",
       "title": "Learning"
     },
     "options": {
-      "anyOf": [
-        {
-          "additionalProperties": true,
-          "type": "object"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "Raw agno Agent fields under agno's own names.",
-      "title": "Options"
+      "additionalProperties": true,
+      "description": "Raw agno Agent fields under agno's own names (num_history_runs, markdown, …). Keys with a top-level field of their own are refused.",
+      "title": "Options",
+      "type": "object"
     },
     "metadata": {
-      "anyOf": [
-        {
-          "additionalProperties": true,
-          "type": "object"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Metadata"
+      "additionalProperties": true,
+      "title": "Metadata",
+      "type": "object"
     }
   },
   "required": [

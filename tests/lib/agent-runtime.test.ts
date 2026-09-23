@@ -35,6 +35,7 @@ function response(patch: Partial<ApplyResponse>): ApplyResponse {
     version: 4,
     previous_version: 3,
     label: "v1.1.0",
+    previous_label: "v1.0.0",
     changes: [],
     warnings: [],
     unbound: [],
@@ -134,6 +135,7 @@ describe("formatManifestReport", () => {
         action: "created",
         version: 1,
         previous_version: null,
+        previous_label: null,
         unbound: ["inspect", "release"],
         bind_command: "ixora agents bind order-holds inspect=<connection> release=<connection>",
       }),
@@ -180,7 +182,7 @@ describe("formatManifestReport", () => {
         connections: NONE,
       });
     expect(diff(DIRTY, { changes: [{ class: "content", summary: "instructions.md ~2 lines" }] })).toEqual([
-      "order-holds on prod: version 3 → working tree",
+      "order-holds on prod: version 3 (v1.0.0) → working tree",
       "  content    instructions.md ~2 lines",
     ]);
     expect(
@@ -189,21 +191,28 @@ describe("formatManifestReport", () => {
           { class: "surface", summary: "+ line_items (inspect)" },
           { class: "authority", summary: "+ ORDLIB/ORDDTL *FILE *USE → inspect" },
         ],
-        checks: [{ tool: "line_items", slot: "inspect", level: "warning", message: "ORDLIB.ORDDTL is not declared" }],
+        checks: [
+          { tool: "line_items", slot: "inspect", level: "warning", message: "ORDLIB.ORDDTL is not declared" },
+          { tool: null, slot: "release", level: "note", message: "release is unbound; its tools were not checked" },
+        ],
       }),
     ).toEqual([
-      "order-holds on prod: version 3 → v1.1.0",
+      "order-holds on prod: version 3 (v1.0.0) → v1.1.0",
       "  surface    + line_items (inspect)",
       "  authority  + ORDLIB/ORDDTL *FILE *USE → inspect",
       "  warning    line_items: ORDLIB.ORDDTL is not declared",
+      "  note       release is unbound; its tools were not checked",
     ]);
-    expect(diff(TAG, { action: "unchanged" })).toEqual([
+    expect(diff(TAG, { action: "unchanged", previous_label: null })).toEqual([
       "order-holds on prod: version 3 → v1.1.0",
       "  no changes",
     ]);
-    expect(diff({ source: { ref: null, commit: null, dirty: false }, display: null }, { action: "created", previous_version: null })).toEqual([
-      "order-holds on prod: new agent → working tree",
-    ]);
+    expect(
+      diff(
+        { source: { ref: null, commit: null, dirty: false }, display: null },
+        { action: "created", previous_version: null, previous_label: null },
+      ),
+    ).toEqual(["order-holds on prod: new agent → working tree"]);
   });
 
   it("reports an unchanged apply and marks a dirty source", () => {
@@ -281,5 +290,11 @@ describe("formatRuntime", () => {
     );
     expect(code[0]).toBe("order-holds  code-defined");
     expect(code).toContain("SCHEDULE  (none)");
+
+    const studio = formatRuntime(
+      { ...runtime, source: "stored", version: 2, label: null, source_ref: null, source_commit: null, dirty: null },
+      null,
+    );
+    expect(studio[0]).toBe("order-holds  version 2 (built in Studio)");
   });
 });

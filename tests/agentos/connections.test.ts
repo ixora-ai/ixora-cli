@@ -25,13 +25,20 @@ vi.mock("@worksofadam/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
   }
+  // The real SDK's signature: (status, message, requestId, headers, {errorId}).
   class APIError extends Error {
     status: number;
     errorId?: string;
-    constructor(status: number, message = "", errorId?: string) {
+    constructor(
+      status: number,
+      message = "",
+      _requestId?: string,
+      _headers?: Record<string, string>,
+      options?: { errorId?: string },
+    ) {
       super(message);
       this.status = status;
-      this.errorId = errorId;
+      this.errorId = options?.errorId;
     }
   }
   class NotFoundError extends APIError {
@@ -55,6 +62,9 @@ vi.mock("@worksofadam/agentos-sdk", () => {
 });
 
 const { APIError, NotFoundError } = await import("@worksofadam/agentos-sdk");
+/** A server refusal: `{"detail": message, "error_id": errorId}`. */
+const refusal = (status: number, message: string, errorId: string) =>
+  new APIError(status, message, undefined, undefined, { errorId });
 const { createProgram } = await import("../../src/cli.js");
 const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import(
@@ -349,13 +359,28 @@ describe("connections commands", () => {
       requestFn
         .mockResolvedValueOnce(CERT)
         .mockRejectedValueOnce(
-          new APIError(400, "Sign-on failed: CPF2234 Password not correct", "signon_failed"),
+          refusal(400, "Sign-on failed: CPF2234 Password not correct", "signon_failed"),
         );
 
       await run(["connections", "add", "--host", "h", "--user", "ADAM", "--password-stdin", "--yes"]);
 
       expect(stderr()).toContain("Error: Sign-on failed: CPF2234 Password not correct");
       expect(stderr()).not.toContain("wrong");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("prints the server's reason when the name is taken", async () => {
+      pipeStdin("pw\n");
+      requestFn
+        .mockResolvedValueOnce(CERT)
+        .mockRejectedValueOnce(
+          refusal(409, "You already have a connection named adam@acmedev", "connection_name_taken"),
+        );
+
+      await run(["connections", "add", "--host", "h", "--user", "ADAM", "--password-stdin", "--yes"]);
+
+      expect(stderr()).toContain("Error: You already have a connection named adam@acmedev");
+      expect(stderr()).not.toContain("API error");
       expect(process.exitCode).toBe(1);
     });
   });
@@ -444,7 +469,7 @@ describe("connections commands", () => {
 
     it("exits 1 and suggests re-pinning when the certificate changed", async () => {
       requestFn.mockRejectedValueOnce(
-        new APIError(400, "The certificate changed", "certificate_mismatch"),
+        refusal(400, "The certificate changed", "certificate_mismatch"),
       );
 
       await run(["connections", "check", "adam@acmedev"]);
@@ -579,11 +604,11 @@ describe("connections commands", () => {
     it("names the bound agents on 409, keeps going, and exits 1", async () => {
       requestFn.mockImplementation(async (method: string, path: string) => {
         if (method === "DELETE" && path === "/connections/in-use") {
-          throw new APIError(409, "Connection is bound to agents", "connection_in_use");
+          throw refusal(409, "Connection is bound to agent(s): order-holds, audit", "connection_in_use");
         }
         if (method === "GET") return { ...CONN, bound_agents: ["order-holds", "audit"] };
         if (method === "DELETE" && path === "/connections/ghost") {
-          throw new NotFoundError("not found");
+          throw refusal(404, "No connection 'ghost'", "connection_not_found");
         }
         return undefined;
       });

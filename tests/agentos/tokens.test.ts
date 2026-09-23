@@ -38,7 +38,7 @@ vi.mock("@worksofadam/agentos-sdk", () => {
   };
 });
 
-const { NotFoundError } = await import("@worksofadam/agentos-sdk");
+const { APIError, NotFoundError } = await import("@worksofadam/agentos-sdk");
 const { createProgram } = await import("../../src/cli.js");
 const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import(
@@ -154,6 +154,18 @@ describe("tokens and whoami commands", () => {
         expect.objectContaining({ body: { user: "ci.bot", expires_in_days: null } }),
       );
       expect(stderr()).toContain("expires never");
+    });
+
+    it("prints the server's reason when --role conflicts with the user's role", async () => {
+      requestFn.mockRejectedValueOnce(
+        new APIError(409, "User 'alice' exists with role member, not admin"),
+      );
+
+      await run(["tokens", "create", "--user", "alice", "--role", "admin"]);
+
+      expect(stderr()).toContain("Error: User 'alice' exists with role member, not admin");
+      expect(stderr()).not.toContain("API error");
+      expect(process.exitCode).toBe(1);
     });
 
     it.each([

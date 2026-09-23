@@ -27,8 +27,8 @@ type JsonObject = Record<string, unknown>;
 /** A `GET /secrets` row: metadata only, never the value. */
 interface SecretInfo {
   name: string;
-  created_at: string;
-  updated_at: string;
+  created_at: string | null;
+  updated_at: string | null;
 }
 
 function parseSecretName(value: string): string {

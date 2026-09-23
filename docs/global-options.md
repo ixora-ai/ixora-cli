@@ -106,4 +106,4 @@ ixora --url http://localhost:8081 --timeout 120 --json id,name agents list
 | `IXORA_COMPOSE_PROJECT` | Compose project name for `stack` commands (default `ixora`) — the prefix on every container, network, and volume the stack creates. Set it, together with a separate `HOME`, to run a second isolated stack on the same engine; see [`configuration.md`](configuration.md#running-a-second-isolated-stack). |
 | `NO_COLOR` | Honored alongside `--no-color`. |
 
-System-scoped variables in `~/.ixora/.env` (e.g. `SYSTEM_PROD_HOST`, `SYSTEM_PROD_AGENTOS_KEY`) are managed by the relevant command — external AgentOS keys come from `ixora instances add`, managed-stack creds from `ixora stack add` and `ixora stack config` — not set by hand. See [`configuration.md`](configuration.md).
+The per-instance access token in `~/.ixora/.env` (`SYSTEM_<ID>_AGENTOS_KEY`) is managed by the relevant command — `ixora stack install` / `ixora stack add` generate a stack instance's admin token, `ixora instances add` stores an external instance's token — not set by hand. IBM i sign-ons live on the instance (`ixora connections add`), not in `.env`. See [`configuration.md`](configuration.md).

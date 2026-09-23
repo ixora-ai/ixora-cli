@@ -21,11 +21,20 @@ vi.mock("@worksofadam/agentos-sdk", () => {
     agents = { get: agentsGetFn };
   }
   class StubError extends Error {}
+  // The real SDK's signature: (status, message, requestId, headers, {errorId}).
   class APIError extends Error {
     status: number;
-    constructor(status: number, message = "") {
+    errorId?: string;
+    constructor(
+      status: number,
+      message = "",
+      _requestId?: string,
+      _headers?: Record<string, string>,
+      options?: { errorId?: string },
+    ) {
       super(message);
       this.status = status;
+      this.errorId = options?.errorId;
     }
   }
   return {
@@ -45,6 +54,9 @@ const { createProgram } = await import("../../src/cli.js");
 const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js");
 const { APIError } = await import("@worksofadam/agentos-sdk");
+/** A server refusal: `{"detail": message, "error_id": errorId}`. */
+const refusal = (status: number, message: string, errorId: string) =>
+  new APIError(status, message, undefined, undefined, { errorId });
 
 const BASE = ["--url", "http://test"];
 
@@ -146,13 +158,15 @@ describe("agents bind/get/versions/rollback", () => {
   });
 
   it.each([
-    [404, "Connection 'nope' not found."],
-    [403, "Only the owner of connection 'bob@acmedev' can bind it."],
-    [400, "Agent 'order-holds' has no profile 'inspct'. Profiles: inspect, release."],
-  ])("bind surfaces the server's %i detail verbatim", async (status, detail) => {
-    requestFn.mockRejectedValueOnce(new APIError(status, detail));
+    [404, "connection_not_found", "Connection 'nope' not found."],
+    [404, "agent_not_found", "Agent 'order-holds' not found."],
+    [403, "connection_not_owned", "Only the owner of connection 'bob@acmedev' can bind it."],
+    [400, "unknown_slot", "Agent 'order-holds' has no profile 'inspct'. Profiles: inspect, release."],
+    [400, "not_an_ibmi_agent", "Agent 'chat' has no IBM i profile slots."],
+  ])("bind surfaces the server's %i %s detail verbatim", async (status, errorId, detail) => {
+    requestFn.mockRejectedValueOnce(refusal(status, detail, errorId));
     await run("bind", "order-holds", "inspect=nope");
-    expect(stderr()).toContain(`Error: ${detail}`);
+    expect(stderr()).toBe(`Error: ${detail}\n`);
     expect(process.exitCode).toBe(1);
   });
 
@@ -247,6 +261,25 @@ describe("agents bind/get/versions/rollback", () => {
     );
   });
 
+  it("get marks an agent built in Studio", async () => {
+    agentsGetFn.mockResolvedValue({ id: "helper", name: "Helper" });
+    requestFn.mockResolvedValue({
+      ...RUNTIME,
+      id: "helper",
+      name: "Helper",
+      source: "stored",
+      version: 3,
+      label: null,
+      source_ref: null,
+      source_commit: null,
+      dirty: null,
+      profiles: [slot("default", ADAM)],
+      schedules: [],
+    });
+    await run("get", "helper");
+    expect(stdout()).toContain("helper  version 3 (built in Studio)\n");
+  });
+
   it("get -o json adds the runtime to the agent payload", async () => {
     agentsGetFn.mockResolvedValue({ id: "order-holds", name: "Order Holds" });
     requestFn.mockResolvedValue(RUNTIME);
@@ -257,8 +290,8 @@ describe("agents bind/get/versions/rollback", () => {
   // ------------------------------------------------------ versions / rollback
 
   const VERSIONS = [
-    { version: 4, label: "v1.1.0", stage: "published", created_at: 1758600000, commit: "3f9c2e1", dirty: false, current: true },
-    { version: 3, label: null, stage: "published", created_at: 1758500000, commit: "9a1b2c3", dirty: true, current: false },
+    { version: 4, label: "v1.1.0", stage: "published", created_at: "2026-09-22T14:03:11.402918Z", commit: "3f9c2e1", dirty: false, current: true },
+    { version: 3, label: null, stage: "published", created_at: "2026-09-21T09:12:40Z", commit: "9a1b2c3", dirty: true, current: false },
   ];
 
   it("versions lists the history with the current one marked", async () => {
@@ -267,7 +300,7 @@ describe("agents bind/get/versions/rollback", () => {
     expect(requestFn).toHaveBeenCalledWith("GET", "/agents/order-holds/versions");
     const out = stdout();
     expect(out).toContain("VERSION");
-    expect(out).toMatch(/4\s*│\s*v1\.1\.0\s*│\s*published\s*│\s*3f9c2e1\s*│\s*1758600000\s*│\s*\*/);
+    expect(out).toMatch(/4\s*│\s*v1\.1\.0\s*│\s*published\s*│\s*3f9c2e1\s*│\s*2026-09-22T14:03:11Z\s*│\s*\*/);
     expect(out).toContain("9a1b2c3 (dirty)");
   });
 
@@ -278,15 +311,15 @@ describe("agents bind/get/versions/rollback", () => {
   });
 
   it("rollback sets an earlier version current", async () => {
-    requestFn.mockResolvedValue(undefined);
+    requestFn.mockResolvedValue({ agent_id: "order-holds", version: 3, previous_version: 4, label: "v1.0.0" });
     await run("rollback", "order-holds", "3");
     expect(requestFn).toHaveBeenCalledWith("POST", "/agents/order-holds/versions/3/current");
-    expect(stderr()).toContain("Agent 'order-holds' now runs version 3.");
+    expect(stderr()).toContain("Agent 'order-holds' now runs version 3 (v1.0.0).");
     expect(process.exitCode).toBe(0);
   });
 
   it("rollback to a version that does not exist names the versions command", async () => {
-    requestFn.mockRejectedValue(new APIError(404, "not found"));
+    requestFn.mockRejectedValue(refusal(404, "Agent 'order-holds' has no version 9", "version_not_found"));
     await run("rollback", "order-holds", "9");
     expect(stderr()).toContain("Agent 'order-holds' has no version 9. Run `ixora agents versions order-holds`");
     expect(process.exitCode).toBe(1);

@@ -30,12 +30,6 @@ ANTHROPIC_API_KEY='sk-ant-...'
 # IXORA_TEAM_MODEL='anthropic:claude-haiku-4-5'
 # IXORA_LEADER_MODEL='anthropic:claude-sonnet-4-6'
 
-# Default IBM i system credentials
-SYSTEM_DEFAULT_HOST='myibmi.example.com'
-SYSTEM_DEFAULT_PORT='8076'
-SYSTEM_DEFAULT_USER='MYUSER'
-SYSTEM_DEFAULT_PASS='mypassword'
-
 # Stack deployment shape — full | headless
 IXORA_PROFILE='full'
 IXORA_VERSION='v0.1.2'
@@ -44,25 +38,23 @@ IXORA_VERSION='v0.1.2'
 # IXORA_DB_ISOLATION='shared'
 ```
 
-### Per-system credentials
+### Per-instance access tokens
 
-For every stack instance added with `ixora stack add` (or external endpoint registered with `ixora instances add`), a block like the following is appended:
+Each instance has one `.env` key, the access token the runtime commands send to it:
 
 ```env
-SYSTEM_PROD_HOST='ibmi-prod.example.com'
-SYSTEM_PROD_PORT='8076'
-SYSTEM_PROD_USER='PRODUSER'
-SYSTEM_PROD_PASS='ref+keyring://SYSTEM_PROD_PASS'
+# Stack instance: the admin token the CLI generates (the container gets only its SHA-256)
+SYSTEM_PROD_AGENTOS_KEY='ixp_…'
 
-# External-only — AgentOS API key for the external endpoint
-SYSTEM_PERSONAL_AGENTOS_KEY='sk-xxx'
+# External instance: the token entered at `ixora instances add`
+SYSTEM_PERSONAL_AGENTOS_KEY='ixp_…'
 ```
 
-`ixora stack remove <id>` cleans these up automatically (including the keyring entry).
+`ixora stack remove <id>` removes it. IBM i hosts, users, and passwords are not in `.env`: add them to the instance with [`ixora connections add`](runtime/connections.md), which stores the password encrypted with the instance's vault key (`~/.ixora/secrets/<id>.vault.key` for a stack instance).
 
 ### Secret references
 
-When an OS keyring is available (macOS Keychain, Windows Credential Manager, Linux Secret Service), the IBM i password is stored there and `.env` holds only a `ref+keyring://…` **reference** — the CLI resolves it in memory at start time, so the plaintext never rests on disk. Without a keyring, credentials are stored plaintext in `.env` (mode 0600) exactly as before. See [`stack/secrets.md`](stack/secrets.md) for `ixora stack secrets status | migrate`, the `ref+cmd://` backend for external secret managers, and `config set --secret` for opting other keys in.
+A `.env` value can be a `ref+keyring://…` **reference** to the OS keyring (macOS Keychain, Windows Credential Manager, Linux Secret Service): the CLI resolves it in memory at start time, so the plaintext never rests on disk. See [`stack/secrets.md`](stack/secrets.md) for `ixora stack secrets status`, the `ref+cmd://` backend for external secret managers, and `config set --secret` for opting a key in.
 
 ### Read / write from the CLI
 
@@ -79,8 +71,8 @@ On every start/restart the CLI regenerates `~/.ixora/api.env` from `.env` and ea
 
 Two exceptions:
 
-- `SYSTEM_<ID>_*` credentials are excluded from `api.env` and instead mapped per container, so each instance only ever sees its **own** IBM i credentials.
-- Values the CLI computes per instance (database name, IBM i credentials, instance identity) or that define the local stack's shape (`AUTH_ENABLED`, `MCP_AUTH_MODE`) are set explicitly in the generated compose and can't be overridden from `.env`.
+- `SYSTEM_<ID>_*` keys (the access tokens) are excluded from `api.env`; each `api-<id>` container gets only the SHA-256 of its own admin token (`IXORA_ADMIN_TOKEN_SHA256`).
+- Values the CLI computes per instance (database name, instance identity, admin token hash, vault key file) or that define the local stack's shape (`IXORA_AUTH=token`) are set explicitly in the generated compose and can't be overridden from `.env`.
 
 ---
 

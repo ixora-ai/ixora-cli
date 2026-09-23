@@ -235,12 +235,20 @@ async function trustCertificate(
 }
 
 /**
- * The server refused a sign-on or a name (400: bad password, disabled
- * profile, unreachable host, changed certificate; 409: name taken). Print its
- * reason and exit 1; false for any other error.
+ * The server's refusals whose message says what to fix (`error_id`): a bad
+ * host, user, name or option; a failed sign-on (bad password, disabled
+ * profile, unreachable daemon); a changed certificate; a name already taken.
  */
+const REFUSALS: ReadonlySet<string> = new Set([
+  "invalid_connection",
+  "signon_failed",
+  "certificate_mismatch",
+  "connection_name_taken",
+]);
+
+/** Print a refusal's reason and exit 1; false for any other error. */
 function reportRefusal(err: unknown, ref?: string): boolean {
-  if (!(err instanceof APIError) || (err.status !== 400 && err.status !== 409)) {
+  if (!(err instanceof APIError) || !REFUSALS.has(err.errorId ?? "")) {
     return false;
   }
   writeError(err.message);
@@ -609,12 +617,12 @@ connectionsCommand
           removed.push(ref);
         } catch (err) {
           if (!(err instanceof APIError)) throw err;
-          if (err.status === 404) {
+          if (err.errorId === "connection_not_found") {
             failed.push({
               name: ref,
               error: `Connection '${ref}' not found. Run \`ixora connections list\` to see your connections.`,
             });
-          } else if (err.status === 409) {
+          } else if (err.errorId === "connection_in_use") {
             // The 409 body names the agents, but the SDK keeps only `detail`.
             const agents = await boundAgents(client, ref);
             failed.push({

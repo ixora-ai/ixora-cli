@@ -1,54 +1,71 @@
-# The agent manifest — `.agent.yaml` (v1)
+# The agent manifest — `agent.yaml` (v2)
 
-> The three definition verbs that take a manifest (`create` / `apply` / `update`) read the same **v1 manifest**: a YAML mapping (`-f <file>`, `-f -` for stdin, or a piped file) or `--flag` overrides. The CLI validates it client-side and resolves local file references, sends it to `POST /components:compile`, and writes the compiled result through AgentOS's native `/components` routes. (`delete` just takes an id.) Treat the CLI as source of truth — `ixora agents create --help`, and `ixora agents init` for a starter file.
+> `ixora agents apply <file|dir>` and `ixora agents diff <file|dir>` read one manifest: a file, or a folder holding `agent.yaml`. The CLI checks the top-level keys, reads the files the manifest references, and sends them as one bundle with the git source (tag or branch, commit, dirty) to the instance, which validates, compiles, and versions it. Treat the CLI as source of truth — `ixora agents apply --help`, and `ixora agents init` for a starter file.
 
 ## The full manifest
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/ibmi-agi/ixora/main/docs/schemas/agent-manifest.v1.schema.json
-apiVersion: ixora/v1                 # optional; only ixora/v1 today
-kind: Agent                          # optional; only "Agent" today
-id: active-jobs-monitor              # stable id — pin it (apply needs one; create may omit it and let AgentOS mint a slug)
-name: Active Jobs Monitor
-description: Monitors active jobs and long-running SQL on IBM i
-model: anthropic:claude-sonnet-4-6   # ALWAYS "provider:id" — never a bare name
-instructions: |                      # or {file: ./instructions.md} — resolved relative to the manifest
-  You are an IBM i operations assistant. Prefer named SQL tools; fall back to
-  validate_and_run_sql only when no named tool fits.
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ibmi-agi/ixora/main/docs/schemas/agent-manifest.v2.schema.json
+apiVersion: ixora/v2                 # optional
+kind: Agent                          # required
+id: order-holds                      # required — the stable agent id every apply finds
+name: Order Holds                    # required
+description: Reports orders stuck on hold and releases credit holds that qualify
+model: anthropic:claude-sonnet-4-6   # a preference: used only if the instance catalog has it
+instructions: { file: instructions.md }   # or an inline string; paths are relative to the manifest
+profiles:                            # optional; none means one implicit slot, `default`
+  inspect:
+    description: Read orders and holds
+    requires:                        # guidance: reported with fixes, never enforced
+      objects:
+        - { object: ORDLIB, type: "*LIB", authority: "*EXECUTE" }
+        - { object: ORDLIB/ORDHDR, type: "*FILE", authority: "*USE" }
+  release:
+    description: Release a credit hold
+    requires:
+      sql_privileges:
+        - { privilege: EXECUTE, on: PROCEDURE ORDLIB.RELEASE_HOLD }
+      special_authorities: ["*JOBCTL"]
+      function_usage: [QIBM_DB_SQLADM]
 tools:
-  toolsets: [daily_health, db_performance]   # curated bundles — `ixora agents toolsets list`
-  ibmi:                              # optional custom SQL tools, a MAPPING keyed by tool name (see tool-yaml.md)
-    long_running_sql:
-      source: default
-      description: SQL running longer than :seconds seconds
-      statement: |
-        SELECT JOB_NAME, ELAPSED_TIME FROM TABLE(QSYS2.ACTIVE_JOB_INFO()) X
-        WHERE ELAPSED_TIME > :seconds FETCH FIRST :limit ROWS ONLY
+  profile: inspect                   # slot for the built-in IBM i tools, toolsets, and tools without `profile:`
+  toolsets: [daily_health]           # curated bundles — `ixora agents toolsets list`
+  ibmi:                              # custom SQL tools, a MAPPING keyed by tool name (see tool-yaml.md)
+    held_orders:
+      description: Orders on hold, newest first
+      statement: SELECT ORDNO, HOLD_REASON FROM ORDLIB.ORDHDR WHERE HOLD_CODE <> '' FETCH FIRST :limit ROWS ONLY
       parameters:
-        - { name: seconds, type: integer, default: 5,  min: 1 }
-        - { name: limit,   type: integer, default: 25, min: 1, max: 200 }
+        - { name: limit, type: integer, default: 25, min: 1, max: 200 }
       security: { readOnly: true }
-  ibmi_files: [./tools/jobs.yaml]    # optional; each file's `tools:` block is merged into `ibmi` by the CLI
-skills: [ibmi, {name: ops-runbook, version: 3}, {path: ./skills/my-skill}]   # platform skills — `ixora agents skills list`; a {path} is pushed first
-knowledge: "User Documents"          # optional; attach a knowledge base by DISPLAY name (`ixora knowledge bases`)
-learning: true                       # optional; true | false | "<machine name>" — the shared learning machine
-db: agentos-db                       # optional; defaults to the primary database
-stage: published                     # published (served) or draft (saved, not served). default: published
+  ibmi_files: [tools/release.yaml]   # each file's `tools:` block joins `ibmi`
+skills: [ibmi, {name: ops-runbook, version: 3}, {path: ./skills/my-skill}]   # platform skills; a {path} is pushed by apply
+knowledge: "User Documents"          # optional; a knowledge base by DISPLAY name (`ixora knowledge bases`)
+learning: true                       # optional; true wires the shared learning machine
 options:                             # optional raw agno Agent fields, agno's own names (see below)
   num_history_runs: 3
   add_history_to_context: true
 metadata: { owner: ops-team }        # optional free-form
 ```
 
-Valid top-level keys: **`apiVersion, kind, id, name, description, model, instructions, tools, skills, knowledge, learning, db, stage, options, metadata`**. Any other key is **rejected** (a typo like `instructionz` errors with the valid list — not silently dropped). Keys are **snake_case**; `tools` groups `toolsets`, `ibmi`, `ibmi_files`.
+Valid top-level keys: **`apiVersion, kind, id, name, description, instructions, model, profiles, tools, skills, knowledge, learning, options, metadata`**. Any other key is **rejected** (a typo like `instructionz` errors with the valid list — not silently dropped). `stage`, `db`, and `sources:` no longer exist. Keys are **snake_case**; `tools` groups `profile`, `toolsets`, `ibmi`, `ibmi_files`.
+
+## Profiles, slots, and `requires`
+
+A slot is a named set of authority. Each tool runs under one slot (`profile:` on the tool, else `tools.profile`, else the only slot), and each slot is bound to one connection on the instance (`ixora agents bind`) — never in the manifest.
+
+- **No `profiles:`** — one slot, `default`; bind with `ixora agents bind <id> <connection>`.
+- **One declared slot** — every tool uses it.
+- **Several slots** — every tool needs a `profile:` naming a declared slot, or `tools.profile`. Without `tools.profile` the agent has no built-in IBM i tools and no toolsets (least authority); `tools.toolsets` is then refused.
+
+`requires` lists what the slot's user profile needs: `objects` (`GRTOBJAUT` form, **system names in CL form** — `QSYS2/SYS_STATUS`, not the SQL view name `SYSTEM_STATUS_INFO`), `sql_privileges` (`GRANT <privilege> ON <on>`), `special_authorities`, and `function_usage`. Apply, diff, and bind check it against the bound connection's user profile and print each missing grant with the command that fixes it. Keep it complete: diff reports objects the tools touch that it does not declare.
 
 ## Canonical schema
 
-The manifest has a JSON Schema: `docs/schemas/agent-manifest.v1.schema.json` in the Ixora platform repo, served live at `GET /manifests/schema` on any stack, and vendored into the CLI (the client-side key check reads it). Put the `# yaml-language-server: $schema=…` line above at the top of every manifest for editor completion and inline errors. The server validates the same schema with `extra: forbid` (unknown key → 422) and then checks the platform catalogs (toolset, model, knowledge base, learning machine, skill names → 400 naming the fix).
+The manifest has a JSON Schema: `docs/schemas/agent-manifest.v2.schema.json` in the Ixora platform repo, served live at `GET /manifests/schema` on any instance, and vendored into the CLI. Put the `# yaml-language-server: $schema=…` line above at the top of every manifest for editor completion. Read it with a YAML 1.2 parser: YAML 1.1 reads the `on:` key of `sql_privileges` as boolean `true`.
 
 ## What the manifest is — and is not
 
-The manifest is an **input format**. `POST /components:compile` turns it into the AgentOS component config that is actually stored (the same config the in-app Studio agent produces), and `ixora agents … --dry-run` prints exactly that compiled body. Only the compiled config is persisted, so a future manifest schema change never needs a data migration. `apply` compares the compiled config with the component's current version and writes a new version only on a real change, guarded so a concurrent write is a clean error rather than a silent overwrite.
+The manifest is an **input format**. The instance compiles the bundle into the component config it stores, one published version per changed definition. `apply` compares the new definition with the current version and reports `unchanged` when nothing differs; otherwise it writes a new version labelled with the git tag (or branch) and classifies the change as `content` (instructions, statements, skills, knowledge, options), `surface` (tools added, removed, or moved between slots; parameters; toolsets), or `authority` (profiles or `requires`). `--expect-version <n>` makes a concurrent apply a clean error. Bindings and a model override are instance wiring and survive every apply.
 
 ## `options` — agno knobs (history / memory / session)
 
@@ -61,23 +78,20 @@ The manifest is an **input format**. `POST /components:compile` turns it into th
 | Memory (legacy) | `enable_agentic_memory` **XOR** `update_memory_on_run` — and neither together with top-level `learning` |
 | Output | `markdown`, `cache_session` |
 
-From flags, pass `--options '{"num_history_runs":5,"add_history_to_context":true}'` (a JSON object). **Never** put `tools` / `dependencies` / a `db` config-object in `options` — those are server-managed and get ignored with a warning. Learning is the top-level `learning:` key (or `--learning true|false|<name>`), not an option.
-
-## Flags vs. file
-
-Every top-level field has a flag (`--name`, `--id`, `--model`, `--instructions`, `--description`, `--toolsets a,b`, `--skills a,b`, `--knowledge`, `--learning`, `--db`, `--stage`, `--options <json>`); custom tools attach via the repeatable `--ibmi-tools <file>` (merged into `tools.ibmi`). Flags **win** over file fields, so a file + a flag override is a clean way to tweak one value. `update` is a **sparse** merge — only the fields you pass change; it requires at least one.
+`options` **refuses** `tools`, `dependencies`, and `db` (server-managed) and every key with a top-level field of its own (`name`, `model`, `instructions`, `knowledge`, `learning`, …).
 
 ## Mistakes the CLI / server catch
 
-- `model` must be `provider:id` with both halves non-empty → `Invalid model …`.
+- A missing `kind`, `id`, or `name`, or an unknown key → refused before anything is sent.
+- A reference that leaves the manifest's folder (`..`, an absolute path) → refused by the CLI.
+- A tool `profile:` that names no declared slot, or a multi-slot agent whose tool has neither `profile:` nor `tools.profile` → refused by the instance.
 - A bad toolset name → `tools.toolsets: unknown toolsets … Available: …`.
-- An unknown skill name → `skills: unknown skill '…'; push it with ixora agents skills push <dir>`.
-- `update` on a missing id → `not found` (create it first); `create` on an existing id → `already exists. Use apply/update.`; an archived id → `restore it with ixora components restore <id>`.
-- `apply` with no `id:` uses a slug of the name and warns — pin `id:` in the file so every apply finds the same component.
+- An unknown skill name → push it first with `ixora agents skills push <dir>` (or use `{path}`).
 - An unknown `knowledge` name → rejected with the list of available bases (`ixora knowledge bases`).
-- **Stage:** default `published` (served immediately). `--stage draft` saves without serving — a draft is absent from `ixora agents list` (served only) though present in `ixora components list`; re-apply `--stage published` to serve it.
+- An `id` held by an archived agent or by one built in Studio → refused, never taken over; restore it with `ixora components restore <id>` or pick another id.
+- A `model` missing from the instance catalog → a warning; the instance default runs.
 
 ## See also
 - [`tool-yaml.md`](tool-yaml.md) — author the custom SQL tools
-- [`introspection.md`](introspection.md) — introspect the schema first, with the container `ibmi`
-- [`hardening.md`](hardening.md) — probe-test after creating
+- [`introspection.md`](introspection.md) — introspect the schema first, with `ibmi`
+- [`hardening.md`](hardening.md) — probe-test after applying

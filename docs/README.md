@@ -35,7 +35,7 @@ Local-machine operations: provisioning, lifecycle, configuration.
 - [Lifecycle](stack/lifecycle.md) — `start`, `stop`, `restart`, `status`, `logs`, `upgrade`, `uninstall`, `version`
 - [Systems](stack/systems.md) — manage multiple IBM i targets (`ixora instances` list/add/remove/default — all kinds; `stack add|remove|list|start|stop|restart` — stack instances)
 - [Profiles & deployment shapes](stack/profiles.md) — `--profile full|headless`, pack selection, DB isolation
-- [Configuration commands](stack/config.md) — `stack config`, `stack packs`, `stack connection`
+- [Configuration commands](stack/config.md) — `stack config`, `stack packs`
 - [Model registry](stack/models.md) — `stack models list|add|set|show`
 
 ---

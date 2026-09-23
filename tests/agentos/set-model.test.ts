@@ -25,11 +25,20 @@ vi.mock("@worksofadam/agentos-sdk", () => {
     models = { list: modelsListFn };
   }
   class StubError extends Error {}
+  // The real SDK's signature: (status, message, requestId, headers, {errorId}).
   class APIError extends Error {
     status: number;
-    constructor(status: number, message = "") {
+    errorId?: string;
+    constructor(
+      status: number,
+      message = "",
+      _requestId?: string,
+      _headers?: Record<string, string>,
+      options?: { errorId?: string },
+    ) {
       super(message);
       this.status = status;
+      this.errorId = options?.errorId;
     }
   }
   return {
@@ -165,6 +174,21 @@ describe("set-model commands", () => {
     const stderr = errSpy.mock.calls.map((c) => String(c[0])).join("");
     expect(stderr).toContain("Agent 'ghost-agent' not found");
     expect(stderr).toContain("ixora agents list");
+  });
+
+  it.each([
+    [400, "model_not_in_catalog", "Model 'openai:gpt-9' is not in this instance's catalog."],
+    [409, "model_not_overridable", "helper was built in Studio: its model is part of its definition."],
+  ])("agents set-model prints a %i %s refusal as is", async (status, errorId, detail) => {
+    requestFn.mockRejectedValueOnce(
+      new APIError(status, detail, undefined, undefined, { errorId }),
+    );
+
+    await run(["agents", "set-model", "helper", "openai:gpt-9"]);
+
+    expect(process.exitCode).toBe(1);
+    const stderr = errSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(stderr).toBe(`Error: ${detail}\n`);
   });
 
   it("teams set-model PATCHes the team model route", async () => {

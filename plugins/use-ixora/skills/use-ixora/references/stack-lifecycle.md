@@ -18,10 +18,11 @@ Interactive. Prompt sequence:
 
 1. **Container runtime** — auto-detects `docker compose` v2, then `podman compose`, then legacy `docker-compose` v1. Forceable with `--runtime docker` / `--runtime podman`.
 2. **Model provider** — `anthropic` | `openai` | `google` | `ollama` | `openai-compatible` | `custom`. Sets the appropriate env vars and prompts for an API key (skipped for local Ollama).
-3. **IBM i connection** — host, user, password, port (default `8076`). Written as `SYSTEM_DEFAULT_*` in `~/.ixora/.env`. A `default` stack instance gets registered in `ixora-systems.yaml`.
-4. **Display name** — free-text label for this instance (shown in `ixora instances` and the UI).
-5. **Pack selection** — a multi-select pack picker (pre-checked all-on). Keep all for every pack, or uncheck to deploy a subset (writes `~/.ixora/profiles/<id>.yaml`). Pre-select with `--packs all` or `--packs <ids>`.
-6. **Image version** — registry tag list. Defaults to the latest semver; override with `--image-version v0.1.2`. Falls back to `latest` if the registry is unreachable.
+3. **Display name** — free-text label for the `default` stack instance registered in `ixora-systems.yaml` (shown in `ixora instances` and the UI).
+4. **Pack selection** — a multi-select pack picker (pre-checked all-on). Keep all for every pack, or uncheck to deploy a subset (writes `~/.ixora/profiles/<id>.yaml`). Pre-select with `--packs all` or `--packs <ids>`.
+5. **Image version** — registry tag list. Defaults to the latest semver; override with `--image-version v0.1.2`. Falls back to `latest` if the registry is unreachable.
+
+Install never asks for IBM i credentials. It generates the instance's admin token (`SYSTEM_DEFAULT_AGENTOS_KEY` in `.env`; the container gets only its SHA-256) and vault key (`~/.ixora/secrets/default.vault.key`, back it up), and ends by printing `ixora connections add --host <host> --user <USER>` — the step that stores an IBM i sign-on on the running instance.
 
 Re-running `install` against an existing `~/.ixora/.env` offers **Reconfigure** (re-walk with current values as defaults) or **Cancel**.
 
@@ -104,8 +105,7 @@ Common keys (`config set <KEY> <VALUE>`):
 | `IXORA_DEFAULT_INSTANCE` | Implicit `--instance` when 2+ are available |
 | `IXORA_API_PORT` / `DB_PORT` | Override host ports (`18000` / `15432`) |
 | `OLLAMA_HOST` | Ollama endpoint |
-| `SYSTEM_<ID>_HOST` / `_USER` / `_PASS` / `_PORT` | IBM i credentials for a stack instance |
-| `SYSTEM_<ID>_AGENTOS_KEY` | External-instance AgentOS API key |
+| `SYSTEM_<ID>_AGENTOS_KEY` | The instance's access token (generated for a stack instance; entered at `instances add` for an external one) |
 
 **Always restart after `config set`** — the API container reads these at startup:
 
@@ -156,7 +156,7 @@ The base model is inherited by every agent, team member, and team leader; `--tea
 ixora stack models set anthropic:claude-opus-4-6
 ```
 
-To switch a single **live** agent/team member without a restart (model A/B testing), use the runtime commands `ixora agents set-model <id> [model]` and `ixora teams set-model <id> [model] [--member <agent_id>]` — those changes last until the stack restarts.
+To change one agent's model, use the runtime command `ixora agents set-model <id> [model]` — an override kept across applies and restarts (`--clear` removes it). `ixora teams set-model <id> [model] [--member <agent_id>]` switches a **live** team without a restart (model A/B testing); that change lasts until the stack restarts.
 
 Not to be confused with `ixora models list` (runtime), which queries the AgentOS server for what models it can load. See [`../docs/runtime/models.md`](../docs/runtime/models.md).
 

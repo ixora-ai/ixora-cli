@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { generateMultiCompose } from "../../src/lib/templates/multi-compose.js";
 import {
-  SAMPLE_ENV_WITH_SYSTEM,
+  SAMPLE_ENV,
   SAMPLE_SYSTEMS_YAML,
   SAMPLE_SYSTEMS_YAML_SINGLE,
 } from "../helpers/fixtures.js";
@@ -26,7 +26,7 @@ describe("templates", () => {
 
   describe("generateMultiCompose", () => {
     it("generates one API service per system and no MCP container", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
+      writeFileSync(envFile, SAMPLE_ENV);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
 
       const content = generateMultiCompose(envFile, configFile);
@@ -41,7 +41,7 @@ describe("templates", () => {
     });
 
     it("assigns sequential ports starting at the default API port", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
+      writeFileSync(envFile, SAMPLE_ENV);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
 
       const content = generateMultiCompose(envFile, configFile);
@@ -52,7 +52,7 @@ describe("templates", () => {
     });
 
     it("includes shared DB service", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
+      writeFileSync(envFile, SAMPLE_ENV);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
 
       const content = generateMultiCompose(envFile, configFile);
@@ -60,7 +60,7 @@ describe("templates", () => {
     });
 
     it("includes UI pointing to first API", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
+      writeFileSync(envFile, SAMPLE_ENV);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
 
       const content = generateMultiCompose(envFile, configFile);
@@ -69,7 +69,7 @@ describe("templates", () => {
     });
 
     it("gates UI service behind the 'full' stack profile", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
+      writeFileSync(envFile, SAMPLE_ENV);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
 
       const content = generateMultiCompose(envFile, configFile);
@@ -82,7 +82,7 @@ describe("templates", () => {
     });
 
     it("routes app-level config through the api.env env_file", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
+      writeFileSync(envFile, SAMPLE_ENV);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
 
       const content = generateMultiCompose(envFile, configFile);
@@ -111,7 +111,7 @@ describe("templates", () => {
     it("delivers secret-reference keys via interpolation lines", () => {
       writeFileSync(
         envFile,
-        SAMPLE_ENV_WITH_SYSTEM +
+        SAMPLE_ENV +
           "MY_TOKEN='ref+keyring://MY_TOKEN'\n" +
           // Collides with a locked explicit key — must NOT be duplicated.
           "IXORA_AUTH='ref+keyring://IXORA_AUTH'\n",
@@ -129,7 +129,7 @@ describe("templates", () => {
     });
 
     it("locks token auth and mounts each instance's vault key read-only", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
+      writeFileSync(envFile, SAMPLE_ENV);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
 
       const content = generateMultiCompose(envFile, configFile);
@@ -168,7 +168,7 @@ describe("templates", () => {
       };
       writeFileSync(
         envFile,
-        SAMPLE_ENV_WITH_SYSTEM +
+        SAMPLE_ENV +
           `SYSTEM_DEFAULT_AGENTOS_KEY='${tokens.DEFAULT}'\n` +
           `SYSTEM_PROD_AGENTOS_KEY='${tokens.PROD}'\n`,
       );
@@ -190,7 +190,7 @@ describe("templates", () => {
     });
 
     it("includes user_tools bind mount", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
+      writeFileSync(envFile, SAMPLE_ENV);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
 
       const content = generateMultiCompose(envFile, configFile);
@@ -200,7 +200,7 @@ describe("templates", () => {
     });
 
     it("includes IXORA_SYSTEM_NAME and IXORA_SYSTEM_ID", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
+      writeFileSync(envFile, SAMPLE_ENV);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
 
       const content = generateMultiCompose(envFile, configFile);
@@ -211,7 +211,7 @@ describe("templates", () => {
     });
 
     it("bind-mounts a pack profile when present, full.yaml otherwise", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
+      writeFileSync(envFile, SAMPLE_ENV);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
       // Only 'dev' gets a pack subset profile; 'default'/'prod' have none.
       const profilesDir = join(tmpDir, "profiles");
@@ -228,7 +228,7 @@ describe("templates", () => {
     });
 
     it("works with a single system in YAML", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
+      writeFileSync(envFile, SAMPLE_ENV);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML_SINGLE);
 
       const content = generateMultiCompose(envFile, configFile);
@@ -239,7 +239,7 @@ describe("templates", () => {
     });
 
     it("uses NEXT_PUBLIC_BACKEND_URL pointing at the API base port (default 18000)", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
+      writeFileSync(envFile, SAMPLE_ENV);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML_SINGLE);
 
       const content = generateMultiCompose(envFile, configFile);
@@ -252,7 +252,7 @@ describe("templates", () => {
     it("respects IXORA_API_PORT for host port mapping and UI backend URL", () => {
       writeFileSync(
         envFile,
-        SAMPLE_ENV_WITH_SYSTEM + "IXORA_API_PORT='9000'\n",
+        SAMPLE_ENV + "IXORA_API_PORT='9000'\n",
       );
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML_SINGLE);
 
@@ -267,7 +267,7 @@ describe("templates", () => {
     it("preserves per-system stride above the configured base", () => {
       writeFileSync(
         envFile,
-        SAMPLE_ENV_WITH_SYSTEM + "IXORA_API_PORT='9000'\n",
+        SAMPLE_ENV + "IXORA_API_PORT='9000'\n",
       );
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
 
@@ -278,7 +278,7 @@ describe("templates", () => {
     });
 
     it("defaults DB host port to 15432 and UI host port to 13000", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
+      writeFileSync(envFile, SAMPLE_ENV);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML_SINGLE);
 
       const content = generateMultiCompose(envFile, configFile);
@@ -290,9 +290,9 @@ describe("templates", () => {
   });
 
   describe("generateMultiCompose (per-system DB isolation)", () => {
-    // per-system is the default; `SAMPLE_ENV_WITH_SYSTEM` doesn't set the flag.
+    // per-system is the default; `SAMPLE_ENV` doesn't set the flag.
     const SHARED_ENV =
-      SAMPLE_ENV_WITH_SYSTEM + "IXORA_DB_ISOLATION='shared'\n";
+      SAMPLE_ENV + "IXORA_DB_ISOLATION='shared'\n";
 
     function dependsOnBlock(content: string, id: string): string {
       const block = content.slice(content.indexOf(`  api-${id}:`));
@@ -303,7 +303,7 @@ describe("templates", () => {
     }
 
     it("is the default — a single system gets ai_<id> with no db-init container", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
+      writeFileSync(envFile, SAMPLE_ENV);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML_SINGLE);
 
       const content = generateMultiCompose(envFile, configFile);
@@ -320,7 +320,7 @@ describe("templates", () => {
     });
 
     it("with 2+ systems, adds a one-shot db-init that creates each ai_<id>", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
+      writeFileSync(envFile, SAMPLE_ENV);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
 
       const content = generateMultiCompose(envFile, configFile);
@@ -336,7 +336,7 @@ describe("templates", () => {
     });
 
     it("points each api at its own ai_<id> database and data volume", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
+      writeFileSync(envFile, SAMPLE_ENV);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
 
       const content = generateMultiCompose(envFile, configFile);
@@ -353,7 +353,7 @@ describe("templates", () => {
     });
 
     it("makes each api wait on db-init completing (multi-system)", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
+      writeFileSync(envFile, SAMPLE_ENV);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
 
       const content = generateMultiCompose(envFile, configFile);
@@ -365,7 +365,7 @@ describe("templates", () => {
     });
 
     it("sanitizes system ids into valid Postgres identifiers", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_SYSTEM);
+      writeFileSync(envFile, SAMPLE_ENV);
       writeFileSync(
         configFile,
         "systems:\n  - id: default\n    name: 'A'\n    mode: full\n  - id: my-Prod.01\n    name: 'Weird'\n    mode: full\n",

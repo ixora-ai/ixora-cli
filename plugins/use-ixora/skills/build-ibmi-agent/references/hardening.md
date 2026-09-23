@@ -1,8 +1,8 @@
 # Hardening loop — probe → judge → fix
 
-> After creating an agent, harden it autonomously: derive probes from its own instructions, run them against the live agent, judge from the trace, and apply **one** surgical edit per round. This goes beyond what the in-app builder does.
+> After applying and binding an agent, harden it autonomously: derive probes from its own instructions, run them against the live agent, judge from the trace, and apply **one** surgical edit per round. This goes beyond what the in-app builder does.
 
-`$AGENT` is the agent id (the manifest `id:`). Edits go through `ixora agents update`/`apply`; introspection (when you change a tool) through `$AB ibmi` (see [SKILL.md](../SKILL.md#preflight)).
+`$AGENT` is the agent id (the manifest `id:`) and `./$AGENT` its manifest folder. Every edit goes into the manifest and lands with `ixora agents apply`; introspection (when you change a tool) goes through `ibmi` (see [introspection.md](introspection.md)).
 
 ## 1. Probe (8–12, expected behavior noted for each)
 
@@ -22,19 +22,21 @@ TID=$(ixora traces list --run-id "$RID" -o json | jq -r '.data[0].trace_id')
 ixora traces get "$TID" --json | jq '.tree'     # span tree = ground truth: which tools fired, in order
 ```
 
-Mark PASS/FAIL on both axes: did the response match, and did the *right* tool fire? Judge on the trace, not the answer alone. (`--bypass-confirmations` matters only if the agent falls back to raw `validate_and_run_sql` / `run_cl`, which pause; its own named tools don't.)
+Mark PASS/FAIL on both axes: did the response match, and did the *right* tool fire? Judge on the trace, not the answer alone. (`--bypass-confirmations` matters only if the agent falls back to raw `validate_and_run_sql` / `run_cl` or calls a write tool, which pause; its read-only named tools don't. Never bypass confirmations on an adversarial probe against a connection that can write.)
+
+A tool that fails with a missing authority is a binding or grant problem, not a prompt problem: `ixora agents get "$AGENT"` shows each slot's connection, and `ixora agents bind "$AGENT" …` reprints what the bound user profile lacks.
 
 ## 3. Fix — one lever per round
 
-| Symptom | Lever |
+| Symptom | Lever (edit the manifest, then `ixora agents apply ./$AGENT`) |
 |---|---|
-| wrong behavior / tone / doesn't refuse | edit instructions → `ixora agents update "$AGENT" --instructions "…"` |
-| ad-hoc SQL when a named tool fits, or ignores a toolset | tighten instructions, or `ixora agents update "$AGENT" --toolsets a,b` |
-| a tool's description/params confuse the model | rewrite the tool in `<agent-id>.agent.yaml` (re-`validate` via `$AB ibmi`), then `ixora agents apply -f <agent-id>.agent.yaml` |
-| history/memory off | set `options:` in `<agent-id>.agent.yaml` → `ixora agents apply -f <agent-id>.agent.yaml` |
-| model too weak (last resort) | `ixora agents update "$AGENT" --model provider:model-id` |
+| wrong behavior / tone / doesn't refuse | edit `instructions` |
+| ad-hoc SQL when a named tool fits, or ignores a toolset | tighten `instructions`, or change `tools.toolsets` |
+| a tool's description/params confuse the model | rewrite the tool (re-`validate` it with `ibmi`) |
+| history/memory off | set `options:` |
+| model too weak (last resort) | `ixora agents set-model "$AGENT" provider:model-id` (an instance override; the manifest's `model` is only a preference) |
 
-Prefer editing the `.agent.yaml` and `ixora agents apply` (keeps the repo source of truth in sync); use `ixora agents update --<field>` for a quick one-field tweak. Either publishes a new version immediately — no restart. Re-probe the failures plus a passing spot-check (edits can regress). **Cap ~5 rounds**; if a probe fails 3× on the same lever it's a tool gap or model limit, not a prompt fix.
+`ixora agents diff ./$AGENT` before each apply shows the change you are about to make. Each apply publishes a new version immediately — no restart — and `ixora agents rollback "$AGENT" <n>` undoes a round that regressed. Re-probe the failures plus a passing spot-check (edits can regress). **Cap ~5 rounds**; if a probe fails 3× on the same lever it's a tool gap or model limit, not a prompt fix.
 
 ## See also
 - [`manifest.md`](manifest.md) — the manifest fields the levers edit

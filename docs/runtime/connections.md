@@ -15,7 +15,7 @@ ixora connections update <name> [--option key=value]... [--unset-option key]... 
 ixora connections remove <name>...
 ```
 
-`<name>` also accepts the connection's ID.
+`<name>` also accepts the connection's ID. An admin reaches another user's connection as `<owner>/<name>`.
 
 ---
 

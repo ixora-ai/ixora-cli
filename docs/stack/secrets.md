@@ -7,7 +7,6 @@ plaintext in `~/.ixora/.env`.
 ```bash
 ixora stack secrets            # same as `secrets status`
 ixora stack secrets status
-ixora stack secrets migrate [--yes]
 ```
 
 ## How it works
@@ -44,9 +43,8 @@ written by the CLI; add it to `.env` by hand or via `config set`.
 
 ## `secrets status`
 
-Shows whether the OS keyring is usable on this machine (and why not, if not),
-which `.env` keys are references, and any `SYSTEM_<ID>_PASS` IBM i passwords
-an earlier CLI version left in plaintext.
+Shows whether the OS keyring is usable on this machine (and why not, if not)
+and which `.env` keys are references.
 
 ```bash
 $ ixora stack secrets status
@@ -56,29 +54,12 @@ $ ixora stack secrets status
 
   Secret references in .env
   MY_SERVICE_TOKEN  ref+keyring
-
-  Plaintext IBM i credentials in .env
-  SYSTEM_DEV_PASS
-
-  Move them to the OS keyring: ixora stack secrets migrate
-```
-
-## `secrets migrate`
-
-Moves plaintext `SYSTEM_<ID>_PASS` values (written by earlier CLI versions,
-which kept IBM i passwords in `.env`) into the OS keyring and rewrites each
-line as a reference. Confirms per key; `--yes` migrates all
-without prompting. Restart afterwards.
-
-```bash
-ixora stack secrets migrate
-ixora stack secrets migrate --yes
 ```
 
 References are **machine-bound**: the keyring entry lives in this OS user's
 credential store, so copying `~/.ixora` to another machine carries the
-references but not the secrets. Re-run `migrate` there after a plaintext
-`config set`, or re-add the instance.
+references but not the secrets. Store them again there with
+`config set --secret`.
 
 ## When there is no keyring
 

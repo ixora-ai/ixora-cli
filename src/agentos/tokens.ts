@@ -1,3 +1,4 @@
+import { APIError } from "@worksofadam/agentos-sdk";
 import { Command, InvalidArgumentError, Option } from "commander";
 import { formatTimestamp, jsonBody } from "../lib/agentos-admin.js";
 import { getClient, urlContext } from "../lib/agentos-client.js";
@@ -9,6 +10,7 @@ import {
   outputList,
   printJson,
   reportMutation,
+  writeError,
   writeSuccess,
 } from "../lib/agentos-output.js";
 
@@ -142,6 +144,12 @@ tokensCommand
         `Created token ${issued.id} for ${issued.user} (${issued.role}), expires ${expiry(issued.expires_at)}. It is shown only once: store it now.`,
       );
     } catch (err) {
+      // 409: --role differs from the existing user's role; the server says which.
+      if (err instanceof APIError && err.status === 409) {
+        writeError(err.message);
+        process.exitCode = 1;
+        return;
+      }
       handleError(err, urlContext(cmd));
     }
   });

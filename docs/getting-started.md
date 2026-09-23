@@ -43,17 +43,17 @@ The installer collects:
 
 1. Container runtime (auto-detected — `docker compose`, `podman compose`, or legacy `docker-compose`).
 2. Model provider (Anthropic recommended) and API key.
-3. IBM i hostname, username, password, and Mapepire port (default `8076`).
-4. A human-readable instance display name.
-5. An image version tag.
-6. A **pack selection** — an interactive picker over the packs the image declares (bundles of agents/teams/workflows/knowledge, pre-checked all-on). Keep all for everything, or uncheck to trim the footprint.
+3. A human-readable instance display name.
+4. An image version tag.
+5. A **pack selection** — an interactive picker over the packs the image declares (bundles of agents/teams/workflows/knowledge, pre-checked all-on). Keep all for everything, or uncheck to trim the footprint.
 
 Everything is written to `~/.ixora/`:
 
 ```
 ~/.ixora/
-  .env                  # secrets + settings (mode 0600)
+  .env                  # settings, API keys, the instance's admin token (mode 0600)
   ixora-systems.yaml    # configured instances (stack + external)
+  secrets/<id>.vault.key  # the instance's vault key (mode 0600) — back it up
   docker-compose.yml    # auto-generated; do not edit
   user_tools/           # custom tool definitions (mounted into the API container)
 ```
@@ -68,6 +68,15 @@ When the health check passes, you see:
   API:     http://localhost:18000
   MCP:     http://localhost:18000/mcp
 ```
+
+The installer never asks for IBM i credentials. Store a sign-on on the instance
+instead; the password is encrypted there with the instance's vault key:
+
+```bash
+ixora connections add --host myibmi.example.com --user MYUSER
+```
+
+See [`runtime/connections.md`](runtime/connections.md).
 
 ---
 
@@ -88,11 +97,14 @@ See [`stack/lifecycle.md`](stack/lifecycle.md) for details.
 
 ## 4. Talk to a running AgentOS
 
-Once an instance is up, the runtime commands target it implicitly:
+Once an instance is up, the runtime commands target it implicitly. An agent
+with IBM i tools runs once its profile slot is bound to one of your
+connections:
 
 ```bash
 ixora status              # AgentOS overview: agents, teams, knowledge, databases
 ixora agents list
+ixora agents bind sql-agent myuser@myibmi
 ixora agents run sql-agent "Show the 10 largest tables in QSYS2"
 ixora traces list
 ixora knowledge search "DB2 for i indexing"
@@ -111,12 +123,11 @@ ixora agents run sql-agent "audit job log volumes" --stream
 ixora can manage more than one IBM i system, and also register **external** AgentOS endpoints (any AgentOS-compatible URL) that it does not lifecycle-manage.
 
 ```bash
-# Add another stack instance (interactive — prompts for hostname/credentials)
+# Add another stack instance (interactive — prompts for an id and display name)
 ixora stack add
 
-# Register an external AgentOS endpoint
-ixora instances add --id personal \
-  --agentos-url http://localhost:8080 [--agentos-key sk-xxx]
+# Register an external AgentOS endpoint (prompts for its access token)
+ixora instances add --id personal --agentos-url https://ixora.example.com
 
 ixora instances list                # shows KIND + URL columns; default marked with *
 ```

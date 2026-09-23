@@ -73,11 +73,11 @@ export interface ManifestChange {
   summary: string;
 }
 
-/** A static check of one tool statement against its slot's `requires` (warn only). */
+/** A static check of a slot's tool statements against its `requires` (warn only); `tool` is null for a slot-wide note. */
 export interface ToolCheck {
-  tool: string;
+  tool: string | null;
   slot: string;
-  level: string;
+  level: "warning" | "note";
   message: string;
 }
 
@@ -87,6 +87,7 @@ export interface ApplyResponse {
   version: number | null;
   previous_version: number | null;
   label: string | null;
+  previous_label: string | null;
   changes: ManifestChange[];
   warnings: string[];
   unbound: string[];

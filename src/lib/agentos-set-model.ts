@@ -14,7 +14,7 @@ export type ModelRule = "override" | "manifest" | "default";
 
 /** Response shape of PUT and DELETE /agents/{id}/model (a persistent override). */
 export interface ModelWiring {
-  model: string;
+  model: string | null;
   rule: ModelRule;
 }
 

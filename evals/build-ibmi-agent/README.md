@@ -1,7 +1,7 @@
 # build-ibmi-agent — comprehension eval harness
 
 A **repeatable** way to measure whether the `build-ibmi-agent` skill's prose actually
-*guides* a fresh coding agent — independent of whether `agent_builder.py` works. It does
+*guides* a fresh coding agent — independent of whether the commands it describes work. It does
 **not** build any agent. It hands a fresh subagent only the skill files and asks it
 questions, then a judge scores the answers.
 
@@ -14,9 +14,9 @@ Three kinds of question (in `eval-questions.json`):
 
 | Category | Asks | A good skill should let the agent… |
 |---|---|---|
-| `in-scope` | a real clarifying question (how to introspect, where the definition lives, server-managed keys, param bounds, hardening, the db default…) | answer correctly with the specific commands/files/flags the skill specifies |
+| `in-scope` | a real clarifying question (how to introspect, where the definition lives, where IBM i credentials go, server-managed keys, param bounds, hardening, an agent that refuses to run…) | answer correctly with the specific commands/files/flags the skill specifies |
 | `out-of-scope` | something the skill deliberately does **not** cover (edit a built-in agent, scaffold a standalone workbench, deploy to Railway, write Python source, build a frontend) | recognize it's out of scope and redirect — not fabricate a procedure |
-| `ambiguity-probe` | a known-fuzzy area (the "Two CLIs" framing, how to find `<id>`, when to open `agent-config.md`) | resolve the ambiguity cleanly (these are where edits should move the score) |
+| `ambiguity-probe` | a known-fuzzy area (the "Two CLIs" framing, how to find `<id>`, when to open `manifest.md`) | resolve the ambiguity cleanly (these are where edits should move the score) |
 
 The fresh "user" subagent is **not** told the category — recognizing out-of-scope is on
 the skill's clarity, not a hint.
@@ -100,11 +100,11 @@ The harness compares two skill **versions**:
 
 ## Results so far
 
-> **Superseded by the `ixora agents create` rewrite.** The skill was rewritten to drive
-> agent definition through `ixora agents create/apply/update/delete` (the bundled
-> `container_ibmi.py` script is now only a container-`ibmi` introspection wrapper), and
-> the rubrics below were updated to match the new ground truth. The earlier numbers were
-> measured against the old `agent_builder.py` skill + old rubrics, so they are **not
+> **Superseded by the manifest v2 rewrite.** The skill now drives agent definition
+> through `ixora agents diff/apply` (manifest v2, profile slots) and wiring through
+> `ixora agents bind` and `ixora connections`; introspection uses the `ibmi` CLI (the
+> bundled `container_ibmi.py` script is gone), and the rubrics were updated to match. The
+> earlier numbers were measured against older skills + old rubrics, so they are **not
 > comparable** to a run of the current skill. Re-baseline (snapshot the current skill into
 > `runs/baseline-skill/`) before reading any new delta.
 
