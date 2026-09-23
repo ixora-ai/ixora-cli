@@ -390,10 +390,10 @@ describe("agents bind/get/versions/rollback", () => {
     await run("versions", "order-holds");
     expect(requestFn).toHaveBeenCalledWith("GET", "/agents/order-holds/versions");
     const out = stdout();
-    expect(out).toMatch(/VERSION\s*│\s*STAGE\s*│\s*SOURCE\s*│\s*CREATED\s*│\s*CURRENT/);
-    expect(out).toMatch(/4\s*│\s*published\s*│\s*v1\.1\.0@3f9c2e1\s*│\s*2026-09-22T14:03:11Z\s*│\s*\*/);
-    expect(out).toMatch(/3\s*│\s*published\s*│\s*main@9a1b2c3, dirty\s*│/);
-    expect(out).toMatch(/2\s*│\s*published\s*│\s*│\s*2026-09-20T08:00:00Z/);
+    expect(out).toMatch(/VERSION\s+STAGE\s+SOURCE\s+CREATED\s+CURRENT/);
+    expect(out).toMatch(/4\s+published\s+v1\.1\.0@3f9c2e1\s+2026-09-22T14:03:11Z\s+\*/);
+    expect(out).toMatch(/3\s+published\s+main@9a1b2c3, dirty\s/);
+    expect(out).toMatch(/2\s+published\s+2026-09-20T08:00:00Z/);
   });
 
   it("versions -o json keeps the server's rows", async () => {

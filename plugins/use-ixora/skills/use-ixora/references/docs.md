@@ -8,7 +8,7 @@ Reach for this when:
 
 - The CLI doesn't wrap an endpoint you need (so you'll script raw HTTP).
 - You need to know what fields the server *actually* returns so you can `--json <fields>` for them.
-- You want a copy-pasteable curl with the right shape and a placeholder for the API key.
+- You want a copy-pasteable curl with the right shape and a placeholder for the bearer token.
 - You're building a custom client or dashboard against the AgentOS API.
 
 Verbs: `list`, `show`, `spec`. Each targets the resolved instance.
@@ -51,6 +51,11 @@ curl -X POST \
 ```
 
 The body stub is generated from the request schema (with `example`/`default`/type fallbacks). The `$AGENTOS_KEY` placeholder is **never substituted** — set the env var when running. The base URL **is** substituted with the resolved instance's URL.
+
+`$AGENTOS_KEY` must be a service-account token (`agno_pat_…`) or a 15-minute access token. The API refuses a sign-in key (`ixp_…`, what `ixora login` and a stack instance store) with a 401 (`Invalid token: Not enough segments`):
+
+- For a script, mint a service-account token with only the scopes it needs: `ixora sa create <name> --scope <scope>`. The token is printed once.
+- A sign-in key must be exchanged first: `curl -X POST <url>/auth/token -H "Authorization: Bearer <sign-in key>"` returns an `access_token`.
 
 ---
 
@@ -120,10 +125,10 @@ ixora docs show getAgent --json | jq '.responses."200".content."application/json
 
 ## Gotchas
 
-- **`docs show` curl uses a `$AGENTOS_KEY` placeholder.** It is intentionally never substituted with the real key, even though the resolved key is known. Set the env var when running the curl yourself.
+- **`docs show` curl uses a `$AGENTOS_KEY` placeholder.** It is intentionally never substituted with the real key, even though the resolved key is known. Set it to a service-account token or an access token, never the stored sign-in key (see above).
 - **`docs spec` can be 1–3 MB on a mature server.** Pipe to `jq`. Saving to a file once and grepping locally is faster than re-fetching.
 - **`docs` doesn't list `/docs` (Swagger UI) or `/openapi.json` themselves** — those aren't in the OpenAPI spec.
-- **Auth on `/openapi.json`**: most deployments leave it open, but a hardened one may 401. The same `--key` / `SYSTEM_<ID>_AGENTOS_KEY` plumbing applies; an auth error surfaces as the usual "Authentication failed" message.
+- **Auth on `/openapi.json`**: most deployments leave it open, but a hardened one may 401. `ixora docs` authenticates like every runtime command (`--key`, else `SYSTEM_<ID>_AGENTOS_KEY`, exchanged when it is a sign-in key); a refusal prints the server's message with its status.
 - **`docs show` body stubs are placeholders, not validated examples.** Required fields appear as empty strings (`""`); enums appear as their first value. Replace placeholders with real values before running the curl.
 - **Path lookup is case-sensitive on the path itself**, but `--tag` matching is case-insensitive.
 

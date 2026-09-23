@@ -1,14 +1,14 @@
 import { execa } from "execa";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import Table from "cli-table3";
+import { renderTable, terminalWidth } from "./agentos-output.js";
 import { IXORA_DIR } from "./constants.js";
 import {
   type ComposeCmd,
   detectComposeCmd,
   getRuntimeBin,
 } from "./platform.js";
-import { bold, dim } from "./ui.js";
+import { dim } from "./ui.js";
 
 /**
  * Pack manifest baked into the API image at build time.
@@ -245,29 +245,24 @@ const KIND_SINGULAR: Record<ComponentKind, string> = {
  * Kind | ID | Component table for a pack's contents — the one rendering
  * shared by `packs list` and the install-time pack picker.
  */
-export function packComponentTable(pack: ManifestPack, indent = ""): string {
-  const table = new Table({
-    head: [bold("Kind"), bold("ID"), bold("Component")],
-    style: { head: [], border: [] },
-  });
-  for (const c of pack.components) {
-    const cgate = c.gated_by ? ` ${dim(`(requires ${c.gated_by})`)}` : "";
-    table.push([
-      KIND_SINGULAR[c.kind] ?? c.kind,
-      c.id,
-      `${c.label || c.id}${cgate}`,
-    ]);
-  }
-  // Keep the line under the header but drop the per-row separators.
-  let seenSeparator = false;
-  const lines = table
-    .toString()
+export async function packComponentTable(pack: ManifestPack, indent = ""): Promise<string> {
+  const rows = pack.components.map((c) => ({
+    kind: KIND_SINGULAR[c.kind] ?? c.kind,
+    id: c.id,
+    component: `${c.label || c.id}${c.gated_by ? ` ${dim(`(requires ${c.gated_by})`)}` : ""}`,
+  }));
+  const width = terminalWidth();
+  const { text } = await renderTable(
+    rows,
+    {
+      columns: ["Kind", "ID", "Component"],
+      keys: ["kind", "id", "component"],
+      hints: { id: { protected: true } },
+    },
+    { width: width ? width - indent.length : undefined },
+  );
+  return text
     .split("\n")
-    .filter((line) => {
-      if (!line.trimStart().startsWith("├")) return true;
-      if (seenSeparator) return false;
-      seenSeparator = true;
-      return true;
-    });
-  return lines.map((line) => `${indent}${line}`).join("\n");
+    .map((line) => `${indent}${line}`)
+    .join("\n");
 }

@@ -33,8 +33,8 @@ function pack(components: ManifestPackComponent[]): ManifestPack {
 }
 
 describe("renderPackComponents", () => {
-  it("renders the packs-list Kind|ID|Component table with singular kinds", () => {
-    const out = stripAnsi(renderPackComponents(
+  it("renders the packs-list Kind|ID|Component table with singular kinds", async () => {
+    const out = stripAnsi(await renderPackComponents(
       pack([
         component({ id: "ibmi-agent", kind: "agents", label: "IBM i Agent" }),
         component({ id: "ibmi-team", kind: "teams", label: "IBM i Team" }),
@@ -64,43 +64,43 @@ describe("renderPackComponents", () => {
       expect(out).toContain(cell);
     }
     // Kinds render singular, one row per component.
-    expect(out).toMatch(/│ agent\s+│/);
-    expect(out).toMatch(/│ team\s+│/);
-    expect(out).toMatch(/│ workflow\s+│/);
-    expect(out).toMatch(/│ knowledge\s+│/);
+    expect(out).toMatch(/^\s+agent\s+ibmi-agent\s+IBM i Agent$/m);
+    expect(out).toMatch(/^\s+team\s+ibmi-team\s/m);
+    expect(out).toMatch(/^\s+workflow\s+security-assessment-v2\s/m);
+    expect(out).toMatch(/^\s+knowledge\s+ibmi-knowledge\s/m);
     // Indented so the table nests under the highlighted pack row.
     for (const line of out.split("\n")) {
       expect(line).toMatch(/^   /);
     }
   });
 
-  it("keeps only the header separator, no per-row separators", () => {
-    const out = stripAnsi(renderPackComponents(
+  it("rules off the header, with no box or per-row separators", async () => {
+    const out = stripAnsi(await renderPackComponents(
       pack([
         component({ id: "a", label: "A" }),
         component({ id: "b", label: "B" }),
       ]),
     ));
-    const separators = out
-      .split("\n")
-      .filter((line) => line.trimStart().startsWith("├"));
-    expect(separators).toHaveLength(1);
+    const lines = out.split("\n");
+    expect(lines).toHaveLength(4); // header, rule, two rows
+    expect(lines[1]).toMatch(/^\s+─+$/);
+    expect(out).not.toMatch(/[│┌├└]/);
   });
 
-  it("falls back to the component id when label is empty", () => {
-    const out = stripAnsi(renderPackComponents(pack([component({ id: "text2sql" })])));
-    expect(out).toMatch(/│ text2sql\s+│ text2sql\s+│/);
+  it("falls back to the component id when label is empty", async () => {
+    const out = stripAnsi(await renderPackComponents(pack([component({ id: "text2sql" })])));
+    expect(out).toMatch(/text2sql\s+text2sql$/m);
   });
 
-  it("marks gated components with their env var", () => {
-    const out = stripAnsi(renderPackComponents(
+  it("marks gated components with their env var", async () => {
+    const out = stripAnsi(await renderPackComponents(
       pack([component({ label: "Slack Agent", gated_by: "SLACK_TOKEN" })]),
     ));
     expect(out).toContain("Slack Agent (requires SLACK_TOKEN)");
   });
 
-  it("handles a pack with no components", () => {
-    const out = stripAnsi(renderPackComponents(pack([])));
+  it("handles a pack with no components", async () => {
+    const out = stripAnsi(await renderPackComponents(pack([])));
     expect(out).toContain("ships no components");
   });
 });

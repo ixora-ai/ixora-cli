@@ -66,7 +66,7 @@ metricsCommand
         return;
       }
 
-      outputList(cmd, dayRows(response.metrics ?? []), DAY_TABLE);
+      await outputList(cmd, dayRows(response.metrics ?? []), DAY_TABLE);
     } catch (err) {
       handleError(err, urlContext(cmd));
     }
@@ -103,7 +103,7 @@ metricsCommand
           writeSuccess("Metrics already up to date.");
           return;
         }
-        outputList(cmd, dayRows(result), DAY_TABLE);
+        await outputList(cmd, dayRows(result), DAY_TABLE);
         return;
       }
 

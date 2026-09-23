@@ -73,7 +73,7 @@ memoriesCommand
           }
         | undefined;
 
-      outputList(cmd, data, {
+      await outputList(cmd, data, {
         columns: ["ID", "MEMORY", "TOPICS", "USER_ID"],
         keys: ["memory_id", "memory", "topics", "user_id"],
         meta,
@@ -318,7 +318,7 @@ memoriesCommand
       }
 
       if (Array.isArray(result)) {
-        outputList(
+        await outputList(
           cmd,
           result.map((t) => ({ topic: String(t) })),
           {
@@ -360,7 +360,7 @@ memoriesCommand
       }
 
       if (Array.isArray(result)) {
-        outputList(
+        await outputList(
           cmd,
           result.map((s) => {
             const stat = s as Record<string, unknown>;

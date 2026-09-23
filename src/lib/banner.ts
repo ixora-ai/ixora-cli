@@ -61,7 +61,7 @@ export function printRunningBanner(opts: BannerOptions = {}): void {
   console.log(`  ${bold("Stack:")}   ${stackProfile}`);
 
   if (uiRunning) {
-    console.log(`  ${bold("UI:")}      http://localhost:13000`);
+    console.log(`  ${bold("UI:")}      http://localhost:13000   ${dim("(run `ixora ui` to open it signed in)")}`);
   }
   console.log(`  ${bold("API:")}     http://localhost:${firstSystemPort}`);
 

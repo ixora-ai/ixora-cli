@@ -9,6 +9,7 @@ import {
   buildConfirmPayload,
   exitCodeForStatus,
   isFinishedStatus,
+  issueCancel,
   pollBackgroundRun,
 } from "./agentos-background.js";
 import {
@@ -265,7 +266,7 @@ export function runsAction(
           .filter(
             (r) => !statusFilter || r.status.toUpperCase() === statusFilter,
           );
-        outputList(
+        await outputList(
           cmd,
           runs.map((r) => ({
             run_id: r.run_id,
@@ -374,18 +375,6 @@ export function runsAction(
   };
 }
 
-/** Issue the SDK cancel for the given resource kind. */
-async function issueCancel(
-  client: AgentOSClient,
-  kind: ResourceType,
-  resourceId: string,
-  runId: string,
-): Promise<void> {
-  if (kind === "agent") await client.agents.cancel(resourceId, runId);
-  else if (kind === "team") await client.teams.cancel(resourceId, runId);
-  else await client.workflows.cancel(resourceId, runId);
-}
-
 /**
  * Cancel a run, but only after confirming it exists and is still cancellable.
  *
@@ -453,6 +442,6 @@ export async function cancelRun(
     return;
   }
 
-  await issueCancel(client, kind, resourceId, runId);
+  await issueCancel(client, kind, resourceId, runId, sessionId);
   writeSuccess(`Cancelled run ${runId} for ${kind} ${resourceId}`);
 }

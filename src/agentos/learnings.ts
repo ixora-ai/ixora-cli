@@ -205,7 +205,7 @@ learningsCommand
             }))
           : (data as unknown as JsonObject[]);
 
-      outputList(cmd, rows, {
+      await outputList(cmd, rows, {
         columns: ["ID", "TYPE", "NAMESPACE", "USER", "AGENT", "SUMMARY", "UPDATED"],
         keys: [
           "learning_id",
@@ -544,7 +544,7 @@ learningsCommand
             }))
           : (data as unknown as JsonObject[]);
 
-      outputList(cmd, rows, {
+      await outputList(cmd, rows, {
         columns: ["USER", "LAST UPDATED"],
         keys: ["user_id", "last_updated"],
         meta: paginationMeta(result),

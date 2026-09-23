@@ -154,7 +154,7 @@ knowledgeCommand
           }
         | undefined;
 
-      outputList(cmd, data, {
+      await outputList(cmd, data, {
         columns: ["ID", "NAME", "STATUS", "TYPE"],
         keys: ["id", "name", "status", "type"],
         meta,
@@ -270,7 +270,7 @@ knowledgeCommand
       // scripts and carries the full chunk text — the content record from
       // `knowledge get` is metadata-only, so search is the only path to it.
       const truncateForTable = getOutputFormat(cmd) === "table";
-      outputList(
+      await outputList(
         cmd,
         data.map((item) => {
           const rawContent = String(item.content ?? "");
@@ -453,7 +453,7 @@ knowledgeCommand
         return;
       }
 
-      outputList(
+      await outputList(
         cmd,
         instances.map((k) => ({
           id: k.id ?? "",

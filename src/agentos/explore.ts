@@ -240,7 +240,7 @@ function writeFooter(env: Envelope): void {
 }
 
 /** Table: the rows (describe: the DDL) and a footer naming who ran it. JSON: the envelope. Exit 1 when not `ok`. */
-function printResult(cmd: Command, op: string, env: Envelope): void {
+async function printResult(cmd: Command, op: string, env: Envelope): Promise<void> {
   if (!env.ok) process.exitCode = 1;
   if (getOutputFormat(cmd) !== "table") {
     const fields = getJsonFields(cmd);
@@ -255,7 +255,7 @@ function printResult(cmd: Command, op: string, env: Envelope): void {
   } else {
     const rows = rowsOf(op, env) as JsonObject[];
     const keys = [...new Set(rows.flatMap((row) => Object.keys(row)))];
-    outputList(cmd, rows, { columns: keys, keys });
+    await outputList(cmd, rows, { columns: keys, keys });
     if (op === "validate") {
       process.stderr.write(
         `Parse only: lists referenced objects; it does not check that they exist or that ${env.meta?.ran_as ?? "the connection"} may read them. An empty list can mean the statement does not parse. Run it with 'ixora explore sql', or test the tool with 'ixora explore tool'.\n`,
@@ -295,7 +295,7 @@ async function explore(cmd: Command, buildBody: () => ExploreBody): Promise<void
       connectionPath(ref, "/explore"),
       jsonBody(body),
     );
-    printResult(cmd, body.op, env);
+    await printResult(cmd, body.op, env);
   } catch (err) {
     if (reportExploreRefusal(err, cmd)) return;
     handleError(err, ref === undefined ? urlContext(cmd) : notFoundContext(cmd, ref));

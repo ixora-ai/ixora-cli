@@ -6,6 +6,7 @@ import {
 } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
 import {
+  fmt,
   getOutputFormat,
   outputDetail,
   outputList,
@@ -60,9 +61,13 @@ tracesCommand
           }
         | undefined;
 
-      outputList(cmd, data, {
+      await outputList(cmd, data, {
         columns: ["TRACE_ID", "NAME", "STATUS", "DURATION", "START_TIME"],
         keys: ["trace_id", "name", "status", "duration", "start_time"],
+        hints: {
+          trace_id: { protected: true },
+          start_time: { format: fmt.relativeTime },
+        },
         meta,
       });
     } catch (err) {
@@ -164,7 +169,7 @@ tracesCommand
 
       const r = result as Record<string, unknown>;
       if (Array.isArray(r.data)) {
-        outputList(cmd, r.data as Record<string, unknown>[], {
+        await outputList(cmd, r.data as Record<string, unknown>[], {
           columns: [
             "SESSION_ID",
             "USER_ID",
@@ -232,7 +237,7 @@ tracesCommand
         // `--group-by session` returns TraceSessionStats rows, not traces —
         // shaped like `traces stats`, so reuse those columns.
         if (opts.groupBy === "session") {
-          outputList(cmd, r.data as Record<string, unknown>[], {
+          await outputList(cmd, r.data as Record<string, unknown>[], {
             columns: [
               "SESSION_ID",
               "USER_ID",
@@ -251,7 +256,7 @@ tracesCommand
             ],
           });
         } else {
-          outputList(cmd, r.data as Record<string, unknown>[], {
+          await outputList(cmd, r.data as Record<string, unknown>[], {
             columns: ["TRACE_ID", "NAME", "STATUS", "DURATION"],
             keys: ["trace_id", "name", "status", "duration"],
           });
@@ -262,4 +267,31 @@ tracesCommand
     } catch (err) {
       handleError(err, urlContext(cmd));
     }
+  });
+
+tracesCommand
+  .command("browse")
+  .description("Browse traces and their spans interactively (terminal only)")
+  .option("--run-id <id>", "Filter by run ID")
+  .option("--session-id <id>", "Filter by session ID")
+  .option("--user-id <id>", "Filter by user ID")
+  .option("--agent-id <id>", "Filter by agent ID")
+  .option("--status <status>", "Filter by status")
+  .option("--limit <n>", "Rows fetched per page", parsePositiveInt, 20)
+  .option("--db-id <id>", "Database ID")
+  .action(async (_options, cmd) => {
+    const opts = cmd.optsWithGlobals();
+    const { runBrowse } = await import("../tui/browse.js");
+    await runBrowse(cmd, {
+      kind: "traces",
+      query: {
+        runId: opts.runId,
+        sessionId: opts.sessionId,
+        userId: opts.userId,
+        agentId: opts.agentId,
+        status: opts.status,
+        limit: opts.limit,
+        dbId: opts.dbId,
+      },
+    });
   });

@@ -208,4 +208,4 @@ ixora connections default --clear          # remove it
 Default connection on local: devuser@acmedev (DEVUSER on ACMEDEV)
 ```
 
-You can make only your own connection your default. With no default, `default` exits `1` and says how to set one. `set` and `--clear` print what changed on stderr. With `-o json`, show and set print the connection (`is_default: true`) and `--clear` prints `{"default_connection": null}`. [`ixora whoami`](tokens.md#whoami) also shows your default.
+You can make only your own connection your default. With no default, `default` exits `1` and says how to set one. `set` and `--clear` print what changed on stderr. With `-o json`, show and set print the connection (`is_default: true`) and `--clear` prints `{"default_connection": null}`. [`ixora whoami`](access.md#whoami) also shows your default.

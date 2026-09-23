@@ -19,7 +19,7 @@ The CLI exposes two distinct command trees:
 - [Getting Started](getting-started.md) — install the CLI, run `ixora stack install`, talk to your first agent
 - [Configuration](configuration.md) — `~/.ixora/.env`, `ixora-systems.yaml`, where state lives
 - [Global Options](global-options.md) — every top-level flag (`--instance`, `--json`, `--output`, …)
-- [Output Formats](output-formats.md) — `--output table|json|compact`, `--json id,name`, scripting tips
+- [Output Formats](output-formats.md) — `--output table|wide|json|compact`, `--json id,name`, scripting tips
 - [Troubleshooting](troubleshooting.md) — common installation and connection errors
 - [Skills](skills.md) — `ixora skills install|list|update`
 - [Features](features.md) — `ixora features list|enable|disable`; the `IXORA_FEATURE_<NAME>` env override
@@ -61,7 +61,7 @@ Direct calls into the AgentOS API on the targeted instance.
 - [`workflows`](runtime/workflows.md) — list, get, run, continue, resume, cancel — experimental; enable with `ixora features enable workflows`
 - [`connections`](runtime/connections.md) — add, list, get, check, update, remove stored IBM i sign-ons (the connections agents run under); default: your default connection
 - [`explore`](runtime/explore.md) — read the IBM i as one of your connections, read-only: schemas, tables, columns, related objects, DDL, a statement, SQL services, or a manifest's SQL tool
-- [`whoami` and `tokens`](runtime/tokens.md) — who you are on the instance; create, list, revoke access tokens
+- [Access](runtime/access.md) — `login`, `logout`, `whoami`, `ui`; `users` (invite, role, disable, enable, reset); `service-accounts` (scopes, create, list, revoke, rotate)
 - [`secrets`](runtime/secrets.md) — set, list, remove instance secrets such as provider API keys
 - [`sessions`](runtime/sessions.md) — list, get, create, update, delete, runs
 - [`traces`](runtime/traces.md) — list, get, stats, search

@@ -66,9 +66,15 @@ The generated `curl` substitutes the resolved base URL of the targeted instance:
 ```
 Curl Example:
   curl -X POST http://localhost:18000/agents/sql-agent/runs \
+    -H "Authorization: Bearer $AGENTOS_KEY" \
     -H 'Content-Type: application/json' \
     -d '{"message":"...","session_id":"...","user_id":"..."}'
 ```
+
+`$AGENTOS_KEY` is never filled in; set it yourself. The API takes a service-account token (`agno_pat_…`) or a 15-minute access token as the bearer. It refuses a sign-in key (`ixp_…`, what `ixora login` and a stack instance store) with a 401:
+
+- For a script, mint a service-account token with the scopes it needs: `ixora sa create <name> --scope <scope>`. See [`access.md`](access.md#sa-create-name).
+- To use a sign-in key, exchange it first: `curl -X POST <url>/auth/token -H "Authorization: Bearer <sign-in key>"` returns an `access_token`.
 
 JSON output (`--json`) returns the same payload as a single object.
 

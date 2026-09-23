@@ -48,7 +48,7 @@ See [`../global-options.md`](../global-options.md) and [`../stack/systems.md`](.
 
 - [`connections`](connections.md) — add, list, get, check, update, remove: stored IBM i sign-ons agents run under (password in the instance vault, TLS certificate pinned on first use); default: your default connection, which runs unbound profile slots of your own runs
 - [`explore`](explore.md) — read the IBM i as one of your connections, read-only: schemas, tables, columns, related objects, DDL, a statement, SQL services, or a manifest's SQL tool
-- [`tokens`](tokens.md) — `whoami`; tokens create, list, revoke (access tokens for the instance's users)
+- [Access](access.md) — `login`, `logout`, `whoami`, `ui`; `users` invite, role, disable, enable, reset (admin); `service-accounts` (`sa`) scopes, create, list, revoke, rotate
 - [`secrets`](secrets.md) — set, list, remove instance secrets such as provider API keys (admin; applied at restart)
 
 ### Observability
@@ -95,7 +95,7 @@ All list commands accept:
 | `--sort-by <field>` | — | Sort field (where supported) |
 | `--sort-order asc\|desc` | — | Sort direction |
 
-All commands respect the [output flags](../output-formats.md) `--json [fields]` and `-o table|json|compact`. Examples assume a TTY (table output) — pipe to anything else and the CLI auto-switches to JSON.
+All commands respect the [output flags](../output-formats.md) `--json [fields]` and `-o table|wide|json|compact`. Examples assume a TTY (table output) — pipe to anything else and the CLI auto-switches to JSON.
 
 `run` / `continue` commands support:
 

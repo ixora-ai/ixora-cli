@@ -69,7 +69,7 @@ teamsCommand
         total_count: teams.length,
       };
 
-      outputList(cmd, paged as unknown as Record<string, unknown>[], {
+      await outputList(cmd, paged as unknown as Record<string, unknown>[], {
         columns: ["ID", "NAME", "MODE", "DESCRIPTION"],
         keys: ["id", "name", "mode", "description"],
         meta,

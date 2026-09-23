@@ -6,6 +6,7 @@ import {
   InternalServerError,
   RemoteServerUnavailableError,
 } from "@worksofadam/agentos-sdk";
+import { AuthRequestError } from "../../src/lib/agentos-auth.js";
 import { handleError } from "../../src/lib/agentos-errors.js";
 
 // Regression: a 503 from AgentOS carries an actionable backend detail (e.g.
@@ -254,9 +255,10 @@ describe("handleError — migration_required_error (agno 3.0 stale schema)", () 
   });
 });
 
-// Token auth is the default on every instance: a 401 points at the access
-// token. The run guard's and the definition guard's 409s print the server's
-// message, which names the command to run, without an HTTP prefix.
+// Auth refusals print as the server words them with the status and id; agno's
+// {detail}-only 401/403 print verbatim with the status. The run guard's and the
+// definition guard's 409s print the server's message, which names the command
+// to run, without an HTTP prefix.
 describe("handleError — auth and the instance's guards", () => {
   let stderrSpy: ReturnType<typeof vi.spyOn>;
   const savedExitCode = process.exitCode;
@@ -278,24 +280,89 @@ describe("handleError — auth and the instance's guards", () => {
   const stderr = () =>
     stderrSpy.mock.calls.map((c) => String(c[0])).join("");
 
-  it("a 401 points at the instance's access token", () => {
-    expect(() => handleError(new AuthenticationError("Invalid token"))).toThrow("__exit__");
-
-    const out = stderr();
-    expect(out).toContain("SYSTEM_<ID>_AGENTOS_KEY");
-    expect(out).toContain("ixora tokens create");
-    expect(out).not.toContain("unauth");
+  it.each([
+    [new AuthenticationError("Token has expired"), "Token has expired (401)"],
+    [
+      new AuthenticationError("Invalid or expired service account token"),
+      "Invalid or expired service account token (401)",
+    ],
+    [
+      new APIError(403, "Insufficient permissions. Required scope(s): registry:read"),
+      "Insufficient permissions. Required scope(s): registry:read (403)",
+    ],
+  ])("prints agno's {detail}-only refusal verbatim with its status", (err, line) => {
+    expect(() => handleError(err)).toThrow("__exit__");
+    expect(stderr()).toBe(`Error: ${line}\n`);
     expect(process.exitCode).toBe(1);
   });
 
-  it("a 403 for an admin route points at whoami", () => {
-    const err = new APIError(403, "Admin role required");
-
+  it.each([
+    [403, "insufficient_scope", "Insufficient permissions. Required scope(s): users:write", "(403)"],
+    [409, "last_admin", "alice is the last active admin. Promote another user first.", "(409 last_admin)"],
+    [
+      409,
+      "service_account_name_taken",
+      "The name 'ci' belongs to another user's service account. Choose another name.",
+      "(409 service_account_name_taken)",
+    ],
+    [401, "service_account_owner_disabled", "The account's owner is disabled.", "(401 service_account_owner_disabled)"],
+  ])("prints an auth refusal (%i %s) with its status and id", (status, errorId, detail, suffix) => {
+    const err = new APIError(status, detail, undefined, undefined, { errorId });
     expect(() => handleError(err)).toThrow("__exit__");
-
-    expect(stderr()).toContain("requires an admin token");
-    expect(stderr()).toContain("ixora whoami");
+    expect(stderr()).toBe(`Error: ${detail} ${suffix}\n`);
     expect(process.exitCode).toBe(1);
+  });
+
+  it("session_revoked names the instance and the sign-in command", () => {
+    const err = new AuthenticationError("Session revoked", undefined, undefined, {
+      errorId: "session_revoked",
+    });
+    expect(() => handleError(err, { instanceId: "prod" })).toThrow("__exit__");
+    expect(stderr()).toBe(
+      "Error: Your sign-in on prod was revoked. Sign in again with `ixora login -i prod`. (401 session_revoked)\n",
+    );
+  });
+
+  it("invalid_code says to ask an admin for a new code", () => {
+    const err = new AuthRequestError(400, "invalid_code", "Invalid code", {});
+    expect(() => handleError(err)).toThrow("__exit__");
+    expect(stderr()).toBe(
+      "Error: The code is invalid, used, or expired. Ask an admin for a new one. (400 invalid_code)\n",
+    );
+  });
+
+  it("authentication_required points at ixora login", () => {
+    const err = new AuthenticationError("Authentication required.", undefined, undefined, {
+      errorId: "authentication_required",
+    });
+    expect(() => handleError(err, { instanceId: "prod" })).toThrow("__exit__");
+    expect(stderr()).toContain("Sign in with `ixora login -i prod`");
+    expect(stderr()).toContain("(401 authentication_required)");
+  });
+
+  it("agno's missing-credential 401 points at ixora login", () => {
+    const err = new AuthenticationError("Authorization header missing");
+    expect(() => handleError(err, { instanceId: "prod" })).toThrow("__exit__");
+    expect(stderr()).toBe(
+      "Error: Authorization header missing. Sign in with `ixora login -i prod`, or pass a service-account token with --key. (401)\n",
+    );
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("a 401 with a non-auth error_id prints the server's detail, not a sign-in hint", () => {
+    const detail = "Invalid API key for the model provider";
+    const err = new AuthenticationError(detail, undefined, undefined, {
+      errorId: "model_authentication_error",
+    });
+    expect(() => handleError(err, { instanceId: "prod" })).toThrow("__exit__");
+    expect(stderr()).toBe(`Error: ${detail}\n`);
+  });
+
+  it("a 403 with another error_id prints the server's detail bare", () => {
+    const detail = "Only the agent's owner or an admin can change its default model.";
+    const err = new APIError(403, detail, undefined, undefined, { errorId: "not_agent_owner" });
+    expect(() => handleError(err)).toThrow("__exit__");
+    expect(stderr()).toBe(`Error: ${detail}\n`);
   });
 
   it("profile_unbound prints the server's bind command as is", () => {
@@ -322,7 +389,7 @@ describe("handleError — auth and the instance's guards", () => {
 
   it("any other refusal with an error_id prints its detail as is", () => {
     // e.g. `connections check` on a stored password that no longer decrypts.
-    const detail = "The stored password of adam@acmedev cannot be decrypted.";
+    const detail = "The stored password of alice@acmedev cannot be decrypted.";
     const err = new ConflictError(detail, undefined, undefined, { errorId: "credential_unreadable" });
 
     expect(() => handleError(err)).toThrow("__exit__");

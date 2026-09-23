@@ -33,7 +33,7 @@ Everything runs through `ixora` against the instance you target, exploration inc
 
 ```bash
 ixora instances list          # the instance you target (--instance <id> picks one of several)
-ixora whoami                  # the user your token acts as, and your default connection
+ixora whoami                  # who the CLI is signed in as, and your default connection
 ixora connections list --json name,user,system_name,special_authorities,options,is_default
 ixora agents toolsets list    # the curated IBM i toolset catalog (JSON)
 ```

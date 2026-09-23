@@ -152,10 +152,17 @@ describe("components commands", () => {
     expect(stdout()).not.toContain("DELETED_AT");
 
     outSpy.mockClear();
+    // Three days after the fixture's deleted_at (2025-09-04 15:35 UTC).
+    vi.setSystemTime(new Date("2025-09-07T15:35:00Z"));
     await run(["components", "list", "--include-deleted", "-o", "table"]);
+    vi.useRealTimers();
     expect(listFn.mock.calls[1]?.[0].includeDeleted).toBe(true);
     expect(stdout()).toContain("DELETED_AT");
-    expect(stdout()).toContain("1757000100");
+    expect(stdout()).toContain("3d ago");
+
+    outSpy.mockClear();
+    await run(["components", "list", "--include-deleted", "-o", "wide"]);
+    expect(stdout()).toContain("2025-09-04T15:35:00Z");
   });
 
   it("get prints component_id in the ID row and no Stage row", async () => {

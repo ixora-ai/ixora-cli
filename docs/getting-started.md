@@ -51,7 +51,7 @@ Everything is written to `~/.ixora/`:
 
 ```
 ~/.ixora/
-  .env                  # settings, API keys, the instance's admin token (mode 0600)
+  .env                  # settings, API keys, the instance's bootstrap sign-in key (mode 0600)
   ixora-systems.yaml    # configured instances (stack + external)
   secrets/<id>.vault.key  # the instance's vault key — back it up
   docker-compose.yml    # auto-generated; do not edit
@@ -127,7 +127,7 @@ ixora can manage more than one IBM i system, and also register **external** Agen
 # Add another stack instance (interactive — prompts for an id and display name)
 ixora stack add
 
-# Register an external AgentOS endpoint (prompts for its access token)
+# Register an external AgentOS endpoint (then offers to sign in)
 ixora instances add --id personal --agentos-url https://ixora.example.com
 
 ixora instances list                # shows KIND + URL columns; default marked with *

@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
-import { input, password } from "@inquirer/prompts";
+import { confirm, input } from "@inquirer/prompts";
 import chalk from "chalk";
 import type { Command } from "commander";
 import {
@@ -17,11 +17,16 @@ import {
   getJsonFields,
   selectFields,
   printJson,
+  isWideOutput,
+  writeTable,
 } from "../lib/agentos-output.js";
-import { info, success, die, bold, dim, cyan, warn } from "../lib/ui.js";
+import { info, success, die, error, bold, dim, cyan, warn } from "../lib/ui.js";
 import { readUserProfile } from "../lib/profiles.js";
 import { isFeatureEnabled } from "../lib/features.js";
 import { urlForSystem } from "./system.js";
+import { signIn, signedInMessage } from "../agentos/access.js";
+import { isPromptCancellation } from "../lib/agentos-admin.js";
+import { describeError } from "../lib/agentos-errors.js";
 
 export interface AgentosAddOptions {
   /** Pre-fill the system ID. */
@@ -30,18 +35,32 @@ export interface AgentosAddOptions {
   name?: string;
   /** Pre-fill the AgentOS URL. */
   url?: string;
-  /** Pre-fill the AgentOS API key (optional). */
+  /** A credential to store: a service-account token or a sign-in key (optional). */
   key?: string;
+  /** A one-time code (`ixc_…`) to sign in with once the instance is added. */
+  invite?: string;
+  /** Read the new password for `invite` from stdin. */
+  passwordStdin?: boolean;
 }
 
 /**
  * Register an external AgentOS endpoint in the systems registry. External
  * entries are AgentOS URLs ixora targets but does not lifecycle-manage
  * (a teammate's lab, a cloud endpoint, another locally-running AgentOS).
+ * With `invite`, or at the "Sign in now?" prompt, it then signs in
+ * (`ixora login`) and stores the sign-in key.
  */
 export async function cmdInstancesAdd(
   opts: AgentosAddOptions = {},
 ): Promise<void> {
+  if (opts.key && opts.invite) {
+    die("Pass --agentos-key or --invite, not both.");
+  }
+  if (opts.passwordStdin && !opts.invite) {
+    die(
+      "--password-stdin sets the new password for --invite. To sign in with an existing password, add the instance, then run `ixora login -i <id> --user <name> --password-stdin`.",
+    );
+  }
   info("Register an external AgentOS endpoint");
   console.log(
     `  ${dim("ixora targets this URL but does not lifecycle-manage it.")}`,
@@ -83,7 +102,9 @@ export async function cmdInstancesAdd(
   }
   if (systemIdExists(cleanId)) {
     die(
-      `Instance '${cleanId}' already exists. Run \`ixora instances list\` to see configured instances.`,
+      opts.invite
+        ? `Instance '${cleanId}' already exists. To finish signing in with the code: ixora login -i ${cleanId} --invite <code>`
+        : `Instance '${cleanId}' already exists. Run \`ixora instances list\` to see configured instances.`,
     );
   }
 
@@ -111,26 +132,46 @@ export async function cmdInstancesAdd(
     die(`Invalid URL: ${url}`);
   }
 
-  const key =
-    opts.key ??
-    (interactive
-      ? await password({
-          message:
-            "Access token (ixp_…; leave blank only if the instance runs with IXORA_AUTH=none):",
-          mask: "*",
-        })
-      : "");
-
   addSystem({
     id: cleanId,
     name,
     kind: "external",
     url: url.trim(),
-    key: key.trim() || undefined,
+    key: opts.key?.trim() || undefined,
   });
 
   console.log();
-  success(`Added external instance '${cleanId}' (${url.trim()})`);
+  success(`Added instance ${cleanId} (external) → ${url.trim()}`);
+
+  const signInNow =
+    opts.invite !== undefined ||
+    (interactive && !opts.key && (await confirm({ message: "Sign in now?", default: true })));
+  if (signInNow) {
+    const invite =
+      opts.invite ??
+      ((await input({ message: "Invite code (blank to sign in with a password):" })).trim() ||
+        undefined);
+    const target = { baseUrl: url.trim(), instanceId: cleanId };
+    // The instance stays added when sign-in stops, so say how to finish it:
+    // an unredeemed code still works with `login --invite`.
+    const finish = `ixora login -i ${cleanId}${invite ? " --invite <code>" : ""}`;
+    try {
+      success(signedInMessage(target, await signIn(target, { invite, passwordStdin: opts.passwordStdin })));
+    } catch (err) {
+      if (isPromptCancellation(err)) {
+        process.stderr.write(`\nThe instance is added but not signed in. Finish with: ${finish}\n`);
+        throw err;
+      }
+      const described = describeError(err, {
+        url: target.baseUrl,
+        instanceKind: "external",
+        instanceId: cleanId,
+      });
+      error(`${described.message}\n  The instance is added. Sign in with: ${finish}`);
+      process.exit(described.exitCode);
+    }
+  }
+
   console.log(
     `  ${dim(`Target it with: ${bold(`ixora --instance ${cleanId} agents list`)}`)}`,
   );
@@ -231,37 +272,23 @@ export async function cmdInstancesList(cmd?: Command): Promise<void> {
     return;
   }
 
-  // Header. The ID column grows with the longest id (min 14, +2 gap) —
-  // a fixed padEnd(14) is a no-op for ids of 14+ chars, gluing the id to
-  // the URL column.
-  const idWidth = Math.max(14, ...systems.map((s) => s.id.length + 2));
-  console.log(
-    `     ${dim("ID".padEnd(idWidth))}${dim("URL".padEnd(40))}${dim("KIND".padEnd(12))}${dim("NOTE")}`,
-  );
-
+  // The same fitted table as every list command: ids and URLs are never cut,
+  // NOTE hides first on a narrow terminal, and -o wide shows everything.
   let hasStoppedTemplate = false;
-  for (const sys of systems) {
-    // Pad the PLAIN text to the column width first, then colorize — padding a
-    // chalk-wrapped string counts the (invisible) ANSI escape codes toward the
-    // length and mangles the columns.
-    let urlCell: string;
-    let kindCell: string;
+  const rows = systems.map((sys) => {
+    let url: string;
+    let kind: string;
     let note: string;
     if (sys.kind === "workspace") {
       const live = templateUrls.get(sys.id) ?? null;
       if (live === null) hasStoppedTemplate = true;
-      urlCell =
-        live !== null ? live.padEnd(40) : dim("(stopped)".padEnd(40));
-      kindCell = chalk.yellow("workspace".padEnd(12));
+      url = live ?? dim("(stopped)");
+      kind = chalk.yellow("workspace");
       note = dim(basename(sys.workspace));
     } else {
-      urlCell = urlForSystem(sys, systems).padEnd(40);
-      kindCell =
-        sys.kind === "external"
-          ? chalk.magenta("external".padEnd(12))
-          : chalk.cyan("stack".padEnd(12));
-      const packProfile =
-        sys.kind === "stack" ? readUserProfile(sys.id) : null;
+      url = urlForSystem(sys, systems);
+      kind = sys.kind === "external" ? chalk.magenta("external") : chalk.cyan("stack");
+      const packProfile = sys.kind === "stack" ? readUserProfile(sys.id) : null;
       note =
         sys.kind === "external"
           ? dim("-")
@@ -269,11 +296,17 @@ export async function cmdInstancesList(cmd?: Command): Promise<void> {
     }
     const isDefault =
       defaultId.length > 0 ? sys.id === defaultId : sys.id === "default";
-    const marker = isDefault ? cyan("*") : " ";
-    console.log(
-      `  ${marker}  ${sys.id.padEnd(idWidth)}${urlCell}${kindCell}${note}`,
-    );
-  }
+    return { id: sys.id, url, kind, note, default: isDefault ? cyan("*") : "" };
+  });
+  await writeTable(
+    rows,
+    {
+      columns: ["ID", "URL", "KIND", "NOTE", "DEFAULT"],
+      keys: ["id", "url", "kind", "note", "default"],
+      hints: { id: { protected: true }, url: { protected: true }, note: { priority: 1 } },
+    },
+    cmd ? isWideOutput(cmd) : false,
+  );
 
   console.log();
 
@@ -281,8 +314,9 @@ export async function cmdInstancesList(cmd?: Command): Promise<void> {
   // annotation column. Pad plain text before colorizing (same ANSI-width
   // caveat as the table columns above); the kind annotations reuse the KIND
   // column colors so each add-command maps back to the table.
+  // The command column fits the longest command plus a two-space gap.
   const row = (label: string, command: string, note = "") =>
-    console.log(`  ${dim(label.padEnd(9))}${dim(command.padEnd(32))}${note}`);
+    console.log(`  ${dim(label.padEnd(9))}${dim(command.padEnd(33))}${note}`);
   row("Add", "ixora instances add", chalk.magenta("external"));
   row("", "ixora stack add", chalk.cyan("stack"));
   if (workspaceEnabled) {

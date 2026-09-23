@@ -25,7 +25,7 @@ vi.mock("@worksofadam/agentos-sdk", () => {
     }
   }
   // Own classes: handleError branches on instanceof, so the 500 must not
-  // alias the AuthenticationError stub.
+  // alias the other error stubs.
   class InternalServerError extends APIError {
     constructor(message = "") {
       super(500, message);

@@ -40,6 +40,17 @@ describe("buildBackgroundForm", () => {
       user_id: "u1",
     });
   });
+
+  it("includes a per-run model when provided", () => {
+    expect(
+      readForm(buildBackgroundForm({ message: "hi", model: "anthropic:claude-opus-4-6" })),
+    ).toEqual({
+      message: "hi",
+      stream: "false",
+      background: "true",
+      model: "anthropic:claude-opus-4-6",
+    });
+  });
 });
 
 describe("startBackgroundRun", () => {

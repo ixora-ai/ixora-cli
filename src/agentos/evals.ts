@@ -159,7 +159,7 @@ evalsCommand
           }
         | undefined;
 
-      outputList(
+      await outputList(
         cmd,
         data.map((e) => ({
           id: (e as Record<string, unknown>).id ?? "",

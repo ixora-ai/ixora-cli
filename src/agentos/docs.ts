@@ -101,7 +101,7 @@ docsCommand
         const needle = opts.tag.toLowerCase();
         rows = rows.filter((r) => r.tag.toLowerCase() === needle);
       }
-      outputList(cmd, rows as unknown as JsonObject[], {
+      await outputList(cmd, rows as unknown as JsonObject[], {
         columns: ["METHOD", "PATH", "OPERATION_ID", "TAG", "SUMMARY"],
         keys: ["method", "path", "operation_id", "tag", "summary"],
       });

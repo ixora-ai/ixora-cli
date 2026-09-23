@@ -1,0 +1,316 @@
+import { Argument, Command, InvalidArgumentError, Option } from "commander";
+import {
+  confirmPrompt,
+  formatMinute,
+  isPromptCancellation,
+  jsonBody,
+} from "../lib/agentos-admin.js";
+import type { Connection } from "../lib/agent-runtime.js";
+import { getBaseUrl, getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
+import { ConfigError, handleError } from "../lib/agentos-errors.js";
+import {
+  fmt,
+  getOutputFormat,
+  outputList,
+  printJson,
+  reportMutation,
+  writeSuccess,
+} from "../lib/agentos-output.js";
+import { listServiceAccounts, type ServiceAccount } from "./service-accounts.js";
+
+// `ixora users` (admin: users:read / users:write): the people who sign in to
+// the instance. An admin invites a user with a role and hands them the
+// one-time code; the user redeems it with a new password (`ixora login
+// --invite`, `ixora instances add --invite`, or the UI sign-in page).
+// Service accounts are not users: see `ixora service-accounts`.
+
+const PRINCIPAL_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const ROLES = ["member", "admin"];
+
+type JsonObject = Record<string, unknown>;
+
+/** A `GET /auth/users` row. */
+interface UserRow {
+  name: string;
+  role: string;
+  status: "invited" | "active" | "disabled";
+  created_at: string;
+  activated_at: string | null;
+  last_sign_in_at: string | null;
+  /** The user's active service accounts. */
+  service_accounts: number;
+  invited_by: string | null;
+}
+
+/** `POST /auth/users` 201 and `POST /auth/users/{name}:reset` 201. */
+interface IssuedCode {
+  name: string;
+  role?: string;
+  purpose?: "invite" | "reset";
+  code: string;
+  expires_at: string;
+}
+
+/** `POST /auth/users/{name}:disable` 200. */
+interface DisableResult {
+  user: JsonObject;
+  revoked_sign_in_keys: number;
+  revoked_service_accounts: string[];
+  bindings: { agent_id: string; slot: string; connection: string }[];
+  connections: string[];
+  schedule_owners: string[];
+}
+
+function parseUserName(value: string): string {
+  if (!PRINCIPAL_NAME.test(value)) {
+    throw new InvalidArgumentError(
+      "Use up to 64 lowercase letters, digits, '.', '_' or '-', starting with a letter or digit.",
+    );
+  }
+  return value;
+}
+
+function parseHours(value: string): number {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1 || n > 720) {
+    throw new InvalidArgumentError("Use a whole number of hours from 1 to 720.");
+  }
+  return n;
+}
+
+function userPath(name: string, action = ""): string {
+  return `/auth/users/${encodeURIComponent(name)}${action}`;
+}
+
+/** `2026-09-26 14:02 UTC`. */
+function utc(value: unknown): string {
+  return `${formatMinute(value)} UTC`;
+}
+
+/** The code alone on stdout (scriptable); what it is for on stderr. */
+function printCode(headline: string, code: string, after: string[] = []): void {
+  writeSuccess(headline);
+  process.stdout.write(`    ${code}\n`);
+  if (after.length) process.stderr.write(`${after.join("\n")}\n`);
+}
+
+export const usersCommand = new Command("users").description(
+  "Invite and manage the people who sign in to the instance (admin)",
+);
+
+usersCommand
+  .command("list")
+  .description("List users with their role, status, last sign-in, and service accounts")
+  .action(async (_options, cmd: Command) => {
+    try {
+      const users = await getClient(cmd).request<UserRow[]>("GET", "/auth/users");
+      const rows =
+        getOutputFormat(cmd) === "table"
+          ? users.map((u) => ({
+              name: u.name,
+              role: u.role,
+              status: u.status,
+              last_sign_in: u.last_sign_in_at ?? "-",
+              service_accounts: String(u.service_accounts),
+              invited_by: u.invited_by ?? "-",
+            }))
+          : (users as unknown as JsonObject[]);
+      await outputList(cmd, rows, {
+        columns: ["NAME", "ROLE", "STATUS", "LAST SIGN-IN", "SERVICE ACCOUNTS", "INVITED BY"],
+        keys: ["name", "role", "status", "last_sign_in", "service_accounts", "invited_by"],
+        hints: {
+          name: { protected: true },
+          last_sign_in: { format: fmt.relativeTime },
+          invited_by: { priority: 1 },
+        },
+      });
+    } catch (err) {
+      handleError(err, urlContext(cmd));
+    }
+  });
+
+usersCommand
+  .command("invite")
+  .argument("<name>", "User name", parseUserName)
+  .description("Invite a user; prints a one-time code they redeem with a new password")
+  .addOption(new Option("--role <role>", "Role").choices(ROLES).default("member"))
+  .option("--expires-in-hours <n>", "Hours until the code expires (1-720; default 72)", parseHours)
+  .action(async (name: string, _options, cmd: Command) => {
+    try {
+      const opts = cmd.opts<{ role: string; expiresInHours?: number }>();
+      const body: JsonObject = { name, role: opts.role };
+      if (opts.expiresInHours !== undefined) body.expires_in_hours = opts.expiresInHours;
+      const issued = await getClient(cmd).request<IssuedCode>("POST", "/auth/users", jsonBody(body));
+      if (getOutputFormat(cmd) !== "table") {
+        printJson(issued);
+        return;
+      }
+      const instance = instanceLabel(cmd);
+      const api = getBaseUrl(cmd);
+      printCode(
+        `Invited ${issued.name} (${issued.role ?? opts.role}) to ${instance}. One-time code, expires ${utc(issued.expires_at)}:`,
+        issued.code,
+        [
+          `  Send ${issued.name} the code and the API URL (${api}). ${issued.name} redeems it with`,
+          `    ixora instances add --id ${instance} --agentos-url ${api} --invite <code>`,
+          `  or on the UI sign-in page under "Have an invite code?".`,
+        ],
+      );
+    } catch (err) {
+      handleError(err, urlContext(cmd));
+    }
+  });
+
+usersCommand
+  .command("role")
+  .argument("<name>", "User name", parseUserName)
+  .addArgument(new Argument("<role>", "New role").choices(ROLES))
+  .description("Change a user's role; a demotion revokes their service accounts that exceed it")
+  .action(async (name: string, role: string, _options, cmd: Command) => {
+    try {
+      const result = await getClient(cmd).request<{
+        user: JsonObject;
+        revoked_service_accounts: string[];
+      }>("PATCH", userPath(name), jsonBody({ role }));
+      const revoked = result.revoked_service_accounts;
+      const lines = [`${name} is now ${role}.`];
+      if (revoked.length) {
+        lines[0] += ` Revoked ${revoked.length} service account${revoked.length === 1 ? "" : "s"} whose scopes exceed the ${role} role: ${revoked.join(", ")}.`;
+      }
+      lines.push(`  ${name}'s open sessions pick up the new scopes on their next request.`);
+      reportMutation(cmd, result, lines.join("\n"));
+    } catch (err) {
+      handleError(err, urlContext(cmd));
+    }
+  });
+
+/** What disabling `name` will do, from a read of the users, service accounts and connections. */
+async function disablePlan(cmd: Command, name: string): Promise<string[]> {
+  const client = getClient(cmd);
+  const [users, accounts, connections] = await Promise.all([
+    client.request<UserRow[]>("GET", "/auth/users"),
+    listServiceAccounts(client, { includeRevoked: false }),
+    client.request<Connection[]>("GET", "/connections?all=true"),
+  ]);
+  if (!users.some((u) => u.name === name)) {
+    throw new ConfigError(`User '${name}' not found. Run \`ixora users list\` to see the users.`);
+  }
+  const now = Date.now() / 1000;
+  const owned = accounts
+    .filter((a: ServiceAccount) => a.user_id === name && (a.expires_at === null || a.expires_at > now))
+    .map((a) => a.name);
+  const bound = connections
+    .filter((c) => c.owner === name)
+    .flatMap((c) => (c.bound_agents ?? []).map((agent) => `${agent} → ${name}/${c.name}`));
+  const plan = [`  - sign ${name} out everywhere`];
+  if (owned.length) {
+    plan.push(
+      `  - revoke ${name}'s ${owned.length} active service account${owned.length === 1 ? "" : "s"}: ${owned.join(", ")}`,
+    );
+  }
+  if (bound.length) {
+    plan.push(
+      `  - make ${bound.length} binding${bound.length === 1 ? "" : "s"} on ${name}'s connections refuse at the next tool call: ${bound.join(", ")}`,
+    );
+  }
+  const owners = [name, ...owned.map((n) => `sa:${n}`)];
+  plan.push(`  - refuse schedules owned by ${owners.join(" or ")} when they fire`);
+  return plan;
+}
+
+function disableReport(name: string, result: DisableResult): string {
+  const pad = (label: string) => `  ${label.padEnd(19)}`;
+  const cont = " ".repeat(21);
+  const lines = [`Disabled ${name}.`, `${pad("Sign-in keys:")}${result.revoked_sign_in_keys} revoked`];
+  lines.push(
+    `${pad("Service accounts:")}${result.revoked_service_accounts.length ? `revoked ${result.revoked_service_accounts.join(", ")}` : "none"}`,
+  );
+  result.bindings.forEach((b, i) => {
+    lines.push(
+      `${i === 0 ? pad("Bindings:") : cont}${b.agent_id}/${b.slot} (${name}/${b.connection}) refuses with connection_owner_disabled.`,
+      `${cont}Rebind: ixora agents bind ${b.agent_id} ${b.slot}=<connection>`,
+    );
+  });
+  // The owners, among the user and their service accounts, that own a schedule.
+  lines.push(
+    `${pad("Schedules:")}${result.schedule_owners.length ? `owners ${result.schedule_owners.join(", ")} are refused when they fire` : "none"}`,
+  );
+  if (result.connections.length) {
+    lines.push(
+      `${pad("Kept:")}${name}'s connections ${result.connections.join(", ")} and their sealed passwords.`,
+      `${cont}Remove them with: ixora connections remove ${name}/${result.connections[0]}`,
+    );
+  }
+  return lines.join("\n");
+}
+
+usersCommand
+  .command("disable")
+  .argument("<name>", "User name", parseUserName)
+  .description("Disable a user: sign them out everywhere and revoke their service accounts")
+  .option("--yes", "Disable without the confirmation prompt")
+  .action(async (name: string, _options, cmd: Command) => {
+    try {
+      if (!cmd.opts().yes) {
+        if (!process.stdin.isTTY) {
+          throw new ConfigError("No terminal to confirm in. Pass --yes to disable without a prompt.");
+        }
+        const plan = await disablePlan(cmd, name);
+        process.stderr.write(`Disable ${name} on ${instanceLabel(cmd)}? This will:\n${plan.join("\n")}\n`);
+        if (!(await confirmPrompt("Continue?"))) {
+          process.stderr.write("Nothing changed.\n");
+          return;
+        }
+      }
+      const result = await getClient(cmd).request<DisableResult>("POST", userPath(name, ":disable"));
+      reportMutation(cmd, result as unknown as JsonObject, disableReport(name, result));
+    } catch (err) {
+      if (isPromptCancellation(err)) throw err;
+      handleError(err, urlContext(cmd));
+    }
+  });
+
+usersCommand
+  .command("enable")
+  .argument("<name>", "User name", parseUserName)
+  .description("Enable a disabled user (restores no credential: follow with `users reset`)")
+  .action(async (name: string, _options, cmd: Command) => {
+    try {
+      const result = await getClient(cmd).request<JsonObject>("POST", userPath(name, ":enable"));
+      reportMutation(cmd, result, `Enabled ${name}.`);
+    } catch (err) {
+      handleError(err, urlContext(cmd));
+    }
+  });
+
+usersCommand
+  .command("reset")
+  .argument("<name>", "User name", parseUserName)
+  .description("Issue a new one-time code: an invite code for an invited user, else a reset code")
+  .option(
+    "--expires-in-hours <n>",
+    "Hours until the code expires (1-720; default 72 for an invite, 24 for a reset)",
+    parseHours,
+  )
+  .action(async (name: string, _options, cmd: Command) => {
+    try {
+      const hours = cmd.opts<{ expiresInHours?: number }>().expiresInHours;
+      const issued = await getClient(cmd).request<IssuedCode>(
+        "POST",
+        userPath(name, ":reset"),
+        jsonBody(hours === undefined ? {} : { expires_in_hours: hours }),
+      );
+      if (getOutputFormat(cmd) !== "table") {
+        printJson(issued);
+        return;
+      }
+      printCode(
+        issued.purpose === "invite"
+          ? `New invite code for ${issued.name}; the previous code no longer works. Expires ${utc(issued.expires_at)}:`
+          : `Reset code for ${issued.name}, expires ${utc(issued.expires_at)}:`,
+        issued.code,
+      );
+    } catch (err) {
+      handleError(err, urlContext(cmd));
+    }
+  });

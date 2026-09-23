@@ -77,9 +77,10 @@ See [`../configuration.md`](../configuration.md) for full details.
 ## Auth and IBM i connections
 
 Every stack instance runs with token auth (`IXORA_AUTH=token`). On an
-instance's first start the CLI generates its admin token, keeps it in `.env` as
-`SYSTEM_<ID>_AGENTOS_KEY`, and sends it with every runtime command; the
-container only gets its SHA-256. The stack holds no IBM i credentials: add a
+instance's first start the CLI generates its bootstrap sign-in key for the
+`admin` user, keeps it in `.env` as `SYSTEM_<ID>_AGENTOS_KEY`, and exchanges it
+for short-lived access tokens on every runtime command; the container only gets
+its SHA-256. The stack holds no IBM i credentials: add a
 sign-on to the running instance with
 `ixora connections add --host <host> --user <USER>`. The instance stores the
 password encrypted with its vault key file. See [`install.md`](install.md#auth-and-the-vault-key).

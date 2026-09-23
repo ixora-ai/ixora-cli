@@ -10,26 +10,24 @@ import { AgentStream, type StreamEvent } from "@worksofadam/agentos-sdk";
 import type { Component, TUI } from "@earendil-works/pi-tui";
 
 const fakeClient = {
+  request: vi.fn(),
   agents: {
     list: vi.fn(),
     get: vi.fn(),
     runStream: vi.fn(),
     continue: vi.fn(),
-    cancel: vi.fn(),
   },
   teams: {
     list: vi.fn(),
     get: vi.fn(),
     runStream: vi.fn(),
     continue: vi.fn(),
-    cancel: vi.fn(),
   },
   workflows: {
     list: vi.fn(),
     get: vi.fn(),
     runStream: vi.fn(),
     continue: vi.fn(),
-    cancel: vi.fn(),
   },
   sessions: { list: vi.fn(), getRuns: vi.fn() },
 };
@@ -278,7 +276,7 @@ describe("ChatController", () => {
       } as unknown as StreamEvent,
     ]);
     fakeClient.agents.runStream.mockResolvedValue(stream);
-    fakeClient.agents.cancel.mockResolvedValue(undefined);
+    fakeClient.request.mockResolvedValue(undefined);
 
     await controller.start({ entity: { kind: "agent", id: "demo-agent" } });
     const turn = shell.onSubmit("never finishes") as Promise<void>;
@@ -286,9 +284,11 @@ describe("ChatController", () => {
     controller.interrupt();
     await turn;
 
-    expect(fakeClient.agents.cancel).toHaveBeenCalledWith(
-      "demo-agent",
-      "run-X1",
+    // The REST cancel names the run's session (required for a member under
+    // user isolation).
+    expect(fakeClient.request).toHaveBeenCalledWith(
+      "POST",
+      "/agents/demo-agent/runs/run-X1/cancel?session_id=sess-X1",
     );
     const rendered = shell.rendered();
     expect(rendered).toContain("partial");
@@ -323,7 +323,7 @@ describe("ChatController", () => {
     const turn = shell.onSubmit("pauses then hangs") as Promise<void>;
     await new Promise((resolve) => setTimeout(resolve, 20));
     controller.interrupt();
-    expect(fakeClient.agents.cancel).not.toHaveBeenCalled();
+    expect(fakeClient.request).not.toHaveBeenCalled();
     expect(shell.rendered()).not.toContain("cancelled");
     stream.abort(); // release the hanging stream so the turn resolves
     await turn;
@@ -338,7 +338,7 @@ describe("ChatController", () => {
     await controller.start({ entity: { kind: "agent", id: "demo-agent" } });
     await shell.onSubmit("quick run");
     controller.interrupt(); // nothing in flight — must be a no-op
-    expect(fakeClient.agents.cancel).not.toHaveBeenCalled();
+    expect(fakeClient.request).not.toHaveBeenCalled();
   });
 
   it("leaves a zero-gated pause paused with a resume hint instead of looping promptlessly", async () => {
@@ -382,7 +382,7 @@ describe("ChatController", () => {
       } as unknown as StreamEvent,
     ]);
     fakeClient.agents.runStream.mockResolvedValue(stream);
-    fakeClient.agents.cancel.mockResolvedValue(undefined);
+    fakeClient.request.mockResolvedValue(undefined);
 
     await controller.start({ entity: { kind: "agent", id: "demo-agent" } });
     const turn = shell.onSubmit("about to exit") as Promise<void>;
@@ -390,9 +390,9 @@ describe("ChatController", () => {
     await shell.onBeforeExit();
     await turn;
 
-    expect(fakeClient.agents.cancel).toHaveBeenCalledWith(
-      "demo-agent",
-      "run-Y1",
+    expect(fakeClient.request).toHaveBeenCalledWith(
+      "POST",
+      "/agents/demo-agent/runs/run-Y1/cancel?session_id=sess-Y1",
     );
   });
 

@@ -80,12 +80,24 @@ ixora instances list --json id,kind,url    # project fields
 
 ## `ixora instances add` — register an external AgentOS
 
-Interactive by default; pre-fill anything you already know.
+Interactive by default; pre-fill anything you already know. After it registers the instance, it signs you in: in a terminal it asks `Sign in now?`, then asks for an invite code (blank signs in with a user name and password). The sign-in key it gets is stored as `SYSTEM_<ID>_AGENTOS_KEY` in `.env`. See [`runtime/access.md`](../runtime/access.md#login).
 
 ```bash
 ixora instances add                                   # interactive
-ixora instances add --id personal --name "Personal" \
-  --agentos-url http://localhost:8080 [--agentos-key sk-xxx]
+ixora instances add --id prod --name Prod --agentos-url https://ixora-api.example.com --invite ixc_…
+printf '%s\n' "$PASSWORD" | ixora instances add --id prod --name Prod \
+  --agentos-url https://ixora-api.example.com --invite ixc_… --password-stdin
+ixora instances add --id ci --agentos-url https://ixora-api.example.com --agentos-key "$IXORA_SA_TOKEN"
+```
+
+```
+==> Added instance prod (external) → https://ixora-api.example.com
+? Sign in now? Yes
+? Invite code (blank to sign in with a password): ixc_…
+Invited as bob (member) on prod.
+? Choose a password (12+ characters): ************
+? Confirm password: ************
+==> Signed in to prod as bob (member). Sign-in key stored as SYSTEM_PROD_AGENTOS_KEY in ~/.ixora/.env (expires 2026-12-22).
 ```
 
 | Flag | Meaning |
@@ -93,7 +105,11 @@ ixora instances add --id personal --name "Personal" \
 | `--id <id>` | Instance ID — lowercase, alphanumeric + hyphens. |
 | `--name <name>` | Human-readable display name. |
 | `--agentos-url <url>` | AgentOS endpoint URL. |
-| `--agentos-key <key>` | Optional API key. Stored as `SYSTEM_<ID>_AGENTOS_KEY` in `.env`. |
+| `--invite <code>` | Sign in with a one-time invite or reset code (`ixc_…`) from an admin, with no `Sign in now?` question. |
+| `--password-stdin` | Read the new password for `--invite` from stdin. |
+| `--agentos-key <key>` | Store a credential instead of signing in: a service-account token (`agno_pat_…`) or a sign-in key (`ixp_…`). Stored as `SYSTEM_<ID>_AGENTOS_KEY` in `.env`. |
+
+A failed sign-in keeps the instance registered; sign in later with `ixora login -i <id>`.
 
 > `--agentos-url`/`--agentos-key` carry the `agentos-` prefix because `--url`/`--key` are program-global flags for one-off endpoint overrides.
 
@@ -148,7 +164,7 @@ ixora stack add --id prod --name "Production"
 | `--id <id>` | Instance ID — lowercase, alphanumeric + hyphens. Used in container names. |
 | `--name <name>` | Human-readable display name. |
 
-Besides the ID and display name, `stack add` only asks whether to restart now — no IBM i credentials. New instances deploy every pack (choose a subset with `ixora stack packs select <id>`). On its first start the instance gets its own admin token and vault key (see [`install.md`](install.md#auth-and-the-vault-key)); then add IBM i sign-ons to it:
+Besides the ID and display name, `stack add` only asks whether to restart now — no IBM i credentials. New instances deploy every pack (choose a subset with `ixora stack packs select <id>`). On its first start the instance gets its own bootstrap sign-in key and vault key (see [`install.md`](install.md#auth-and-the-vault-key)); then add IBM i sign-ons to it:
 
 ```bash
 ixora --instance prod connections add --host <host> --user <USER>
@@ -207,7 +223,7 @@ ixora does not lifecycle-manage external entries.
 One key per instance, managed by add/remove:
 
 ```env
-# Stack instance admin token (generated on first start)
+# Stack instance bootstrap sign-in key (generated on first start)
 SYSTEM_PROD_AGENTOS_KEY='ixp_…'
 
 # External instance AgentOS key
@@ -255,8 +271,7 @@ ixora agents list                            # now uses prod
 ### Register a teammate's AgentOS
 
 ```bash
-ixora instances add --id alice \
-  --agentos-url http://10.0.0.42:18000 --agentos-key sk-team-xxx
+ixora instances add --id alice --agentos-url http://10.0.0.42:18000   # asks to sign in
 ixora --instance alice agents list
 ```
 

@@ -13,10 +13,11 @@ import { envGetResolved, isSharedDb, updateEnvKey } from "./env.js";
  *     shared.vault.key for every instance under IXORA_DB_ISOLATION=shared),
  *     bind-mounted read-only into api-<id>; it encrypts the IBM i passwords
  *     the instance stores for its connections. Losing it loses those passwords.
- *   - the admin token (SYSTEM_<ID>_AGENTOS_KEY in .env), which the runtime
- *     commands send as their bearer token. The container only ever gets its
- *     SHA-256 (IXORA_ADMIN_TOKEN_SHA256). A value the API could never accept
- *     (not a well-formed `ixp_` token) counts as missing.
+ *   - the bootstrap sign-in key for the `admin` user (SYSTEM_<ID>_AGENTOS_KEY
+ *     in .env), which the runtime commands exchange for short-lived JWTs
+ *     (lib/agentos-auth.ts). The container only ever gets its SHA-256
+ *     (IXORA_ADMIN_TOKEN_SHA256). A value the API could never accept (not a
+ *     well-formed `ixp_` key) counts as missing.
  */
 
 const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
@@ -53,8 +54,9 @@ export function sha256Hex(value: string): string {
 }
 
 /**
- * The .env key holding the bearer token the CLI sends to an instance: a stack
- * instance's admin token, or the token given for an external or workspace one.
+ * The .env key holding the credential the CLI authenticates to an instance
+ * with: a stack instance's bootstrap sign-in key, the sign-in key `ixora login`
+ * stored, or a service-account token given at `ixora instances add`.
  */
 export function adminTokenKey(id: string): string {
   return `SYSTEM_${id.toUpperCase().replace(/-/g, "_")}_AGENTOS_KEY`;
@@ -75,8 +77,8 @@ export function vaultKeyFile(name: string): string {
 }
 
 /**
- * Generate the instance's admin token into .env unless it already holds one
- * the API accepts. Any other value (an older install's key, a hand-set one)
+ * Generate the instance's bootstrap sign-in key into .env unless it already
+ * holds one the API accepts. Any other value (an older install's key, a hand-set one)
  * could never authenticate, so it is replaced.
  */
 export function ensureAdminToken(id: string, envFile: string = ENV_FILE): void {

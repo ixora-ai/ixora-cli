@@ -49,7 +49,7 @@ registriesCommand
           }
         | undefined;
 
-      outputList(
+      await outputList(
         cmd,
         (data as Record<string, unknown>[]).map((item) => ({
           id: item.id ?? "",

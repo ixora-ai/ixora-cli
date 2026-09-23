@@ -24,23 +24,17 @@ vi.mock("../../src/lib/constants.js", async () => {
 class NotFoundError extends Error {}
 
 const requestFn = vi.fn();
-const agentsCancelFn = vi.fn().mockResolvedValue(undefined);
-const teamsCancelFn = vi.fn().mockResolvedValue(undefined);
-const workflowsCancelFn = vi.fn().mockResolvedValue(undefined);
 
 vi.mock("@worksofadam/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
     agents = {
-      cancel: agentsCancelFn,
       get: vi.fn().mockResolvedValue({ id: "demo-agent" }),
     };
     teams = {
-      cancel: teamsCancelFn,
       get: vi.fn().mockResolvedValue({ id: "demo-team" }),
     };
     workflows = {
-      cancel: workflowsCancelFn,
       get: vi.fn().mockResolvedValue({ id: "demo-wf" }),
     };
   }
@@ -120,15 +114,17 @@ async function run(argv: string[]): Promise<RunResult> {
   return { stdout, stderr, code: process.exitCode };
 }
 
+/** The cancel POSTs the CLI sent (the SDK's `request` is the mock). */
+function cancelCalls(): unknown[][] {
+  return requestFn.mock.calls.filter((call) => call[0] === "POST");
+}
+
 describe("`<resource> cancel` verifies the run before reporting success (#69)", () => {
   beforeEach(() => {
     // `workflows` is feature-gated (disabled by default in CI); enable it so
     // the workflows subcommands mount.
     process.env.IXORA_FEATURE_WORKFLOWS = "1";
     requestFn.mockReset();
-    agentsCancelFn.mockClear();
-    teamsCancelFn.mockClear();
-    workflowsCancelFn.mockClear();
     for (const r of listBackgroundRuns()) deleteBackgroundRun(r.run_id);
   });
 
@@ -154,7 +150,7 @@ describe("`<resource> cancel` verifies the run before reporting success (#69)", 
     );
     expect(stderr).toContain("ixora agents runs");
     expect(stderr).not.toMatch(/Success:/);
-    expect(agentsCancelFn).not.toHaveBeenCalled();
+    expect(cancelCalls()).toEqual([]);
     // The cancel endpoint must never be probed for an unverifiable run.
     expect(requestFn).not.toHaveBeenCalled();
   });
@@ -175,7 +171,11 @@ describe("`<resource> cancel` verifies the run before reporting success (#69)", 
     ]);
 
     expect(code).toBe(0);
-    expect(agentsCancelFn).toHaveBeenCalledWith("demo-agent", "run-active");
+    // The cancel names the run's session: AgentOS refuses a member's cancel
+    // without it under user isolation.
+    expect(cancelCalls()).toEqual([
+      ["POST", "/agents/demo-agent/runs/run-active/cancel?session_id=sess-1"],
+    ]);
     expect(stderr).toMatch(/Success:/);
     expect(stderr).toContain(
       "Cancelled run run-active for agent demo-agent",
@@ -198,7 +198,7 @@ describe("`<resource> cancel` verifies the run before reporting success (#69)", 
     expect(stderr).toContain(
       "Run 'run-gone' not found for agent 'demo-agent'.",
     );
-    expect(agentsCancelFn).not.toHaveBeenCalled();
+    expect(cancelCalls()).toEqual([]);
   });
 
   it("errors when the run is already in a terminal state (no-op) and never cancels", async () => {
@@ -217,7 +217,7 @@ describe("`<resource> cancel` verifies the run before reporting success (#69)", 
     expect(stderr).toContain(
       "Run 'run-done' for agent 'demo-agent' is already COMPLETED; nothing to cancel.",
     );
-    expect(agentsCancelFn).not.toHaveBeenCalled();
+    expect(cancelCalls()).toEqual([]);
   });
 
   it("verifies via --session-id when the run is not in the local cache", async () => {
@@ -238,7 +238,9 @@ describe("`<resource> cancel` verifies the run before reporting success (#69)", 
       "GET",
       expect.stringContaining("session_id=sess-remote"),
     );
-    expect(agentsCancelFn).toHaveBeenCalledWith("demo-agent", "run-remote");
+    expect(cancelCalls()).toEqual([
+      ["POST", "/agents/demo-agent/runs/run-remote/cancel?session_id=sess-remote"],
+    ]);
     expect(stderr).toMatch(/Success:/);
     expect(stderr).toContain("Cancelled run run-remote");
   });
@@ -257,7 +259,7 @@ describe("`<resource> cancel` verifies the run before reporting success (#69)", 
       "Run 'bogus-team-run' not found for team 'demo-team'.",
     );
     expect(stderr).toContain("ixora teams runs");
-    expect(teamsCancelFn).not.toHaveBeenCalled();
+    expect(cancelCalls()).toEqual([]);
   });
 
   it("applies the same guard to `workflows cancel`", async () => {
@@ -274,7 +276,7 @@ describe("`<resource> cancel` verifies the run before reporting success (#69)", 
       "Run 'bogus-wf-run' not found for workflow 'demo-wf'.",
     );
     expect(stderr).toContain("ixora workflows runs");
-    expect(workflowsCancelFn).not.toHaveBeenCalled();
+    expect(cancelCalls()).toEqual([]);
   });
 
   it("still emits the dry-run plan without cancelling", async () => {
@@ -293,6 +295,6 @@ describe("`<resource> cancel` verifies the run before reporting success (#69)", 
       target: "demo-agent",
       payload: { run_id: "run-1" },
     });
-    expect(agentsCancelFn).not.toHaveBeenCalled();
+    expect(cancelCalls()).toEqual([]);
   });
 });

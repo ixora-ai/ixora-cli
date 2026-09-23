@@ -13,6 +13,7 @@ import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { ConfigError, handleError } from "../lib/agentos-errors.js";
 import { parsePositiveInt } from "../lib/agentos-options.js";
 import {
+  fmt,
   getOutputFormat,
   outputDetail,
   outputList,
@@ -357,17 +358,23 @@ connectionsCommand
               system: c.system_name ?? "",
               host: c.port === DEFAULT_PORT ? c.host : `${c.host}:${c.port}`,
               user: c.user,
-              special: specialAuthorities(c),
+              special: c.special_authorities.length > 0 ? c.special_authorities : "(none)",
               access: c.options.access ?? "",
-              agents: (c.bound_agents ?? []).join(", "),
+              agents: c.bound_agents ?? [],
               default: c.is_default ? "*" : "",
             }))
           : (conns as unknown as JsonObject[]);
       const columns = ["NAME", "SYSTEM", "HOST", "USER", "SPECIAL", "ACCESS", "AGENTS", "DEFAULT"];
       const keys = ["name", "system", "host", "user", "special", "access", "agents", "default"];
-      outputList(cmd, rows, {
+      await outputList(cmd, rows, {
         columns: all ? ["OWNER", ...columns] : columns,
         keys: all ? ["owner", ...keys] : keys,
+        hints: {
+          name: { protected: true },
+          special: { format: fmt.list, priority: 2 },
+          agents: { format: fmt.list, priority: 2 },
+          access: { priority: 1 },
+        },
       });
     } catch (err) {
       handleError(err, urlContext(cmd));

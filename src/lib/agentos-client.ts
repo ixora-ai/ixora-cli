@@ -1,10 +1,81 @@
 import { AgentOSClient } from "@worksofadam/agentos-sdk";
 import type { Command } from "commander";
-import { getAgentOSContext } from "./agentos-context.js";
+import { getAgentOSContext, type ResolvedAgentOSContext } from "./agentos-context.js";
+import {
+  bearerForSignInKey,
+  isSignInKey,
+  type CredentialTarget,
+} from "./agentos-auth.js";
 
 // Module-level client cache. Reused across commands within a single CLI
 // invocation (same lifecycle as agno-cli's upstream cache).
 let _client: AgentOSClient | null = null;
+
+type RequestArgs = Parameters<AgentOSClient["request"]>;
+type StreamArgs = Parameters<AgentOSClient["requestStream"]>;
+
+/** A 401 that a fresh JWT can fix; `session_revoked` means the sign-in itself is gone. */
+function isStaleJwt(err: unknown): boolean {
+  const { status, errorId } = (err ?? {}) as { status?: unknown; errorId?: unknown };
+  return status === 401 && errorId !== "session_revoked";
+}
+
+/**
+ * The SDK client with the credential rule (`lib/agentos-auth.ts`): a sign-in
+ * key is exchanged for a JWT sent on every call; any other credential is the
+ * SDK's own bearer. A 401 on a call made with an exchanged JWT drops the
+ * cache, exchanges once more, and retries the call once.
+ */
+class IxoraClient extends AgentOSClient {
+  readonly #signInKey?: string;
+  readonly #target: CredentialTarget;
+  #bearer?: Promise<string>;
+
+  constructor(opts: { baseUrl: string; apiKey?: string; timeout: number }, target: CredentialTarget) {
+    const signInKey = isSignInKey(opts.apiKey) ? opts.apiKey : undefined;
+    super({ ...opts, apiKey: signInKey ? undefined : opts.apiKey });
+    this.#signInKey = signInKey;
+    this.#target = target;
+  }
+
+  override request<T>(method: RequestArgs[0], path: string, options: RequestArgs[2] = {}): Promise<T> {
+    return this.#withBearer((headers) =>
+      super.request<T>(method, path, { ...options, headers: { ...options.headers, ...headers } }),
+    );
+  }
+
+  override requestStream(method: StreamArgs[0], path: string, options: StreamArgs[2] = {}): Promise<Response> {
+    return this.#withBearer((headers) =>
+      super.requestStream(method, path, { ...options, headers: { ...options.headers, ...headers } }),
+    );
+  }
+
+  #currentBearer(key: string, fresh = false): Promise<string> {
+    if (fresh || !this.#bearer) {
+      this.#bearer = bearerForSignInKey(key, this.#target, { fresh }).catch((err: unknown) => {
+        this.#bearer = undefined;
+        throw err;
+      });
+    }
+    return this.#bearer;
+  }
+
+  async #withBearer<T>(call: (headers: Record<string, string>) => Promise<T>): Promise<T> {
+    const key = this.#signInKey;
+    if (!key) return call({});
+    const used = this.#currentBearer(key);
+    const bearer = await used;
+    try {
+      return await call({ Authorization: `Bearer ${bearer}` });
+    } catch (err) {
+      // The key itself is the bearer only on an instance without auth.
+      if (bearer === key || !isStaleJwt(err)) throw err;
+      // A concurrent call may have refreshed it already: exchange only once.
+      const fresh = await (this.#bearer === used ? this.#currentBearer(key, true) : this.#currentBearer(key));
+      return call({ Authorization: `Bearer ${fresh}` });
+    }
+  }
+}
 
 /**
  * Get or create the SDK client.
@@ -17,12 +88,31 @@ export function getClient(cmd?: Command): AgentOSClient {
   if (_client) return _client;
 
   const { baseUrl, apiKey, timeout } = clientOptions(cmd);
-  _client = new AgentOSClient({
-    baseUrl,
-    apiKey,
-    timeout: timeout * 1000, // seconds -> milliseconds
-  });
+  _client = new IxoraClient(
+    { baseUrl, apiKey, timeout: timeout * 1000 }, // seconds -> milliseconds
+    credentialTarget(cmd),
+  );
   return _client;
+}
+
+/**
+ * A client for a target resolved outside the preAction hook, with the same
+ * credential rule as `getClient`. Not cached.
+ */
+export function clientForContext(ctx: ResolvedAgentOSContext): AgentOSClient {
+  return new IxoraClient(
+    { baseUrl: ctx.baseUrl, apiKey: ctx.securityKey, timeout: ctx.timeout * 1000 },
+    { baseUrl: ctx.baseUrl, instanceId: ctx.instanceId, label: ctx.instanceId ?? ctx.baseUrl },
+  );
+}
+
+/** The instance a credential belongs to, for the exchange's "sign in again" message. */
+function credentialTarget(cmd?: Command): CredentialTarget {
+  return {
+    baseUrl: getBaseUrl(cmd),
+    instanceId: getAgentOSContext().instanceId,
+    label: instanceLabel(cmd),
+  };
 }
 
 /**
@@ -36,11 +126,15 @@ export function getClientWithTimeout(
   timeoutSeconds: number,
 ): AgentOSClient {
   const { baseUrl, apiKey } = clientOptions(cmd);
-  return new AgentOSClient({
-    baseUrl,
-    apiKey,
-    timeout: timeoutSeconds * 1000,
-  });
+  return new IxoraClient(
+    { baseUrl, apiKey, timeout: timeoutSeconds * 1000 },
+    credentialTarget(cmd),
+  );
+}
+
+/** The credential the command authenticates with: `--key`, else the instance's `SYSTEM_<ID>_AGENTOS_KEY`. */
+export function getCredential(cmd?: Command): string | undefined {
+  return clientOptions(cmd).apiKey;
 }
 
 /** True when the user bounded the wait themselves with `--timeout`. */
@@ -118,11 +212,13 @@ export function urlContext(cmd?: Command): {
   url: string;
   viaOverrideUrl: boolean;
   instanceKind?: "stack" | "external" | "workspace";
+  instanceId?: string;
 } {
   return {
     url: getBaseUrl(cmd),
     viaOverrideUrl: isUrlOverridden(cmd),
     instanceKind: getAgentOSContext().kind,
+    instanceId: getAgentOSContext().instanceId,
   };
 }
 

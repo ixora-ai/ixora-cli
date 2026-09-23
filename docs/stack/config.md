@@ -141,7 +141,7 @@ Selecting a subset writes `~/.ixora/profiles/<id>.yaml`; selecting **all** remov
 | `IXORA_DB_ISOLATION` | `shared` for one big DB; unset for per-system DBs |
 | `IXORA_API_PORT` / `DB_PORT` | Override default host ports (`18000` / `15432`) |
 | `OLLAMA_HOST` | Ollama endpoint (model is set via the `ollama:<model>` string in `IXORA_AGENT_MODEL`/`IXORA_TEAM_MODEL`/`IXORA_LEADER_MODEL`) |
-| `SYSTEM_<ID>_AGENTOS_KEY` | The key the CLI sends to an instance: an external instance's API key, or a stack instance's generated admin token |
+| `SYSTEM_<ID>_AGENTOS_KEY` | The credential the CLI authenticates to an instance with: a stack instance's generated bootstrap sign-in key, the sign-in key `ixora login` stored, or a service-account token |
 
 `ixora stack config show` lists everything currently set; use `ixora stack config set KEY VALUE` followed by `ixora stack restart` to change any of them.
 
