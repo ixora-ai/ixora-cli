@@ -13,11 +13,15 @@ ixora agents continue <agent_id> <run_id> [<tool_results>]   # legacy 2-arg form
 ixora agents pending [<run_id>]
 ixora agents resume <agent_id> <run_id>
 ixora agents cancel <agent_id> <run_id>
-ixora agents create [-f <file> | --name … --model …] [--dry-run]
-ixora agents apply -f <file|dir> [-R] [--dry-run]
-ixora agents update <agent_id> [-f <file> | --name … …] [--dry-run]
-ixora agents set-model <agent_id> [<provider:model-id>]
+ixora agents init [--name <name>] [--id <id>]
+ixora agents apply <manifest|dir> [--dry-run] [--expect-version <n>]
+ixora agents diff <manifest|dir>
+ixora agents bind <agent_id> [[<slot>=]<connection> ...]
+ixora agents versions <agent_id>
+ixora agents rollback <agent_id> <version>
+ixora agents set-model <agent_id> [<provider:model-id>] | --clear
 ixora agents delete <agent_id> [--dry-run]
+ixora agents skills push|list|get|delete …
 ixora agents toolsets list
 ixora agents toolsets get <name>
 ```
@@ -47,14 +51,39 @@ Output columns: `ID`, `NAME`, `DESCRIPTION`.
 
 ## `get <agent_id>`
 
-Fetch details for one agent.
+Show one agent: the version that runs, its profile bindings, the resolved
+model, and its schedules.
 
 ```bash
-ixora agents get sql-agent
-ixora agents get sql-agent --json          # full payload
+ixora agents get order-holds
+ixora agents get order-holds --json       # the agent payload plus `runtime`
 ```
 
-Default fields: `ID`, `Name`, `Description`, `Model`. The JSON form includes everything the API returns (tools list, model config, knowledge bindings, etc.).
+```text
+order-holds  version 4 (v1.1.0)
+
+PROFILE  CONNECTION          USER       SPECIAL AUTHORITIES
+inspect  ohinspect@acmeprod  OHINSPECT  (none)
+release  ohrelease@acmeprod  OHRELEASE  (none)
+
+NAME         Order Holds
+DESCRIPTION  Reports orders stuck on hold and releases credit holds that qualify.
+MODEL        anthropic:claude-sonnet-4-6  (instance default)
+SCHEDULE     order-holds-daily  0 7 * * 1-5
+```
+
+The first line names the version and where it was applied from (see
+[`apply`](#init--apply--diff--the-agent-definition)); a built-in agent shows
+`code-defined`. `MODEL` is the resolved model and the rule that picked it:
+`override` ([`set-model`](#set-model-agent_id-model----clear)), `manifest
+preference`, or `instance default`. An unbound slot shows `(unbound)`, and the
+page ends with the [`bind`](#bind-agent_id-slotconnection) command that makes
+the agent runnable. A paused schedule is marked `(paused)`.
+
+The JSON form is everything `GET /agents/{id}` returns (tools, model config,
+knowledge, …) plus `runtime` — the `GET /agents/{id}/runtime` payload
+(`source`, `version`, `label`, `source_ref`, `source_commit`, `dirty`,
+`profiles`, `unbound`, `model`, `schedules`).
 
 ---
 
@@ -362,187 +391,233 @@ ixora traces list --status running --json run_id \
 
 ---
 
-## `set-model <agent_id> [<model>]`
+## `init` / `apply` / `diff` — the agent definition
 
-Switch a **live** agent's model in place — the fast path for testing multiple
-models against the same agent. Applies to the next run; lasts until the stack
-restarts (persist defaults with [`ixora stack models set`](../stack/models.md)).
-
-```bash
-ixora agents set-model ibmi-agent anthropic:claude-opus-4-6
-ixora agents set-model ibmi-agent            # interactive picker over GET /models
-```
-
-| Argument / flag | Purpose |
-|---|---|
-| `<agent_id>` | Agent to retarget |
-| `[model]` | `provider:model-id`; omitted in a TTY → picker over the instance's model catalog |
-
-Targets **code-defined** agents (the built-in IBM i agents). For
-builder-created (DB-backed) agents use `ixora agents update <id> --model`,
-which persists a new component version instead.
-
----
-
-## `init` / `create` / `apply` / `update` / `delete`
-
-Manage an agent's **definition** (not its runs). `init` prints a starter
-manifest; `create` / `apply` / `update` take a **v1 manifest** — a YAML mapping
-(`-f <file>`, or `-f -` for stdin) or `--flag` overrides — resolve local file
-references client-side, send it to `POST /components:compile`, and write the
-compiled result through AgentOS's native `/components` routes. `delete` calls
-`DELETE /agents/{id}`.
+An agent is a **manifest**: one YAML file, or a folder whose `agent.yaml`
+references other files. `apply` sends it to the instance, which validates it,
+stores a new **version** when the definition changed, and reports what
+changed. A manifest never holds a host, a user profile, a credential, a
+schedule, or a model binding — those are **wiring** on the instance
+([`bind`](#bind-agent_id-slotconnection),
+[`set-model`](#set-model-agent_id-model----clear),
+[`schedules`](schedules.md)), and they survive every `apply`.
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/ibmi-agi/ixora/main/docs/schemas/agent-manifest.v1.schema.json
-apiVersion: ixora/v1
-kind: Agent
-id: qsys-auditor                     # pin it: apply needs a stable id
-name: QSYS Auditor
-model: anthropic:claude-sonnet-4-6   # provider:id
-instructions: {file: ./instructions.md}   # or an inline string
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ibmi-agi/ixora/main/docs/schemas/agent-manifest.v2.schema.json
+kind: Agent                          # required
+id: order-holds                      # required
+name: Order Holds                    # required
+description: Reports orders stuck on hold and releases credit holds that qualify.
+instructions: { file: instructions.md }   # or an inline string
+model: anthropic:claude-sonnet-4-6   # a preference, used only if the instance catalog has it
+profiles:                            # slots to bind; none means one slot, "default"
+  inspect:
+    description: Read orders, customers, and hold history in ORDLIB
+    requires:                        # guidance: reported and checked, never enforced
+      objects:
+        - { object: ORDLIB/ORDHDR, type: "*FILE", authority: "*USE" }
+  release:
+    description: Release a credit hold through ORDLIB.RELEASE_HOLD
+    requires:
+      sql_privileges:
+        - { privilege: EXECUTE, on: PROCEDURE ORDLIB.RELEASE_HOLD }
 tools:
-  toolsets: [daily_health]           # ixora agents toolsets list
-  ibmi: {}                           # custom SQL tools keyed by name (sql-tools-config `tools:` block)
-  ibmi_files: [./tools/jobs.yaml]    # merged into ibmi before compiling
-skills: [ibmi]                       # platform skills — ixora agents skills list
-knowledge: "User Documents"
-learning: true
-stage: published
-options: {num_history_runs: 3}       # raw agno Agent fields, agno's names
-metadata: {owner: ops}
+  ibmi_files: [tools/holds.yaml, tools/release.yaml]
+  # profile: inspect                 # slot for toolsets and tools without `profile:`
+  # toolsets: [daily_health]         # ixora agents toolsets list
+  # ibmi: { <name>: <tool> }         # inline tools
+skills: [ibmi]                       # a name, {name, version}, or {path: skills/mine}
+# knowledge: "User Documents"        # ixora knowledge bases
+# learning: true
+# options: { num_history_runs: 3 }   # raw agno Agent fields, agno's names
 ```
 
-Manifest keys: `apiVersion`, `kind`, `id`, `name`, `description`, `model`,
-`instructions`, `tools`, `skills`, `knowledge`, `learning`, `db`, `stage`,
-`options`, `metadata`. **Any other top-level key is rejected** (not silently
-dropped), and so is an unknown key under `tools` or a skills entry:
+Manifest keys: `apiVersion` (optional, `ixora/v2`), `kind`, `id`, `name`,
+`description`, `instructions`, `model`, `profiles`, `tools`, `skills`,
+`knowledge`, `learning`, `options`, `metadata`. An unknown key — under `tools`
+or in a skills entry too — is rejected before anything is pushed or sent:
 
 ```text
-Error: Unknown field(s) in manifest: instructionz. Valid keys: apiVersion, kind, id, name, description, model, instructions, tools, skills, knowledge, learning, db, stage, options, metadata.
+Error: Unknown field(s) in manifest: stage. Valid keys: apiVersion, kind, id, name, description, instructions, model, profiles, tools, skills, knowledge, learning, options, metadata.
 ```
 
-`--model` must be `provider:id` with both halves non-empty (e.g.
-`anthropic:claude-sonnet-4-6`). The JSON Schema is served by any stack at
+The instance checks the rest (profiles, tool definitions, slot rules) and
+answers a precise path on error. The JSON Schema is served by any instance at
 `GET /manifests/schema`; the `$schema` header line gives editors completion.
 
 | Verb | Behavior |
 |---|---|
-| `init` | Print a starter `*.agent.yaml` to stdout (`--name`, `--id`). No server call. |
-| `create` | Compile, then `POST /components`. Fail (exit 1) if the id already exists or is **archived** (the error names `ixora components restore <id>`). With no `id:` AgentOS mints one from the name. Accepts a manifest, stdin (`-f -`), or flags-only. |
-| `apply` | Upsert. Reads the component's current config; creates when absent, otherwise writes a **new version only when the compiled config or the stage differs**, guarded on the version it read (a concurrent write is a clean error, re-run to apply on top). Reports `created` / `updated` / `unchanged`. Pass a **directory** to apply every `*.agent.yaml` (`-R` recurses). Needs a stable id: with no `id:` it uses a slug of the name and warns. |
-| `update` | Sparse merge: compiles the fields you pass **onto the current config**, then the same guarded write. Fail (exit 1) if absent or archived. Requires at least one editable field. |
-| `delete` | **Archive** — the id stays reserved; undo with `ixora components restore <id>`. Pre-checks existence (errors on a missing or already-archived id). See below. |
+| `init` | Print a starter single-file `agent.yaml` to stdout (`--name`, `--id`). No server call. |
+| `apply <manifest\|dir>` | Send the bundle to `POST /manifests:apply`. The instance writes a new **published** version only when the definition changed, and reports `unchanged` otherwise. `--expect-version <n>` stops with exit 1 if the current version is not `n` (another apply landed first). |
+| `diff <manifest\|dir>` | Send the same bundle to `POST /manifests:diff`: what `apply` would change, written nowhere. `apply --dry-run` does the same. |
+
+**The bundle.** A directory means its `agent.yaml`. The CLI sends the manifest
+plus the files it references — `instructions: {file}` and `tools.ibmi_files` —
+keyed by their path relative to the manifest; no other file in the folder is
+sent. A reference must stay inside the manifest's folder (no `..`, no absolute
+path). With the bundle goes its git source: the tag at `HEAD` (else the
+branch), the short commit, and whether any bundle file differs from that
+commit (`dirty`). The instance records them with the version; the tag becomes
+the version's label.
+
+**Skills.** Each `skills: [{path: …}]` folder is pushed to the skill store
+first (as [`skills push`](#skills-push-dir--skills-list--skills-get-name--skills-delete-name)
+does) and sent as `{name, version}`. `diff` never pushes: it compares by name
+against the version already in the store, and says so on stderr.
+
+**The report.** Each change is classified `content` (instructions, a
+statement's text, skills, knowledge, options), `surface` (a tool added,
+removed, or moved to another slot; parameters; toolsets), or `authority`
+(profiles or `requires` changed). For bound slots the instance checks the
+connection's user profile against `requires` and prints each grant that is
+missing — a warning, never a block. Unbound slots come with the `bind` command
+that fills them; `apply` succeeds for an unbound agent, `run` refuses it.
+
+```text
+$ ixora agents apply ./order-holds
+Applied order-holds version 4 (v1.1.0)
+  authority  + ORDLIB/ORDDTL *USE for inspect
+  ohinspect@acmeprod lacks ORDLIB/ORDDTL *USE. Run:
+    GRTOBJAUT OBJ(ORDLIB/ORDDTL) OBJTYPE(*FILE) USER(OHINSPECT) AUT(*USE)
+Not runnable: 1 profile unbound
+  ixora agents bind order-holds release=<connection>
+
+$ ixora agents diff ./order-holds
+order-holds on prod: version 4 → working tree
+  content    instructions.md ~2 lines
+```
+
+The source is named as a tag (`v1.1.0`), `branch@commit` (`main@3f9c2e1`), or
+a bare commit, with `, dirty` when bundle files have uncommitted changes;
+`diff` shows `working tree` for those. Instance warnings (a model preference
+missing from the catalog, a static-check note) go to stderr. With `-o json`
+both verbs print the instance's response:
+`{agent_id, action, version, previous_version, label, changes, warnings,
+unbound, bind_command, findings, checks}`.
+
+An agent applied from a manifest is **read-only** on the instance: the
+instance refuses edits to its definition through [`components`](components.md)
+or the UI (409). Change the manifest and `apply`; rolling back and deleting
+stay allowed.
+
+### IBM i tools and profile slots
+
+Tools are SQL and CL templates: inline under `tools.ibmi` (keyed by tool name)
+or in the tool YAML files listed in `tools.ibmi_files` (each a `tools:`
+mapping). Tool files carry no host or credentials — no `sources:` block, no
+`source:` key. Each tool names the slot it runs under with `profile:`. An agent
+with no `profiles:` has one implicit slot, `default`, and its tools need no
+`profile:`; with several slots, a tool without `profile:` uses
+`tools.profile`. Every `profile:` must name a declared slot.
+
+### Knowledge base
+
+Bind the agent to a knowledge base by its **display name** with the
+`knowledge` key — `knowledge: "User Documents"`, not the registry slug.
+Discover names with [`ixora knowledge bases`](knowledge.md#bases); an unknown
+name is rejected by the instance with the list of available bases.
+
+---
+
+## `bind <agent_id> [<slot>=]<connection>...`
+
+Fill an agent's profile slots with [connections](connections.md) — the IBM i
+sign-ons stored on the instance. Bindings are wiring: they persist across
+every `apply` and reference the connection by id, so renaming a connection
+does not break them. Nothing binds automatically, and you can bind only
+connections you own.
 
 ```bash
-ixora agents init --name "QSYS Auditor" > qsys-auditor.agent.yaml
+ixora agents bind order-holds inspect=ohinspect@acmeprod release=ohrelease@acmeprod
+ixora agents bind jobs-monitor adam@acmedev     # a single-slot agent takes the connection alone
+ixora agents bind order-holds release=ohrelease@acmeprod   # move one slot; the others stay
+ixora agents bind order-holds                   # in a terminal: prompt per slot
+```
 
-# Flags-only create
-ixora agents create --name "QSYS Auditor" --id qsys-auditor \
-  --model anthropic:claude-sonnet-4-6 --instructions "Audit job logs."
+With no arguments in a terminal, `bind` prompts for each slot (with its
+description) and lists your connections with their system, user, and special
+authorities; the current binding is the default. Outside a terminal, pass the
+bindings.
 
-# Manifest file (or '-' for stdin)
-ixora agents apply -f qsys-auditor.agent.yaml
-cat qsys-auditor.agent.yaml | ixora agents create -f -
+The output lists every slot and, as `apply` does, each authority the bound
+user profile lacks with the grant to run:
 
-# Apply a whole directory (every manifest is parsed, validated and compiled before anything is written)
-ixora agents apply -f ./agents/ -R
+```text
+Bound order-holds
+PROFILE  CONNECTION          USER       SPECIAL AUTHORITIES
+inspect  ohinspect@acmeprod  OHINSPECT  (none)
+release  ohrelease@acmeprod  OHRELEASE  (none)
+```
 
-# Sparse update — only the supplied fields change
-ixora agents update qsys-auditor --model anthropic:claude-haiku-4-5
-ixora agents update qsys-auditor --stage published
-ixora agents update qsys-auditor --skills ibmi,ops-runbook --learning true
+When the instance refuses a binding (an unknown slot, a connection that does
+not exist or is not yours), its reason is printed as is and the exit code
+is 1. `-o json` prints `{bindings, findings}`.
 
-ixora agents delete qsys-auditor
-# Success: Agent qsys-auditor archived (restore with `ixora components restore qsys-auditor`).
+---
+
+## `versions <agent_id>` / `rollback <agent_id> <version>`
+
+```bash
+ixora agents versions order-holds
+ixora agents rollback order-holds 3
+```
+
+`versions` lists each version with its label (the git tag it was applied
+from), stage, commit (`(dirty)` when applied with uncommitted changes),
+creation time, and `*` under `CURRENT` for the one that runs. `-o json` prints
+the rows as the instance returns them.
+
+`rollback` makes an earlier version current; it writes no new version, and
+bindings, the model override, and schedules stay as they are. An unknown
+version exits 1 and points at `versions`.
+
+---
+
+## `set-model <agent_id> [<model>] | --clear`
+
+Set an agent's model **override** — wiring on the instance that persists
+across `apply` and restarts. The instance resolves an agent's model as: the
+override, else the manifest's `model` if the instance catalog has it, else the
+instance default. [`get`](#get-agent_id) shows the model and the rule that
+picked it.
+
+```bash
+ixora agents set-model order-holds anthropic:claude-opus-4-6
+ixora agents set-model order-holds             # interactive picker over GET /models
+ixora agents set-model order-holds --clear     # back to the manifest preference or instance default
+```
+
+| Argument / flag | Purpose |
+|---|---|
+| `<agent_id>` | Agent to retarget — applied from a manifest or built in |
+| `[model]` | `provider:model-id` from the instance catalog (`ixora models list`); omitted in a TTY → picker |
+| `--clear` | Remove the override |
+
+With `-o json` the result is `{agent_id, model, rule}` (`rule` is `override`,
+`manifest`, or `default`). Persist stack-wide defaults with
+[`ixora stack models set`](../stack/models.md).
+
+---
+
+## `delete <agent_id>`
+
+```bash
+ixora agents delete order-holds
+# Success: Agent order-holds archived (restore with `ixora components restore order-holds`).
 ```
 
 **`delete` archives, it does not erase.** `DELETE /agents/{id}` has the same
 agno 3.0 semantics as `components delete`: the agent drops out of `agents
-list`/`get`, but its id stays **reserved** — `create`, `apply`, and `update` on
-it exit 1 pointing at the restore command — and every schedule targeting the
-agent is disabled (`disabled_reason=target_archived:agent:<id>`) and refuses
-`schedules resume` until the agent is back. Undo with
-`ixora components restore <id>` (see [`components`](components.md)), which
-brings back the agent and its config versions. The schedules stay disabled —
-restore only lifts the refusal, so `ixora schedules resume <id>` each one
-afterwards. Any legacy `user_tools/<id>/` directory is left on disk. A delete
+list`/`get`, its id stays **reserved**, its profile bindings are removed, and
+every schedule targeting the agent is disabled
+(`disabled_reason=target_archived:agent:<id>`) and refuses `schedules resume`
+until the agent is back. Undo with `ixora components restore <id>` (see
+[`components`](components.md)), which brings back the agent and its versions;
+bind it again, then `ixora schedules resume <id>` each schedule. A delete
 blocked by a live team that still pins the agent exits 1 with the server's
-`409`.
+`409`. `--dry-run` checks the agent exists and prints the plan.
 
 With `-o json` the result is `{"agent_id": "<id>", "action": "archived"}`.
-
-The success line surfaces what the server resolved — custom IBM i tools and
-pinned skill versions — and any compile warnings, such as a protected
-`options` key the server ignored (both on stderr, so `-o json` stdout stays
-clean):
-
-```text
-Success: Created agent 'qsys-auditor' (stage=draft, version=1) (2 IBM i tool(s); skills: ibmi@1)
-Warning: options.tools ignored: protected key
-```
-
-With `-o json` every verb prints `{component_id, stage, version, action,
-warnings, resolved}`; a directory apply prints an array of them.
-
-`--dry-run` compiles on the server (read-only) and prints the compiled
-`ComponentCreate` body — the real stored shape — without writing anything. A
-**directory** apply emits one combined document:
-
-```json
-{ "dry_run": true, "action": "agents.apply", "plans": [ { "action": "agents.apply", "target": "qsys-auditor", "payload": { "component": { }, "warnings": [], "resolved": { } } } ] }
-```
-
-### Attaching IBM i SQL tools — `tools.ibmi`, `tools.ibmi_files`, `--ibmi-tools <path>`
-
-Custom Db2-for-i SQL tools live under `tools.ibmi`, a mapping keyed by tool
-name — the `tools:` block of a sql-tools-config file. `tools.ibmi_files` (paths
-relative to the manifest) and the repeatable `--ibmi-tools <path>` flag read
-such files and merge their `tools:` blocks into `tools.ibmi` client-side; a
-file that is a bare mapping of tool definitions is accepted too. Malformed YAML,
-a non-mapping, or a tool defined twice is rejected before any request:
-
-```text
-Error: --ibmi-tools file ./tool.yaml must be a YAML mapping.
-```
-
-A tool missing `source`/`description`, or carrying an unknown field, is
-rejected by the server with a precise path (e.g. `tools.ibmi: t: 'source' is a
-required property`).
-
-### Attaching a knowledge base — `--knowledge "<name>"`
-
-Bind the agent to a knowledge base **by its display name** (the `knowledge`
-manifest key does the same). Quote names that contain spaces. Resolution is by
-name, not the registry slug — pass `"User Documents"`, not `user-knowledge`.
-
-```bash
-# Flag form (create / apply / update)
-ixora agents create --name "Docs Helper" --id docs-helper \
-  --model anthropic:claude-sonnet-4-6 --knowledge "User Documents"
-ixora agents update docs-helper --knowledge "IBM i Security Knowledge"
-```
-
-```yaml
-# Manifest form
-apiVersion: ixora/v1
-kind: Agent
-id: docs-helper
-name: Docs Helper
-model: anthropic:claude-sonnet-4-6
-knowledge: "User Documents"
-```
-
-Discover valid names with [`ixora knowledge bases`](knowledge.md#bases). An empty
-value is rejected client-side; an unknown name is rejected by the server (400)
-with the list of available bases:
-
-```text
-Error: knowledge: unknown knowledge base 'User Docs'. Available: User Documents, IBM i Security Knowledge.
-```
-
-The server stores the display name in the agent config; agno resolves it to the
-live base at run time.
 
 ## `skills push <dir>` / `skills list` / `skills get <name>` / `skills delete <name>`
 
@@ -577,8 +652,8 @@ ixora agents skills delete ops-runbook
 ```
 
 Reference a skill from a manifest by name (latest visible version, pinned when
-the agent is compiled), pin a version, or point at a local folder — the CLI
-pushes it right before compiling and rewrites the entry to `{name, version}`:
+the agent is applied), pin a version, or point at a local folder — `apply`
+pushes it first and sends the entry as `{name, version}`:
 
 ```yaml
 skills:
@@ -587,14 +662,13 @@ skills:
   - {path: ./skills/my-skill}          # pushed first (relative to the manifest)
 ```
 
-`--skills a,b` sets the list from flags. The success line of `create` /
-`apply` / `update` shows the resolved pins (`skills: ops-runbook@3`), and
-`--dry-run` shows them under `resolved.skills` in the compiled body.
+`apply` reports each push on stderr (`Success: Pushed skill 'my-skill'
+version 2`); `diff` never pushes (see [the bundle](#init--apply--diff--the-agent-definition)).
 
 ## `toolsets list` / `toolsets get <name>`
 
-Browse the curated IBM i toolset catalog — the names you pass to `--toolsets`
-(or the `toolsets:` manifest key) when creating an agent. **Both commands always
+Browse the curated IBM i toolset catalog — the names you list under
+`tools.toolsets` in a manifest. **Both commands always
 emit raw JSON**, regardless of `-o`/`--json`/TTY.
 
 ```bash
@@ -630,6 +704,7 @@ agents toolsets list\` …` on stderr.
 
 ## See also
 
+- [`connections.md`](connections.md) — the stored IBM i sign-ons `bind` fills profile slots with
 - [`chat.md`](chat.md) — interactive chat TUI (the richer alternative to `run --stream`)
 - [`teams.md`](teams.md), [`workflows.md`](workflows.md) — the same pattern for teams and workflows
 - [`traces.md`](traces.md) — inspect a run after it completes

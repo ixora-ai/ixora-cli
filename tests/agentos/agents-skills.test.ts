@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 // `ixora agents skills push|list|get|delete` and the manifest `skills: [{path}]`
-// auto-push that runs before `agents create|apply|update` compile.
+// auto-push that runs before `agents apply` sends the bundle.
 
 const requestFn = vi.fn();
 
@@ -219,8 +219,8 @@ describe("agents skills", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it("create with skills: [{path}] pushes the folder first and compiles with {name, version}", async () => {
-    const folder = skillFolder();
+  it("apply with skills: [{path}] pushes the folder first and applies {name, version}", async () => {
+    skillFolder();
     const calls: Array<{ method: string; path: string; body?: Record<string, unknown> }> = [];
     requestFn.mockImplementation(async (method: string, path: string, options?: { body?: unknown }) => {
       const body = options?.body as Record<string, unknown> | undefined;
@@ -236,34 +236,28 @@ describe("agents skills", () => {
           ],
         };
       }
-      if (path === "/components:compile") {
+      if (path === "/manifests:apply") {
         return {
-          component: {
-            component_id: null,
-            component_type: "agent",
-            name: "A",
-            description: "",
-            metadata: {},
-            config: {},
-            stage: "published",
-          },
+          agent_id: "a",
+          action: "updated",
+          version: 2,
+          previous_version: 1,
+          label: null,
+          changes: [{ class: "content", summary: "skills ops-runbook 3 → 4" }],
           warnings: [],
-          resolved: {
-            model: "m",
-            toolsets: [],
-            ibmi_tools: 0,
-            skills: [{ id: "r4", name: "ops-runbook", version: 4 }],
-          },
+          unbound: [],
+          bind_command: null,
+          findings: [],
+          checks: [],
         };
       }
-      if (path === "/components") return { component_id: "a", current_version: 1 };
       throw new Error(`unexpected ${method} ${path}`);
     });
-    const manifest = join(tmpDir, "a.agent.yaml");
-    writeFileSync(manifest, `name: A\nskills: [ibmi, {path: ./${"ops-runbook"}}]\n`);
-    await run("create", "-f", manifest);
+    const manifest = join(tmpDir, "agent.yaml");
+    writeFileSync(manifest, "kind: Agent\nid: a\nname: A\nskills: [ibmi, {path: ./ops-runbook}]\n");
+    await run("apply", manifest);
 
-    expect(calls.map((c) => c.path)).toEqual(["/skills", "/components:compile", "/components"]);
+    expect(calls.map((c) => c.path)).toEqual(["/skills", "/manifests:apply"]);
     expect((calls[0]?.body as { name: string }).name).toBe("ops-runbook");
     expect((calls[1]?.body?.manifest as { skills: unknown }).skills).toEqual([
       "ibmi",
@@ -272,7 +266,6 @@ describe("agents skills", () => {
     expect(stderr()).toContain("Pushed skill 'ops-runbook' version 4");
     expect(stderr()).toContain("still pin an older version of 'ops-runbook':\n- other-agent (v3)");
     expect(stderr()).not.toContain("- a (v3)");
-    expect(stderr()).toContain("skills: ops-runbook@4");
-    void folder;
+    expect(stdout()).toContain("content    skills ops-runbook 3 → 4");
   });
 });

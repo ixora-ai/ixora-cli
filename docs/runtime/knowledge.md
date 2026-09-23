@@ -32,8 +32,8 @@ All subcommands accept:
 
 List the knowledge bases the AgentOS exposes (read from its `/config`
 endpoint). Use it to discover the `knowledge_id` you pass to `--knowledge-id`
-on a multi-base instance, and the display name you pass to `ixora agents create
---knowledge`.
+on a multi-base instance, and the display name an agent manifest's `knowledge`
+key takes (`ixora agents apply`).
 
 ```bash
 ixora knowledge bases

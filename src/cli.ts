@@ -10,6 +10,7 @@ import { agentsCommand } from "./agentos/agents.js";
 import { approvalsCommand } from "./agentos/approvals.js";
 import { chatCommand } from "./agentos/chat.js";
 import { componentsCommand as agnoComponentsCommand } from "./agentos/components.js";
+import { connectionsCommand } from "./agentos/connections.js";
 import { databasesCommand } from "./agentos/databases.js";
 import { docsCommand } from "./agentos/docs.js";
 import { evalsCommand } from "./agentos/evals.js";
@@ -21,9 +22,11 @@ import { metricsCommand } from "./agentos/metrics.js";
 import { modelsCommand as agnoModelsCommand } from "./agentos/models.js";
 import { registriesCommand } from "./agentos/registries.js";
 import { schedulesCommand } from "./agentos/schedules.js";
+import { secretsCommand } from "./agentos/secrets.js";
 import { sessionsCommand } from "./agentos/sessions.js";
 import { statusCommand as agnoStatusCommand } from "./agentos/status.js";
 import { teamsCommand } from "./agentos/teams.js";
+import { tokensCommand, whoamiCommand } from "./agentos/tokens.js";
 import { tracesCommand } from "./agentos/traces.js";
 import { workflowsCommand } from "./agentos/workflows.js";
 import { setAgentOSContext } from "./lib/agentos-context.js";
@@ -49,11 +52,6 @@ import {
 } from "./commands/config.js";
 import { cmdSecretsStatus, cmdSecretsMigrate } from "./commands/secrets.js";
 import { cmdPacksList, cmdPacksSelect } from "./commands/packs.js";
-import {
-  cmdConnectionShow,
-  cmdConnectionSet,
-  cmdConnectionUnset,
-} from "./commands/connection.js";
 import {
   cmdSystemAdd,
   cmdSystemRemove,
@@ -668,40 +666,6 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       },
     );
 
-  // `ixora stack connection` — view/set per-instance IBM i JDBC connection
-  // options (library list, naming, date format, and the read-only `access`
-  // level). Read-only by default (access=read call).
-  const connectionCmd = stackCmd
-    .command("connection")
-    .description("View and set per-instance IBM i JDBC connection options");
-
-  connectionCmd
-    .command("show", { isDefault: true })
-    .argument("[instance]", "Instance ID — omit to show all stack instances")
-    .description("Show JDBC connection options (read-only access by default)")
-    .action((instance?: string) => {
-      cmdConnectionShow(instance);
-    });
-
-  connectionCmd
-    .command("set")
-    .argument("<instance>", "Instance ID")
-    .argument("<key>", "JDBC option (e.g. access, naming, libraries, 'date format')")
-    .argument("<value>", "Option value (e.g. 'read call', system, 'QGPL,MYLIB')")
-    .description("Set a JDBC connection option")
-    .action((instance: string, key: string, value: string) => {
-      cmdConnectionSet(instance, key, value);
-    });
-
-  connectionCmd
-    .command("unset")
-    .argument("<instance>", "Instance ID")
-    .argument("<key>", "JDBC option to remove (unset access reverts to read call)")
-    .description("Remove a JDBC connection option")
-    .action((instance: string, key: string) => {
-      cmdConnectionUnset(instance, key);
-    });
-
   // Instance provisioning lives directly under `stack` (a `stack` instance is
   // one ixora-provisioned local compose stack). External/workspace instances
   // are registered via `ixora instances add` / `ixora workspace create`.
@@ -887,6 +851,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   program.addCommand(agentsCommand);
   program.addCommand(teamsCommand);
   mountGated("workflows", workflowsCommand);
+  program.addCommand(connectionsCommand);
   program.addCommand(tracesCommand);
   program.addCommand(sessionsCommand);
   program.addCommand(memoriesCommand);
@@ -902,6 +867,9 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   program.addCommand(agnoModelsCommand);
   program.addCommand(agnoStatusCommand);
   program.addCommand(healthCommand);
+  program.addCommand(whoamiCommand);
+  program.addCommand(tokensCommand);
+  program.addCommand(secretsCommand);
   program.addCommand(docsCommand);
 
   // ── `ixora skills` — install the skill bundle via `npx skills` ────────────

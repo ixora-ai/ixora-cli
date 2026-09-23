@@ -4,7 +4,7 @@ Manage components — agents, teams, and workflows — as data objects on the Ag
 
 > Distinct from [`ixora stack packs list`](../stack/config.md#stack-packs), which inspects the packs (and their components) in the static manifest baked into the deployed image. This page covers the **runtime** component API.
 >
-> For agents specifically, prefer the higher-level [`ixora agents create|apply|update|delete`](agents.md#create--apply--update--delete) verbs — they take a friendly YAML manifest, validate it client-side, and manage attached IBM i SQL tools. Use the generic `components` verbs below for teams/workflows or raw config-version control.
+> For agents, use [`ixora agents apply`](agents.md#init--apply--diff--the-agent-definition) with a manifest instead: an agent applied from a manifest is read-only here (the instance refuses definition edits with a 409), though restore, delete, and setting a version current stay allowed. Use the generic `components` verbs below for teams/workflows or raw config-version control.
 
 ```bash
 ixora components list [--include-deleted]

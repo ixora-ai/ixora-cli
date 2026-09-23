@@ -45,8 +45,8 @@ Page 1 of 1 — 4 results
 
 Use these IDs in:
 
-- `agents set-model <agent_id> <provider:id>` / `teams set-model <team_id> <provider:id>` (live model switch)
-- `agents create/update --model <provider:id>`
+- `agents set-model <agent_id> <provider:id>` (persistent override) / `teams set-model <team_id> <provider:id>` (live switch)
+- an agent manifest's `model` key (a preference, used when the catalog has it)
 - `evals run --model-id ...` (the `evals` group is experimental — enable with `ixora features enable evals`)
 - `components create/update --config '{"model":"..."}'`
 - The `IXORA_AGENT_MODEL` / `IXORA_TEAM_MODEL` / `IXORA_LEADER_MODEL` env vars (set via [`stack models set`](../stack/models.md))

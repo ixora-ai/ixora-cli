@@ -40,9 +40,15 @@ See [`../global-options.md`](../global-options.md) and [`../stack/systems.md`](.
 ### Agent execution
 
 - [`chat`](chat.md) — interactive chat TUI: streamed runs, entity picker, slash commands, inline tool confirmations (TTY only)
-- [`agents`](agents.md) — list, get, run, continue (with `--confirm`/`--reject`), resume SSE, cancel; set-model (live model switch); plus create / apply / update / delete (manage the agent definition itself; `delete` archives — undo with `components restore`)
+- [`agents`](agents.md) — list, get, run, continue (with `--confirm`/`--reject`), resume SSE, cancel; plus init / apply / diff (the manifest), bind (profile slots → connections), versions / rollback, set-model (persistent override), delete (archives — undo with `components restore`)
 - [`teams`](teams.md) — list, get, run, continue, resume, cancel, set-model (leader or `--member`)
 - [`workflows`](workflows.md) — list, get, run, continue, resume, cancel — experimental; enable with `ixora features enable workflows`
+
+### Connections and access
+
+- [`connections`](connections.md) — add, list, get, check, update, remove: stored IBM i sign-ons agents run under (password in the instance vault, TLS certificate pinned on first use)
+- [`tokens`](tokens.md) — `whoami`; tokens create, list, revoke (access tokens for the instance's users)
+- [`secrets`](secrets.md) — set, list, remove instance secrets such as provider API keys (admin; applied at restart)
 
 ### Observability
 

@@ -27,7 +27,8 @@ npx @ibm/ixora stack install
 ## Quick Start
 
 ```sh
-ixora stack install    # Interactive setup (IBM i connection, model provider, profile)
+ixora stack install    # Interactive setup (model provider, packs); starts the stack
+ixora connections add --host <host> --user <USER>   # Sign on to an IBM i; the instance stores the password
 ixora stack start      # Start services (defaults to --profile full = DB + API + MCP + UI)
 ixora stack stop       # Stop services
 ```
@@ -44,12 +45,11 @@ ixora knowledge bases  # List knowledge bases (e.g. "User Documents")
 ixora knowledge search "..."
 ```
 
-Attach a knowledge base to an agent by its display name when you create or
-update it:
+Attach a knowledge base to an agent by its display name in the agent's
+manifest (`knowledge: "User Documents"`), then apply it:
 
 ```sh
-ixora agents create --name "Docs Helper" --id docs-helper \
-  --model anthropic:claude-sonnet-4-6 --knowledge "User Documents"
+ixora agents apply ./docs-helper    # a folder holding agent.yaml, or the manifest file
 ```
 
 If only one instance is available, those commands target it implicitly. With 2+ instances available you have two options:
@@ -94,8 +94,8 @@ The `ixora` binary exposes two trees:
 
 | Tree | Purpose | Examples |
 |---|---|---|
-| `ixora stack ...` | Manage the local stack: install, start/stop, configure, add IBM i systems | `ixora stack install`, `ixora stack add`, `ixora stack config set ...` |
-| `ixora <runtime> ...` | Talk to the running AgentOS (ported from the standalone `agno-cli`) | `ixora agents`, `ixora teams`, `ixora workflows`, `ixora traces`, `ixora sessions`, `ixora knowledge`, `ixora memories`, `ixora learnings`, `ixora evals`, `ixora approvals`, `ixora schedules`, `ixora metrics`, `ixora databases`, `ixora registries`, `ixora components`, `ixora models`, `ixora status` |
+| `ixora stack ...` | Manage the local stack: install, start/stop, configure, add instances | `ixora stack install`, `ixora stack add`, `ixora stack config set ...` |
+| `ixora <runtime> ...` | Talk to the running AgentOS (ported from the standalone `agno-cli`) | `ixora agents`, `ixora teams`, `ixora workflows`, `ixora connections`, `ixora tokens`, `ixora secrets`, `ixora traces`, `ixora sessions`, `ixora knowledge`, `ixora memories`, `ixora learnings`, `ixora evals`, `ixora approvals`, `ixora schedules`, `ixora metrics`, `ixora databases`, `ixora registries`, `ixora components`, `ixora models`, `ixora status` |
 
 `ixora <runtime>` commands always pick a target instance (the only running one by default; `--instance <name>` to choose). `ixora stack` commands are unaffected by `--instance` — they have their own targeting (`ixora stack start <id>`, etc.). The third surface, **`ixora instances`**, is the cross-kind directory: it lists and targets every AgentOS (stack, external, workspace) and registers external URLs. A fourth, **`ixora workspace`**, scaffolds and runs standalone AgentOS workspaces from starter templates via Docker — it talks to Docker directly and never consumes `--instance`/`--url`.
 
@@ -117,7 +117,7 @@ The old `--profile api` is accepted as an alias for `--profile mcp` (with a one-
 
 ### Per-system database isolation
 
-By default each IBM i system gets its **own** `ai_<id>` Postgres database (and its own `/data` volume) inside the shared `agentos-db` container — so sessions, memory, knowledge, and learnings are isolated per system. A single-instance deployment is just `agentos-db` with an `ai_default` database (nothing extra); with 2+ instances a one-shot `db-init` service provisions the additional databases. To put everything back in one shared `ai` database instead: `ixora stack config set IXORA_DB_ISOLATION shared && ixora stack restart`. See [IXORA_QUICKSTART.md](IXORA_QUICKSTART.md) → §4 "Advanced: per-system database isolation".
+By default each stack instance gets its **own** `ai_<id>` Postgres database (and its own `/data` volume) inside the shared `agentos-db` container — so sessions, memory, knowledge, and learnings are isolated per instance. A single-instance deployment is just `agentos-db` with an `ai_default` database (nothing extra); with 2+ instances a one-shot `db-init` service provisions the additional databases. To put everything back in one shared `ai` database instead: `ixora stack config set IXORA_DB_ISOLATION shared && ixora stack restart`. See [IXORA_QUICKSTART.md](IXORA_QUICKSTART.md) → §4 "Advanced: per-system database isolation".
 
 ## Stack commands
 
@@ -136,15 +136,13 @@ By default each IBM i system gets its **own** `ai_<id>` Postgres database (and i
 | `stack config show` | Show current configuration |
 | `stack config set <key> <value>` | Update a config value |
 | `stack config edit` | Open config in your editor |
-| `stack add` | Provision a new **stack**-kind (local) IBM i instance. Flags: `--id ... --name ...`. (External URLs → `ixora instances add`.) |
+| `stack add` | Provision a new **stack**-kind (local) instance. Flags: `--id ... --name ...`. (External URLs → `ixora instances add`.) |
 | `stack remove <id>` | Remove a stack instance (cleans up env keys; also available as `ixora instances remove`) |
 | `stack list` | List **stack** instances with URL + PACKS columns (see `ixora instances` for all kinds) |
 | `stack start\|stop\|restart <id>` | Manage one stack instance's containers (errors with a hint if `<id>` is external) |
 | `stack packs list [instance]` | List packs the deployed image declares and which are enabled on an instance |
 | `stack models list\|add\|set\|show` | Manage the model registry: list configured models, add one, set the base model or a team-member/team-leader override |
 | `stack packs select [instance]` | Choose which packs are enabled on an instance (pack picker) |
-| `stack connection show [instance]` | Show an instance's IBM i JDBC options (read-only `access` by default) |
-| `stack connection set\|unset <instance> <key> [value]` | Set / remove a JDBC option (library list, naming, `access`, …) |
 
 ## AgentOS directory (`ixora instances`)
 
@@ -176,9 +174,13 @@ Scaffold, run, and tear down standalone AgentOS workspaces (cloned starter templ
 | Command | Description |
 |---------|-------------|
 | `chat [--agent\|--team\|--workflow <id>]` | Interactive chat TUI: streamed runs, tool rendering, inline confirmations (TTY only) |
-| `agents list\|get\|run\|continue\|cancel\|init\|create\|apply\|update\|set-model\|delete\|skills\|toolsets` | Manage agents (including the agent definition itself — a v1 `*.agent.yaml` manifest compiled by the stack; `delete` archives — undo with `components restore`), platform skills, and the toolset catalog |
+| `agents list\|get\|run\|continue\|cancel\|init\|apply\|diff\|bind\|versions\|rollback\|set-model\|delete\|skills\|toolsets` | Manage agents: apply a manifest (`agent.yaml`, a new version when it changed), bind its profile slots to connections, set a model override, list and roll back versions; `delete` archives — undo with `components restore`. Also platform skills and the toolset catalog |
 | `teams list\|get\|run\|continue\|cancel\|set-model` | Manage teams |
 | `workflows list\|get\|run\|continue\|cancel` | Manage workflows **(gated — off by default)** |
+| `connections add\|list\|get\|check\|update\|remove` | Stored IBM i sign-ons agents run under (password kept in the instance vault; TLS certificate pinned on first use) |
+| `whoami` | Show the user and token the CLI authenticates as |
+| `tokens create\|list\|revoke` | Manage access tokens for the instance's users (create/list: admin) |
+| `secrets set\|list\|remove` | Manage instance secrets such as provider API keys (admin; applied at restart) |
 | `traces list\|get\|stats\|search` | Inspect traces |
 | `sessions list\|get\|create\|update\|delete\|delete-all\|runs` | Manage sessions |
 | `memories list\|get\|create\|update\|delete\|delete-all\|topics\|stats\|optimize` | Manage memories |

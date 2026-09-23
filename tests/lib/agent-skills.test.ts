@@ -18,7 +18,6 @@ const { APIError } = await import("@worksofadam/agentos-sdk");
 const { pushManifestSkillPaths, pushSkill, readSkillFolder } = await import(
   "../../src/lib/agent-skills.js"
 );
-const { resolveManifestFiles } = await import("../../src/lib/agent-manifest.js");
 
 const SKILL_MD = "---\nname: ops-runbook\ndescription: Ops.\n---\n# Runbook\n";
 
@@ -89,13 +88,9 @@ describe("pushManifestSkillPaths", () => {
     skillFolder();
     const request = vi.fn().mockResolvedValue({ name: "ops-runbook", version: 3, action: "unchanged" });
     const client = { request } as never;
-    const spec = resolveManifestFiles(
-      { name: "A", skills: ["ibmi", { path: "./ops-runbook" }, { name: "x", version: 1 }] },
-      dir,
-    );
-    // resolveManifestFiles made the path absolute without pushing.
-    expect((spec.skills?.[1] as { path: string }).path).toBe(join(dir, "ops-runbook"));
+    const spec = { name: "A", skills: ["ibmi", { path: "ops-runbook" }, { name: "x", version: 1 }] };
 
+    // Paths resolve against the manifest's folder.
     const { spec: pushed, pushed: results } = await pushManifestSkillPaths(client, spec, dir);
     expect(pushed.skills).toEqual([
       "ibmi",

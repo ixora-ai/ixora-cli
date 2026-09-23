@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // Asserts the `agents set-model` / `teams set-model` subcommands:
-//   * PATCH /agents/{id}/model with {model} via client.request
+//   * PUT /agents/{id}/model with {model} (a persistent override); --clear → DELETE
 //   * PATCH /teams/{id}/model with {model, member_id} for --member
 //   * invalid provider:model-id shapes error client-side (no request)
 //   * missing model in non-interactive mode errors (no request)
@@ -53,10 +53,7 @@ const { clearAgentOSContext } = await import(
 const { APIError } = await import("@worksofadam/agentos-sdk");
 
 const BASE = ["--url", "http://test"];
-const RESULT = {
-  component_id: "ibmi-agent",
-  model: { id: "claude-opus-4-6", provider: "Anthropic" },
-};
+const RESULT = { model: "anthropic:claude-opus-4-6", rule: "override" };
 
 async function run(args: string[]): Promise<void> {
   const program = createProgram();
@@ -77,7 +74,7 @@ describe("set-model commands", () => {
       .mockImplementation((() => true) as never);
   });
 
-  it("agents set-model PATCHes the agent model route", async () => {
+  it("agents set-model PUTs the persistent override", async () => {
     requestFn.mockResolvedValueOnce(RESULT);
 
     await run([
@@ -85,16 +82,55 @@ describe("set-model commands", () => {
       "set-model",
       "ibmi-agent",
       "anthropic:claude-opus-4-6",
+      "-o",
+      "table",
     ]);
 
     expect(requestFn).toHaveBeenCalledWith(
-      "PATCH",
+      "PUT",
       "/agents/ibmi-agent/model",
       expect.objectContaining({
         body: { model: "anthropic:claude-opus-4-6" },
       }),
     );
+    const stderr = errSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(stderr).toContain(
+      "Agent 'ibmi-agent' model set to anthropic:claude-opus-4-6 (override).",
+    );
     expect(process.exitCode).toBe(0);
+  });
+
+  it("agents set-model --clear DELETEs the override and names the rule now in force", async () => {
+    requestFn.mockResolvedValueOnce({ model: "anthropic:claude-sonnet-4-6", rule: "default" });
+    const outSpy = vi
+      .spyOn(process.stdout, "write")
+      .mockImplementation((() => true) as never);
+
+    await run(["agents", "set-model", "ibmi-agent", "--clear", "-o", "json"]);
+
+    expect(requestFn).toHaveBeenCalledWith("DELETE", "/agents/ibmi-agent/model");
+    const out = outSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(JSON.parse(out)).toEqual({
+      agent_id: "ibmi-agent",
+      model: "anthropic:claude-sonnet-4-6",
+      rule: "default",
+    });
+    outSpy.mockRestore();
+  });
+
+  it("agents set-model refuses a model together with --clear", async () => {
+    await run([
+      "agents",
+      "set-model",
+      "ibmi-agent",
+      "anthropic:claude-opus-4-6",
+      "--clear",
+    ]);
+
+    expect(requestFn).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+    const stderr = errSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(stderr).toContain("Pass a model or --clear, not both.");
   });
 
   it("agents set-model rejects an invalid model shape client-side", async () => {
@@ -127,8 +163,8 @@ describe("set-model commands", () => {
 
     expect(process.exitCode).toBe(1);
     const stderr = errSpy.mock.calls.map((c) => String(c[0])).join("");
-    expect(stderr).toContain("ghost-agent");
-    expect(stderr).toContain("ixora agents update");
+    expect(stderr).toContain("Agent 'ghost-agent' not found");
+    expect(stderr).toContain("ixora agents list");
   });
 
   it("teams set-model PATCHes the team model route", async () => {
@@ -266,7 +302,7 @@ describe("set-model commands", () => {
         }),
       );
       expect(requestFn).toHaveBeenCalledWith(
-        "PATCH",
+        "PUT",
         "/agents/ibmi-agent/model",
         expect.objectContaining({ body: { model: "openai:gpt-4o" } }),
       );

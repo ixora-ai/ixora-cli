@@ -56,9 +56,12 @@ Direct calls into the AgentOS API on the targeted instance.
 
 - [Runtime overview](runtime/README.md) — instance targeting (`--instance`, `--url`), default instance, externals
 - [`chat`](runtime/chat.md) — interactive chat TUI (REPL) for agents, teams, and workflows, with inline confirmations (TTY only)
-- [`agents`](runtime/agents.md) — list, get, run (streaming or one-shot), continue paused runs, resume SSE, cancel, set-model
+- [`agents`](runtime/agents.md) — list, get, run (streaming or one-shot), continue paused runs, resume SSE, cancel; apply/diff a manifest, bind profile slots, versions/rollback, set-model
 - [`teams`](runtime/teams.md) — list, get, run, continue, resume, cancel, set-model
 - [`workflows`](runtime/workflows.md) — list, get, run, continue, resume, cancel — experimental; enable with `ixora features enable workflows`
+- [`connections`](runtime/connections.md) — add, list, get, check, update, remove stored IBM i sign-ons (the connections agents run under)
+- [`whoami` and `tokens`](runtime/tokens.md) — who you are on the instance; create, list, revoke access tokens
+- [`secrets`](runtime/secrets.md) — set, list, remove instance secrets such as provider API keys
 - [`sessions`](runtime/sessions.md) — list, get, create, update, delete, runs
 - [`traces`](runtime/traces.md) — list, get, stats, search
 - [`memories`](runtime/memories.md) — list, get, create, update, delete, topics, stats, optimize

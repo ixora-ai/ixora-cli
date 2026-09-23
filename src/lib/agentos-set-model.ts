@@ -2,11 +2,26 @@ import { select } from "@inquirer/prompts";
 import { parseModelId } from "./models.js";
 import { writeError } from "./agentos-output.js";
 
-/** Response shape of PATCH /agents/{id}/model and /teams/{id}/model. */
+/** Response shape of PATCH /teams/{id}/model (a live, in-memory switch). */
 export interface SetModelResponse {
   component_id: string;
   member_id?: string;
   model: { id: string; provider: string };
+}
+
+/** Which rule picked an agent's model: its override, its manifest preference, or the instance default. */
+export type ModelRule = "override" | "manifest" | "default";
+
+/** Response shape of PUT and DELETE /agents/{id}/model (a persistent override). */
+export interface ModelWiring {
+  model: string;
+  rule: ModelRule;
+}
+
+export function modelRuleLabel(rule: ModelRule): string {
+  if (rule === "override") return "override";
+  if (rule === "manifest") return "manifest preference";
+  return "instance default";
 }
 
 interface ModelListClient {

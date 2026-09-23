@@ -1,0 +1,341 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+// `agents init/apply/diff/delete` on manifest v2:
+//   * apply <dir|file> sends one bundle — the manifest (references normalized),
+//     the files it references, the git source — to POST /manifests:apply
+//   * --dry-run and `diff` send the same bundle to POST /manifests:diff
+//   * skills {path} are pushed before apply, never by diff
+//   * the J1/J4 report on stdout; warnings on stderr; -o json prints the response
+//   * client-side errors before any request; a 409 (expected version) is a user error
+
+const requestFn = vi.fn();
+const agentsGetFn = vi.fn();
+
+vi.mock("@worksofadam/agentos-sdk", () => {
+  class AgentOSClient {
+    request = requestFn;
+    agents = { get: agentsGetFn };
+  }
+  class StubError extends Error {}
+  class APIError extends Error {
+    status: number;
+    constructor(status: number, message = "") {
+      super(message);
+      this.status = status;
+    }
+  }
+  return {
+    AgentOSClient,
+    APIError,
+    AuthenticationError: StubError,
+    BadRequestError: StubError,
+    InternalServerError: StubError,
+    NotFoundError: StubError,
+    RateLimitError: StubError,
+    RemoteServerUnavailableError: StubError,
+    UnprocessableEntityError: StubError,
+  };
+});
+
+const { createProgram } = await import("../../src/cli.js");
+const { resetClient } = await import("../../src/lib/agentos-client.js");
+const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js");
+const { APIError } = await import("@worksofadam/agentos-sdk");
+
+const BASE = ["--url", "http://test"];
+const MANIFEST = "kind: Agent\nid: order-holds\nname: Order Holds\n";
+
+type Call = { method: string; path: string; body?: Record<string, unknown> };
+
+function applied(patch: Record<string, unknown> = {}) {
+  return {
+    agent_id: "order-holds",
+    action: "created",
+    version: 1,
+    previous_version: null,
+    label: null,
+    changes: [],
+    warnings: [],
+    unbound: ["inspect", "release"],
+    bind_command: "ixora agents bind order-holds inspect=<connection> release=<connection>",
+    findings: [],
+    checks: [],
+    ...patch,
+  };
+}
+
+/** Route the mocked SDK request() by method + path. */
+function routeRequests(opts: {
+  response?: Record<string, unknown>;
+  error?: Error;
+  bindings?: unknown[];
+} = {}) {
+  const calls: Call[] = [];
+  requestFn.mockImplementation(async (method: string, path: string, options?: { body?: unknown }) => {
+    const body = options?.body as Record<string, unknown> | undefined;
+    calls.push({ method, path, body });
+    if (path === "/manifests:apply" || path === "/manifests:diff") {
+      if (opts.error) throw opts.error;
+      return opts.response ?? applied();
+    }
+    if (path === "/skills") {
+      return { name: "ops-runbook", version: 4, action: "created", referenced_by: [] };
+    }
+    if (method === "GET" && path.endsWith("/bindings")) return opts.bindings ?? [];
+    if (method === "DELETE") return undefined;
+    throw new Error(`unexpected request ${method} ${path}`);
+  });
+  return calls;
+}
+
+let tmpDir: string;
+
+function write(rel: string, contents: string): string {
+  const p = join(tmpDir, rel);
+  mkdirSync(join(p, ".."), { recursive: true });
+  writeFileSync(p, contents);
+  return p;
+}
+
+/** Drive `ixora agents …` with `-o table` (tests run without a TTY) unless the test passes `-o`. */
+async function run(...args: string[]): Promise<void> {
+  const program = createProgram();
+  const fmt = args.includes("-o") ? [] : ["-o", "table"];
+  await program.parseAsync(["node", "ixora", "agents", ...args, ...fmt, ...BASE]);
+}
+
+describe("agents apply/diff (manifest v2)", () => {
+  let stdoutSpy: ReturnType<typeof vi.spyOn>;
+  let stderrSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    resetClient();
+    clearAgentOSContext();
+    process.exitCode = 0;
+    requestFn.mockReset();
+    agentsGetFn.mockReset();
+    tmpDir = mkdtempSync(join(tmpdir(), "ixora-apply-"));
+    Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+    stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    vi.spyOn(process, "exit").mockImplementation((() => {
+      throw new Error("__exit__");
+    }) as never);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  const stderr = () => stderrSpy.mock.calls.map((c) => String(c[0])).join("");
+  const stdout = () => stdoutSpy.mock.calls.map((c) => String(c[0])).join("");
+
+  it("apply <dir> sends agent.yaml, the files it references, and the source", async () => {
+    const calls = routeRequests();
+    write("instructions.md", "Report holds.\n");
+    write("tools/holds.yaml", "tools:\n  list_holds:\n    profile: inspect\n    statement: SELECT 1\n");
+    write("README.md", "not part of the bundle\n");
+    write(
+      "agent.yaml",
+      `${MANIFEST}instructions: { file: ./instructions.md }\ntools:\n  ibmi_files: [./tools/holds.yaml]\n`,
+    );
+    await run("apply", tmpDir);
+
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /manifests:apply"]);
+    expect(calls[0]?.body).toEqual({
+      manifest: {
+        kind: "Agent",
+        id: "order-holds",
+        name: "Order Holds",
+        instructions: { file: "instructions.md" },
+        tools: { ibmi_files: ["tools/holds.yaml"] },
+      },
+      files: {
+        "instructions.md": "Report holds.\n",
+        "tools/holds.yaml": "tools:\n  list_holds:\n    profile: inspect\n    statement: SELECT 1\n",
+      },
+      source: { ref: null, commit: null, dirty: false },
+    });
+    expect(stdout()).toBe(
+      [
+        "Applied order-holds version 1",
+        "Not runnable: 2 profiles unbound",
+        "  ixora agents bind order-holds inspect=<connection> release=<connection>",
+        "",
+      ].join("\n"),
+    );
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("apply --expect-version sends the version it expects to replace", async () => {
+    const calls = routeRequests();
+    await run("apply", write("order-holds.yaml", MANIFEST), "--expect-version", "3");
+    expect(calls[0]?.body?.expected_version).toBe(3);
+  });
+
+  it("a 409 from the server (another apply landed first) is a user error", async () => {
+    routeRequests({
+      error: new APIError(409, "order-holds is at version 4, not 3. Run `ixora agents diff` and apply again."),
+    });
+    await run("apply", write("order-holds.yaml", MANIFEST), "--expect-version", "3");
+    expect(stderr()).toContain("Error: order-holds is at version 4, not 3.");
+    expect(stdout()).toBe("");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("names the connection that lacks an authority, prints the fix, and surfaces warnings", async () => {
+    const calls = routeRequests({
+      response: applied({
+        action: "updated",
+        version: 4,
+        previous_version: 3,
+        changes: [{ class: "authority", summary: "+ ORDLIB/ORDDTL *USE for inspect" }],
+        warnings: ["model hint 'x:y' is not in this instance's catalog; using the instance default"],
+        unbound: [],
+        bind_command: null,
+        findings: [
+          {
+            slot: "inspect",
+            kind: "object",
+            target: "ORDLIB/ORDDTL",
+            required: "*USE",
+            status: "missing",
+            fix: "GRTOBJAUT OBJ(ORDLIB/ORDDTL) OBJTYPE(*FILE) USER(OHINSPECT) AUT(*USE)",
+          },
+        ],
+      }),
+      bindings: [
+        {
+          slot: "inspect",
+          description: null,
+          requires: {},
+          connection: {
+            name: "ohinspect@acmeprod",
+            host: "h",
+            user: "OHINSPECT",
+            system_name: "ACMEPROD",
+            special_authorities: [],
+          },
+        },
+      ],
+    });
+    await run("apply", write("order-holds.yaml", MANIFEST));
+
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      "POST /manifests:apply",
+      "GET /agents/order-holds/bindings",
+    ]);
+    expect(stdout()).toContain(
+      [
+        "Applied order-holds version 4",
+        "  authority  + ORDLIB/ORDDTL *USE for inspect",
+        "  ohinspect@acmeprod lacks ORDLIB/ORDDTL *USE. Run:",
+        "    GRTOBJAUT OBJ(ORDLIB/ORDDTL) OBJTYPE(*FILE) USER(OHINSPECT) AUT(*USE)",
+      ].join("\n"),
+    );
+    expect(stderr()).toContain("Warning: model hint 'x:y' is not in this instance's catalog");
+  });
+
+  it("-o json prints the server's response verbatim", async () => {
+    routeRequests();
+    await run("apply", write("order-holds.yaml", MANIFEST), "-o", "json");
+    expect(JSON.parse(stdout())).toEqual(applied());
+  });
+
+  it.each([
+    ["apply", "--dry-run"],
+    ["diff"],
+  ])("%s %s posts the same bundle to /manifests:diff and heads the report with the target", async (verb, flag) => {
+    const calls = routeRequests({
+      response: applied({
+        action: "updated",
+        version: null,
+        previous_version: 3,
+        changes: [{ class: "content", summary: "instructions ~2 lines" }],
+        unbound: [],
+        bind_command: null,
+      }),
+    });
+    const file = write("order-holds.yaml", MANIFEST);
+    await run(...[verb, file, flag].filter((a): a is string => a !== undefined));
+
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /manifests:diff"]);
+    expect(stdout()).toBe(
+      ["order-holds on http://test: version 3 → working tree", "  content    instructions ~2 lines", ""].join("\n"),
+    );
+  });
+
+  it("apply pushes skills {path} first and sends {name, version}; diff only names them", async () => {
+    write("skills/ops/SKILL.md", "---\nname: ops-runbook\ndescription: d\n---\n# Ops\n");
+    const file = write("agent.yaml", `${MANIFEST}skills: [ibmi, { path: ./skills/ops }]\n`);
+
+    let calls = routeRequests();
+    await run("apply", file);
+    expect(calls.map((c) => c.path)).toEqual(["/skills", "/manifests:apply"]);
+    expect((calls[1]?.body?.manifest as { skills: unknown }).skills).toEqual([
+      "ibmi",
+      { name: "ops-runbook", version: 4 },
+    ]);
+    expect(stderr()).toContain("Pushed skill 'ops-runbook' version 4");
+
+    calls = routeRequests();
+    await run("diff", file);
+    expect(calls.map((c) => c.path)).toEqual(["/manifests:diff"]);
+    expect((calls[0]?.body?.manifest as { skills: unknown }).skills).toEqual([
+      "ibmi",
+      { name: "ops-runbook" },
+    ]);
+    expect(stderr()).toContain("diff does not push local skills; it compares 'ops-runbook' as last pushed.");
+  });
+
+  it.each([
+    ["an unknown key", `${MANIFEST}stage: published\n`, "Unknown field(s) in manifest: stage"],
+    ["a missing id", "kind: Agent\nname: A\n", "Missing required field(s) in manifest: id"],
+    ["an escaping reference", `${MANIFEST}instructions: { file: ../x.md }\n`, "must be a relative path inside the manifest's folder"],
+    ["a missing tool file", `${MANIFEST}tools: { ibmi_files: [tools/none.yaml] }\n`, "tools.ibmi_files not found"],
+    ["a skill folder without SKILL.md", `${MANIFEST}skills: [{ path: skills/none }]\n`, "SKILL.md of skills path skills/none not found"],
+  ])("rejects %s before any request", async (_what, manifest, fragment) => {
+    const calls = routeRequests();
+    await run("apply", write("agent.yaml", manifest));
+    expect(calls).toHaveLength(0);
+    expect(stderr()).toContain(fragment);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("errors on a folder without agent.yaml", async () => {
+    const calls = routeRequests();
+    await run("apply", tmpDir);
+    expect(calls).toHaveLength(0);
+    expect(stderr()).toContain("No agent.yaml in");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("init prints a v2 starter manifest without a request", async () => {
+    await run("init", "--name", "Jobs Monitor");
+    expect(stdout()).toContain("apiVersion: ixora/v2");
+    expect(stdout()).toContain("id: jobs-monitor");
+    expect(requestFn).not.toHaveBeenCalled();
+  });
+
+  it("delete skips DELETE when agents.get reports NotFound", async () => {
+    agentsGetFn.mockRejectedValue(new APIError(404, "not found"));
+    await run("delete", "ghost");
+    expect(requestFn).not.toHaveBeenCalled();
+    expect(stderr()).toMatch(/ghost/);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("delete issues DELETE /agents/{id} when the agent exists", async () => {
+    agentsGetFn.mockResolvedValue({ id: "order-holds" });
+    routeRequests();
+    await run("delete", "order-holds");
+    const [method, path] = requestFn.mock.calls[0] ?? [];
+    expect(method).toBe("DELETE");
+    expect(path).toBe("/agents/order-holds");
+    expect(process.exitCode).toBe(0);
+  });
+});
