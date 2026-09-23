@@ -845,7 +845,6 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   program.addCommand(teamsCommand);
   mountGated("workflows", workflowsCommand);
   program.addCommand(connectionsCommand);
-  program.addCommand(exploreCommand);
   program.addCommand(tracesCommand);
   program.addCommand(sessionsCommand);
   program.addCommand(memoriesCommand);
@@ -870,6 +869,11 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   // A setup/utility surface (like features/workspace): no AgentOS target (the
   // preAction hook skips it via isUnderSkills). Mounted directly, never gated.
   program.addCommand(skillsCommand);
+
+  // `ixora explore` — read the IBM i as a stored connection while building an
+  // agent. Development, not Runtime: it is an authoring tool (it still resolves
+  // an instance through the preAction hook, like every AgentOS command).
+  program.addCommand(exploreCommand);
 
   // ── `ixora features` — toggle gated command groups (client-side flags) ────
   // Listed last (right above `help`): it's a meta/management surface, not a
@@ -944,7 +948,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   // Split the top-level `--help` listing into three sections by what each
   // command talks to: "Management:" (local machine + CLI config — stack
   // lifecycle, instance registry, feature flags; no running AgentOS needed),
-  // "Development:" (project authoring — workspaces, skills bundle), and
+  // "Development:" (project authoring — workspaces, skills bundle, explore), and
   // "Runtime:" (drive a running AgentOS — chat plus the resource commands
   // ported from agno-cli). `help` sits in Management rather than ungrouped:
   // the formatter would render an ungrouped command under a stray one-item
@@ -959,7 +963,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     "features",
     "help",
   ]);
-  const DEVELOPMENT_COMMANDS = new Set(["workspace", "skills"]);
+  const DEVELOPMENT_COMMANDS = new Set(["workspace", "skills", "explore"]);
   for (const cmd of program.commands) {
     cmd.helpGroup(
       MANAGEMENT_COMMANDS.has(cmd.name())

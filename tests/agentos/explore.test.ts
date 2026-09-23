@@ -174,10 +174,10 @@ describe("explore commands", () => {
     process.exitCode = 0;
   });
 
-  it("mounts explore in the Runtime help group, and connections --help points to it", () => {
+  it("mounts explore in the Development help group, and connections --help points to it", () => {
     const program = createProgram();
     const explore = program.commands.find((c) => c.name() === "explore");
-    expect(explore?.helpGroup()).toBe("Runtime:");
+    expect(explore?.helpGroup()).toBe("Development:");
     program.commands.find((c) => c.name() === "connections")?.outputHelp();
     expect(stdout()).toContain("Read the IBM i as one of these connections: ixora explore -c <name> --help");
   });

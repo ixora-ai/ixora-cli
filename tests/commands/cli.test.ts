@@ -190,7 +190,7 @@ describe("CLI program", () => {
         "Management:",
       );
     }
-    for (const name of ["workspace", "skills"]) {
+    for (const name of ["workspace", "skills", "explore"]) {
       expect(groupOf(name), `'${name}' should be in Development`).toBe(
         "Development:",
       );
@@ -233,8 +233,8 @@ describe("CLI program", () => {
       "features",
       "help",
     ]);
-    // workspace is gated off by default, leaving skills alone in Development.
-    expect(visibleIn(dflt, "Development:")).toEqual(["skills"]);
+    // workspace is gated off by default, leaving skills and explore in Development.
+    expect(visibleIn(dflt, "Development:")).toEqual(["skills", "explore"]);
     expect(visibleIn(dflt, "Runtime:")[0]).toBe("chat");
 
     // Enabling the workspace feature restores it at the head of Development.
@@ -244,6 +244,7 @@ describe("CLI program", () => {
       expect(visibleIn(withWs, "Development:")).toEqual([
         "workspace",
         "skills",
+        "explore",
       ]);
     } finally {
       delete process.env.IXORA_FEATURE_WORKSPACE;
