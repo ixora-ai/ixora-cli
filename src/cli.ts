@@ -6,6 +6,12 @@ import {
   Option,
 } from "commander";
 import chalk from "chalk";
+import {
+  loginCommand,
+  logoutCommand,
+  uiCommand,
+  whoamiCommand,
+} from "./agentos/access.js";
 import { agentsCommand } from "./agentos/agents.js";
 import { approvalsCommand } from "./agentos/approvals.js";
 import { chatCommand } from "./agentos/chat.js";
@@ -24,11 +30,12 @@ import { modelsCommand as agnoModelsCommand } from "./agentos/models.js";
 import { registriesCommand } from "./agentos/registries.js";
 import { schedulesCommand } from "./agentos/schedules.js";
 import { secretsCommand } from "./agentos/secrets.js";
+import { serviceAccountsCommand } from "./agentos/service-accounts.js";
 import { sessionsCommand } from "./agentos/sessions.js";
 import { statusCommand as agnoStatusCommand } from "./agentos/status.js";
 import { teamsCommand } from "./agentos/teams.js";
-import { tokensCommand, whoamiCommand } from "./agentos/tokens.js";
 import { tracesCommand } from "./agentos/traces.js";
+import { usersCommand } from "./agentos/users.js";
 import { workflowsCommand } from "./agentos/workflows.js";
 import { setAgentOSContext } from "./lib/agentos-context.js";
 import {
@@ -295,7 +302,10 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       "--url <url>",
       "Override AgentOS endpoint entirely (skips instance resolution)",
     )
-    .option("--key <key>", "Override AgentOS API key for this invocation")
+    .option(
+      "--key <key>",
+      "Credential for this invocation: a service-account token (agno_pat_…) or a sign-in key (ixp_…)",
+    )
     .option(
       "--timeout <seconds>",
       "Override request timeout in seconds",
@@ -431,19 +441,28 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       "--agentos-url <url>",
       "Pre-fill the AgentOS URL (e.g. http://localhost:8080)",
     )
-    .option("--agentos-key <key>", "Pre-fill the AgentOS API key (optional)")
+    .option(
+      "--agentos-key <key>",
+      "Store a credential instead of signing in: a service-account token (agno_pat_…) or a sign-in key (ixp_…)",
+    )
+    .option("--invite <code>", "Sign in with a one-time invite or reset code (ixc_…)")
+    .option("--password-stdin", "Read the new password for --invite from stdin")
     .action(
       async (opts: {
         id?: string;
         name?: string;
         agentosUrl?: string;
         agentosKey?: string;
+        invite?: string;
+        passwordStdin?: boolean;
       }) => {
         await cmdInstancesAdd({
           id: opts.id,
           name: opts.name,
           url: opts.agentosUrl,
           key: opts.agentosKey,
+          invite: opts.invite,
+          passwordStdin: opts.passwordStdin,
         });
       },
     );
@@ -825,12 +844,17 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     );
 
   // Instance access, listed under Management: who you are on the target
-  // instance, your IBM i sign-ons, access tokens, and instance secrets. They
-  // resolve a target through the preAction hook like every AgentOS command —
-  // the help sections group by job, not by whether a running AgentOS is needed.
+  // instance, signing in and out, the users and service accounts, your IBM i
+  // sign-ons, and instance secrets. They resolve a target through the
+  // preAction hook like every AgentOS command — the help sections group by
+  // job, not by whether a running AgentOS is needed.
   program.addCommand(whoamiCommand);
+  program.addCommand(loginCommand);
+  program.addCommand(logoutCommand);
+  program.addCommand(uiCommand);
+  program.addCommand(usersCommand);
+  program.addCommand(serviceAccountsCommand);
   program.addCommand(connectionsCommand);
-  program.addCommand(tokensCommand);
   program.addCommand(secretsCommand);
 
   // `ixora workspace <cmd>` — create/manage AgentOS workspaces (alias:
@@ -952,9 +976,10 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
 
   // Split the top-level `--help` listing into three sections by job:
   // "Management:" (set up and administer — the local stack, the instance
-  // registry, feature flags, and access to the target instance: whoami, IBM i
-  // connections, tokens, secrets), "Development:" (build agents — workspaces,
-  // skills bundle, explore), and "Runtime:" (run and watch agents — chat plus
+  // registry, feature flags, and access to the target instance: whoami,
+  // sign-in, users, service accounts, IBM i connections, secrets),
+  // "Development:" (build agents — workspaces, skills bundle, explore), and
+  // "Runtime:" (run and watch agents — chat plus
   // the resource commands ported from agno-cli). The grouping is cosmetic:
   // whether a command resolves an AgentOS target is the preAction hook's call. `help` sits in Management rather than ungrouped:
   // the formatter would render an ungrouped command under a stray one-item
@@ -967,8 +992,12 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     "instances",
     "stack",
     "whoami",
+    "login",
+    "logout",
+    "ui",
+    "users",
+    "service-accounts",
     "connections",
-    "tokens",
     "secrets",
     "features",
     "help",

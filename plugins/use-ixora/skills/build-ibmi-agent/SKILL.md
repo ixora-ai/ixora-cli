@@ -33,22 +33,22 @@ Everything runs through `ixora` against the instance you target, exploration inc
 
 ```bash
 ixora instances list          # the instance you target (--instance <id> picks one of several)
-ixora whoami                  # the user your token acts as, and your default connection
+ixora whoami                  # who the CLI is signed in as, and your default connection
 ixora connections list --json name,user,system_name,special_authorities,options,is_default
 ixora agents toolsets list    # the curated IBM i toolset catalog (JSON)
 ```
 
-**One instance for the whole build.** Connection names resolve per instance, so `-c adam@common1` on one instance is not the same connection on another. When you pass `--instance <id>`, pass the same one to every command of the build: `explore`, `diff`, `apply`, `bind`, `run`, and the inspection commands. Never explore on one instance and apply to another. When the environment already fixes the instance (the sandbox workbench's `bin/ixora`), pass none.
+**One instance for the whole build.** Connection names resolve per instance, so `-c devuser@acmedev` on one instance is not the same connection on another. When you pass `--instance <id>`, pass the same one to every command of the build: `explore`, `diff`, `apply`, `bind`, `run`, and the inspection commands. Never explore on one instance and apply to another. When the environment already fixes the instance (the sandbox workbench's `bin/ixora`), pass none.
 
 ### Pick the connection to build with
 
 Every build explores, tests, and verifies as one connection, called `<conn>` below. Choose it before designing anything:
 
 - **None.** Ask the user to run `ixora connections add --host <host> --user <USER>`. It shows the Mapepire certificate to trust and prompts for the password; leave both prompts to the user. The first connection becomes the default. Use it.
-- **One.** Use it and say so: "I'll explore and test as `adam@common1` (ADAM on COMMON1)." If it is not marked as your default (the default was cleared), say that too: the agent will be "Not runnable" until it is bound or a default is set (see "When `<conn>` is not your default").
+- **One.** Use it and say so: "I'll explore and test as `devuser@acmedev` (DEVUSER on ACMEDEV)." If it is not marked as your default (the default was cleared), say that too: the agent will be "Not runnable" until it is bound or a default is set (see "When `<conn>` is not your default").
 - **Several, one of them the default.** Ask once. List the default first and preselect it, and name each connection's user, system, special authorities, and `access`:
 
-  > You have **adam@common1** (ADAM on COMMON1, \*ALLOBJ, read call, default) and **ohinspect@common1** (OHINSPECT on COMMON1, read only). Which should I explore and test with? [adam@common1]
+  > You have **devuser@acmedev** (DEVUSER on ACMEDEV, \*ALLOBJ, read call, default) and **ohinspect@acmedev** (OHINSPECT on ACMEDEV, read only). Which should I explore and test with? [devuser@acmedev]
 
   A reply that names neither ("go ahead", "yes") means the default.
 - **Several, none of them the default.** Ask the same question with nothing preselected, and say that whichever is picked, the agent will be "Not runnable" until it is bound or a default is set. Do not guess from a reply that names neither.
@@ -93,11 +93,11 @@ Apply and bind list each authority the slot's user profile (bound, or your defau
 
 An unbound slot runs on your **default** connection, not on the one you explored with, and apply and diff check its authority through the default. When `<conn>` is not your default, settle it before applying:
 
-> You tested as **ohinspect@common1**, but your default is **adam@common1**, so this agent would run as ADAM. Should I bind it to ohinspect@common1 (then everyone who runs it, and every schedule, runs it as OHINSPECT), or make ohinspect@common1 your default (your other unbound agents and the built-in agents switch to it too)? [bind]
+> You tested as **ohinspect@acmedev**, but your default is **devuser@acmedev**, so this agent would run as DEVUSER. Should I bind it to ohinspect@acmedev (then everyone who runs it, and every schedule, runs it as OHINSPECT), or make ohinspect@acmedev your default (your other unbound agents and the built-in agents switch to it too)? [bind]
 
 When you have **no default at all**, ask instead:
 
-> You have no default connection, so this agent is Not runnable for you until it is bound or you set a default. Should I bind it to ohinspect@common1 (everyone who runs it, and every schedule, runs it as OHINSPECT), or make ohinspect@common1 your default? [bind]
+> You have no default connection, so this agent is Not runnable for you until it is bound or you set a default. Should I bind it to ohinspect@acmedev (everyone who runs it, and every schedule, runs it as OHINSPECT), or make ohinspect@acmedev your default? [bind]
 
 - **Bind** (preselected; it changes only this agent): apply, then `ixora agents bind <agent-id> <conn>` (or `<slot>=<conn>` per slot). Apply's authority lines describe your default (or report the agent Not runnable); relay the lines bind prints instead. The binding persists across your applies, so later diffs check `<conn>`.
 - **Default:** `ixora connections default <conn>` first, then diff and apply as usual.

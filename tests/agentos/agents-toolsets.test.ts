@@ -34,8 +34,7 @@ vi.mock("@worksofadam/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
   }
-  // Distinct classes so `handleError`'s instanceof branches disambiguate
-  // (it checks AuthenticationError before NotFoundError).
+  // Distinct classes so `handleError`'s instanceof branches disambiguate.
   class APIError extends Error {}
   class AuthenticationError extends Error {}
   class BadRequestError extends Error {}

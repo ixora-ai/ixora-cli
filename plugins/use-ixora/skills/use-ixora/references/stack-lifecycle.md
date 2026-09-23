@@ -22,7 +22,7 @@ Interactive. Prompt sequence:
 4. **Pack selection** — a multi-select pack picker (pre-checked all-on). Keep all for every pack, or uncheck to deploy a subset (writes `~/.ixora/profiles/<id>.yaml`). Pre-select with `--packs all` or `--packs <ids>`.
 5. **Image version** — registry tag list. Defaults to the latest semver; override with `--image-version v0.1.2`. Falls back to `latest` if the registry is unreachable.
 
-Install never asks for IBM i credentials. It generates the instance's admin token (`SYSTEM_DEFAULT_AGENTOS_KEY` in `.env`; the container gets only its SHA-256) and vault key (`~/.ixora/secrets/default.vault.key`, back it up), and ends by printing `ixora connections add --host <host> --user <USER>` — the step that stores an IBM i sign-on on the running instance.
+Install never asks for IBM i credentials. It generates the instance's bootstrap sign-in key (`SYSTEM_DEFAULT_AGENTOS_KEY` in `.env`; the container gets only its SHA-256) and vault key (`~/.ixora/secrets/default.vault.key`, back it up), and ends by printing `ixora connections add --host <host> --user <USER>` — the step that stores an IBM i sign-on on the running instance.
 
 Re-running `install` against an existing `~/.ixora/.env` offers **Reconfigure** (re-walk with current values as defaults) or **Cancel**.
 
@@ -105,7 +105,7 @@ Common keys (`config set <KEY> <VALUE>`):
 | `IXORA_DEFAULT_INSTANCE` | Implicit `--instance` when 2+ are available |
 | `IXORA_API_PORT` / `DB_PORT` | Override host ports (`18000` / `15432`) |
 | `OLLAMA_HOST` | Ollama endpoint |
-| `SYSTEM_<ID>_AGENTOS_KEY` | The instance's access token (generated for a stack instance; entered at `instances add` for an external one) |
+| `SYSTEM_<ID>_AGENTOS_KEY` | The instance's credential (a stack instance's bootstrap sign-in key; for an external one, the sign-in key `ixora login` stored or a service-account token) |
 
 **Always restart after `config set`** — the API container reads these at startup:
 

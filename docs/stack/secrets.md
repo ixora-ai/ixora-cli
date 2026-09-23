@@ -27,7 +27,7 @@ starts, with the key name and cause.
 own ([`register.md`](register.md)). IBM i passwords never pass through the
 CLI's config: they are stored, encrypted, on the instance
 (`ixora connections add`). Everything else — provider API keys, model
-settings, a stack instance's admin token — stays in `.env` as-is unless you
+settings, a stack instance's bootstrap sign-in key — stays in `.env` as-is unless you
 explicitly opt a key in with [`config set --secret`](config.md#config-set-key-value).
 
 Two reference backends are supported:

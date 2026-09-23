@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // Asserts the `agents set-model` / `teams set-model` subcommands:
-//   * PUT /agents/{id}/model with {model} (a persistent override); --clear → DELETE
+//   * PUT /agents/{id}/model with {model} (a persistent override); --clear → {model: null}
 //   * PATCH /teams/{id}/model with {model, member_id} for --member
 //   * invalid provider:model-id shapes error client-side (no request)
 //   * missing model in non-interactive mode errors (no request)
@@ -109,7 +109,7 @@ describe("set-model commands", () => {
     expect(process.exitCode).toBe(0);
   });
 
-  it("agents set-model --clear DELETEs the override and names the rule now in force", async () => {
+  it("agents set-model --clear PUTs a null model and names the rule now in force", async () => {
     requestFn.mockResolvedValueOnce({ model: "anthropic:claude-sonnet-4-6", rule: "default" });
     const outSpy = vi
       .spyOn(process.stdout, "write")
@@ -117,7 +117,11 @@ describe("set-model commands", () => {
 
     await run(["agents", "set-model", "ibmi-agent", "--clear", "-o", "json"]);
 
-    expect(requestFn).toHaveBeenCalledWith("DELETE", "/agents/ibmi-agent/model");
+    expect(requestFn).toHaveBeenCalledWith(
+      "PUT",
+      "/agents/ibmi-agent/model",
+      expect.objectContaining({ body: { model: null } }),
+    );
     const out = outSpy.mock.calls.map((c) => String(c[0])).join("");
     expect(JSON.parse(out)).toEqual({
       agent_id: "ibmi-agent",

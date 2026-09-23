@@ -79,15 +79,15 @@ ixora instances remove <id>                 # remove any instance from the direc
 Beyond the IBM i stacks ixora provisions ("stack" instances), you can register **any AgentOS-compatible URL** as a target — typically another locally-running AgentOS instance you spun up from a different template, but the URL can be remote too. ixora doesn't lifecycle-manage these ("external" instances); it just routes runtime commands at them.
 
 ```sh
-ixora instances add                                          # interactive
+ixora instances add                                          # interactive; offers to sign in
 ixora instances add --id personal \
-  --agentos-url http://localhost:8080 [--agentos-key sk-xxx] # non-interactive
+  --agentos-url http://localhost:8080 --invite ixc_…         # sign in with an invite code
 
 ixora instances                                              # directory: KIND + URL + running indicator
 ixora --instance personal agents list                        # target the external by name
 ```
 
-Externals always count as "available" (no docker container check), so the implicit-pick rule extends naturally: 1 available → pick it; 2+ → require `--instance` (or `IXORA_DEFAULT_INSTANCE`). The optional `--agentos-key` is stored as `SYSTEM_<ID>_AGENTOS_KEY` in `~/.ixora/.env`.
+Externals always count as "available" (no docker container check), so the implicit-pick rule extends naturally: 1 available → pick it; 2+ → require `--instance` (or `IXORA_DEFAULT_INSTANCE`). Signing in stores a sign-in key as `SYSTEM_<ID>_AGENTOS_KEY` in `~/.ixora/.env`; `--agentos-key` stores a service-account token there instead. See [docs/runtime/access.md](docs/runtime/access.md).
 
 ## Two command surfaces
 
@@ -96,7 +96,7 @@ The `ixora` binary exposes two trees:
 | Tree | Purpose | Examples |
 |---|---|---|
 | `ixora stack ...` | Manage the local stack: install, start/stop, configure, add instances | `ixora stack install`, `ixora stack add`, `ixora stack config set ...` |
-| `ixora <runtime> ...` | Talk to the running AgentOS (ported from the standalone `agno-cli`) | `ixora agents`, `ixora teams`, `ixora workflows`, `ixora connections`, `ixora explore`, `ixora tokens`, `ixora secrets`, `ixora traces`, `ixora sessions`, `ixora knowledge`, `ixora memories`, `ixora learnings`, `ixora evals`, `ixora approvals`, `ixora schedules`, `ixora metrics`, `ixora databases`, `ixora registries`, `ixora components`, `ixora models`, `ixora status` |
+| `ixora <runtime> ...` | Talk to the running AgentOS (ported from the standalone `agno-cli`) | `ixora agents`, `ixora teams`, `ixora workflows`, `ixora connections`, `ixora explore`, `ixora login`, `ixora users`, `ixora service-accounts`, `ixora secrets`, `ixora traces`, `ixora sessions`, `ixora knowledge`, `ixora memories`, `ixora learnings`, `ixora evals`, `ixora approvals`, `ixora schedules`, `ixora metrics`, `ixora databases`, `ixora registries`, `ixora components`, `ixora models`, `ixora status` |
 
 `ixora <runtime>` commands always pick a target instance (the only running one by default; `--instance <name>` to choose). `ixora stack` commands are unaffected by `--instance` — they have their own targeting (`ixora stack start <id>`, etc.). The third surface, **`ixora instances`**, is the cross-kind directory: it lists and targets every AgentOS (stack, external, workspace) and registers external URLs. A fourth, **`ixora workspace`**, scaffolds and runs standalone AgentOS workspaces from starter templates via Docker — it talks to Docker directly and never consumes `--instance`/`--url`.
 
@@ -152,7 +152,7 @@ The cross-kind registry of every AgentOS you can target — stack, external, and
 | Command | Description |
 |---------|-------------|
 | `instances list` | List every instance (stack/external/workspace) with a live running indicator. `--json [fields]` for a scriptable array. Default subcommand — `ixora instances` alone runs it. |
-| `instances add` | Register an external AgentOS URL. Flags: `--id ... --name ... --agentos-url ... --agentos-key ...` |
+| `instances add` | Register an external AgentOS URL, then sign in. Flags: `--id ... --name ... --agentos-url ... [--invite <code> [--password-stdin] \| --agentos-key <token>]` |
 | `instances remove <id>` | Remove any instance from the directory (stack/external/workspace; cleans up env keys) |
 | `instances default [id] [--clear]` | Show, set, or clear the default target used when 2+ are available and `--instance` is omitted |
 
@@ -175,13 +175,16 @@ Scaffold, run, and tear down standalone AgentOS workspaces (cloned starter templ
 | Command | Description |
 |---------|-------------|
 | `chat [--agent\|--team\|--workflow <id>]` | Interactive chat TUI: streamed runs, tool rendering, inline confirmations (TTY only) |
-| `agents list\|get\|run\|continue\|cancel\|init\|apply\|diff\|bind\|versions\|rollback\|set-model\|delete\|skills\|toolsets` | Manage agents: apply a manifest (`agent.yaml`, a new version when it changed), bind its profile slots to connections, set a model override, list and roll back versions; `delete` archives — undo with `components restore`. Also platform skills and the toolset catalog |
+| `agents list\|get\|run\|continue\|cancel\|init\|apply\|diff\|bind\|versions\|rollback\|set-model\|delete\|skills\|toolsets` | Manage agents: apply a manifest (`agent.yaml`, a new version when it changed), bind its profile slots to connections, run with a catalog model (`run --model`), set an agent's default model (its owner or an admin), list and roll back versions; `delete` archives — undo with `components restore`. Also platform skills and the toolset catalog |
 | `teams list\|get\|run\|continue\|cancel\|set-model` | Manage teams |
 | `workflows list\|get\|run\|continue\|cancel` | Manage workflows **(gated — off by default)** |
 | `connections add\|list\|get\|check\|update\|remove\|default` | Stored IBM i sign-ons agents run under (password kept in the instance vault; TLS certificate pinned on first use); your default connection runs the unbound profile slots of your own runs |
 | `explore schemas\|tables\|columns\|related\|describe\|validate\|sql\|services\|tool` | Read the IBM i as one of your connections, read-only: the schema, a statement, or a manifest's SQL tool, as the profile an agent runs under |
-| `whoami` | Show the user and token the CLI authenticates as |
-| `tokens create\|list\|revoke` | Manage access tokens for the instance's users (create/list: admin) |
+| `whoami` | Show who the CLI is signed in as: user or service account, role, scopes, default connection |
+| `login [--invite <code>]` / `logout` | Sign in with a password or one-time code (stores a sign-in key) / revoke it |
+| `ui [--ui-url <url>]` | Open the web UI signed in as you |
+| `users list\|invite\|role\|disable\|enable\|reset` | Invite and manage the people who sign in (admin) |
+| `service-accounts` (`sa`) `scopes\|create\|list\|revoke\|rotate` | Mint and manage service accounts: scoped `agno_pat_` tokens for products and CI |
 | `secrets set\|list\|remove` | Manage instance secrets such as provider API keys (admin; applied at restart) |
 | `traces list\|get\|stats\|search` | Inspect traces |
 | `sessions list\|get\|create\|update\|delete\|delete-all\|runs` | Manage sessions |

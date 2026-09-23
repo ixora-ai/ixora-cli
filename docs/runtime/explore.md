@@ -21,7 +21,7 @@ ixora explore [-c, --connection <name>] <command>
 
 ## Choosing the connection
 
-`-c` takes a connection name or ID, before or after the command (`ixora explore -c adam@common1 tables ORDLIB` or `ixora explore tables ORDLIB -c adam@common1`). Without `-c`, the command explores as your [default connection](connections.md#default-name----clear); with no default it exits `1` and says how to set one.
+`-c` takes a connection name or ID, before or after the command (`ixora explore -c devuser@acmedev tables ORDLIB` or `ixora explore tables ORDLIB -c devuser@acmedev`). Without `-c`, the command explores as your [default connection](connections.md#default-name----clear); with no default it exits `1` and says how to set one.
 
 You explore only as your own connections, admins included: naming another user's connection (`<owner>/<name>`) is refused. Connection names resolve per instance, so pass the same `--instance` to every command of a build.
 
@@ -42,11 +42,11 @@ You explore only as your own connections, admins included: naming another user's
 | `tool <name> <manifest\|dir> [--param <name=value>]... [--limit <n>]` | Run one SQL tool from an agent manifest, read-only, with its parameters bound as the agent binds them ([below](#testing-a-tool-before-apply)) |
 
 ```bash
-ixora explore -c adam@common1 tables ORDLIB
-ixora explore -c adam@common1 columns ORDLIB ORDHDR
-ixora explore -c adam@common1 describe ordlib.ordhdr
-ixora explore -c adam@common1 validate -- "SELECT * FROM ORDLIB.ORDHDR"
-ixora explore -c adam@common1 sql --limit 5 -- "SELECT ORDNO, STATUS FROM ORDLIB.ORDHDR WHERE STATUS = 'H'"
+ixora explore -c devuser@acmedev tables ORDLIB
+ixora explore -c devuser@acmedev columns ORDLIB ORDHDR
+ixora explore -c devuser@acmedev describe ordlib.ordhdr
+ixora explore -c devuser@acmedev validate -- "SELECT * FROM ORDLIB.ORDHDR"
+ixora explore -c devuser@acmedev sql --limit 5 -- "SELECT ORDNO, STATUS FROM ORDLIB.ORDHDR WHERE STATUS = 'H'"
 ```
 
 **A statement that starts with `-`.** Commander reads any argument that starts with `-` as an option, so a statement that opens with a `-- comment` (common in a tool's YAML) needs `--` before it, with every option before the `--`: `ixora explore -c <conn> sql --limit 5 -- "SELECT …"`. Writing `--` before any statement is always safe.
@@ -57,7 +57,7 @@ ixora explore -c adam@common1 sql --limit 5 -- "SELECT ORDNO, STATUS FROM ORDLIB
 cat > stmt.sql <<'SQL'
 SELECT "Name", CUSNO FROM MYLIB.CUST$MST WHERE STATUS = 'H'
 SQL
-ixora explore -c adam@common1 sql --limit 5 -- "$(cat stmt.sql)"
+ixora explore -c devuser@acmedev sql --limit 5 -- "$(cat stmt.sql)"
 ```
 
 ---
@@ -78,14 +78,14 @@ Each request that reaches the connection reads the stored password, which the in
 In a terminal, the rows print as a table, followed by one line on stderr that names the profile the statement ran as, the connection, the row count, and the time:
 
 ```
-$ ixora explore -c adam@common1 tables ORDLIB
+$ ixora explore -c devuser@acmedev tables ORDLIB
 ┌──────────────┬────────────┬────────────┬───────────────┬─────────────┬──────────────┐
 │ TABLE_SCHEMA │ TABLE_NAME │ TABLE_TYPE │ TABLE_TEXT    │ NUMBER_ROWS │ COLUMN_COUNT │
 ├──────────────┼────────────┼────────────┼───────────────┼─────────────┼──────────────┤
 │ ORDLIB       │ ORDDTL     │ T          │ Order lines   │ 8810        │ 9            │
 │ ORDLIB       │ ORDHDR     │ T          │ Order headers │ 1204        │ 14           │
 └──────────────┴────────────┴────────────┴───────────────┴─────────────┴──────────────┘
-ADAM@COMMON1 via adam@common1 · 2 rows · 84 ms
+DEVUSER@ACMEDEV via devuser@acmedev · 2 rows · 84 ms
 ```
 
 The line ends with `· truncated at <n> rows` when more rows exist. `describe` prints the DDL as it is, with no row count. `validate` prints the referenced objects and a reminder that it only parses.
@@ -118,7 +118,7 @@ Exit codes: `0` when the statement ran; `1` for an `ok: false` result, an unknow
 `tool` runs one SQL tool from the manifest you are about to apply, as the connection its slot will use:
 
 ```bash
-ixora explore -c ohinspect@common1 tool holds_by_customer ./order-holds --param customer=ACME --limit 5
+ixora explore -c ohinspect@acmedev tool holds_by_customer ./order-holds --param customer=ACME --limit 5
 ```
 
 - `<manifest|dir>` is the argument `ixora agents apply` takes. The CLI sends the manifest's `tools` block and the `tools.ibmi_files` texts, so the instance tests the definition apply would send. A name the manifest does not define is refused, even when a built-in tool has that name.

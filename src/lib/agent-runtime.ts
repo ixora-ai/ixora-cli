@@ -263,7 +263,7 @@ function formatApplyUnbound(result: ApplyResponse): string[] {
  *     authority  + ORDLIB/ORDDTL *USE for inspect
  *     ohinspect@acmeprod lacks ORDLIB/ORDDTL *USE. Run:
  *       GRTOBJAUT OBJ(ORDLIB/ORDDTL) OBJTYPE(*FILE) USER(OHINSPECT) AUT(*USE)
- *     runs as you  release → your default adam@acmeprod
+ *     runs as you  release → your default devuser@acmeprod
  *     for other users and schedules: ixora agents bind order-holds release=<connection>
  *
  * `diff` heads it with `order-holds on <instance>: version 3 (v1.0.0) → <source>`.

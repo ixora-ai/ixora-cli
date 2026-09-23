@@ -1,9 +1,9 @@
 import { confirm, password } from "@inquirer/prompts";
 import { ConfigError } from "./agentos-errors.js";
 
-// Shared by the instance-administration commands (`connections`, `tokens`,
-// `secrets`): JSON request bodies, secrets typed at a masked prompt or piped
-// on stdin, and timestamps in tables.
+// Shared by the instance-administration commands (`connections`, `secrets`,
+// `login`, `users`, `service-accounts`): JSON request bodies, secrets typed at
+// a masked prompt or piped on stdin, and timestamps in tables.
 
 /**
  * `client.request()` options for a JSON body. Pass the raw object: the SDK
@@ -64,6 +64,17 @@ export async function confirmPrompt(message: string): Promise<boolean> {
 export function isPromptCancellation(err: unknown): boolean {
   const name = (err as { name?: unknown } | null)?.name;
   return name === "ExitPromptError" || name === "AbortPromptError";
+}
+
+/**
+ * ISO timestamp or epoch seconds (agno's service-account times) →
+ * `2026-09-23 14:03` in UTC; `fallback` when null or unparseable.
+ */
+export function formatMinute(value: unknown, fallback = "-"): string {
+  const ms =
+    typeof value === "number" ? value * 1000 : typeof value === "string" ? Date.parse(value) : NaN;
+  if (Number.isNaN(ms)) return fallback;
+  return new Date(ms).toISOString().slice(0, 16).replace("T", " ");
 }
 
 /** ISO timestamp → `2026-09-23T10:22:05Z`; `fallback` when null or unparseable. */

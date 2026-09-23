@@ -78,7 +78,7 @@ Skip the picker with `--packs all` or `--packs <ids>` (comma-separated pack ids)
 
 ```
 ~/.ixora/
-  .env                  # API keys, IXORA_PROFILE, the instance's admin token
+  .env                  # API keys, IXORA_PROFILE, the instance's bootstrap sign-in key
   ixora-systems.yaml    # the new instance entry
   docker-compose.yml    # generated from your settings
   secrets/default.vault.key  # the instance's vault key — back it up
@@ -95,12 +95,14 @@ Every stack instance runs with token auth (`IXORA_AUTH=token`); the generated
 compose locks it, so `config set` can't turn it off. Before the first start the
 CLI creates two things per instance, once, and never replaces them:
 
-- **Admin token** — `ixp_…`, stored in `.env` as `SYSTEM_<ID>_AGENTOS_KEY`. The
-  runtime commands send it automatically. The container receives only its
-  SHA-256 (`IXORA_ADMIN_TOKEN_SHA256`), from which the API creates the `admin`
-  user at boot. Reconfiguring (`ixora stack install` again) keeps it. A value
-  that is not a well-formed `ixp_` token can never authenticate, so the next
-  start replaces it.
+- **Bootstrap sign-in key** — `ixp_…`, stored in `.env` as
+  `SYSTEM_<ID>_AGENTOS_KEY`. The runtime commands exchange it for short-lived
+  access tokens automatically, so a laptop needs no sign-in (see
+  [`runtime/access.md`](../runtime/access.md#credentials)). The container
+  receives only its SHA-256 (`IXORA_ADMIN_TOKEN_SHA256`), from which the API
+  creates the `admin` user at boot. Reconfiguring (`ixora stack install` again)
+  keeps it. A value that is not a well-formed `ixp_` key can never
+  authenticate, so the next start replaces it.
 - **Vault key** — 32 random bytes in `~/.ixora/secrets/<id>.vault.key` (mode
   `0644`, so the container's `app` user can read it through the bind mount;
   directory `0700`, so other host users cannot), mounted read-only at
@@ -120,7 +122,7 @@ CLI creates two things per instance, once, and never replaces them:
 2. Detect existing `~/.ixora/` → offer Reconfigure / Cancel.
 3. Collect answers (steps 2–5 above).
 4. Write `~/.ixora/.env` (mode `0600`) and `ixora-systems.yaml`.
-5. Generate the instance's admin token and vault key, then `docker-compose.yml` from the chosen `--profile` and instances list.
+5. Generate the instance's bootstrap sign-in key and vault key, then `docker-compose.yml` from the chosen `--profile` and instances list.
 6. `docker pull` images (skip with `--no-pull`).
 7. `docker compose up -d` to start everything.
 8. Poll `/health` on each `api-<id>` for up to 30s.

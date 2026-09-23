@@ -33,7 +33,7 @@ To read the IBM i as one of your connections while building an agent, see [`ixor
 ## `add`
 
 ```bash
-ixora connections add --host acmedev.example.com --user ADAM
+ixora connections add --host acmedev.example.com --user DEVUSER
 ```
 
 ```
@@ -43,12 +43,12 @@ Certificate presented by acmedev.example.com:8076
   Expires      2030-01-01T00:00:00Z
   Fingerprint  sha256:3f9c2e1d…
 ? Trust this certificate for acmedev.example.com? Yes
-? Password for ADAM on acmedev.example.com: ********
-Signed on to ACMEDEV (7.5) as ADAM
+? Password for DEVUSER on acmedev.example.com: ********
+Signed on to ACMEDEV (7.5) as DEVUSER
   Special authorities  *ALLOBJ *JOBCTL
   Group profile        (none)
-Added connection adam@acmedev on local
-Default connection: adam@acmedev
+Added connection devuser@acmedev on local
+Default connection: devuser@acmedev
 ```
 
 What happens, in order:
@@ -66,7 +66,7 @@ A failed sign-on (wrong password, disabled profile, unreachable host) prints the
 | `--host <host>` | yes | Host running the Mapepire daemon |
 | `--user <USER>` | yes | IBM i user profile to sign on as (case-insensitive) |
 | `--port <port>` | no | Mapepire daemon port; default `8076` |
-| `--name <name>` | no | Connection name; default `<user>@<system>` in lower case, using the name the IBM i reports (`adam@acmedev`) |
+| `--name <name>` | no | Connection name; default `<user>@<system>` in lower case, using the name the IBM i reports (`devuser@acmedev`) |
 | `--option key=value` | no | JDBC option, repeatable (see below) |
 | `--password-stdin` | no | Read the password from stdin: all of it, minus one trailing newline |
 | `--trust <fingerprint>` | no | Trust the certificate only if its fingerprint matches; no prompt |
@@ -120,20 +120,20 @@ Output columns: `NAME`, `SYSTEM`, `HOST` (with `:port` when not 8076), `USER`, `
 ## `get <name>`
 
 ```bash
-ixora connections get adam@acmedev
+ixora connections get devuser@acmedev
 ixora connections get alice/alice@acmedev     # admin: another user's connection
 ```
 
 ```
-Name:                 adam@acmedev
+Name:                 devuser@acmedev
 ID:                   5f0b8a52-6a3e-4a0c-9d5e-2f1c0d9e8a71
-Owner:                adam
+Owner:                admin
 Default:              yes
 System:               ACMEDEV
 Release:              7.5
 Host:                 acmedev.example.com
 Port:                 8076
-User:                 ADAM
+User:                 DEVUSER
 Special authorities:  *ALLOBJ *JOBCTL
 Group profile:        (none)
 JDBC options:         access=read call
@@ -164,8 +164,8 @@ When the daemon now presents a different certificate, `check` says so and prints
 ```bash
 ixora connections update ohinspect@acmeprod                        # prompt for the new stored password
 printf '%s' "$NEW" | ixora connections update ohinspect@acmeprod --password-stdin
-ixora connections update adam@acmedev --option libraries=ORDLIB,QGPL --unset-option naming
-ixora connections update adam@acmedev --trust-new-certificate      # show the new certificate, confirm, pin it
+ixora connections update devuser@acmedev --option libraries=ORDLIB,QGPL --unset-option naming
+ixora connections update devuser@acmedev --trust-new-certificate      # show the new certificate, confirm, pin it
 ```
 
 With no flags, `update` prompts for a new stored password: the step after the password changes on the IBM i. With flags, it changes only what they name and asks for no password.
@@ -200,12 +200,12 @@ Your default connection runs the profile slots that have no binding, when you ru
 
 ```bash
 ixora connections default                  # show it
-ixora connections default adam@acmedev     # set it
+ixora connections default devuser@acmedev     # set it
 ixora connections default --clear          # remove it
 ```
 
 ```
-Default connection on local: adam@acmedev (ADAM on ACMEDEV)
+Default connection on local: devuser@acmedev (DEVUSER on ACMEDEV)
 ```
 
-You can make only your own connection your default. With no default, `default` exits `1` and says how to set one. `set` and `--clear` print what changed on stderr. With `-o json`, show and set print the connection (`is_default: true`) and `--clear` prints `{"default_connection": null}`. [`ixora whoami`](tokens.md#whoami) also shows your default.
+You can make only your own connection your default. With no default, `default` exits `1` and says how to set one. `set` and `--clear` print what changed on stderr. With `-o json`, show and set print the connection (`is_default: true`) and `--clear` prints `{"default_connection": null}`. [`ixora whoami`](access.md#whoami) also shows your default.

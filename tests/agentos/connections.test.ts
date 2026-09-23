@@ -173,9 +173,9 @@ describe("connections commands", () => {
     process.exitCode = 0;
   });
 
-  it("mounts connections, tokens, secrets, and whoami in the Management help group", () => {
+  it("mounts connections, secrets, whoami and the access commands in the Management help group", () => {
     const program = createProgram();
-    for (const name of ["connections", "tokens", "secrets", "whoami"]) {
+    for (const name of ["connections", "secrets", "whoami", "login", "logout", "ui", "users", "service-accounts"]) {
       const cmd = program.commands.find((c) => c.name() === name);
       expect(cmd?.helpGroup(), name).toBe("Management:");
     }

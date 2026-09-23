@@ -38,19 +38,22 @@ IXORA_VERSION='v0.1.2'
 # IXORA_DB_ISOLATION='shared'
 ```
 
-### Per-instance access tokens
+### Per-instance credentials
 
-Each instance has one `.env` key, the access token the runtime commands send to it:
+Each instance has one `.env` key, the credential the runtime commands authenticate with:
 
 ```env
-# Stack instance: the admin token the CLI generates (the container gets only its SHA-256)
+# Stack instance: the bootstrap sign-in key the CLI generates for `admin` (the container gets only its SHA-256)
+SYSTEM_LOCAL_AGENTOS_KEY='ixp_…'
+
+# External instance: the sign-in key `ixora login` or `ixora instances add` stored
 SYSTEM_PROD_AGENTOS_KEY='ixp_…'
 
-# External instance: the token entered at `ixora instances add`
-SYSTEM_PERSONAL_AGENTOS_KEY='ixp_…'
+# Or a service-account token, stored with `ixora instances add --agentos-key`
+SYSTEM_CI_AGENTOS_KEY='agno_pat_…'
 ```
 
-`ixora stack remove <id>` removes it. IBM i hosts, users, and passwords are not in `.env`: add them to the instance with [`ixora connections add`](runtime/connections.md), which stores the password encrypted with the instance's vault key (`~/.ixora/secrets/<id>.vault.key` for a stack instance).
+A sign-in key is exchanged for short-lived access tokens, cached in `~/.ixora/cache/jwt/`; see [`runtime/access.md`](runtime/access.md#credentials). `ixora logout` and `ixora stack remove <id>` remove the key. IBM i hosts, users, and passwords are not in `.env`: add them to the instance with [`ixora connections add`](runtime/connections.md), which stores the password encrypted with the instance's vault key (`~/.ixora/secrets/<id>.vault.key` for a stack instance).
 
 ### Secret references
 
@@ -71,7 +74,7 @@ On every start/restart the CLI regenerates `~/.ixora/api.env` from `.env` and ea
 
 Two exceptions:
 
-- `SYSTEM_<ID>_*` keys (the access tokens) are excluded from `api.env`; each `api-<id>` container gets only the SHA-256 of its own admin token (`IXORA_ADMIN_TOKEN_SHA256`).
+- `SYSTEM_<ID>_*` keys (the credentials) are excluded from `api.env`; each `api-<id>` container gets only the SHA-256 of its own bootstrap sign-in key (`IXORA_ADMIN_TOKEN_SHA256`).
 - Values the CLI computes per instance (database name, instance identity, admin token hash, vault key file) or that define the local stack's shape (`IXORA_AUTH=token`) are set explicitly in the generated compose and can't be overridden from `.env`.
 
 ---

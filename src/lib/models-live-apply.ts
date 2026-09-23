@@ -1,4 +1,5 @@
-import { AgentOSClient } from "@worksofadam/agentos-sdk";
+import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import { clientForContext } from "./agentos-client.js";
 import { resolveAgentOSTarget } from "./agentos-resolver.js";
 import { getActiveAgentModel, getActiveLeaderModel, getActiveTeamModel } from "./models.js";
 
@@ -59,11 +60,7 @@ export async function applyModelLive(scope: ModelScope): Promise<LiveApplyResult
     // Only a managed compose stack reads ~/.ixora/.env — never live-apply the
     // local env change to an external/workspace instance.
     if (ctx.kind !== "stack") return EMPTY;
-    client = new AgentOSClient({
-      baseUrl: ctx.baseUrl,
-      apiKey: ctx.securityKey,
-      timeout: ctx.timeout * 1000,
-    });
+    client = clientForContext(ctx);
   } catch {
     return EMPTY;
   }

@@ -20,6 +20,7 @@ import {
   resetClient,
   urlContext,
 } from "../agentos-client.js";
+import { issueCancel } from "../agentos-background.js";
 import { type ContinuePayload, sendContinue } from "../agentos-continue.js";
 import { describeError, handleError } from "../agentos-errors.js";
 import { getAgentOSContext, setAgentOSContext } from "../agentos-context.js";
@@ -341,13 +342,13 @@ export class ChatController {
   /** Fire-and-forget REST cancel (abort() only kills the local fetch). */
   private restCancel(runId: string | null): Promise<void> {
     if (!runId || !this.entity) return Promise.resolve();
-    const client = getClient(this.cmd);
-    const cancel =
-      this.entity.kind === "agent"
-        ? client.agents.cancel(this.entity.id, runId)
-        : this.entity.kind === "team"
-          ? client.teams.cancel(this.entity.id, runId)
-          : client.workflows.cancel(this.entity.id, runId);
+    const cancel = issueCancel(
+      getClient(this.cmd),
+      this.entity.kind,
+      this.entity.id,
+      runId,
+      this.state.sessionId,
+    );
     return cancel.catch(() => {
       // Best-effort: the local stream is already gone.
     });

@@ -5,8 +5,8 @@ Manage and execute agents on the targeted AgentOS.
 ```bash
 ixora agents list
 ixora agents get <agent_id>
-ixora agents run <agent_id> "<message>" [--stream | --bypass-confirmations]
-ixora agents run <agent_id> "<message>" --background [--bypass-confirmations]
+ixora agents run <agent_id> "<message>" [--stream | --bypass-confirmations] [--model <provider:model-id>]
+ixora agents run <agent_id> "<message>" --background [--bypass-confirmations] [--model <provider:model-id>]
 ixora agents runs [<run_id>] [--watch]
 ixora agents continue <run_id> [--confirm | --reject [note] | <tool_results>]
 ixora agents continue <agent_id> <run_id> [<tool_results>]   # legacy 2-arg form
@@ -81,8 +81,8 @@ and the page ends with the `bind` line other users and schedules need:
 ```text
 jobs-monitor  version 1 (main@3f9c2e1)
 
-PROFILE  CONNECTION                   USER  SPECIAL AUTHORITIES
-default  adam@acmedev (your default)  ADAM  *ALLOBJ *JOBCTL
+PROFILE  CONNECTION                       USER     SPECIAL AUTHORITIES
+default  devuser@acmedev (your default)  DEVUSER  *ALLOBJ *JOBCTL
 
 NAME         Jobs Monitor
 MODEL        anthropic:claude-sonnet-4-6  (instance default)
@@ -123,6 +123,7 @@ ixora agents run sql-agent "..." --session-id chat_abc --user-id alice
 ixora agents run sql-agent "..." -o compact
 ixora agents run sql-agent "..." --background                    # fire-and-forget
 ixora agents run sql-agent "..." --background --bypass-confirmations
+ixora agents run sql-agent "..." --model anthropic:claude-opus-4-6   # this run only
 ```
 
 | Flag | Effect |
@@ -132,6 +133,7 @@ ixora agents run sql-agent "..." --background --bypass-confirmations
 | `--bypass-confirmations` | Auto-approve any tool call that requires confirmation (opts out of the inline prompt), so the run never stalls. On a foreground run the CLI drives it to completion inline; on a `--background` run the intent is recorded and honored by `agents runs --watch`. |
 | `--session-id <id>` | Continue an existing session (preserves conversation state) |
 | `--user-id <id>` | Tag the run with a user identifier |
+| `--model <provider:model-id>` | Run once with this model from the instance catalog (`ixora models list`). The agent's default model does not change. A model outside the catalog is refused with `model_not_in_catalog` |
 
 > For a full interactive experience — a persistent conversation with streaming, tool rendering, per-tool confirmations, and session threading — use [`ixora chat`](chat.md) instead of `run --stream`.
 
@@ -505,7 +507,7 @@ bindings, so the report prints the `bind` line for them:
 ```text
 $ ixora agents apply ./order-holds
 Applied order-holds version 1 (main@3f9c2e1) on local
-  runs as you  inspect, release → your default adam@acmedev
+  runs as you  inspect, release → your default devuser@acmedev
   for other users and schedules: ixora agents bind order-holds inspect=<connection> release=<connection>
 ```
 
@@ -568,20 +570,21 @@ name is rejected by the instance with the list of available bases.
 Fill an agent's profile slots with [connections](connections.md) — the IBM i
 sign-ons stored on the instance. Bindings are wiring: they persist across
 every `apply` and reference the connection by id, so renaming a connection
-does not break them. Nothing binds automatically, and you can bind only
-connections you own.
+does not break them. Nothing binds automatically. You bind only connections
+you own, and only agents you own: an admin binds any agent, including the
+built-in ones (`403 not_agent_owner` otherwise).
 
 A binding holds for **every** user of the agent and for its schedules. Working
 alone you need none: an unbound slot runs on your
 [default connection](connections.md#default-name----clear) when you run a
 built-in agent or one you applied. Bind when other users run the agent, when a
 slot must run under a specific (service) profile, and before
-[scheduling](schedules.md) the agent. Running another user's agent under your
-own connection also takes a binding — and binds it for everyone.
+[scheduling](schedules.md) the agent. Another user's agent runs for you on the
+binding its owner or an admin set.
 
 ```bash
 ixora agents bind order-holds inspect=ohinspect@acmeprod release=ohrelease@acmeprod
-ixora agents bind jobs-monitor adam@acmedev     # a single-slot agent takes the connection alone
+ixora agents bind jobs-monitor devuser@acmedev     # a single-slot agent takes the connection alone
 ixora agents bind order-holds release=ohrelease@acmeprod   # move one slot; the others stay
 ixora agents bind order-holds                   # in a terminal: prompt per slot
 ```
@@ -631,11 +634,16 @@ changes the instance, `rollback` and `set-model` name it in their output
 
 ## `set-model <agent_id> [<model>] | --clear`
 
-Set an agent's model **override** — wiring on the instance that persists
-across `apply` and restarts. The instance resolves an agent's model as: the
-override, else the manifest's `model` if the instance catalog has it, else the
-instance default. [`get`](#get-agent_id) shows the model and the rule that
-picked it.
+Set an agent's default model: an **override**, wiring on the instance that
+persists across `apply` and restarts. The instance resolves an agent's model as:
+the override, else the manifest's `model` if the instance catalog has it, else
+the instance default. [`get`](#get-agent_id) shows the model and the rule that
+picked it. To use another model for one run only, pass
+[`run --model`](#run-agent_id-message).
+
+Only the agent's owner, the caller who first applied it, or an admin may change
+it; anyone else gets `403 not_agent_owner`. A built-in agent has no owner, so
+its default model is admin-only.
 
 ```bash
 ixora agents set-model order-holds anthropic:claude-opus-4-6
@@ -647,7 +655,7 @@ ixora agents set-model order-holds --clear     # back to the manifest preference
 |---|---|
 | `<agent_id>` | Agent to retarget — applied from a manifest or built in (an agent built in Studio carries its model in its definition and is refused) |
 | `[model]` | `provider:model-id` from the instance catalog (`ixora models list`); omitted in a TTY → picker |
-| `--clear` | Remove the override |
+| `--clear` | Remove the override (sends `{"model": null}`) |
 
 With `-o json` the result is `{agent_id, model, rule}` (`rule` is `override`,
 `manifest`, or `default`). Persist stack-wide defaults with

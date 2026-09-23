@@ -18,7 +18,7 @@ vi.mock("@worksofadam/agentos-sdk", () => {
   class StubError extends Error {}
   // NotFoundError must be its own class: handleError checks `instanceof`
   // branch-by-branch, so aliasing every error to one StubError makes a
-  // thrown NotFoundError match the earlier AuthenticationError branch.
+  // thrown error match the wrong branch.
   class NotFoundError extends Error {}
   class APIError extends Error {
     status: number;

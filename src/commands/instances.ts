@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
-import { input, password } from "@inquirer/prompts";
+import { confirm, input } from "@inquirer/prompts";
 import chalk from "chalk";
 import type { Command } from "commander";
 import {
@@ -18,10 +18,13 @@ import {
   selectFields,
   printJson,
 } from "../lib/agentos-output.js";
-import { info, success, die, bold, dim, cyan, warn } from "../lib/ui.js";
+import { info, success, die, error, bold, dim, cyan, warn } from "../lib/ui.js";
 import { readUserProfile } from "../lib/profiles.js";
 import { isFeatureEnabled } from "../lib/features.js";
 import { urlForSystem } from "./system.js";
+import { signIn, signedInMessage } from "../agentos/access.js";
+import { isPromptCancellation } from "../lib/agentos-admin.js";
+import { describeError } from "../lib/agentos-errors.js";
 
 export interface AgentosAddOptions {
   /** Pre-fill the system ID. */
@@ -30,18 +33,32 @@ export interface AgentosAddOptions {
   name?: string;
   /** Pre-fill the AgentOS URL. */
   url?: string;
-  /** Pre-fill the AgentOS API key (optional). */
+  /** A credential to store: a service-account token or a sign-in key (optional). */
   key?: string;
+  /** A one-time code (`ixc_…`) to sign in with once the instance is added. */
+  invite?: string;
+  /** Read the new password for `invite` from stdin. */
+  passwordStdin?: boolean;
 }
 
 /**
  * Register an external AgentOS endpoint in the systems registry. External
  * entries are AgentOS URLs ixora targets but does not lifecycle-manage
  * (a teammate's lab, a cloud endpoint, another locally-running AgentOS).
+ * With `invite`, or at the "Sign in now?" prompt, it then signs in
+ * (`ixora login`) and stores the sign-in key.
  */
 export async function cmdInstancesAdd(
   opts: AgentosAddOptions = {},
 ): Promise<void> {
+  if (opts.key && opts.invite) {
+    die("Pass --agentos-key or --invite, not both.");
+  }
+  if (opts.passwordStdin && !opts.invite) {
+    die(
+      "--password-stdin sets the new password for --invite. To sign in with an existing password, add the instance, then run `ixora login -i <id> --user <name> --password-stdin`.",
+    );
+  }
   info("Register an external AgentOS endpoint");
   console.log(
     `  ${dim("ixora targets this URL but does not lifecycle-manage it.")}`,
@@ -111,26 +128,40 @@ export async function cmdInstancesAdd(
     die(`Invalid URL: ${url}`);
   }
 
-  const key =
-    opts.key ??
-    (interactive
-      ? await password({
-          message:
-            "Access token (ixp_…; leave blank only if the instance runs with IXORA_AUTH=none):",
-          mask: "*",
-        })
-      : "");
-
   addSystem({
     id: cleanId,
     name,
     kind: "external",
     url: url.trim(),
-    key: key.trim() || undefined,
+    key: opts.key?.trim() || undefined,
   });
 
   console.log();
-  success(`Added external instance '${cleanId}' (${url.trim()})`);
+  success(`Added instance ${cleanId} (external) → ${url.trim()}`);
+
+  const signInNow =
+    opts.invite !== undefined ||
+    (interactive && !opts.key && (await confirm({ message: "Sign in now?", default: true })));
+  if (signInNow) {
+    const invite =
+      opts.invite ??
+      ((await input({ message: "Invite code (blank to sign in with a password):" })).trim() ||
+        undefined);
+    const target = { baseUrl: url.trim(), instanceId: cleanId };
+    try {
+      success(signedInMessage(target, await signIn(target, { invite, passwordStdin: opts.passwordStdin })));
+    } catch (err) {
+      if (isPromptCancellation(err)) throw err;
+      const described = describeError(err, {
+        url: target.baseUrl,
+        instanceKind: "external",
+        instanceId: cleanId,
+      });
+      error(`${described.message}\n  The instance is added. Sign in with: ixora login -i ${cleanId}`);
+      process.exit(described.exitCode);
+    }
+  }
+
   console.log(
     `  ${dim(`Target it with: ${bold(`ixora --instance ${cleanId} agents list`)}`)}`,
   );

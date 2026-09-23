@@ -48,7 +48,7 @@ These select which AgentOS instance the runtime commands talk to.
 |---|---|
 | `-i, --instance <name>` | Target a specific configured instance by its ID. Wins over the configured default. Implicit when only one instance is currently running. |
 | `--url <url>` | Override the AgentOS endpoint entirely. Skips instance resolution — useful for ad-hoc targets. |
-| `--key <key>` | Override the AgentOS API key for this invocation. |
+| `--key <key>` | The credential for this invocation, instead of the instance's `SYSTEM_<ID>_AGENTOS_KEY`: a service-account token (`agno_pat_…`), sent as is, or a sign-in key (`ixp_…`), which the CLI exchanges for a short-lived access token. See [`runtime/access.md`](runtime/access.md#credentials). |
 | `--timeout <seconds>` | Request timeout. Floating-point seconds. |
 
 Resolution order when running `ixora agents list`:
@@ -61,7 +61,7 @@ Resolution order when running `ixora agents list`:
 
 Externals always count as "available" (no container check), so the rules above include them naturally.
 
-Commands that change the instance (`agents apply|bind|rollback|set-model`, `connections add|update|remove|default`, `tokens create|revoke`, `secrets set|remove`) name it in their human output (`… on <instance>`): the resolved instance id, or the `host:port` of `--url`. JSON output does not change.
+Commands that change the instance (`agents apply|bind|rollback|set-model`, `connections add|update|remove|default`, `users invite`, `login`, `logout`, `secrets set|remove`) name it in their human output (`… on <instance>`): the resolved instance id, or the `host:port` of `--url`. JSON output does not change.
 
 [`ixora chat`](runtime/chat.md) follows the same order with one difference at step 5: instead of erroring, it **prompts you to pick an instance** (the configured default listed first). The stack flags above (`--profile`, `--packs`, …) do not apply to `chat` — like every runtime command, it consumes only the AgentOS-targeting flags.
 
@@ -70,7 +70,7 @@ Examples:
 ```bash
 ixora --instance prod agents list
 ixora --url http://localhost:8081 agents list      # ad-hoc target
-ixora --instance prod --key sk-xxx agents list       # per-call key override
+ixora --url https://ixora-api.example.com --key "$IXORA_SA_TOKEN" agents list   # a service account's token
 ixora --timeout 60 traces get abc123               # longer timeout for slow traces
 ```
 
@@ -108,4 +108,4 @@ ixora --url http://localhost:8081 --timeout 120 --json id,name agents list
 | `IXORA_COMPOSE_PROJECT` | Compose project name for `stack` commands (default `ixora`) — the prefix on every container, network, and volume the stack creates. Set it, together with a separate `HOME`, to run a second isolated stack on the same engine; see [`configuration.md`](configuration.md#running-a-second-isolated-stack). |
 | `NO_COLOR` | Honored alongside `--no-color`. |
 
-The per-instance access token in `~/.ixora/.env` (`SYSTEM_<ID>_AGENTOS_KEY`) is managed by the relevant command — `ixora stack install` / `ixora stack add` generate a stack instance's admin token, `ixora instances add` stores an external instance's token — not set by hand. IBM i sign-ons live on the instance (`ixora connections add`), not in `.env`. See [`configuration.md`](configuration.md).
+The per-instance credential in `~/.ixora/.env` (`SYSTEM_<ID>_AGENTOS_KEY`) is managed by the relevant command, not set by hand: `ixora stack install` / `ixora stack add` generate a stack instance's bootstrap sign-in key, `ixora login` (or `ixora instances add`) stores the sign-in key you get when you sign in, and `ixora logout` removes it. IBM i sign-ons live on the instance (`ixora connections add`), not in `.env`. See [`configuration.md`](configuration.md).

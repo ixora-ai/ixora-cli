@@ -4,7 +4,7 @@ Instance secrets are values the instance needs in its environment, such as model
 
 Values are write-only. Nothing reads one back: `list` shows names and dates, and no command or API returns a value.
 
-All `secrets` commands need an admin token.
+All `secrets` commands need the admin role.
 
 > Not to be confused with [`ixora stack secrets`](../stack/secrets.md), which manages the OS keyring on the machine running the CLI. IBM i passwords are neither: they belong to [connections](connections.md).
 

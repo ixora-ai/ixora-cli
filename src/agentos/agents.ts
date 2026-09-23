@@ -1,9 +1,9 @@
 import { parseNonNegativeInt, parsePositiveInt } from "../lib/agentos-options.js";
-import { APIError } from "@worksofadam/agentos-sdk";
-import type { AgentOSClient, AgentStream } from "@worksofadam/agentos-sdk";
+import { AgentStream, APIError } from "@worksofadam/agentos-sdk";
+import type { AgentOSClient } from "@worksofadam/agentos-sdk";
 import { select } from "@inquirer/prompts";
 import chalk from "chalk";
-import { Command } from "commander";
+import { Command, InvalidArgumentError } from "commander";
 import {
   getClient,
   instanceLabel,
@@ -81,8 +81,11 @@ import {
 import {
   buildConfirmPayload,
   buildRejectPayload,
+  buildRunForm,
   startBackgroundRun,
+  type StartBackgroundRunInput,
 } from "../lib/agentos-background.js";
+import { parseModelId } from "../lib/models.js";
 import { writeBackgroundRun } from "../lib/agentos-background-runs.js";
 import {
   cancelRun,
@@ -185,6 +188,11 @@ agentsCommand
     "--dry-run",
     "Verify the agent exists and emit the request payload as JSON without running",
   )
+  .option(
+    "--model <provider:id>",
+    "Run with this catalog model (see `ixora models list`); the agent's default is unchanged",
+    parseRunModel,
+  )
   .action(async (agentId: string, message: string, options, cmd) => {
     try {
       if (options.background && options.stream) {
@@ -204,6 +212,7 @@ agentsCommand
             message,
             session_id: options.sessionId,
             user_id: options.userId,
+            model: options.model,
             stream: options.background ? false : Boolean(options.stream),
             background: Boolean(options.background),
             bypass_confirmations: Boolean(options.bypassConfirmations),
@@ -212,12 +221,14 @@ agentsCommand
         return;
       }
 
+      const input: StartBackgroundRunInput = {
+        message,
+        sessionId: options.sessionId,
+        userId: options.userId,
+        model: options.model,
+      };
       if (options.background) {
-        const start = await startBackgroundRun(client, "agent", agentId, {
-          message,
-          sessionId: options.sessionId,
-          userId: options.userId,
-        });
+        const start = await startBackgroundRun(client, "agent", agentId, input);
         writeBackgroundRun({
           run_id: start.run_id,
           resource_type: "agent",
@@ -238,22 +249,14 @@ agentsCommand
 
       let result: StreamRunResult | undefined;
       if (options.stream) {
-        const stream = await client.agents.runStream(agentId, {
-          message,
-          sessionId: options.sessionId,
-          userId: options.userId,
-        });
+        const stream = await runAgentStream(client, agentId, input);
         result = await handleStreamRun(cmd, stream, "agent", {
           resourceId: agentId,
           prompt: message,
         });
       } else if (options.bypassConfirmations) {
         // Capture the result so a paused non-stream run can be auto-driven.
-        const runResult = await client.agents.run(agentId, {
-          message,
-          sessionId: options.sessionId,
-          userId: options.userId,
-        });
+        const runResult = await runAgent(client, agentId, input);
         await handleNonStreamRun(
           cmd,
           { result: runResult },
@@ -263,12 +266,7 @@ agentsCommand
       } else {
         await handleNonStreamRun(
           cmd,
-          () =>
-            client.agents.run(agentId, {
-              message,
-              sessionId: options.sessionId,
-              userId: options.userId,
-            }),
+          () => runAgent(client, agentId, input),
           { resourceType: "agent", resourceId: agentId, prompt: message },
         );
       }
@@ -811,7 +809,9 @@ agentsCommand
     "--clear",
     "Remove the override: the manifest preference or the instance default applies again",
   )
-  .description("Set an agent's model override (kept across applies and restarts)")
+  .description(
+    "Set an agent's default model (kept across applies and restarts; the agent's owner or an admin)",
+  )
   .action(
     async (agentId: string, model: string | undefined, options: { clear?: boolean }, cmd) => {
       try {
@@ -824,7 +824,7 @@ agentsCommand
             process.exitCode = 1;
             return;
           }
-          wiring = await client.request<ModelWiring>("DELETE", path);
+          wiring = await client.request<ModelWiring>("PUT", path, jsonBody({ model: null }));
         } else {
           const chosen = await resolveModelChoice(client, model);
           if (chosen === null) return;
@@ -1086,9 +1086,44 @@ toolsetsSubCommand
 
 agentsCommand.addCommand(toolsetsSubCommand);
 
+type AgentRun = Awaited<ReturnType<AgentOSClient["agents"]["run"]>>;
+
+/** `agents run --model`: a provider:model-id; the instance checks it against its catalog. */
+function parseRunModel(value: string): string {
+  if (!parseModelId(value)) {
+    throw new InvalidArgumentError("Expected provider:model-id (e.g. anthropic:claude-sonnet-4-6).");
+  }
+  return value;
+}
+
+// The SDK's run() / runStream() send no `model` field, so a run with a
+// per-run model posts the same form itself.
+
+function runAgent(client: AgentOSClient, agentId: string, input: StartBackgroundRunInput): Promise<AgentRun> {
+  if (!input.model) return client.agents.run(agentId, input);
+  return client.request<AgentRun>("POST", `/agents/${encodeURIComponent(agentId)}/runs`, {
+    body: buildRunForm(input, { stream: false }),
+  });
+}
+
+async function runAgentStream(
+  client: AgentOSClient,
+  agentId: string,
+  input: StartBackgroundRunInput,
+): Promise<AgentStream> {
+  if (!input.model) return client.agents.runStream(agentId, input);
+  const controller = new AbortController();
+  const response = await client.requestStream("POST", `/agents/${encodeURIComponent(agentId)}/runs`, {
+    body: buildRunForm(input, { stream: true }),
+    signal: controller.signal,
+  });
+  return AgentStream.fromSSEResponse(response, controller);
+}
+
 /**
  * `PUT /agents/{id}/model` 400 refusals (`error_id`) whose message says what
- * to fix. Its 409 (`model_not_overridable`) prints bare through `handleError`.
+ * to fix. Its 409 (`model_not_overridable`) and 403 (`not_agent_owner`) print
+ * bare through `handleError`.
  */
 const MODEL_REFUSALS: ReadonlySet<string> = new Set([
   "model_not_in_catalog",

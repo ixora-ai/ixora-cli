@@ -12,7 +12,7 @@ export interface SetModelResponse {
 /** Which rule picked an agent's model: its override, its manifest preference, or the instance default. */
 export type ModelRule = "override" | "manifest" | "default";
 
-/** Response shape of PUT and DELETE /agents/{id}/model (a persistent override). */
+/** Response shape of PUT /agents/{id}/model (a persistent override; `{"model": null}` clears it). */
 export interface ModelWiring {
   model: string | null;
   rule: ModelRule;
