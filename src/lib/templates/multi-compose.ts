@@ -80,7 +80,9 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \${DB_USER:-ai}"]
+      # Probe the db that actually exists — without -d, pg_isready defaults the
+      # dbname to the username and Postgres logs a FATAL every probe interval.
+      test: ["CMD-SHELL", "pg_isready -U \${DB_USER:-ai} -d ${primaryDb}"]
       interval: 5s
       timeout: 5s
       retries: 5
