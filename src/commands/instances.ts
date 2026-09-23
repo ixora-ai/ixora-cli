@@ -100,7 +100,9 @@ export async function cmdInstancesAdd(
   }
   if (systemIdExists(cleanId)) {
     die(
-      `Instance '${cleanId}' already exists. Run \`ixora instances list\` to see configured instances.`,
+      opts.invite
+        ? `Instance '${cleanId}' already exists. To finish signing in with the code: ixora login -i ${cleanId} --invite <code>`
+        : `Instance '${cleanId}' already exists. Run \`ixora instances list\` to see configured instances.`,
     );
   }
 
@@ -148,16 +150,22 @@ export async function cmdInstancesAdd(
       ((await input({ message: "Invite code (blank to sign in with a password):" })).trim() ||
         undefined);
     const target = { baseUrl: url.trim(), instanceId: cleanId };
+    // The instance stays added when sign-in stops, so say how to finish it:
+    // an unredeemed code still works with `login --invite`.
+    const finish = `ixora login -i ${cleanId}${invite ? " --invite <code>" : ""}`;
     try {
       success(signedInMessage(target, await signIn(target, { invite, passwordStdin: opts.passwordStdin })));
     } catch (err) {
-      if (isPromptCancellation(err)) throw err;
+      if (isPromptCancellation(err)) {
+        process.stderr.write(`\nThe instance is added but not signed in. Finish with: ${finish}\n`);
+        throw err;
+      }
       const described = describeError(err, {
         url: target.baseUrl,
         instanceKind: "external",
         instanceId: cleanId,
       });
-      error(`${described.message}\n  The instance is added. Sign in with: ixora login -i ${cleanId}`);
+      error(`${described.message}\n  The instance is added. Sign in with: ${finish}`);
       process.exit(described.exitCode);
     }
   }

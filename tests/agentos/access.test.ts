@@ -259,6 +259,41 @@ describe("access commands", () => {
       expect(stderr()).toContain("Signed in to prod as alice (admin).");
     });
 
+    it("a confirm that does not match starts over from the first password", async () => {
+      restoreTTY();
+      restoreTTY = setTTY(true);
+      // A typo in the first entry: the confirm can never match it, so both are asked again.
+      passwordFn
+        .mockResolvedValueOnce("correct horse batterx")
+        .mockResolvedValueOnce("correct horse battery")
+        .mockResolvedValueOnce("correct horse battery")
+        .mockResolvedValueOnce("correct horse battery");
+      let attempt = 0;
+      stubFetch({
+        "POST /auth/login": () =>
+          ++attempt === 1
+            ? reply(400, {
+                detail: "Choose a password to redeem this code.",
+                error_id: "password_required",
+                name: "bob",
+                role: "member",
+                purpose: "invite",
+              })
+            : reply(200, LOGIN),
+      });
+
+      await run("login", "-i", "prod", "--invite", "ixc_code", "-o", "table");
+
+      expect(passwordFn.mock.calls.map((c) => c[0].message)).toEqual([
+        "Choose a password (12+ characters):",
+        "Confirm password:",
+        "Choose a password (12+ characters):",
+        "Confirm password:",
+      ]);
+      expect(stderr()).toContain("The passwords do not match. Choose it again.\n");
+      expect(calls[1]?.body).toMatchObject({ code: "ixc_code", password: "correct horse battery" });
+    });
+
     it("an invite code with --password-stdin sets the password in one request", async () => {
       stdinSecretFn.mockResolvedValueOnce("correct horse battery");
       stubFetch({ "POST /auth/login": () => reply(200, LOGIN) });

@@ -98,27 +98,28 @@ function requireTerminal(what: string): void {
   if (!process.stdin.isTTY) throw new ConfigError(what);
 }
 
+/** Choose and confirm a password. A mismatch starts over from the first
+ * prompt: a typo in the first entry could never be confirmed. */
 async function choosePassword(): Promise<string> {
-  const chosen = await password(
-    {
-      message: `Choose a password (${PASSWORD_MIN}+ characters):`,
-      mask: "*",
-      validate: (value) =>
-        value.length >= PASSWORD_MIN && value.length <= PASSWORD_MAX
-          ? true
-          : `Use ${PASSWORD_MIN} to ${PASSWORD_MAX} characters.`,
-    },
-    { output: process.stderr },
-  );
-  await password(
-    {
-      message: "Confirm password:",
-      mask: "*",
-      validate: (value) => (value === chosen ? true : "The passwords do not match."),
-    },
-    { output: process.stderr },
-  );
-  return chosen;
+  for (;;) {
+    const chosen = await password(
+      {
+        message: `Choose a password (${PASSWORD_MIN}+ characters):`,
+        mask: "*",
+        validate: (value) =>
+          value.length >= PASSWORD_MIN && value.length <= PASSWORD_MAX
+            ? true
+            : `Use ${PASSWORD_MIN} to ${PASSWORD_MAX} characters.`,
+      },
+      { output: process.stderr },
+    );
+    const confirmed = await password(
+      { message: "Confirm password:", mask: "*" },
+      { output: process.stderr },
+    );
+    if (confirmed === chosen) return chosen;
+    process.stderr.write("The passwords do not match. Choose it again.\n");
+  }
 }
 
 /**
