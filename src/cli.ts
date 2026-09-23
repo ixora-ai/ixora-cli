@@ -824,6 +824,15 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       },
     );
 
+  // Instance access, listed under Management: who you are on the target
+  // instance, your IBM i sign-ons, access tokens, and instance secrets. They
+  // resolve a target through the preAction hook like every AgentOS command —
+  // the help sections group by job, not by whether a running AgentOS is needed.
+  program.addCommand(whoamiCommand);
+  program.addCommand(connectionsCommand);
+  program.addCommand(tokensCommand);
+  program.addCommand(secretsCommand);
+
   // `ixora workspace <cmd>` — create/manage AgentOS workspaces (alias:
   // `infra`). Gated off by default. Mounted here (before the agno tree) so
   // the Development help section renders between Management and Runtime —
@@ -844,7 +853,6 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   program.addCommand(agentsCommand);
   program.addCommand(teamsCommand);
   mountGated("workflows", workflowsCommand);
-  program.addCommand(connectionsCommand);
   program.addCommand(tracesCommand);
   program.addCommand(sessionsCommand);
   program.addCommand(memoriesCommand);
@@ -860,9 +868,6 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   program.addCommand(agnoModelsCommand);
   program.addCommand(agnoStatusCommand);
   program.addCommand(healthCommand);
-  program.addCommand(whoamiCommand);
-  program.addCommand(tokensCommand);
-  program.addCommand(secretsCommand);
   program.addCommand(docsCommand);
 
   // ── `ixora skills` — install the skill bundle via `npx skills` ────────────
@@ -945,12 +950,13 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       target.outputHelp();
     });
 
-  // Split the top-level `--help` listing into three sections by what each
-  // command talks to: "Management:" (local machine + CLI config — stack
-  // lifecycle, instance registry, feature flags; no running AgentOS needed),
-  // "Development:" (project authoring — workspaces, skills bundle, explore), and
-  // "Runtime:" (drive a running AgentOS — chat plus the resource commands
-  // ported from agno-cli). `help` sits in Management rather than ungrouped:
+  // Split the top-level `--help` listing into three sections by job:
+  // "Management:" (set up and administer — the local stack, the instance
+  // registry, feature flags, and access to the target instance: whoami, IBM i
+  // connections, tokens, secrets), "Development:" (build agents — workspaces,
+  // skills bundle, explore), and "Runtime:" (run and watch agents — chat plus
+  // the resource commands ported from agno-cli). The grouping is cosmetic:
+  // whether a command resolves an AgentOS target is the preAction hook's call. `help` sits in Management rather than ungrouped:
   // the formatter would render an ungrouped command under a stray one-item
   // "Commands:" heading. Done after all mounts so it covers every command;
   // commandsFirstHelp's formatHelp groups by helpGroup(). Section +
@@ -960,6 +966,10 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   const MANAGEMENT_COMMANDS = new Set([
     "instances",
     "stack",
+    "whoami",
+    "connections",
+    "tokens",
+    "secrets",
     "features",
     "help",
   ]);

@@ -185,7 +185,16 @@ describe("CLI program", () => {
     const groupOf = (name: string) =>
       program.commands.find((c) => c.name() === name)?.helpGroup();
 
-    for (const name of ["instances", "stack", "features", "help"]) {
+    for (const name of [
+      "instances",
+      "stack",
+      "whoami",
+      "connections",
+      "tokens",
+      "secrets",
+      "features",
+      "help",
+    ]) {
       expect(groupOf(name), `'${name}' should be in Management`).toBe(
         "Management:",
       );
@@ -230,6 +239,10 @@ describe("CLI program", () => {
     expect(visibleIn(dflt, "Management:")).toEqual([
       "instances",
       "stack",
+      "whoami",
+      "connections",
+      "tokens",
+      "secrets",
       "features",
       "help",
     ]);

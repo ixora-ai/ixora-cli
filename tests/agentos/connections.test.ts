@@ -173,11 +173,11 @@ describe("connections commands", () => {
     process.exitCode = 0;
   });
 
-  it("mounts connections, tokens, secrets, and whoami in the Runtime help group", () => {
+  it("mounts connections, tokens, secrets, and whoami in the Management help group", () => {
     const program = createProgram();
     for (const name of ["connections", "tokens", "secrets", "whoami"]) {
       const cmd = program.commands.find((c) => c.name() === name);
-      expect(cmd?.helpGroup(), name).toBe("Runtime:");
+      expect(cmd?.helpGroup(), name).toBe("Management:");
     }
   });
 
