@@ -4,7 +4,7 @@ import { cachedIdentity, isSignInKey } from "./agentos-auth.js";
 // Who the CLI is signed in as on an instance, from its credential alone: a
 // sign-in key names its user and role through the JWT the CLI last cached for
 // it (no network call), a service-account token is opaque. Shown in the USER
-// column of `ixora instances` and in the line runtime commands print first.
+// column of `ixora instances` and in the line runtime commands print under their output.
 
 /** `user` in `ixora instances -o json`; null when the instance has no credential. */
 export interface SignedInAs {
@@ -38,7 +38,7 @@ export function identityCell(who: SignedInAs | null): string {
   return chalk.dim("signed in");
 }
 
-/** The line runtime commands print first: `prod · bob · member`. */
+/** The line runtime commands print under their output: `prod · bob · member`. */
 export function identityLine(instance: string, who: SignedInAs | null): string {
   if (who?.name && who.role) {
     return `${chalk.dim(`${instance} · ${who.name} ·`)} ${roleText(who.role)}`;

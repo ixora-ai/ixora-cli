@@ -5,7 +5,7 @@ import chalk from "chalk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Who the CLI is signed in as, read from the JWT cached for the credential (no
-// network call), and the dim line runtime commands print first at a terminal.
+// network call), and the dim line runtime commands print under their output.
 
 vi.mock("../../src/lib/constants.js", async () => {
   const actual = await vi.importActual<typeof import("../../src/lib/constants.js")>(
@@ -130,9 +130,12 @@ describe("the identity line on runtime commands", () => {
   const tty = { stdout: process.stdout.isTTY, stderr: process.stderr.isTTY };
   const level = chalk.level;
   let stderr: string[];
+  let onExit: (() => void)[];
 
+  /** Run a command, then the exit listeners it registered, as the process would. */
   async function run(...args: string[]): Promise<string> {
     await createProgram().parseAsync(["node", "ixora", ...args]);
+    for (const listener of onExit.splice(0)) listener();
     return stderr.join("");
   }
 
@@ -156,6 +159,13 @@ describe("the identity line on runtime commands", () => {
       return true;
     });
     vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    onExit = [];
+    const once = process.once.bind(process);
+    vi.spyOn(process, "once").mockImplementation(((event: string, listener: () => void) => {
+      if (event === "exit") onExit.push(listener);
+      else once(event, listener);
+      return process;
+    }) as typeof process.once);
   });
 
   afterEach(() => {
@@ -166,23 +176,47 @@ describe("the identity line on runtime commands", () => {
     vi.restoreAllMocks();
   });
 
-  it("names the instance, the user, and the role before the output", async () => {
-    await run("agents", "list");
-    expect(stderr[0]).toBe("prod · devuser · member\n");
-    expect(agentsList).toHaveBeenCalled();
+  it("names the instance, the user, and the role after the output", async () => {
+    const order: string[] = [];
+    agentsList.mockImplementationOnce(async () => {
+      order.push("output");
+      return [];
+    });
+    await createProgram().parseAsync(["node", "ixora", "agents", "list"]);
+    expect(stderr.join("")).not.toContain("devuser");
+    order.push("exit");
+    for (const listener of onExit.splice(0)) listener();
+    expect(order).toEqual(["output", "exit"]);
+    expect(stderr.at(-1)).toBe("prod · devuser · member\n");
+  });
+
+  it("names who ran a command that failed", async () => {
+    agentsList.mockRejectedValueOnce(new Error("forbidden"));
+    await expect(createProgram().parseAsync(["node", "ixora", "agents", "list"])).rejects.toThrow();
+    for (const listener of onExit.splice(0)) listener();
+    expect(stderr.at(-1)).toBe("prod · devuser · member\n");
+  });
+
+  it("reads the token the command itself cached", async () => {
+    resetCache();
+    agentsList.mockImplementationOnce(async () => {
+      writeCachedJwt(KEY, jwt({ sub: "devuser", role: "admin" }), 900);
+      return [];
+    });
+    expect(await run("agents", "list")).toContain("prod · devuser · admin");
   });
 
   it("says a service-account token is in use", async () => {
     writeFileSync(ENV_FILE, `SYSTEM_PROD_AGENTOS_KEY='${PAT}'\n`);
     await run("agents", "list");
-    expect(stderr[0]).toBe("prod · service account token\n");
+    expect(stderr.at(-1)).toBe("prod · service account token\n");
   });
 
-  it("says signed in when no token is cached yet, without a network call", async () => {
+  it("says signed in when no token is cached, without a network call of its own", async () => {
     resetCache();
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     await run("agents", "list");
-    expect(stderr[0]).toBe("prod · signed in\n");
+    expect(stderr.at(-1)).toBe("prod · signed in\n");
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 

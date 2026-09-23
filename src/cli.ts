@@ -414,19 +414,24 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     setAgentOSContext(ctx);
 
     // One dim stderr line naming the instance and who you are on it, for a
-    // person at a terminal. Not for JSON or compact output, and not for
-    // commands that show it themselves: whoami and login report the identity,
-    // and the browse views draw their own header.
+    // person at a terminal, under the command's output. Written on exit, so a
+    // command that fails (a 403, say) still says who ran it, and it reads the
+    // token this command just exchanged. Not for JSON or compact output, and not
+    // for commands that show it themselves: whoami, login and logout report the
+    // identity, and the browse views draw their own header.
     const leaf = actionCmd.name();
     const group = actionCmd.parent?.name();
     if (
       process.stderr.isTTY &&
       !process.env.IXORA_NO_IDENTITY &&
       getOutputFormat(actionCmd) === "table" &&
-      !(actionCmd.parent === program && (leaf === "whoami" || leaf === "login")) &&
+      !(actionCmd.parent === program && ["whoami", "login", "logout"].includes(leaf)) &&
       !(leaf === "browse" && (group === "sessions" || group === "traces"))
     ) {
-      process.stderr.write(`${identityLine(instanceLabel(actionCmd), signedInAs(ctx.securityKey))}\n`);
+      const instance = instanceLabel(actionCmd);
+      process.once("exit", () => {
+        process.stderr.write(`${identityLine(instance, signedInAs(ctx.securityKey))}\n`);
+      });
     }
   });
 
