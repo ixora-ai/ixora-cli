@@ -4,6 +4,8 @@ import type { AgentOSClient, AgentStream } from "@worksofadam/agentos-sdk";
 import { select } from "@inquirer/prompts";
 import chalk from "chalk";
 import { Command } from "commander";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import {
   getClient,
   instanceLabel,
@@ -15,7 +17,9 @@ import {
   bundlePaths,
   loadManifest,
   readGitSource,
-  scaffoldManifest,
+  scaffoldAgent,
+  slugify,
+  sourceLabel,
   submitBundle,
   withSkillNames,
   type AgentManifest,
@@ -657,13 +661,44 @@ agentsCommand
 
 agentsCommand
   .command("init")
-  .description("Print a starter agent.yaml (manifest v2) to stdout")
-  .option("--name <name>", "Display name", "My IBM i Agent")
-  .option("--id <id>", "Stable agent id (defaults to a slug of the name)")
-  .action((options) => {
-    process.stdout.write(
-      scaffoldManifest({ name: String(options.name), id: options.id as string | undefined }),
+  .argument("<dir>", "Folder to create; its name is the agent id (e.g. agents/order-holds)")
+  .description("Create a starter agent folder: agent.yaml, instructions.md, tools/system.yaml")
+  .option("--name <name>", "Display name (default: the id's words, capitalized)")
+  .action((dir: string, options: { name?: string }, cmd) => {
+    const id = basename(resolve(dir));
+    if (slugify(id) !== id) {
+      writeError(`Folder name '${id}' is not an agent id; use '${slugify(id)}'`);
+      process.exitCode = 1;
+      return;
+    }
+    const files = Object.entries(scaffoldAgent({ id, name: options.name })).map(
+      ([rel, text]) => [join(dir, rel), text] as const,
     );
+    const existing = files.find(([path]) => existsSync(path));
+    if (existing) {
+      writeError(`${existing[0]} already exists; nothing was written.`);
+      process.exitCode = 1;
+      return;
+    }
+    try {
+      for (const [path, text] of files) {
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, text, { flag: "wx" });
+      }
+    } catch (err) {
+      writeError(`Could not create ${dir}: ${(err as Error).message}`);
+      process.exitCode = 1;
+      return;
+    }
+    const paths = files.map(([path]) => path);
+    if (getOutputFormat(cmd) !== "table") {
+      printJson({ agent_id: id, files: paths });
+      return;
+    }
+    printLines([
+      `Created ${paths.join(", ")}`,
+      `Next: ixora explore -c <conn> tool system_status ${dir}`,
+    ]);
   });
 
 agentsCommand
@@ -717,6 +752,7 @@ agentsCommand
         `Bound ${agentId} on ${instanceLabel(cmd)}`,
         ...formatProfiles(result.bindings),
         ...formatFindings(result.findings, slotConnections(result.bindings)),
+        ...result.notes.map((note) => `  note  ${note}`),
         ...formatReadiness(agentId, result.bindings, runnable),
       ]);
     } catch (err) {
@@ -734,7 +770,7 @@ agentsCommand
 agentsCommand
   .command("versions")
   .argument("<agent_id>", "Agent ID")
-  .description("List an agent's versions; CURRENT marks the one that runs")
+  .description("List an agent's versions and the git source of each; CURRENT marks the one that runs")
   .action(async (agentId: string, _options, cmd) => {
     try {
       const client = getClient(cmd);
@@ -746,14 +782,14 @@ agentsCommand
         getOutputFormat(cmd) === "table"
           ? versions.map((v) => ({
               ...v,
-              commit: v.commit ? `${v.commit}${v.dirty ? " (dirty)" : ""}` : "",
+              source: sourceLabel({ ref: v.ref, commit: v.commit, dirty: Boolean(v.dirty) }) ?? "",
               created_at: formatTimestamp(v.created_at),
               current: v.current ? "*" : "",
             }))
           : versions;
       outputList(cmd, rows as unknown as Record<string, unknown>[], {
-        columns: ["VERSION", "LABEL", "STAGE", "COMMIT", "CREATED", "CURRENT"],
-        keys: ["version", "label", "stage", "commit", "created_at", "current"],
+        columns: ["VERSION", "STAGE", "SOURCE", "CREATED", "CURRENT"],
+        keys: ["version", "stage", "source", "created_at", "current"],
       });
     } catch (err) {
       handleError(err, {
@@ -777,7 +813,8 @@ agentsCommand
         "POST",
         `/agents/${encodeURIComponent(agentId)}/versions/${version}/current`,
       );
-      const label = result.label ? ` (${result.label})` : "";
+      const source = sourceLabel(result.source);
+      const label = source ? ` (${source})` : "";
       reportMutation(
         cmd,
         result as unknown as Record<string, unknown>,
@@ -1067,7 +1104,7 @@ toolsetsSubCommand
 toolsetsSubCommand
   .command("get")
   .argument("<name>", "Toolset name")
-  .description("Show a toolset's tools, descriptions, and parameters (always JSON)")
+  .description("Show a toolset's tools: descriptions, parameters, and SQL statements (always JSON)")
   .action(async (name: string, _options, cmd) => {
     try {
       const client = getClient(cmd);
@@ -1127,7 +1164,7 @@ async function manifestAction(
   try {
     const client = getClient(cmd);
     const loaded = loadManifest(pathArg);
-    const git = readGitSource(loaded.baseDir, bundlePaths(loaded));
+    const source = readGitSource(loaded.baseDir, bundlePaths(loaded));
     let manifest: AgentManifest;
     if (mode === "apply") {
       manifest = await pushSkillPaths(cmd, client, loaded);
@@ -1144,7 +1181,7 @@ async function manifestAction(
       {
         manifest,
         files: loaded.files,
-        source: git.source,
+        source,
         ...(expectVersion === undefined ? {} : { expected_version: expectVersion }),
       },
       mode,
@@ -1158,7 +1195,7 @@ async function manifestAction(
       ? await slotConnectionNames(client, result)
       : new Map<string, string>();
     printLines(
-      formatManifestReport(result, { mode, instance: instanceLabel(cmd), git, connections }),
+      formatManifestReport(result, { mode, instance: instanceLabel(cmd), connections }),
     );
   } catch (err) {
     handleManifestError(err, cmd, { resource: "Agent" });

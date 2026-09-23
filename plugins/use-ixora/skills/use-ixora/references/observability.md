@@ -86,7 +86,7 @@ ixora approvals resolve <id> --status rejected --resolved-by alice \
 | Inline `agents continue` | An agent run paused mid-execution on a tool call | `ixora agents continue <agent_id> <run_id> --confirm \| --reject` |
 | `approvals list/resolve` | A generic approval object was emitted (any component can emit one) | `ixora approvals resolve <id> --status approved` |
 
-Not sure which? Check `ixora traces get <run_id>` — it includes the approval ID (if any) in trace metadata.
+Not sure which? Check the run's trace (`ixora traces list --run-id <run_id>` for its trace id, then `ixora traces get <trace_id>`) — it includes the approval ID (if any) in trace metadata.
 
 Source: [`../docs/runtime/approvals.md`](../docs/runtime/approvals.md).
 

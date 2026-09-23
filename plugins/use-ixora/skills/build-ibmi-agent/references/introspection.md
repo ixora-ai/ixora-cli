@@ -31,9 +31,9 @@ ixora explore -c <conn> tool <tool> ./<agent-id> --param <name>=<value> --limit 
 
 ## Test layers
 
-1. `explore validate` parses the statement and lists the objects it references. Use the list to fill the slot's `requires`. It does not prove that the objects exist or that the profile may read them, and an empty list can mean the statement does not parse.
+1. `explore validate` parses the statement and lists the objects it references. diff's `suggested_requires`, not this list, is the source for `requires` ([profiles.md](profiles.md)). It does not prove that the objects exist or that the profile may read them, and an empty list can mean the statement does not parse.
 2. `explore tool` binds the parameters and runs the tool from the manifest folder, read-only, as `<conn>`. It catches parameter-marker and type errors (Db2 `SQL0418`), wrong columns, and missing authority. It refuses write tools (`readOnly: false`) and any statement that starts with `CALL`, even in a read-only tool.
-3. `ixora agents diff` validates the manifest and every tool on the instance and checks each slot's statements against `requires` through the slot's connection (its binding, else your default).
+3. `ixora agents diff` validates the manifest and every tool on the instance and checks each slot's statements against `requires` through the slot's connection (its binding, else your default), and returns `suggested_requires` and `references`.
 4. **The verify run** (`ixora agents run`, then the run's trace via `ixora traces list --run-id` → `ixora traces get <trace_id> --json`) is the only proof that the model picks the tool and that the slot's connection runs it, and the only test of a write tool or a `CALL` tool. For an agent with a write tool, run it without `--bypass-confirmations`: it pauses at the write, and the user approves with `ixora agents continue <run_id> --confirm` (or `--reject`). Never call an agent done before a clean verify run.
 
 ## See also

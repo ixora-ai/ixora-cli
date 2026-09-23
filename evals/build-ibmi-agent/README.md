@@ -59,7 +59,7 @@ The harness compares two skill **versions**:
 - `baselineDir` — a snapshot of the skill as it was (see `runs/baseline-skill/`)
 - `candidateDir` — the live skill (`plugins/use-ixora/skills/build-ibmi-agent`)
 
-1. **Run the eval workflow** (≈73 subagents: 18 questions × 2 versions, answer→judge).
+1. **Run the eval workflow** (≈93 subagents: 23 questions × 2 versions, answer→judge).
    From a coding agent with the Workflow tool:
 
    ```

@@ -21,9 +21,9 @@ The CLI sends the token configured for the targeted instance: the admin token `i
 
 ```bash
 $ ixora whoami
-User:                adam
+User:                admin
 Role:                admin
-Default connection:  adam@acmedev
+Default connection:  devuser@acmedev
 Token:               cli (ixp_4Fz9Exam…)
 Token ID:            7c9e6679-7425-40de-944b-e07fc1f90ae7
 Expires:             2026-12-22T10:22:05Z

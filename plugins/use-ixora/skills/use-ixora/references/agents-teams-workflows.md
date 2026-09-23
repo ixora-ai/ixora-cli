@@ -4,7 +4,7 @@
 
 > Canonical flag reference: [`../docs/runtime/agents.md`](../docs/runtime/agents.md), [`../docs/runtime/teams.md`](../docs/runtime/teams.md), [`../docs/runtime/workflows.md`](../docs/runtime/workflows.md). This page covers `continue`/`resume` shape differences, the HITL cache, and what `--confirm` actually does.
 
-All three share the run-time verb set: `list`, `get`, `run`, `runs`, `continue`, `resume`, `cancel`. **`agents` additionally has definition and wiring verbs** — `init` (starter manifest), `apply` / `diff` (a manifest v2 file, or a folder holding `agent.yaml`; a new version only when the definition changed), `bind` (fill profile slots with connections), `versions` / `rollback`, `set-model`, `delete`, and the `skills push|list|get|delete` group for platform skills; see [`../docs/runtime/agents.md`](../docs/runtime/agents.md). An agent whose IBM i profile slots are not all bound refuses `run` with the `ixora agents bind …` command to fix it. Each targets the resolved instance (see [instance resolution in SKILL.md](../SKILL.md#instance-resolution-the-part---help-wont-tell-you) or [`systems.md`](systems.md)).
+All three share the run-time verb set: `list`, `get`, `run`, `runs`, `continue`, `resume`, `cancel`. **`agents` additionally has definition and wiring verbs** — `init <dir>` (a starter agent folder), `apply` / `diff` (a manifest v2 file, or a folder holding `agent.yaml`; a new version only when the definition changed), `bind` (fill profile slots with connections), `versions` / `rollback`, `set-model`, `delete`, and the `skills push|list|get|delete` group for platform skills; see [`../docs/runtime/agents.md`](../docs/runtime/agents.md). An agent whose IBM i profile slots are not all bound refuses `run` with the `ixora agents bind …` command to fix it. Each targets the resolved instance (see [instance resolution in SKILL.md](../SKILL.md#instance-resolution-the-part---help-wont-tell-you) or [`systems.md`](systems.md)).
 
 `--instance <id>` picks a specific instance. `--url <url>` skips resolution (one-off probe against an unregistered endpoint).
 
@@ -47,23 +47,23 @@ Single positional `<message>`; common options `--stream`, `--session-id <id>`, `
 
 ```bash
 # one-shot
-ixora agents run sql-agent "list largest tables in QSYS2"
+ixora agents run sql-agent 'list largest tables in QSYS2'
 
 # stream live progress (SSE events: TeamRunStarted, TeamRunContent, TeamRunCompleted,
 # TeamRunError, TeamRunPaused — agents emit the same set as Run*, workflows as Workflow*)
-ixora teams run ibmi-team "Audit security on the prod LPAR" --stream
+ixora teams run ibmi-team 'Audit security on the prod LPAR' --stream
 
 # continue a conversation by reusing the session ID
-ixora agents run sql-agent "What are the top 5 by revenue?" --session-id chat_abc
+ixora agents run sql-agent 'What are the top 5 by revenue?' --session-id chat_abc
 
 # workflow run
-ixora workflows run security-assessment "Audit production"
+ixora workflows run security-assessment 'Audit production'
 
 # target a specific instance
-ixora --instance dev agents run sql-agent "Show me CUSTOMERS schema"
+ixora --instance dev agents run sql-agent 'Show me CUSTOMERS schema'
 
 # compact one-liner for scripts
-ixora agents run sql-agent "..." -o compact
+ixora agents run sql-agent '...' -o compact
 # sql-agent · run_abc · ✓ completed · 4s · 1,240 tokens
 ```
 
@@ -74,10 +74,11 @@ Quote the message — it's a single positional string. Without `--stream` you ge
 ### Capture IDs for follow-up calls
 
 ```bash
-RUN_JSON=$(ixora agents run sql-agent "..." --json)
+RUN_JSON=$(ixora agents run sql-agent '...' --json)
 RUN_ID=$(echo "$RUN_JSON" | jq -r '.run_id')
 SESSION_ID=$(echo "$RUN_JSON" | jq -r '.session_id')
-ixora traces get "$RUN_ID"
+TRACE_ID=$(ixora traces list --run-id "$RUN_ID" -o json | jq -r '.data[0].trace_id')   # a run id is not a trace id
+ixora traces get "$TRACE_ID"
 ```
 
 Or after the fact:
@@ -97,7 +98,7 @@ commands take just the `run_id`. Works for `agents`, `teams`, `workflows`.
 
 ```bash
 # dispatch — returns instantly
-ixora agents run sql-agent "audit DB2 perms" --background
+ixora agents run sql-agent 'audit DB2 perms' --background
 
 # list / poll / watch
 ixora agents runs                       # list this machine's background runs
@@ -131,7 +132,7 @@ requiring confirmation, so the run never stalls on a human.
   run and acted on by `runs --watch`:
 
 ```bash
-ixora agents run sql-agent "drop temp_* tables" --background --bypass-confirmations
+ixora agents run sql-agent 'drop temp_* tables' --background --bypass-confirmations
 # the CLI does NOT fork a watcher — background it yourself:
 nohup ixora agents runs <run_id> --watch > <run_id>.log 2>&1 &
 ```
@@ -176,7 +177,7 @@ The non-stream `continue` result honors `--json fields` projection — `ixora ag
 Skip the bounce to a second invocation. With `--stream` in a TTY, pauses prompt inline by **default** (no flag needed):
 
 ```bash
-ixora agents run <agent_id> "<message>" --stream
+ixora agents run <agent_id> '<message>' --stream
 # on RunPaused:
 #   > Approve all
 #     Reject all
@@ -234,7 +235,7 @@ Recovery options:
 ixora agents continue <agent_id> <run_id> '{"tool_call_id":"...","output":"..."}'
 
 # 2. Re-run the agent to repopulate the cache, then --confirm/--reject
-ixora agents run <agent_id> "<same prompt>" --stream
+ixora agents run <agent_id> '<same prompt>' --stream
 ixora agents continue <new_run_id> --confirm
 ```
 
@@ -314,16 +315,17 @@ ixora traces list --status running --json run_id,agent_id \
 ### Run an agent, capture IDs, watch its trace
 
 ```bash
-RUN_JSON=$(ixora agents run sql-agent "audit job logs" --json)
+RUN_JSON=$(ixora agents run sql-agent 'audit job logs' --json)
 RUN_ID=$(echo "$RUN_JSON" | jq -r '.run_id')
-ixora traces get "$RUN_ID"
+TRACE_ID=$(ixora traces list --run-id "$RUN_ID" -o json | jq -r '.data[0].trace_id')   # a run id is not a trace id
+ixora traces get "$TRACE_ID"
 ```
 
 ### Approve a paused tool call
 
 ```bash
 # Inline (single terminal session, recommended for human use) — the default under --stream in a TTY:
-ixora agents run sql-agent "drop temp tables" --stream
+ixora agents run sql-agent 'drop temp tables' --stream
 
 # Out-of-band (the "I closed the terminal" recovery):
 ixora agents pending                          # find the run
@@ -334,7 +336,7 @@ ixora agents continue <run_id> --reject "use soft delete instead"   # or reject
 ### Continue a team conversation
 
 ```bash
-ixora teams run security-team "audit prod" --session-id audit_2026_05
+ixora teams run security-team 'audit prod' --session-id audit_2026_05
 # ... follow-up later
 ixora teams continue security-team <run_id> "expand on finding #3"
 ```
@@ -342,10 +344,10 @@ ixora teams continue security-team <run_id> "expand on finding #3"
 ### Approve a paused team run
 
 ```bash
-ixora teams run ibmi-team "run SELECT 1 FROM SYSIBM.SYSDUMMY1" -o json > paused.json   # exit 4
+ixora teams run ibmi-team 'run SELECT 1 FROM SYSIBM.SYSDUMMY1' -o json > paused.json   # exit 4
 reqs=$(jq -c '.requirements | map(if .tool_execution.confirmed == null then .tool_execution.confirmed = true else . end)' paused.json)
 ixora teams continue ibmi-team "$(jq -r .run_id paused.json)" --requirements "$reqs"
-# or skip the round-trip: ixora teams run ibmi-team "..." --bypass-confirmations
+# or skip the round-trip: ixora teams run ibmi-team '...' --bypass-confirmations
 ```
 
 ### Reconnect a dropped stream

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -11,6 +11,7 @@ import { join } from "node:path";
 //   * the J1/J4 report on stdout, naming the instance (host:port of --url);
 //     warnings on stderr; -o json prints the response
 //   * client-side errors before any request; a 409 (expected version) is a user error
+//   * init <dir> writes a starter folder named after the agent id, never over a file
 
 const requestFn = vi.fn();
 const agentsGetFn = vi.fn();
@@ -66,8 +67,8 @@ function applied(patch: Record<string, unknown> = {}) {
     action: "created",
     version: 1,
     previous_version: null,
-    label: null,
-    previous_label: null,
+    source: { ref: null, commit: null, dirty: false },
+    previous_source: null,
     changes: [],
     warnings: [],
     unbound: ["inspect", "release"],
@@ -76,6 +77,8 @@ function applied(patch: Record<string, unknown> = {}) {
     defaulted: [],
     findings: [],
     checks: [],
+    suggested_requires: {},
+    references: [],
     ...patch,
   };
 }
@@ -330,7 +333,8 @@ describe("agents apply/diff (manifest v2)", () => {
         action: "updated",
         version: null,
         previous_version: 3,
-        previous_label: "v1.0.0",
+        source: { ref: "main", commit: "3f9c2e1", dirty: true },
+        previous_source: { ref: "main", commit: "9a1b2c3", dirty: false },
         changes: [{ class: "content", summary: "instructions ~2 lines" }],
         unbound: [],
         bind_command: null,
@@ -341,7 +345,11 @@ describe("agents apply/diff (manifest v2)", () => {
 
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /manifests:diff"]);
     expect(stdout()).toBe(
-      ["order-holds on test:28000: version 3 (v1.0.0) → working tree", "  content    instructions ~2 lines", ""].join("\n"),
+      [
+        "order-holds on test:28000: version 3 (main@9a1b2c3) → main@3f9c2e1, dirty",
+        "  content    instructions ~2 lines",
+        "",
+      ].join("\n"),
     );
   });
 
@@ -390,11 +398,57 @@ describe("agents apply/diff (manifest v2)", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it("init prints a v2 starter manifest without a request", async () => {
-    await run("init", "--name", "Jobs Monitor");
-    expect(stdout()).toContain("apiVersion: ixora/v2");
-    expect(stdout()).toContain("id: jobs-monitor");
+  it("init <dir> writes a starter folder whose id is the folder name, without a request", async () => {
+    const dir = join(tmpDir, "agents", "jobs-monitor");
+    await run("init", dir);
+    expect(readFileSync(join(dir, "agent.yaml"), "utf8")).toContain("id: jobs-monitor\nname: Jobs Monitor\n");
+    expect(existsSync(join(dir, "instructions.md"))).toBe(true);
+    expect(existsSync(join(dir, "tools", "system.yaml"))).toBe(true);
+    expect(stdout()).toBe(
+      [
+        `Created ${dir}/agent.yaml, ${dir}/instructions.md, ${dir}/tools/system.yaml`,
+        `Next: ixora explore -c <conn> tool system_status ${dir}`,
+        "",
+      ].join("\n"),
+    );
     expect(requestFn).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("init --name sets the display name; -o json names the files", async () => {
+    const dir = join(tmpDir, "holds");
+    await run("init", dir, "--name", "Order Holds", "-o", "json");
+    expect(readFileSync(join(dir, "agent.yaml"), "utf8")).toContain("id: holds\nname: Order Holds\n");
+    expect(JSON.parse(stdout())).toEqual({
+      agent_id: "holds",
+      files: [join(dir, "agent.yaml"), join(dir, "instructions.md"), join(dir, "tools", "system.yaml")],
+    });
+  });
+
+  it("init refuses a folder name that is not an agent id", async () => {
+    const dir = join(tmpDir, "Order_Holds");
+    await run("init", dir);
+    expect(stderr()).toContain("Folder name 'Order_Holds' is not an agent id; use 'order-holds'");
+    expect(existsSync(dir)).toBe(false);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("init reports a folder it cannot create as a user error", async () => {
+    write("taken", "a file, not a folder\n");
+    await run("init", join(tmpDir, "taken", "order-holds"));
+    expect(stderr()).toContain(`Error: Could not create ${join(tmpDir, "taken", "order-holds")}:`);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("init stops at an existing file before writing anything", async () => {
+    const dir = join(tmpDir, "order-holds");
+    write("order-holds/tools/system.yaml", "tools: {}\n");
+    await run("init", dir);
+    expect(stderr()).toContain(`${join(dir, "tools", "system.yaml")} already exists; nothing was written.`);
+    expect(existsSync(join(dir, "agent.yaml"))).toBe(false);
+    expect(existsSync(join(dir, "instructions.md"))).toBe(false);
+    expect(readFileSync(join(dir, "tools", "system.yaml"), "utf8")).toBe("tools: {}\n");
+    expect(process.exitCode).toBe(1);
   });
 
   it("delete skips DELETE when agents.get reports NotFound", async () => {

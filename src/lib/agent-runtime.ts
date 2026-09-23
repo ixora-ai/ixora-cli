@@ -3,7 +3,7 @@
  * versions — and the plain-text reports `ixora agents apply|diff|bind|get`
  * print (spec journeys J1, J4, J5).
  */
-import type { ApplyResponse, GitSource } from "./agent-manifest.js";
+import { sourceLabel, type ApplyResponse, type ManifestSource } from "./agent-manifest.js";
 import { modelRuleLabel, type ModelWiring } from "./agentos-set-model.js";
 
 /** One authority check of a bound connection against its slot's `requires` (warn only). */
@@ -58,6 +58,8 @@ export interface BindingRow {
 export interface BindResponse {
   bindings: BindingRow[];
   findings: Finding[];
+  /** Slot-wide notes, e.g. findings checked as a profile with *ALLOBJ. */
+  notes: string[];
 }
 
 /** `GET /agents/{id}/runtime`; `source` "stored" is an agent built in Studio. */
@@ -66,7 +68,6 @@ export interface AgentRuntime {
   name: string | null;
   source: "manifest" | "code" | "stored";
   version: number | null;
-  label: string | null;
   source_ref: string | null;
   source_commit: string | null;
   dirty: boolean | null;
@@ -83,11 +84,11 @@ export interface AgentRuntime {
 /** `GET /agents/{id}/versions` row. */
 export interface AgentVersion {
   version: number;
-  label: string | null;
   stage: string;
-  created_at: string;
+  ref: string | null;
   commit: string | null;
   dirty: boolean | null;
+  created_at: string;
   current: boolean;
 }
 
@@ -96,7 +97,7 @@ export interface RollbackResult {
   agent_id: string;
   version: number;
   previous_version: number | null;
-  label: string | null;
+  source: ManifestSource;
 }
 
 // ---------------------------------------------------------------------------
@@ -259,42 +260,41 @@ function formatApplyUnbound(result: ApplyResponse): string[] {
 /**
  * The `apply` / `diff` report:
  *
- *   Applied order-holds version 4 (v1.1.0) on prod
+ *   Applied order-holds version 4 (v1.1.0@3f9c2e1) on prod
  *     authority  + ORDLIB/ORDDTL *USE for inspect
  *     ohinspect@acmeprod lacks ORDLIB/ORDDTL *USE. Run:
  *       GRTOBJAUT OBJ(ORDLIB/ORDDTL) OBJTYPE(*FILE) USER(OHINSPECT) AUT(*USE)
- *     runs as you  release → your default adam@acmeprod
+ *     runs as you  release → your default devuser@acmeprod
  *     for other users and schedules: ixora agents bind order-holds release=<connection>
  *
- * `diff` heads it with `order-holds on <instance>: version 3 (v1.0.0) → <source>`.
+ * `diff` heads it with `order-holds on <instance>: version 3 (v1.0.0@9a1b2c3) → <source>`.
  */
 export function formatManifestReport(
   result: ApplyResponse,
   ctx: {
     mode: "apply" | "diff";
     instance: string;
-    git: GitSource;
     connections: ReadonlyMap<string, string>;
   },
 ): string[] {
-  const { display } = ctx.git;
-  const { dirty } = ctx.git.source;
+  const label = sourceLabel(result.source);
   const lines: string[] = [];
   if (ctx.mode === "diff") {
+    const previous = sourceLabel(result.previous_source);
     const from =
       result.previous_version == null
         ? "new agent"
-        : `version ${result.previous_version}${result.previous_label ? ` (${result.previous_label})` : ""}`;
-    const to = display && !dirty ? display : "working tree";
-    lines.push(`${result.agent_id} on ${ctx.instance}: ${from} → ${to}`);
+        : `version ${result.previous_version}${previous ? ` (${previous})` : ""}`;
+    lines.push(`${result.agent_id} on ${ctx.instance}: ${from} → ${label ?? "files outside git"}`);
     if (result.action === "unchanged") lines.push("  no changes");
-  } else if (result.action === "unchanged") {
-    lines.push(
-      `${result.agent_id} unchanged at version ${result.version ?? result.previous_version} on ${ctx.instance}`,
-    );
   } else {
-    const from = display ? ` (${display}${dirty ? ", dirty" : ""})` : "";
-    lines.push(`Applied ${result.agent_id} version ${result.version}${from} on ${ctx.instance}`);
+    const version = result.version ?? result.previous_version;
+    const at = `version ${version}${label ? ` (${label})` : ""} on ${ctx.instance}`;
+    lines.push(
+      result.action === "unchanged"
+        ? `${result.agent_id} unchanged at ${at}`
+        : `Applied ${result.agent_id} ${at}`,
+    );
   }
   for (const change of result.changes) {
     lines.push(`  ${change.class.padEnd(9)}  ${change.summary}`);
@@ -307,18 +307,17 @@ export function formatManifestReport(
   return lines;
 }
 
-/** `version 4 (v1.1.0)`, `version 2 (main@3f9c2e1, dirty)`, `version 3 (built in Studio)`, or `code-defined`. */
+/** `version 4 (v1.1.0@3f9c2e1)`, `version 2 (main@3f9c2e1, dirty)`, `version 3 (built in Studio)`, or `code-defined`. */
 function versionLine(runtime: AgentRuntime): string {
   if (runtime.source === "code") return "code-defined";
   if (runtime.version == null) return "no version";
   if (runtime.source === "stored") return `version ${runtime.version} (built in Studio)`;
-  const ref =
-    runtime.label ??
-    (runtime.source_ref && runtime.source_commit
-      ? `${runtime.source_ref}@${runtime.source_commit}`
-      : runtime.source_commit);
-  const tag = ref ? `${ref}${runtime.dirty ? ", dirty" : ""}` : "";
-  return `version ${runtime.version}${tag ? ` (${tag})` : ""}`;
+  const label = sourceLabel({
+    ref: runtime.source_ref,
+    commit: runtime.source_commit,
+    dirty: Boolean(runtime.dirty),
+  });
+  return `version ${runtime.version}${label ? ` (${label})` : ""}`;
 }
 
 /**

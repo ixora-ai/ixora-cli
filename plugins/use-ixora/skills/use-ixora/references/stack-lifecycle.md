@@ -221,7 +221,7 @@ ixora stack install                               # interactive
 ixora stack status                                # confirm everything Up
 ixora status                                      # AgentOS reports agents loaded?
 ixora agents list
-ixora agents run <id> "<message>" --stream
+ixora agents run <id> '<message>' --stream
 ```
 
 ### Switch from `--profile full` to `--profile headless` (no UI)

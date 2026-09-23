@@ -6,7 +6,7 @@ Manage and execute teams — coordinated groups of agents.
 ixora teams list
 ixora teams get <team_id>
 ixora teams set-model <team_id> [<provider:model-id>] [--member <agent_id>]
-ixora teams run <team_id> "<message>" [--background] [--bypass-confirmations]
+ixora teams run <team_id> '<message>' [--background] [--bypass-confirmations]
 ixora teams runs [<run_id>] [--watch]
 ixora teams continue <team_id> <run_id> ["<message>"] [--requirements <json>]
 ixora teams resume <team_id> <run_id>
@@ -66,13 +66,13 @@ ixora teams set-model ibmi-team            # interactive picker over GET /models
 
 ---
 
-## `run <team_id> "<message>"`
+## `run <team_id> '<message>'`
 
 ```bash
-ixora teams run security-team "audit job log volumes on QSYS"
-ixora teams run security-team "..." --stream
-ixora teams run security-team "..." --session-id chat_abc --user-id alice
-ixora teams run security-team "..." --background --bypass-confirmations
+ixora teams run security-team 'audit job log volumes on QSYS'
+ixora teams run security-team '...' --stream
+ixora teams run security-team '...' --session-id chat_abc --user-id alice
+ixora teams run security-team '...' --background --bypass-confirmations
 ```
 
 | Flag | Effect |
@@ -114,7 +114,7 @@ Continue a paused team run. Two things can go back to the team, separately or to
 There is no `--confirm` / `--reject` shortcut and no local paused-run cache for teams; `teams run --bypass-confirmations` auto-approves inline.
 
 ```bash
-ixora teams run ibmi-team "..." -o json > paused.json                  # exit 4 when paused
+ixora teams run ibmi-team '...' -o json > paused.json                  # exit 4 when paused
 run=$(jq -r .run_id paused.json)
 reqs=$(jq -c '.requirements | map(if .tool_execution.confirmed == null then .tool_execution.confirmed = true else . end)' paused.json)
 ixora teams continue ibmi-team "$run" --requirements "$reqs"           # approve

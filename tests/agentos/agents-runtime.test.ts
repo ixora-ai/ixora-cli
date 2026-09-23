@@ -5,7 +5,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 //     TTY prompts per slot over GET /connections; server 4xx detail verbatim
 //   * get: agent detail + GET /agents/{id}/runtime (J5 layout; JSON merges it);
 //     a slot on the caller's default shows `(your default)`, plus SCHEDULABLE
-//   * versions: GET /agents/{id}/versions; rollback: POST …/versions/{v}/current
+//   * bind prints the server's notes (an *ALLOBJ profile) after the findings
+//   * versions: GET /agents/{id}/versions, SOURCE as <ref>@<commit>; rollback: POST …/versions/{v}/current
 //   * bind and rollback name the instance (host:port of --url)
 
 const requestFn = vi.fn();
@@ -133,6 +134,7 @@ describe("agents bind/get/versions/rollback", () => {
           fix: "GRTOBJAUT OBJ(ORDLIB/ORDHDR) OBJTYPE(*FILE) USER(OHINSPECT) AUT(*USE)",
         },
       ],
+      notes: [],
     });
     await run("bind", "order-holds", "inspect=ohinspect@acmedev");
 
@@ -160,6 +162,7 @@ describe("agents bind/get/versions/rollback", () => {
     requestFn.mockResolvedValueOnce({
       bindings: [slot("inspect", OHINSPECT), slot("release", null, null, ADAM)],
       findings: [],
+      notes: [],
     });
     await run("bind", "order-holds", "inspect=ohinspect@acmedev");
     expect(stdout()).toBe(
@@ -174,8 +177,28 @@ describe("agents bind/get/versions/rollback", () => {
     );
   });
 
+  it("bind prints each note after the findings", async () => {
+    const note =
+      "profile 'default' was checked as ADAM (adam@acmedev), which has *ALLOBJ: every object check passes, so these findings say nothing about least privilege. Check it under a profile without *ALLOBJ.";
+    requestFn.mockResolvedValueOnce({
+      bindings: [slot("default", ADAM)],
+      findings: [{ slot: "default", kind: "special", target: "*JOBCTL", required: "", status: "ok", fix: null }],
+      notes: [note],
+    });
+    await run("bind", "jobs", "adam@acmedev");
+    expect(stdout()).toBe(
+      [
+        "Bound jobs on test",
+        "PROFILE  CONNECTION    USER  SPECIAL AUTHORITIES",
+        "default  adam@acmedev  ADAM  *ALLOBJ *JOBCTL",
+        `  note  ${note}`,
+        "",
+      ].join("\n"),
+    );
+  });
+
   it("bind with one bare connection fills the only slot", async () => {
-    requestFn.mockResolvedValueOnce({ bindings: [slot("default", ADAM)], findings: [] });
+    requestFn.mockResolvedValueOnce({ bindings: [slot("default", ADAM)], findings: [], notes: [] });
     await run("bind", "jobs", "adam@acmedev", "-o", "json");
     expect(requestFn.mock.calls[0]?.[2]).toMatchObject({ body: { bindings: { "": "adam@acmedev" } } });
     expect(JSON.parse(stdout()).bindings[0].connection.name).toBe("adam@acmedev");
@@ -208,7 +231,7 @@ describe("agents bind/get/versions/rollback", () => {
       }
       if (method === "GET" && path === "/connections") return [ADAM, OHINSPECT];
       if (method === "PUT") {
-        return { bindings: [slot("inspect", OHINSPECT), slot("release", ADAM)], findings: [] };
+        return { bindings: [slot("inspect", OHINSPECT), slot("release", ADAM)], findings: [], notes: [] };
       }
       throw new Error(`unexpected ${method} ${path}`);
     });
@@ -261,7 +284,6 @@ describe("agents bind/get/versions/rollback", () => {
     name: "Order Holds",
     source: "manifest",
     version: 4,
-    label: "v1.1.0",
     source_ref: "v1.1.0",
     source_commit: "3f9c2e1",
     dirty: false,
@@ -280,7 +302,7 @@ describe("agents bind/get/versions/rollback", () => {
     expect(requestFn).toHaveBeenCalledWith("GET", "/agents/order-holds/runtime");
     expect(stdout()).toBe(
       [
-        "order-holds  version 4 (v1.1.0)",
+        "order-holds  version 4 (v1.1.0@3f9c2e1)",
         "",
         "PROFILE  CONNECTION         USER       SPECIAL AUTHORITIES",
         "inspect  ohinspect@acmedev  OHINSPECT  (none)",
@@ -303,7 +325,6 @@ describe("agents bind/get/versions/rollback", () => {
       name: "Jobs",
       source: "code",
       version: null,
-      label: null,
       source_ref: null,
       source_commit: null,
       dirty: null,
@@ -339,7 +360,6 @@ describe("agents bind/get/versions/rollback", () => {
       name: "Helper",
       source: "stored",
       version: 3,
-      label: null,
       source_ref: null,
       source_commit: null,
       dirty: null,
@@ -360,18 +380,20 @@ describe("agents bind/get/versions/rollback", () => {
   // ------------------------------------------------------ versions / rollback
 
   const VERSIONS = [
-    { version: 4, label: "v1.1.0", stage: "published", created_at: "2026-09-22T14:03:11.402918Z", commit: "3f9c2e1", dirty: false, current: true },
-    { version: 3, label: null, stage: "published", created_at: "2026-09-21T09:12:40Z", commit: "9a1b2c3", dirty: true, current: false },
+    { version: 4, stage: "published", ref: "v1.1.0", commit: "3f9c2e1", dirty: false, created_at: "2026-09-22T14:03:11.402918Z", current: true },
+    { version: 3, stage: "published", ref: "main", commit: "9a1b2c3", dirty: true, created_at: "2026-09-21T09:12:40Z", current: false },
+    { version: 2, stage: "published", ref: null, commit: null, dirty: null, created_at: "2026-09-20T08:00:00Z", current: false },
   ];
 
-  it("versions lists the history with the current one marked", async () => {
+  it("versions lists the history: stage, git source, and the current one marked", async () => {
     requestFn.mockResolvedValue(VERSIONS);
     await run("versions", "order-holds");
     expect(requestFn).toHaveBeenCalledWith("GET", "/agents/order-holds/versions");
     const out = stdout();
-    expect(out).toContain("VERSION");
-    expect(out).toMatch(/4\s*│\s*v1\.1\.0\s*│\s*published\s*│\s*3f9c2e1\s*│\s*2026-09-22T14:03:11Z\s*│\s*\*/);
-    expect(out).toContain("9a1b2c3 (dirty)");
+    expect(out).toMatch(/VERSION\s*│\s*STAGE\s*│\s*SOURCE\s*│\s*CREATED\s*│\s*CURRENT/);
+    expect(out).toMatch(/4\s*│\s*published\s*│\s*v1\.1\.0@3f9c2e1\s*│\s*2026-09-22T14:03:11Z\s*│\s*\*/);
+    expect(out).toMatch(/3\s*│\s*published\s*│\s*main@9a1b2c3, dirty\s*│/);
+    expect(out).toMatch(/2\s*│\s*published\s*│\s*│\s*2026-09-20T08:00:00Z/);
   });
 
   it("versions -o json keeps the server's rows", async () => {
@@ -381,10 +403,15 @@ describe("agents bind/get/versions/rollback", () => {
   });
 
   it("rollback sets an earlier version current", async () => {
-    requestFn.mockResolvedValue({ agent_id: "order-holds", version: 3, previous_version: 4, label: "v1.0.0" });
+    requestFn.mockResolvedValue({
+      agent_id: "order-holds",
+      version: 3,
+      previous_version: 4,
+      source: { ref: "v1.0.0", commit: "9a1b2c3", dirty: false },
+    });
     await run("rollback", "order-holds", "3");
     expect(requestFn).toHaveBeenCalledWith("POST", "/agents/order-holds/versions/3/current");
-    expect(stderr()).toContain("Agent 'order-holds' now runs version 3 (v1.0.0) on test.");
+    expect(stderr()).toContain("Agent 'order-holds' now runs version 3 (v1.0.0@9a1b2c3) on test.");
     expect(process.exitCode).toBe(0);
   });
 

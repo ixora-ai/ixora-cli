@@ -128,7 +128,7 @@ The non-obvious sequence from "something broke" to "I see why":
 
 1. **Trigger or recall the run.** If you have the team ID:
    ```bash
-   ixora teams run ibmi-dash-toystore "Monthly revenue for 1997" --stream
+   ixora teams run ibmi-dash-toystore 'Monthly revenue for 1997' --stream
    ```
 2. **Grab the session and run IDs** from the streamed output, or from the latest trace:
    ```bash

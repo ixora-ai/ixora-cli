@@ -7,7 +7,7 @@ Manage and execute workflows — multi-step pipelines that may include determini
 ```bash
 ixora workflows list
 ixora workflows get <workflow_id>
-ixora workflows run <workflow_id> "<message>" [--background] [--bypass-confirmations]
+ixora workflows run <workflow_id> '<message>' [--background] [--bypass-confirmations]
 ixora workflows runs [<run_id>] [--watch]
 ixora workflows continue <workflow_id> <run_id> '<step_requirements json>'
 ixora workflows resume <workflow_id> <run_id>
@@ -45,13 +45,13 @@ Default fields: `ID`, `Name`, `Description`, `Steps` (count), `Workflow Agent` (
 
 ---
 
-## `run <workflow_id> "<message>"`
+## `run <workflow_id> '<message>'`
 
 ```bash
-ixora workflows run security-assessment "audit production"
-ixora workflows run security-assessment "..." --stream
-ixora workflows run security-assessment "..." --session-id audit_2026_05
-ixora workflows run security-assessment "..." --background --bypass-confirmations
+ixora workflows run security-assessment 'audit production'
+ixora workflows run security-assessment '...' --stream
+ixora workflows run security-assessment '...' --session-id audit_2026_05
+ixora workflows run security-assessment '...' --background --bypass-confirmations
 ```
 
 | Flag | Effect |
@@ -93,7 +93,7 @@ Resume a paused workflow run. The workflow route takes no message; it reads `ste
 - `confirmed` on each `executor_requirements[].tool_execution` for an agent/team tool pause inside a step
 
 ```bash
-ixora workflows run security-assessment "..." -o json > paused.json   # exit 4 when paused
+ixora workflows run security-assessment '...' -o json > paused.json   # exit 4 when paused
 reqs=$(jq -c '.step_requirements | .[-1].confirmed = true' paused.json)
 ixora workflows continue security-assessment "$(jq -r .run_id paused.json)" "$reqs"
 ixora workflows continue security-assessment run_abc "$reqs" --stream

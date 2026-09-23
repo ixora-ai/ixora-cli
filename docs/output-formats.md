@@ -21,7 +21,7 @@ ixora agents list                      # auto: table in a TTY, JSON when piped
 ixora agents list -o json              # always JSON
 ixora agents list --json               # same — shortcut
 ixora agents list -o table             # force a table even when piped
-ixora agents run sql "..." -o compact  # one-line summary; great for scripting
+ixora agents run sql '...' -o compact  # one-line summary; great for scripting
 ```
 
 ### Projecting fields with `--json`
@@ -70,7 +70,7 @@ $ ixora agents list | jq '.data[].id'
 ### Compact (for `agents run` / `agents continue`)
 
 ```
-$ ixora agents run sql-agent "list largest tables" -o compact
+$ ixora agents run sql-agent 'list largest tables' -o compact
 sql-agent · run_abc123 · ✓ completed · 4s · 1,240 tokens
 ```
 
@@ -99,9 +99,10 @@ ixora traces list --json trace_id,status,duration | jq -r '
 ### Capture a run's ID for follow-up calls
 
 ```bash
-RUN_JSON=$(ixora agents run sql-agent "..." --json)
+RUN_JSON=$(ixora agents run sql-agent '...' --json)
 RUN_ID=$(echo "$RUN_JSON" | jq -r '.run_id')
-ixora traces get "$RUN_ID"
+TRACE_ID=$(ixora traces list --run-id "$RUN_ID" -o json | jq -r '.data[0].trace_id')   # a run id is not a trace id
+ixora traces get "$TRACE_ID"
 ```
 
 ---
@@ -111,8 +112,8 @@ ixora traces get "$RUN_ID"
 `agents run`, `teams run`, and `workflows run` accept `--stream` to consume the Server-Sent Events (SSE) feed in real time. Streaming output is rendered incrementally regardless of `--output`; the final summary block honors the selected format.
 
 ```bash
-ixora agents run sql-agent "long task" --stream
-ixora agents run sql-agent "long task" --stream -o json   # JSON event objects
+ixora agents run sql-agent 'long task' --stream
+ixora agents run sql-agent 'long task' --stream -o json   # JSON event objects
 ```
 
 If the SSE stream drops, reconnect with:

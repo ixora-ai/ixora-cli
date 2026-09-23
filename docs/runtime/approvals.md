@@ -73,7 +73,7 @@ Two related approval surfaces:
 | `agents continue` inline pause | An agent run paused mid-execution on a tool call | `ixora agents continue <agent_id> <run_id> --confirm \| --reject [note]` |
 | `approvals list/get/resolve` | The server emitted a generic approval object (could be triggered by any component) | `ixora approvals resolve <id> --status approved` |
 
-If you're not sure which mechanism a given pause uses, check `traces get <run_id>` — it includes the approval ID (if any) in the trace metadata.
+If you're not sure which mechanism a given pause uses, check the run's trace (`ixora traces list --run-id <run_id>` for its trace id, then `ixora traces get <trace_id>`) — it includes the approval ID (if any) in the trace metadata.
 
 ---
 

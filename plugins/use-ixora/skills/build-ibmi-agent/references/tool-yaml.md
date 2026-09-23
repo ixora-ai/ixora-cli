@@ -53,7 +53,7 @@ A tool file names no host or credentials — no `sources:` block, no `source:` k
 - **`type` is lowercase, one of `string|boolean|integer|float|array`.** `number` is invalid → use `integer`/`float`. `type: array` needs `itemType`.
 - **`default` must match the declared type** (`50`, not `"50"`).
 - **SQL placeholders are `:param_name`** and must match a declared parameter.
-- **Qualify every object** (`QSYS2.ACTIVE_JOB_INFO`, `ORDLIB.ORDHDR`) and declare it in the slot's `requires`: diff reports unqualified names and objects `requires` does not list.
+- **Qualify every object** (`QSYS2.ACTIVE_JOB_INFO`, `ORDLIB.ORDHDR`): diff reports unqualified names. When the slot declares `requires`, diff also reports objects it does not list.
 
 ## Writes
 
@@ -67,7 +67,7 @@ Run each tool as the connection its slot will use before you apply:
 cat > <file>.sql <<'SQL'                                                       # the statement, verbatim, in a scratch file
 <the tool's exact statement>
 SQL
-ixora explore -c <conn> validate -- "$(cat <file>.sql)"                        # objects it references -> the slot's `requires`
+ixora explore -c <conn> validate -- "$(cat <file>.sql)"                        # the objects it references; parse only
 ixora explore -c <conn> tool <tool> ./<agent-id> --param <name>=<value> --limit 5   # binds and runs it, read-only, as <conn>
 ixora agents diff ./<agent-id>                                                 # the instance validates every tool; writes nothing
 ixora agents apply ./<agent-id>

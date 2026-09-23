@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ApplyResponse, GitSource } from "../../src/lib/agent-manifest.js";
+import type { ApplyResponse, ManifestSource } from "../../src/lib/agent-manifest.js";
 import {
   BindError,
   bindCommandFor,
@@ -63,8 +63,8 @@ function response(patch: Partial<ApplyResponse>): ApplyResponse {
     action: "updated",
     version: 4,
     previous_version: 3,
-    label: "v1.1.0",
-    previous_label: "v1.0.0",
+    source: TAG,
+    previous_source: { ref: "v1.0.0", commit: "9a1b2c3", dirty: false },
     changes: [],
     warnings: [],
     unbound: [],
@@ -73,16 +73,16 @@ function response(patch: Partial<ApplyResponse>): ApplyResponse {
     defaulted: [],
     findings: [],
     checks: [],
+    suggested_requires: {},
+    references: [],
     ...patch,
   };
 }
 
-const TAG: GitSource = { source: { ref: "v1.1.0", commit: "3f9c2e1", dirty: false }, display: "v1.1.0" };
-const BRANCH: GitSource = {
-  source: { ref: "main", commit: "3f9c2e1", dirty: false },
-  display: "main@3f9c2e1",
-};
-const DIRTY: GitSource = { ...TAG, source: { ...TAG.source, dirty: true } };
+const TAG: ManifestSource = { ref: "v1.1.0", commit: "3f9c2e1", dirty: false };
+const BRANCH: ManifestSource = { ref: "main", commit: "3f9c2e1", dirty: false };
+const DIRTY: ManifestSource = { ...TAG, dirty: true };
+const OUTSIDE_GIT: ManifestSource = { ref: null, commit: null, dirty: false };
 const NONE = new Map<string, string>();
 
 describe("parseBindArgs", () => {
@@ -164,7 +164,7 @@ describe("formatManifestReport", () => {
     action: "created" as const,
     version: 1,
     previous_version: null,
-    previous_label: null,
+    previous_source: null,
     unbound: ["inspect", "release"],
     bind_command: "ixora agents bind order-holds inspect=<connection> release=<connection>",
   };
@@ -173,10 +173,11 @@ describe("formatManifestReport", () => {
     const lines = formatManifestReport(
       response({
         ...firstApply,
+        source: BRANCH,
         default_connection: "ashedivy@common1",
         defaulted: ["inspect", "release"],
       }),
-      { mode: "apply", instance: "local", git: BRANCH, connections: NONE },
+      { mode: "apply", instance: "local", connections: NONE },
     );
     expect(lines).toEqual([
       "Applied order-holds version 1 (main@3f9c2e1) on local",
@@ -186,10 +187,9 @@ describe("formatManifestReport", () => {
   });
 
   it("J1: without a default, unbound slots are not runnable and the default is offered", () => {
-    const lines = formatManifestReport(response(firstApply), {
+    const lines = formatManifestReport(response({ ...firstApply, source: BRANCH }), {
       mode: "apply",
       instance: "local",
-      git: BRANCH,
       connections: NONE,
     });
     expect(lines).toEqual([
@@ -215,10 +215,10 @@ describe("formatManifestReport", () => {
           },
         ],
       }),
-      { mode: "apply", instance: "prod", git: TAG, connections: new Map([["inspect", "ohinspect@acmeprod"]]) },
+      { mode: "apply", instance: "prod", connections: new Map([["inspect", "ohinspect@acmeprod"]]) },
     );
     expect(lines).toEqual([
-      "Applied order-holds version 4 (v1.1.0) on prod",
+      "Applied order-holds version 4 (v1.1.0@3f9c2e1) on prod",
       "  authority  + ORDLIB/ORDDTL *USE for inspect",
       "  ohinspect@acmeprod lacks ORDLIB/ORDDTL *USE. Run:",
       "    GRTOBJAUT OBJ(ORDLIB/ORDDTL) OBJTYPE(*FILE) USER(OHINSPECT) AUT(*USE)",
@@ -226,15 +226,14 @@ describe("formatManifestReport", () => {
   });
 
   it("J4: diff heads the changes with instance, current version and source", () => {
-    const diff = (git: GitSource, patch: Partial<ApplyResponse>) =>
-      formatManifestReport(response({ version: null, ...patch }), {
+    const diff = (source: ManifestSource, patch: Partial<ApplyResponse>) =>
+      formatManifestReport(response({ version: null, source, ...patch }), {
         mode: "diff",
         instance: "prod",
-        git,
         connections: NONE,
       });
     expect(diff(DIRTY, { changes: [{ class: "content", summary: "instructions.md ~2 lines" }] })).toEqual([
-      "order-holds on prod: version 3 (v1.0.0) → working tree",
+      "order-holds on prod: version 3 (v1.0.0@9a1b2c3) → v1.1.0@3f9c2e1, dirty",
       "  content    instructions.md ~2 lines",
     ]);
     expect(
@@ -249,36 +248,42 @@ describe("formatManifestReport", () => {
         ],
       }),
     ).toEqual([
-      "order-holds on prod: version 3 (v1.0.0) → v1.1.0",
+      "order-holds on prod: version 3 (v1.0.0@9a1b2c3) → v1.1.0@3f9c2e1",
       "  surface    + line_items (inspect)",
       "  authority  + ORDLIB/ORDDTL *FILE *USE → inspect",
       "  warning    line_items: ORDLIB.ORDDTL is not declared",
       "  note       release is unbound; its tools were not checked",
     ]);
-    expect(diff(TAG, { action: "unchanged", previous_label: null })).toEqual([
-      "order-holds on prod: version 3 → v1.1.0",
+    expect(diff(TAG, { action: "unchanged", version: 3, previous_source: TAG })).toEqual([
+      "order-holds on prod: version 3 (v1.1.0@3f9c2e1) → v1.1.0@3f9c2e1",
       "  no changes",
     ]);
+    expect(diff(TAG, { previous_source: OUTSIDE_GIT })[0]).toBe(
+      "order-holds on prod: version 3 → v1.1.0@3f9c2e1",
+    );
     expect(
-      diff(
-        { source: { ref: null, commit: null, dirty: false }, display: null },
-        { action: "created", previous_version: null, previous_label: null },
-      ),
-    ).toEqual(["order-holds on prod: new agent → working tree"]);
+      diff(OUTSIDE_GIT, { action: "created", previous_version: null, previous_source: null }),
+    ).toEqual(["order-holds on prod: new agent → files outside git"]);
   });
 
-  it("reports an unchanged apply and marks a dirty source", () => {
-    expect(
-      formatManifestReport(response({ action: "unchanged", version: null }), {
-        mode: "apply",
-        instance: "prod",
-        git: TAG,
-        connections: NONE,
-      }),
-    ).toEqual(["order-holds unchanged at version 3 on prod"]);
-    expect(
-      formatManifestReport(response({}), { mode: "apply", instance: "prod", git: DIRTY, connections: NONE })[0],
-    ).toBe("Applied order-holds version 4 (v1.1.0, dirty) on prod");
+  it("reports an unchanged apply with its version's source, and marks a dirty or missing source", () => {
+    const apply = (patch: Partial<ApplyResponse>) =>
+      formatManifestReport(response(patch), { mode: "apply", instance: "prod", connections: NONE });
+    expect(apply({ action: "unchanged", version: 3, source: BRANCH })).toEqual([
+      "order-holds unchanged at version 3 (main@3f9c2e1) on prod",
+    ]);
+    expect(apply({ source: DIRTY })[0]).toBe("Applied order-holds version 4 (v1.1.0@3f9c2e1, dirty) on prod");
+    expect(apply({ source: OUTSIDE_GIT })[0]).toBe("Applied order-holds version 4 on prod");
+  });
+
+  it("prints the *ALLOBJ note among the checks", () => {
+    const note =
+      "profile 'default' was checked as DEVUSER (devuser@acmedev), which has *ALLOBJ: every object check passes, so these findings say nothing about least privilege. Check it under a profile without *ALLOBJ.";
+    const lines = formatManifestReport(
+      response({ checks: [{ tool: null, slot: "default", level: "note", message: note }] }),
+      { mode: "diff", instance: "local", connections: NONE },
+    );
+    expect(lines).toContain(`  note       ${note}`);
   });
 });
 
@@ -312,7 +317,6 @@ describe("formatRuntime", () => {
     name: "Order Holds",
     source: "manifest",
     version: 4,
-    label: "v1.1.0",
     source_ref: "v1.1.0",
     source_commit: "3f9c2e1",
     dirty: false,
@@ -326,7 +330,7 @@ describe("formatRuntime", () => {
 
   it("J5: version, profiles, model with its rule, schedules, schedulable", () => {
     expect(formatRuntime(runtime, "Reports orders stuck on hold.")).toEqual([
-      "order-holds  version 4 (v1.1.0)",
+      "order-holds  version 4 (v1.1.0@3f9c2e1)",
       "",
       "PROFILE  CONNECTION          USER       SPECIAL AUTHORITIES",
       "inspect  ohinspect@acmeprod  OHINSPECT  (none)",
@@ -362,7 +366,6 @@ describe("formatRuntime", () => {
     const lines = formatRuntime(
       {
         ...runtime,
-        label: null,
         source_ref: "main",
         dirty: true,
         profiles: [row("inspect", OHINSPECT), row("release", null)],
@@ -386,14 +389,14 @@ describe("formatRuntime", () => {
     ]);
 
     const code = formatRuntime(
-      { ...runtime, source: "code", version: null, label: null, profiles: [row("default", OHINSPECT)], schedules: [] },
+      { ...runtime, source: "code", version: null, profiles: [row("default", OHINSPECT)], schedules: [] },
       null,
     );
     expect(code[0]).toBe("order-holds  code-defined");
     expect(code).toContain("SCHEDULE     (none)");
 
     const studio = formatRuntime(
-      { ...runtime, source: "stored", version: 2, label: null, source_ref: null, source_commit: null, dirty: null },
+      { ...runtime, source: "stored", version: 2, source_ref: null, source_commit: null, dirty: null },
       null,
     );
     expect(studio[0]).toBe("order-holds  version 2 (built in Studio)");

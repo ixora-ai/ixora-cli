@@ -37,7 +37,7 @@ Once an instance is up, talk to AgentOS directly:
 
 ```sh
 ixora agents list      # List registered agents
-ixora agents run <id> "what's running on QSYS?"   # IBM i tools run on your default connection
+ixora agents run <id> 'what is running on QSYS?'   # IBM i tools run on your default connection
 ixora agents bind <id> <connection>   # Pin a profile slot for every user and for schedules
 ixora chat             # Interactive chat TUI (agents, teams, workflows)
 ixora traces list      # See recent runs

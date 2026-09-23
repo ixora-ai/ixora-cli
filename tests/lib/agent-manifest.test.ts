@@ -12,8 +12,9 @@ import {
   loadManifest,
   parseManifestYaml,
   readGitSource,
-  scaffoldManifest,
+  scaffoldAgent,
   slugify,
+  sourceLabel,
   validateManifest,
   withSkillNames,
 } from "../../src/lib/agent-manifest.js";
@@ -187,10 +188,7 @@ describe("readGitSource", () => {
     );
 
   it("is empty outside a repository", () => {
-    expect(readGitSource(dir, ["agent.yaml"])).toEqual({
-      source: { ref: null, commit: null, dirty: false },
-      display: null,
-    });
+    expect(readGitSource(dir, ["agent.yaml"])).toEqual({ ref: null, commit: null, dirty: false });
   });
 
   it("reports the branch, the tag at HEAD, and dirtiness of the bundle paths only", () => {
@@ -200,32 +198,71 @@ describe("readGitSource", () => {
     git("commit", "-q", "-m", "init");
 
     const branch = readGitSource(dir, ["agent.yaml"]);
-    expect(branch.source.ref).toBe("main");
-    expect(branch.source.commit).toMatch(/^[0-9a-f]{7,}$/);
-    expect(branch.source.dirty).toBe(false);
-    expect(branch.display).toBe(`main@${branch.source.commit}`);
+    expect(branch.ref).toBe("main");
+    expect(branch.commit).toMatch(/^[0-9a-f]{7,}$/);
+    expect(branch.dirty).toBe(false);
 
     write("unrelated.md", "x");
-    expect(readGitSource(dir, ["agent.yaml"]).source.dirty).toBe(false);
+    expect(readGitSource(dir, ["agent.yaml"]).dirty).toBe(false);
     write("agent.yaml", `${MINIMAL}description: edited\n`);
-    expect(readGitSource(dir, ["agent.yaml"]).source.dirty).toBe(true);
+    expect(readGitSource(dir, ["agent.yaml"]).dirty).toBe(true);
 
     git("commit", "-q", "-am", "edit");
     git("tag", "v1.1.0");
-    const tagged = readGitSource(dir, ["agent.yaml"]);
-    expect(tagged.source).toMatchObject({ ref: "v1.1.0", dirty: false });
-    expect(tagged.display).toBe("v1.1.0");
+    expect(readGitSource(dir, ["agent.yaml"])).toMatchObject({ ref: "v1.1.0", dirty: false });
   });
 });
 
-describe("scaffoldManifest", () => {
-  it("emits a valid v2 manifest with the schema header", () => {
-    const text = scaffoldManifest({ name: "Jobs Monitor" });
-    expect(text.startsWith("# yaml-language-server: $schema=")).toBe(true);
-    expect(text).toContain("agent-manifest.v2.schema.json");
-    const spec = parseManifestYaml(text, "scaffold");
-    expect(spec).toMatchObject({ apiVersion: "ixora/v2", kind: "Agent", id: "jobs-monitor" });
-    expect(() => validateManifest(spec)).not.toThrow();
+describe("sourceLabel", () => {
+  it.each([
+    [{ ref: "main", commit: "3f9c2e1", dirty: false }, "main@3f9c2e1"],
+    [{ ref: "v1.1.0", commit: "3f9c2e1", dirty: false }, "v1.1.0@3f9c2e1"],
+    [{ ref: "main", commit: "3f9c2e1", dirty: true }, "main@3f9c2e1, dirty"],
+    [{ ref: null, commit: "3f9c2e1", dirty: false }, "3f9c2e1"],
+    [{ ref: null, commit: "3f9c2e1", dirty: true }, "3f9c2e1, dirty"],
+    [{ ref: "main", commit: null, dirty: false }, null],
+    [null, null],
+  ])("%j → %j", (source, label) => {
+    expect(sourceLabel(source)).toBe(label);
+  });
+});
+
+describe("scaffoldAgent", () => {
+  it("writes a manifest, instructions, and one tool file that load and validate together", () => {
+    const files = scaffoldAgent({ id: "order-holds" });
+    expect(Object.keys(files)).toEqual(["agent.yaml", "instructions.md", "tools/system.yaml"]);
+    for (const [rel, text] of Object.entries(files)) write(rel, text);
+
+    const manifest = files["agent.yaml"] ?? "";
+    expect(manifest.startsWith("# yaml-language-server: $schema=")).toBe(true);
+    expect(manifest).toContain("agent-manifest.v2.schema.json");
+    const loaded = loadManifest(dir);
+    expect(loaded.manifest).toEqual({
+      apiVersion: "ixora/v2",
+      kind: "Agent",
+      id: "order-holds",
+      name: "Order Holds",
+      description: "What this agent is for.",
+      instructions: { file: "instructions.md" },
+      tools: { ibmi_files: ["tools/system.yaml"] },
+    });
+    expect(Object.keys(loaded.files)).toEqual(["instructions.md", "tools/system.yaml"]);
+    expect(files["instructions.md"]).toMatch(/^You report on one IBM i system\.\n\nPrefer the named SQL tools;/);
+    // It sends to system_status only what the tool selects: no CPU utilization.
+    expect(files["instructions.md"]).toContain(
+      "- For job counts, main storage, and system ASP and temporary storage, use `system_status`.",
+    );
+    expect(files["instructions.md"]).not.toMatch(/\bCPU\b/);
+    const tool = parseManifestYaml(files["tools/system.yaml"] ?? "", "tools") as {
+      tools: Record<string, { statement: string; security: unknown }>;
+    };
+    expect(tool.tools.system_status?.statement).toContain("FROM QSYS2.SYSTEM_STATUS_INFO");
+    expect(tool.tools.system_status?.security).toEqual({ readOnly: true });
+  });
+
+  it("takes a display name, quoting it when YAML needs that", () => {
+    const text = scaffoldAgent({ id: "jobs", name: "Jobs: the monitor" })["agent.yaml"] ?? "";
+    expect(parseManifestYaml(text, "scaffold").name).toBe("Jobs: the monitor");
   });
 });
 

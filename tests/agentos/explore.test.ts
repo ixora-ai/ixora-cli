@@ -182,6 +182,22 @@ describe("explore commands", () => {
     expect(stdout()).toContain("Read the IBM i as one of these connections: ixora explore -c <name> --help");
   });
 
+  it.each([
+    ["validate", "validate"],
+    ["sql", "sql --limit 5"],
+  ])("%s --help says to single-quote a statement, or pass one with literals from a file", async (leaf, example) => {
+    await run(["explore", leaf, "--help"]);
+    expect(stdout()).toContain(
+      [
+        "A statement goes after --, with every option before it. Inside single quotes the",
+        "shell changes nothing, so a statement with no apostrophe (') can be single-quoted:",
+        `  ixora explore -c <connection> ${example} -- 'SELECT * FROM QSYS2.SYSTEM_STATUS_INFO'`,
+        "A statement with string literals ('...') goes in a file:",
+        `  ixora explore -c <connection> ${example} -- "$(cat stmt.sql)"`,
+      ].join("\n"),
+    );
+  });
+
   describe("connection", () => {
     it.each([
       [["explore", "-c", "adam@common1", "tables", "ORDLIB"]],

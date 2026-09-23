@@ -5,15 +5,15 @@ Manage and execute agents on the targeted AgentOS.
 ```bash
 ixora agents list
 ixora agents get <agent_id>
-ixora agents run <agent_id> "<message>" [--stream | --bypass-confirmations]
-ixora agents run <agent_id> "<message>" --background [--bypass-confirmations]
+ixora agents run <agent_id> '<message>' [--stream | --bypass-confirmations]
+ixora agents run <agent_id> '<message>' --background [--bypass-confirmations]
 ixora agents runs [<run_id>] [--watch]
 ixora agents continue <run_id> [--confirm | --reject [note] | <tool_results>]
 ixora agents continue <agent_id> <run_id> [<tool_results>]   # legacy 2-arg form
 ixora agents pending [<run_id>]
 ixora agents resume <agent_id> <run_id>
 ixora agents cancel <agent_id> <run_id>
-ixora agents init [--name <name>] [--id <id>]
+ixora agents init <dir> [--name <name>]
 ixora agents apply <manifest|dir> [--dry-run] [--expect-version <n>]
 ixora agents diff <manifest|dir>
 ixora agents bind <agent_id> [[<slot>=]<connection> ...]
@@ -61,7 +61,7 @@ ixora agents get order-holds --json       # the agent payload plus `runtime`
 ```
 
 ```text
-order-holds  version 4 (v1.1.0)
+order-holds  version 4 (v1.1.0@3f9c2e1)
 
 PROFILE  CONNECTION          USER       SPECIAL AUTHORITIES
 inspect  ohinspect@acmeprod  OHINSPECT  (none)
@@ -81,8 +81,8 @@ and the page ends with the `bind` line other users and schedules need:
 ```text
 jobs-monitor  version 1 (main@3f9c2e1)
 
-PROFILE  CONNECTION                   USER  SPECIAL AUTHORITIES
-default  adam@acmedev (your default)  ADAM  *ALLOBJ *JOBCTL
+PROFILE  CONNECTION                       USER     SPECIAL AUTHORITIES
+default  devuser@acmedev (your default)  DEVUSER  *ALLOBJ *JOBCTL
 
 NAME         Jobs Monitor
 MODEL        anthropic:claude-sonnet-4-6  (instance default)
@@ -92,8 +92,8 @@ SCHEDULABLE  no
 For other users and schedules: ixora agents bind jobs-monitor <connection>
 ```
 
-The first line names the version and where it was applied from (see
-[`apply`](#init--apply--diff--the-agent-definition)); a built-in agent shows
+The first line names the version and its git source, `<tag or branch>@<commit>`
+(see [`apply`](#init--apply--diff--the-agent-definition)); a built-in agent shows
 `code-defined`, and an agent built in Studio `version <n> (built in Studio)`. `MODEL` is the resolved model and the rule that picked it:
 `override` ([`set-model`](#set-model-agent_id-model----clear)), `manifest
 preference`, or `instance default`. A slot that runs on nothing for you shows
@@ -104,7 +104,7 @@ slot is bound: a scheduled run never uses a default connection.
 
 The JSON form is everything `GET /agents/{id}` returns (tools, model config,
 knowledge, …) plus `runtime` — the `GET /agents/{id}/runtime` payload
-(`source`, `version`, `label`, `source_ref`, `source_commit`, `dirty`,
+(`source`, `version`, `source_ref`, `source_commit`, `dirty`,
 `profiles`, `unbound`, `runnable`, `schedulable`, `model`, `schedules`). Each
 `profiles` row carries `connection` (the binding) and `effective`: the
 connection the slot runs on for you and `via` (`binding` or `default`), or
@@ -112,17 +112,17 @@ connection the slot runs on for you and `via` (`binding` or `default`), or
 
 ---
 
-## `run <agent_id> "<message>"`
+## `run <agent_id> '<message>'`
 
-Execute an agent against a message. The message is **one positional argument** — quote it.
+Execute an agent against a message. The message is **one positional argument** — quote it, in single quotes: inside them the shell changes nothing. Write an apostrophe inside the message as `'\''`, or rephrase.
 
 ```bash
-ixora agents run sql-agent "list the 10 largest tables in QSYS2"
-ixora agents run sql-agent "..." --stream
-ixora agents run sql-agent "..." --session-id chat_abc --user-id alice
-ixora agents run sql-agent "..." -o compact
-ixora agents run sql-agent "..." --background                    # fire-and-forget
-ixora agents run sql-agent "..." --background --bypass-confirmations
+ixora agents run sql-agent 'list the 10 largest tables in QSYS2'
+ixora agents run sql-agent '...' --stream
+ixora agents run sql-agent '...' --session-id chat_abc --user-id alice
+ixora agents run sql-agent '...' -o compact
+ixora agents run sql-agent '...' --background                    # fire-and-forget
+ixora agents run sql-agent '...' --background --bypass-confirmations
 ```
 
 | Flag | Effect |
@@ -167,7 +167,7 @@ Two ways to drive the resume:
 
 ```bash
 # A. Inline prompt (recommended for human use) — the default when --stream runs in a TTY
-ixora agents run sql-agent "drop temp tables" --stream
+ixora agents run sql-agent 'drop temp tables' --stream
 # → on pause, the CLI shows a select prompt:
 #   > Approve all
 #     Reject all
@@ -228,7 +228,7 @@ but cannot set it.
 
 ```bash
 # Run created WITH --bypass-confirmations → --watch auto-approves every pause
-ixora agents run <agent_id> "<task>" --background --bypass-confirmations
+ixora agents run <agent_id> '<task>' --background --bypass-confirmations
 ixora agents runs <run_id> --watch
 
 # Background the watcher with the shell — the CLI does not fork one for you
@@ -354,7 +354,7 @@ Cancellation is a request — the server stops emitting new events and marks the
 ### Run an agent in the background, then collect the result
 
 ```bash
-ixora agents run sql-agent "audit DB2 table permissions" --background
+ixora agents run sql-agent 'audit DB2 table permissions' --background
 # → { "run_id": "run-7f3a", "session_id": "sess-91", "status": "PENDING" }
 
 ixora agents runs                       # list background runs
@@ -366,7 +366,7 @@ ixora agents runs run-7f3a --watch      # block until terminal, then print the r
 
 ```bash
 # --bypass-confirmations is set once, at run creation
-ixora agents run sql-agent "drop the temp_* tables" --background --bypass-confirmations
+ixora agents run sql-agent 'drop the temp_* tables' --background --bypass-confirmations
 # → { "run_id": "run-c2d8", ... }
 
 # Background the watcher with the shell; it auto-confirms every pause
@@ -378,8 +378,9 @@ tail -f run-c2d8.log
 ### Capture a run ID for follow-up calls
 
 ```bash
-RUN_ID=$(ixora agents run sql-agent "..." --json | jq -r '.run_id')
-ixora traces get "$RUN_ID"
+RUN_ID=$(ixora agents run sql-agent '...' --json | jq -r '.run_id')
+TRACE_ID=$(ixora traces list --run-id "$RUN_ID" -o json | jq -r '.data[0].trace_id')   # a run id is not a trace id
+ixora traces get "$TRACE_ID"
 ixora sessions runs "$SESSION_ID"
 ```
 
@@ -396,7 +397,7 @@ ixora agents pending --json \
 ### Branch a script on pause vs completion
 
 ```bash
-ixora agents run sql-agent "audit job logs" --stream
+ixora agents run sql-agent 'audit job logs' --stream
 case $? in
   0) echo "Run completed";;
   4) echo "Run paused — review with: ixora agents pending"; exit 0;;
@@ -472,7 +473,7 @@ answers a precise path on error. The JSON Schema is served by any instance at
 
 | Verb | Behavior |
 |---|---|
-| `init` | Print a starter single-file `agent.yaml` to stdout (`--name`, `--id`). No server call. |
+| `init <dir>` | Create the folder `<dir>` with a starter `agent.yaml`, `instructions.md` (leading with *prefer the named SQL tools*), and `tools/system.yaml` (one working read-only tool, `system_status`). The folder name is the agent id, so it must already be one (`order-holds`, not `Order_Holds`); `--name` sets the display name (default: the id's words, capitalized). An existing file stops it before anything is written. No server call. |
 | `apply <manifest\|dir>` | Send the bundle to `POST /manifests:apply`. The instance writes a new **published** version only when the definition changed, and reports `unchanged` otherwise. `--expect-version <n>` stops with exit 1 if the current version is not `n` (another apply landed first). |
 | `diff <manifest\|dir>` | Send the same bundle to `POST /manifests:diff`: what `apply` would change, written nowhere. `apply --dry-run` does the same. |
 
@@ -482,8 +483,8 @@ keyed by their path relative to the manifest; no other file in the folder is
 sent. A reference must stay inside the manifest's folder (no `..`, no absolute
 path). With the bundle goes its git source: the tag at `HEAD` (else the
 branch), the short commit, and whether any bundle file differs from that
-commit (`dirty`). The instance records them with the version; the tag becomes
-the version's label.
+commit (`dirty`). The instance records them with the version, and every
+command names the version by them: `<tag or branch>@<commit>`.
 
 **Skills.** Each `skills: [{path: …}]` folder is pushed to the skill store
 first (as [`skills push`](#skills-push-dir--skills-list--skills-get-name--skills-delete-name)
@@ -505,7 +506,7 @@ bindings, so the report prints the `bind` line for them:
 ```text
 $ ixora agents apply ./order-holds
 Applied order-holds version 1 (main@3f9c2e1) on local
-  runs as you  inspect, release → your default adam@acmedev
+  runs as you  inspect, release → your default devuser@acmedev
   for other users and schedules: ixora agents bind order-holds inspect=<connection> release=<connection>
 ```
 
@@ -514,7 +515,7 @@ Without a default connection, the unbound slots keep the agent from running
 
 ```text
 $ ixora agents apply ./order-holds
-Applied order-holds version 4 (v1.1.0) on prod
+Applied order-holds version 4 (v1.1.0@3f9c2e1) on prod
   authority  + ORDLIB/ORDDTL *USE for inspect
   ohinspect@acmeprod lacks ORDLIB/ORDDTL *USE. Run:
     GRTOBJAUT OBJ(ORDLIB/ORDDTL) OBJTYPE(*FILE) USER(OHINSPECT) AUT(*USE)
@@ -523,19 +524,34 @@ Not runnable: 1 profile unbound
   or set your default: ixora connections default <name>
 
 $ ixora agents diff ./order-holds
-order-holds on prod: version 4 (v1.1.0) → working tree
+order-holds on prod: version 4 (v1.1.0@3f9c2e1) → main@9a1b2c3, dirty
   content    instructions.md ~2 lines
 ```
 
-The source is named as a tag (`v1.1.0`), `branch@commit` (`main@3f9c2e1`), or
-a bare commit, with `, dirty` when bundle files have uncommitted changes;
-`diff` shows `working tree` for those. Instance warnings (a model preference
-missing from the catalog, a static-check note) go to stderr. With `-o json`
-both verbs print the instance's response:
-`{agent_id, action, version, previous_version, label, previous_label, changes,
-warnings, unbound, bind_command, default_connection, defaulted, findings,
-checks}` (`default_connection` is yours; `defaulted` lists the unbound slots it
-runs). A manifest the instance
+The source is named `<tag or branch>@<commit>` (`main@3f9c2e1`,
+`v1.1.0@3f9c2e1`), or a bare commit when `HEAD` is detached, with `, dirty`
+when bundle files have uncommitted changes; `diff` names a folder outside git
+`files outside git`. An unchanged apply names the version that stays current:
+`order-holds unchanged at version 4 (v1.1.0@3f9c2e1) on prod`.
+
+Besides the changes, the report prints the instance's static checks of each
+tool's SQL (`warning` or `note` lines): unqualified names always, and, for a
+slot that declares `requires`, the objects and IBM service authorities its
+tools use that it does not declare. A slot without `requires` gets at most one
+note pointing at `suggested_requires`. When the findings were checked through a
+profile with `*ALLOBJ`, a note says they prove nothing about least privilege.
+Instance warnings (a model preference missing from the catalog) go to stderr.
+With `-o json` both verbs print the instance's response:
+`{agent_id, action, version, previous_version, source, previous_source,
+changes, warnings, unbound, bind_command, default_connection, defaulted,
+findings, checks, suggested_requires, references}`. `source` and
+`previous_source` are `{ref, commit, dirty}`; `default_connection` is yours,
+and `defaulted` lists the unbound slots it runs. `suggested_requires` maps each
+checked slot to what its tools use, in `requires` form (CL system names for
+files and libraries, `EXECUTE` on routines, what the IBM services they call
+need); `references` lists each object a tool names, with `{tool, slot, object,
+type, usage, requires, note}`. `diff` returns both even when the definition is
+unchanged; `apply` returns them when it writes. A manifest the instance
 refuses, or an `--expect-version` another apply overtook, prints the
 instance's reason and exits 1.
 
@@ -581,7 +597,7 @@ own connection also takes a binding — and binds it for everyone.
 
 ```bash
 ixora agents bind order-holds inspect=ohinspect@acmeprod release=ohrelease@acmeprod
-ixora agents bind jobs-monitor adam@acmedev     # a single-slot agent takes the connection alone
+ixora agents bind jobs-monitor devuser@acmedev     # a single-slot agent takes the connection alone
 ixora agents bind order-holds release=ohrelease@acmeprod   # move one slot; the others stay
 ixora agents bind order-holds                   # in a terminal: prompt per slot
 ```
@@ -602,9 +618,14 @@ inspect  ohinspect@acmeprod  OHINSPECT  (none)
 release  ohrelease@acmeprod  OHRELEASE  (none)
 ```
 
+After the findings, a `note` line says when a slot's findings were checked as a
+profile with `*ALLOBJ`: every object check passes then, so they prove nothing
+about least privilege.
+
 When the instance refuses a binding (an unknown slot, a connection that does
 not exist or is not yours, an agent with no IBM i profile slots), its reason
-is printed as is and the exit code is 1. `-o json` prints `{bindings, findings}`.
+is printed as is and the exit code is 1. `-o json` prints `{bindings, findings,
+notes}`.
 
 ---
 
@@ -615,12 +636,14 @@ ixora agents versions order-holds
 ixora agents rollback order-holds 3
 ```
 
-`versions` lists each version with its label (the git tag it was applied
-from), stage, commit (`(dirty)` when applied with uncommitted changes),
-creation time, and `*` under `CURRENT` for the one that runs. `-o json` prints
-the rows as the instance returns them.
+`versions` lists each version with the columns `VERSION`, `STAGE`, `SOURCE`
+(`<tag or branch>@<commit>`, with `, dirty` when applied with uncommitted
+changes), `CREATED`, and `CURRENT` (`*` for the one that runs). `-o json`
+prints the rows as the instance returns them: `{version, stage, ref, commit,
+dirty, created_at, current}`.
 
-`rollback` makes an earlier version current; it writes no new version, and
+`rollback` makes an earlier version current (`Agent 'order-holds' now runs
+version 3 (v1.0.0@9a1b2c3) on prod.`); it writes no new version, and
 bindings, the model override, and schedules stay as they are. Your default
 connection runs the version's unbound slots only if you applied that version.
 An unknown version exits 1 and points at `versions`. Like every command that
@@ -729,7 +752,7 @@ emit raw JSON**, regardless of `-o`/`--json`/TTY.
 
 ```bash
 ixora agents toolsets list             # catalog of every toolset
-ixora agents toolsets get performance  # one toolset's tools + parameters
+ixora agents toolsets get performance  # one toolset's tools, parameters, and SQL
 ```
 
 `list` returns one object per toolset:
@@ -740,15 +763,20 @@ ixora agents toolsets get performance  # one toolset's tools + parameters
 ]
 ```
 
-`get <name>` returns the toolset's raw entry — its tools, per-tool descriptions,
-and parameters:
+`get <name>` returns the toolset's raw entry — its tools, and each tool's
+description, parameters, and SQL `statement`, so you can decide between a
+toolset and a custom tool on the SQL itself:
 
 ```json
 {
   "tools": ["system_status", "active_job_info"],
   "source": "performance.yaml",
   "tool_metadata": {
-    "system_status": { "description": "First-call system health check…", "parameters": [] }
+    "system_status": {
+      "description": "First-call system health check…",
+      "parameters": [],
+      "statement": "SELECT … FROM QSYS2.SYSTEM_STATUS_INFO"
+    }
   }
 }
 ```

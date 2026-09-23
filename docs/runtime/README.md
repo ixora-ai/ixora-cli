@@ -114,15 +114,16 @@ If an SSE stream drops, reconnect with the corresponding `resume` subcommand on 
 ### Run an agent and follow its trace
 
 ```bash
-RUN_JSON=$(ixora agents run sql-agent "list largest tables" --json)
+RUN_JSON=$(ixora agents run sql-agent 'list largest tables' --json)
 RUN_ID=$(echo "$RUN_JSON" | jq -r '.run_id')
-ixora traces get "$RUN_ID"
+TRACE_ID=$(ixora traces list --run-id "$RUN_ID" -o json | jq -r '.data[0].trace_id')   # a run id is not a trace id
+ixora traces get "$TRACE_ID"
 ```
 
 ### Approve a paused tool call
 
 ```bash
-ixora agents run sql-agent "drop temp table" --stream
+ixora agents run sql-agent 'drop temp table' --stream
 # ... agent pauses on a destructive tool call
 ixora agents continue sql-agent <run_id> --confirm
 # Or reject with a note:

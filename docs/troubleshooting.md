@@ -122,7 +122,7 @@ The instance signs on to the IBM i, not your workstation, so the Mapepire port (
 `agents continue --confirm/--reject` reads from a local cache that expires after 24h. Either:
 
 - You waited too long → start a fresh `agents run`.
-- The run was never actually paused → check `ixora traces get <run_id>` for status.
+- The run was never actually paused → check the run's trace for status (`ixora traces list --run-id <run_id>` for its trace id, then `ixora traces get <trace_id>`).
 
 You can also continue by passing the tool-results JSON explicitly:
 

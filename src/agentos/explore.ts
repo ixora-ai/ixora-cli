@@ -61,9 +61,21 @@ const REFUSALS: ReadonlySet<string> = new Set([
   "invalid_request",
 ]);
 
-/** Help for a leaf that takes a statement: Commander reads a leading `-` as an option. */
+/**
+ * Help for a leaf that takes a statement: after `--` (Commander reads a
+ * leading `-` as an option), single-quoted, or from a file when it holds
+ * string literals.
+ */
 function statementHelp(example: string): string {
-  return `\nA statement that starts with '-' (a '-- comment') goes after --, with every option before it:\n  ixora explore -c <connection> ${example} -- "<statement>"\n`;
+  return [
+    "",
+    "A statement goes after --, with every option before it. Inside single quotes the",
+    "shell changes nothing, so a statement with no apostrophe (') can be single-quoted:",
+    `  ixora explore -c <connection> ${example} -- 'SELECT * FROM QSYS2.SYSTEM_STATUS_INFO'`,
+    "A statement with string literals ('...') goes in a file:",
+    `  ixora explore -c <connection> ${example} -- "$(cat stmt.sql)"`,
+    "",
+  ].join("\n");
 }
 
 export const exploreCommand = new Command("explore")

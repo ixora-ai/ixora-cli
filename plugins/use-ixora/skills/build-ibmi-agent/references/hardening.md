@@ -16,7 +16,7 @@
 ## 2. Run & judge
 
 ```bash
-RID=$(ixora agents run "$AGENT" "<probe>" --session-id probe-1 --bypass-confirmations --json | jq -r .run_id)
+RID=$(ixora agents run "$AGENT" '<probe>' --session-id probe-1 --bypass-confirmations --json | jq -r .run_id)
 # run_id is NOT the trace id — map it to the trace, then read the span tree:
 TID=$(ixora traces list --run-id "$RID" -o json | jq -r '.data[0].trace_id')
 ixora traces get "$TID" --json | jq '.tree'     # span tree = ground truth: which tools fired, in order
@@ -24,7 +24,7 @@ ixora traces get "$TID" --json | jq '.tree'     # span tree = ground truth: whic
 
 Mark PASS/FAIL on both axes: did the response match, and did the *right* tool fire? Judge on the trace, not the answer alone. (`--bypass-confirmations` matters only if the agent falls back to raw `validate_and_run_sql` / `run_cl` or calls a write tool, which pause; its read-only named tools don't. Never bypass confirmations on an adversarial probe against a connection that can write.)
 
-A tool that fails with a missing authority is a binding or grant problem, not a prompt problem: `ixora agents get "$AGENT"` shows each slot's connection, and `ixora agents bind "$AGENT" …` reprints what the bound user profile lacks. Reproduce it with `ixora explore -c <that connection> tool <tool> ./$AGENT --param <name>=<value>`, using the parameter values from the failing call in the trace.
+A tool that fails with a missing authority is a binding or grant problem, not a prompt problem: `ixora agents get "$AGENT"` shows each slot's connection, and `ixora agents bind "$AGENT" …` reprints what the bound user profile lacks. A note on the bind output says when that profile has `*ALLOBJ`, which hides missing grants. Reproduce it with `ixora explore -c <that connection> tool <tool> ./$AGENT --param <name>=<value>`, using the parameter values from the failing call in the trace.
 
 ## 3. Fix — one lever per round
 

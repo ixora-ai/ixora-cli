@@ -106,7 +106,7 @@ schedule run the agent; see [connections](runtime/connections.md).
 ```bash
 ixora status              # AgentOS overview: agents, teams, knowledge, databases
 ixora agents list
-ixora agents run sql-agent "Show the 10 largest tables in QSYS2"
+ixora agents run sql-agent 'Show the 10 largest tables in QSYS2'
 ixora traces list
 ixora knowledge search "DB2 for i indexing"
 ```
@@ -114,7 +114,7 @@ ixora knowledge search "DB2 for i indexing"
 Use `--stream` to follow long-running agents in real time:
 
 ```bash
-ixora agents run sql-agent "audit job log volumes" --stream
+ixora agents run sql-agent 'audit job log volumes' --stream
 ```
 
 ---

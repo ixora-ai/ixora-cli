@@ -1,6 +1,6 @@
 # The agent manifest — `agent.yaml` (v2)
 
-> `ixora agents apply <file|dir>` and `ixora agents diff <file|dir>` read one manifest: a file, or a folder holding `agent.yaml`. The CLI checks the top-level keys, reads the files the manifest references, and sends them as one bundle with the git source (tag or branch, commit, dirty) to the instance, which validates, compiles, and versions it. Treat the CLI as source of truth — `ixora agents apply --help`, and `ixora agents init` for a starter file.
+> `ixora agents apply <file|dir>` and `ixora agents diff <file|dir>` read one manifest: a file, or a folder holding `agent.yaml`. The CLI checks the top-level keys, reads the files the manifest references, and sends them as one bundle with the git source (tag or branch, commit, dirty) to the instance, which validates, compiles, and versions it. Treat the CLI as source of truth — `ixora agents apply --help`, and `ixora agents init <dir>` for a starter folder.
 
 ## The full manifest
 
@@ -54,10 +54,10 @@ Valid top-level keys: **`apiVersion, kind, id, name, description, instructions, 
 A slot is a named set of authority. Each tool runs under one slot (`profile:` on the tool, else `tools.profile`, else the only slot). A slot runs on the connection bound to it on the instance (`ixora agents bind`), else, for the user who applied the agent, on their default connection — never on anything in the manifest.
 
 - **No `profiles:`** — one slot, `default`; bind it with `ixora agents bind <id> <connection>`.
-- **One declared slot** — every tool uses it.
+- **One declared slot** — every tool uses it, and `ixora agents bind <id> <connection>` binds it without a slot name; declare one slot to give a one-slot agent `requires`.
 - **Several slots** — every tool needs a `profile:` naming a declared slot, or `tools.profile`. Without `tools.profile` the agent has no built-in IBM i tools and no toolsets (least authority); `tools.toolsets` is then refused.
 
-`requires` lists what the slot's user profile needs: `objects` (`GRTOBJAUT` form, **system names in CL form** — `QSYS2/SYS_STATUS`, not the SQL view name `SYSTEM_STATUS_INFO`), `sql_privileges` (`GRANT <privilege> ON <on>`), `special_authorities`, and `function_usage`. Apply, diff, and bind check it against the slot's user profile (the bound connection's, or for an unbound slot the applier's default) and print each missing grant with the command that fixes it. Keep it complete: diff reports objects the tools touch that it does not declare.
+`requires` lists what the slot's user profile needs: `objects` (`GRTOBJAUT` form, **system names in CL form** — `QSYS2/SYS_STATUS`, not the SQL view name `SYSTEM_STATUS_INFO`), `sql_privileges` (`GRANT <privilege> ON <on>`), `special_authorities`, and `function_usage`. Apply, diff, and bind check it against the slot's user profile (the bound connection's, or for an unbound slot the applier's default) and print each missing grant with the command that fixes it. `requires` is optional. When a slot declares it, diff reports objects and IBM service authorities its tools use that it does not declare; diff's `suggested_requires` lists them either way ([profiles.md](profiles.md)).
 
 ## Canonical schema
 
@@ -65,7 +65,7 @@ The manifest has a JSON Schema: `docs/schemas/agent-manifest.v2.schema.json` in 
 
 ## What the manifest is — and is not
 
-The manifest is an **input format**. The instance compiles the bundle into the component config it stores, one published version per changed definition. `apply` compares the new definition with the current version and reports `unchanged` when nothing differs; otherwise it writes a new version labelled with the git tag (or branch) and classifies the change as `content` (instructions, statements, skills, knowledge, options), `surface` (tools added, removed, or moved between slots; parameters; toolsets), or `authority` (profiles or `requires`). `--expect-version <n>` makes a concurrent apply a clean error. Bindings and a model override are instance wiring and survive every apply.
+The manifest is an **input format**. The instance compiles the bundle into the component config it stores, one published version per changed definition. `apply` compares the new definition with the current version and reports `unchanged` when nothing differs; otherwise it writes a new version labelled `<tag or branch>@<commit>` and classifies the change as `content` (instructions, statements, skills, knowledge, options), `surface` (tools added, removed, or moved between slots; parameters; toolsets), or `authority` (profiles or `requires`). `--expect-version <n>` makes a concurrent apply a clean error. Bindings and a model override are instance wiring and survive every apply.
 
 ## `options` — agno knobs (history / memory / session)
 
