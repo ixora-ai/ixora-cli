@@ -51,8 +51,9 @@ Output columns: `ID`, `NAME`, `DESCRIPTION`.
 
 ## `get <agent_id>`
 
-Show one agent: the version that runs, its profile bindings, the resolved
-model, and its schedules.
+Show one agent: the version that runs, the connection each profile slot runs
+on for you, the resolved model, its schedules, and whether a schedule can run
+it.
 
 ```bash
 ixora agents get order-holds
@@ -70,20 +71,44 @@ NAME         Order Holds
 DESCRIPTION  Reports orders stuck on hold and releases credit holds that qualify.
 MODEL        anthropic:claude-sonnet-4-6  (instance default)
 SCHEDULE     order-holds-daily  0 7 * * 1-5
+SCHEDULABLE  yes
+```
+
+A slot with no binding runs on your [default connection](connections.md#default-name----clear)
+when the agent is built in or you applied it; it shows as `(your default)`,
+and the page ends with the `bind` line other users and schedules need:
+
+```text
+jobs-monitor  version 1 (main@3f9c2e1)
+
+PROFILE  CONNECTION                   USER  SPECIAL AUTHORITIES
+default  adam@acmedev (your default)  ADAM  *ALLOBJ *JOBCTL
+
+NAME         Jobs Monitor
+MODEL        anthropic:claude-sonnet-4-6  (instance default)
+SCHEDULE     (none)
+SCHEDULABLE  no
+
+For other users and schedules: ixora agents bind jobs-monitor <connection>
 ```
 
 The first line names the version and where it was applied from (see
 [`apply`](#init--apply--diff--the-agent-definition)); a built-in agent shows
 `code-defined`, and an agent built in Studio `version <n> (built in Studio)`. `MODEL` is the resolved model and the rule that picked it:
 `override` ([`set-model`](#set-model-agent_id-model----clear)), `manifest
-preference`, or `instance default`. An unbound slot shows `(unbound)`, and the
-page ends with the [`bind`](#bind-agent_id-slotconnection) command that makes
-the agent runnable. A paused schedule is marked `(paused)`.
+preference`, or `instance default`. A slot that runs on nothing for you shows
+`(unbound)`, and the page ends with `Not runnable` and the
+[`bind`](#bind-agent_id-slotconnection) command that makes the agent runnable.
+A paused schedule is marked `(paused)`. `SCHEDULABLE` is `yes` only when every
+slot is bound: a scheduled run never uses a default connection.
 
 The JSON form is everything `GET /agents/{id}` returns (tools, model config,
 knowledge, …) plus `runtime` — the `GET /agents/{id}/runtime` payload
 (`source`, `version`, `label`, `source_ref`, `source_commit`, `dirty`,
-`profiles`, `unbound`, `model`, `schedules`).
+`profiles`, `unbound`, `runnable`, `schedulable`, `model`, `schedules`). Each
+`profiles` row carries `connection` (the binding) and `effective`: the
+connection the slot runs on for you and `via` (`binding` or `default`), or
+`null`.
 
 ---
 
@@ -468,19 +493,34 @@ against the version already in the store, and says so on stderr.
 **The report.** Each change is classified `content` (instructions, a
 statement's text, skills, knowledge, options), `surface` (a tool added,
 removed, or moved to another slot; parameters; toolsets), or `authority`
-(profiles or `requires` changed). For bound slots the instance checks the
-connection's user profile against `requires` and prints each grant that is
-missing — a warning, never a block. Unbound slots come with the `bind` command
-that fills them; `apply` succeeds for an unbound agent, `run` refuses it.
+(profiles or `requires` changed). The instance checks each slot's user
+profile against `requires` — the bound connection's, or for an unbound slot
+your default connection's — and prints each grant that is missing: a warning,
+never a block. The first line names the instance the command changed.
+
+Unbound slots run on your [default connection](connections.md#default-name----clear)
+when you run the agent: you applied it. Other users and schedules need
+bindings, so the report prints the `bind` line for them:
 
 ```text
 $ ixora agents apply ./order-holds
-Applied order-holds version 4 (v1.1.0)
+Applied order-holds version 1 (main@3f9c2e1) on local
+  runs as you  inspect, release → your default adam@acmedev
+  for other users and schedules: ixora agents bind order-holds inspect=<connection> release=<connection>
+```
+
+Without a default connection, the unbound slots keep the agent from running
+(`run` refuses it) until you bind them or set a default:
+
+```text
+$ ixora agents apply ./order-holds
+Applied order-holds version 4 (v1.1.0) on prod
   authority  + ORDLIB/ORDDTL *USE for inspect
   ohinspect@acmeprod lacks ORDLIB/ORDDTL *USE. Run:
     GRTOBJAUT OBJ(ORDLIB/ORDDTL) OBJTYPE(*FILE) USER(OHINSPECT) AUT(*USE)
 Not runnable: 1 profile unbound
   ixora agents bind order-holds release=<connection>
+  or set your default: ixora connections default <name>
 
 $ ixora agents diff ./order-holds
 order-holds on prod: version 4 (v1.1.0) → working tree
@@ -493,7 +533,9 @@ a bare commit, with `, dirty` when bundle files have uncommitted changes;
 missing from the catalog, a static-check note) go to stderr. With `-o json`
 both verbs print the instance's response:
 `{agent_id, action, version, previous_version, label, previous_label, changes,
-warnings, unbound, bind_command, findings, checks}`. A manifest the instance
+warnings, unbound, bind_command, default_connection, defaulted, findings,
+checks}` (`default_connection` is yours; `defaulted` lists the unbound slots it
+runs). A manifest the instance
 refuses, or an `--expect-version` another apply overtook, prints the
 instance's reason and exits 1.
 
@@ -529,6 +571,14 @@ every `apply` and reference the connection by id, so renaming a connection
 does not break them. Nothing binds automatically, and you can bind only
 connections you own.
 
+A binding holds for **every** user of the agent and for its schedules. Working
+alone you need none: an unbound slot runs on your
+[default connection](connections.md#default-name----clear) when you run a
+built-in agent or one you applied. Bind when other users run the agent, when a
+slot must run under a specific (service) profile, and before
+[scheduling](schedules.md) the agent. Running another user's agent under your
+own connection also takes a binding — and binds it for everyone.
+
 ```bash
 ixora agents bind order-holds inspect=ohinspect@acmeprod release=ohrelease@acmeprod
 ixora agents bind jobs-monitor adam@acmedev     # a single-slot agent takes the connection alone
@@ -541,11 +591,12 @@ description) and lists your connections with their system, user, and special
 authorities; the current binding is the default. Outside a terminal, pass the
 bindings.
 
-The output lists every slot and, as `apply` does, each authority the bound
-user profile lacks with the grant to run:
+The output names the instance, lists every slot with the connection it runs
+on for you (as [`get`](#get-agent_id) does), and, as `apply` does, each
+authority the bound user profile lacks with the grant to run:
 
 ```text
-Bound order-holds
+Bound order-holds on prod
 PROFILE  CONNECTION          USER       SPECIAL AUTHORITIES
 inspect  ohinspect@acmeprod  OHINSPECT  (none)
 release  ohrelease@acmeprod  OHRELEASE  (none)
@@ -570,8 +621,11 @@ creation time, and `*` under `CURRENT` for the one that runs. `-o json` prints
 the rows as the instance returns them.
 
 `rollback` makes an earlier version current; it writes no new version, and
-bindings, the model override, and schedules stay as they are. An unknown
-version exits 1 and points at `versions`.
+bindings, the model override, and schedules stay as they are. Your default
+connection runs the version's unbound slots only if you applied that version.
+An unknown version exits 1 and points at `versions`. Like every command that
+changes the instance, `rollback` and `set-model` name it in their output
+(`… on <instance>`).
 
 ---
 

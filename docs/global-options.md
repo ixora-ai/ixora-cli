@@ -61,6 +61,8 @@ Resolution order when running `ixora agents list`:
 
 Externals always count as "available" (no container check), so the rules above include them naturally.
 
+Commands that change the instance (`agents apply|bind|rollback|set-model`, `connections add|update|remove|default`, `tokens create|revoke`, `secrets set|remove`) name it in their human output (`… on <instance>`): the resolved instance id, or the `host:port` of `--url`. JSON output does not change.
+
 [`ixora chat`](runtime/chat.md) follows the same order with one difference at step 5: instead of erroring, it **prompts you to pick an instance** (the configured default listed first). The stack flags above (`--profile`, `--packs`, …) do not apply to `chat` — like every runtime command, it consumes only the AgentOS-targeting flags.
 
 Examples:

@@ -1,8 +1,16 @@
 # `ixora connections`
 
-A connection is a sign-on stored on the instance: one IBM i system, one user profile, that profile's password, JDBC options, and the pinned TLS certificate of the system's Mapepire daemon. Agents run under connections: each profile slot an agent declares is bound to one with [`ixora agents bind`](agents.md). The same commands work against a laptop instance and a remote one; only the targeted instance differs.
+A connection is a sign-on stored on the instance: one IBM i system, one user profile, that profile's password, JDBC options, and the pinned TLS certificate of the system's Mapepire daemon. Agents run under connections. Each profile slot an agent declares runs on:
 
-A connection belongs to the user who added it (the owner of the token the CLI sent). Names are unique per owner, and only the owner can bind a connection to an agent.
+1. the connection **bound** to it with [`ixora agents bind`](agents.md#bind-agent_id-slotconnection), for everyone; else
+2. your **default connection** ([`default`](#default-name----clear)), for your own runs of a built-in agent or of an agent you applied; else
+3. nothing: the run is refused and names the fix.
+
+Working alone, you need no bindings: your first connection becomes your default, and the built-in agents and the agents you apply run on it. Bind when other users run the agent, when a slot must run under a specific (service) profile, and for [schedules](schedules.md), which never use a default.
+
+The same commands work against a laptop instance and a remote one; only the targeted instance differs. Defaults are per user and per instance: nothing syncs between instances, so a user of both sets one on each (`-i/--instance`). Commands that change something name the instance in their output (`… on <instance>`).
+
+A connection belongs to the user who added it (the owner of the token the CLI sent). Names are unique per owner, and only the owner can bind a connection to an agent or make it their default.
 
 The password goes from your prompt, or stdin, to the instance, which stores it encrypted in its vault. The CLI never writes it to disk and no command prints it. Commands that replace it say **stored password**: they never change the password on the IBM i.
 
@@ -13,6 +21,7 @@ ixora connections get <name>
 ixora connections check <name>
 ixora connections update <name> [--option key=value]... [--unset-option key]... [--password-stdin] [--trust-new-certificate [--trust <sha256:…> | --yes]]
 ixora connections remove <name>...
+ixora connections default [<name> | --clear]
 ```
 
 `<name>` also accepts the connection's ID. An admin reaches another user's connection as `<owner>/<name>`.
@@ -36,7 +45,8 @@ Certificate presented by acmedev.example.com:8076
 Signed on to ACMEDEV (7.5) as ADAM
   Special authorities  *ALLOBJ *JOBCTL
   Group profile        (none)
-Added connection adam@acmedev
+Added connection adam@acmedev on local
+Default connection: adam@acmedev
 ```
 
 What happens, in order:
@@ -45,6 +55,7 @@ What happens, in order:
 2. You trust it: answer the prompt, or pass `--trust <fingerprint>` (must match, no prompt) or `--yes`. A certificate you do not trust stores nothing.
 3. You give the password: a masked prompt, or `--password-stdin`.
 4. The instance signs on as the user profile, reads the system name, release, effective special authorities, and group profile, then stores the connection with the certificate pinned. Every later sign-on checks the pin; a changed certificate fails until you re-pin it with `update --trust-new-certificate`.
+5. If you had no default connection, this one becomes it, and the output ends with `Default connection: <name>`.
 
 A failed sign-on (wrong password, disabled profile, unreachable host) prints the reason from the IBM i and stores nothing.
 
@@ -100,7 +111,7 @@ ixora connections list --all          # every owner's connections (admin only)
 ixora connections list --json name,user,special_authorities
 ```
 
-Output columns: `NAME`, `SYSTEM`, `HOST` (with `:port` when not 8076), `USER`, `SPECIAL` (special authorities), `ACCESS`, `AGENTS` (agents bound to it). `--all` adds `OWNER`. `-o json` emits the full `{data}` payload.
+Output columns: `NAME`, `SYSTEM`, `HOST` (with `:port` when not 8076), `USER`, `SPECIAL` (special authorities), `ACCESS`, `AGENTS` (agents bound to it), `DEFAULT` (`*` on the owner's default). `--all` adds `OWNER`. `-o json` emits the full `{data}` payload; each row carries `is_default`.
 
 ---
 
@@ -115,6 +126,7 @@ ixora connections get alice/alice@acmedev     # admin: another user's connection
 Name:                 adam@acmedev
 ID:                   5f0b8a52-6a3e-4a0c-9d5e-2f1c0d9e8a71
 Owner:                adam
+Default:              yes
 System:               ACMEDEV
 Release:              7.5
 Host:                 acmedev.example.com
@@ -174,6 +186,24 @@ A new stored password or certificate takes effect on the next IBM i job; agents 
 ixora connections remove ohinspect@acmeprod ohrelease@acmeprod
 ```
 
-Removes each connection and its stored password. A connection an agent is bound to is not removed: the command names the agents, carries on with the rest, and exits `1`. Bind those agents' profiles to another connection (`ixora agents bind`) or delete the agents first.
+Removes each connection and its stored password. A connection an agent is bound to is not removed: the command names the agents, carries on with the rest, and exits `1`. Bind those agents' profiles to another connection (`ixora agents bind`) or delete the agents first. Removing your default connection leaves you without one until you set another.
 
 With `-o json`, the result is `{"removed": [...], "failed": [{"name", "error", "agents"}]}`.
+
+---
+
+## `default [<name>] | --clear`
+
+Your default connection runs the profile slots that have no binding, when you run a built-in agent or an agent you applied (the version that runs was applied by you). It never runs another user's agent, an agent built in Studio, or a scheduled run: those need a binding.
+
+```bash
+ixora connections default                  # show it
+ixora connections default adam@acmedev     # set it
+ixora connections default --clear          # remove it
+```
+
+```
+Default connection on local: adam@acmedev (ADAM on ACMEDEV)
+```
+
+You can make only your own connection your default. With no default, `default` exits `1` and says how to set one. `set` and `--clear` print what changed on stderr. With `-o json`, show and set print the connection (`is_default: true`) and `--clear` prints `{"default_connection": null}`. [`ixora whoami`](tokens.md#whoami) also shows your default.

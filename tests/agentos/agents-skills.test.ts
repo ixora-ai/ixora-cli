@@ -247,6 +247,8 @@ describe("agents skills", () => {
           warnings: [],
           unbound: [],
           bind_command: null,
+          default_connection: null,
+          defaulted: [],
           findings: [],
           checks: [],
         };

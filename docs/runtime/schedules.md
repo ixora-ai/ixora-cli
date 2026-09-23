@@ -65,7 +65,7 @@ Create a new schedule that POSTs to an AgentOS endpoint on a cron expression.
 ixora schedules create \
   --name "Hourly tables audit" \
   --cron "0 * * * *" \
-  --endpoint /agents/sql-agent/run \
+  --endpoint /agents/sql-agent/runs \
   --method POST \
   --payload '{"message":"list largest tables"}'
 
@@ -73,7 +73,7 @@ ixora schedules create \
   --name "Nightly security audit" \
   --cron "0 2 * * *" \
   --timezone America/Chicago \
-  --endpoint /workflows/security-assessment/run \
+  --endpoint /workflows/security-assessment/runs \
   --method POST \
   --payload '{"message":"audit production"}' \
   --max-retries 3 --retry-delay-seconds 60 --timeout-seconds 600
@@ -100,6 +100,10 @@ ixora schedules create \
 | `--retry-delay-seconds <n>` | — | Delay between retries |
 
 Invalid JSON for `--payload` errors client-side.
+
+A schedule that runs an agent (`--endpoint /agents/<id>/runs`) needs a [binding](agents.md#bind-agent_id-slotconnection) for every profile slot of the agent: a scheduled run never uses anyone's default connection. Without them, `create` (and an `update` that changes the endpoint) exits 1 with the instance's reason and the `ixora agents bind` line that fixes it. `ixora agents get <id>` shows `SCHEDULABLE yes` once every slot is bound.
+
+A code-defined team or workflow (`--endpoint /teams/<id>/runs`, `/workflows/<id>/runs`) is checked the same way, through every IBM i agent it runs: the reason lists the unbound slots as `<agent>/<slot>` and joins the bind lines with `&&`. A stored team or workflow names its members only when it runs, so it is not checked at `create`; its unbound slots are refused at fire time, by each tool call.
 
 ---
 
@@ -191,7 +195,7 @@ Error: Timed out waiting for the run to finish; the schedule is still running se
 ```bash
 SID=$(ixora schedules create \
   --name "Test" --cron "0 3 * * *" \
-  --endpoint /agents/sql-agent/run --method POST \
+  --endpoint /agents/sql-agent/runs --method POST \
   --payload '{"message":"hello"}' --json | jq -r '.id')
 
 ixora schedules pause "$SID"               # don't fire on cron yet

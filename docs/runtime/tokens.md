@@ -21,14 +21,15 @@ The CLI sends the token configured for the targeted instance: the admin token `i
 
 ```bash
 $ ixora whoami
-User:      adam
-Role:      admin
-Token:     cli (ixp_4Fz9Exam…)
-Token ID:  7c9e6679-7425-40de-944b-e07fc1f90ae7
-Expires:   2026-12-22T10:22:05Z
+User:                adam
+Role:                admin
+Default connection:  adam@acmedev
+Token:               cli (ixp_4Fz9Exam…)
+Token ID:            7c9e6679-7425-40de-944b-e07fc1f90ae7
+Expires:             2026-12-22T10:22:05Z
 ```
 
-Shows who the instance thinks you are. On an instance started with authentication off (`IXORA_AUTH=none`, local development only), every request acts as the built-in admin `local` and `Token` reads `(none: the instance does not require tokens)`. `-o json` emits the `/auth/me` payload.
+Shows who the instance thinks you are, and your [default connection](connections.md#default-name----clear) on it. On an instance started with authentication off (`IXORA_AUTH=none`, local development only), every request acts as the built-in admin `local` and `Token` reads `(none: the instance does not require tokens)`. `-o json` emits the `/auth/me` payload.
 
 ---
 
@@ -44,7 +45,7 @@ Creates a token for the user, and the user itself when the name is new. The toke
 
 ```
 ixp_4Fz9…
-Success: Created token 0f8fad5b-d9cb-469f-a165-70867728950e for alice (member), expires 2026-12-22T10:22:05Z. It is shown only once: store it now.
+Success: Created token 0f8fad5b-d9cb-469f-a165-70867728950e for alice (member) on prod, expires 2026-12-22T10:22:05Z. It is shown only once: store it now.
 ```
 
 | Flag | Required | Purpose |

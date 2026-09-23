@@ -8,7 +8,8 @@ import { join } from "node:path";
 //     the files it references, the git source — to POST /manifests:apply
 //   * --dry-run and `diff` send the same bundle to POST /manifests:diff
 //   * skills {path} are pushed before apply, never by diff
-//   * the J1/J4 report on stdout; warnings on stderr; -o json prints the response
+//   * the J1/J4 report on stdout, naming the instance (host:port of --url);
+//     warnings on stderr; -o json prints the response
 //   * client-side errors before any request; a 409 (expected version) is a user error
 
 const requestFn = vi.fn();
@@ -54,7 +55,7 @@ const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js");
 const { APIError } = await import("@worksofadam/agentos-sdk");
 
-const BASE = ["--url", "http://test"];
+const BASE = ["--url", "http://test:28000"];
 const MANIFEST = "kind: Agent\nid: order-holds\nname: Order Holds\n";
 
 type Call = { method: string; path: string; body?: Record<string, unknown> };
@@ -71,6 +72,8 @@ function applied(patch: Record<string, unknown> = {}) {
     warnings: [],
     unbound: ["inspect", "release"],
     bind_command: "ixora agents bind order-holds inspect=<connection> release=<connection>",
+    default_connection: null,
+    defaulted: [],
     findings: [],
     checks: [],
     ...patch,
@@ -172,13 +175,52 @@ describe("agents apply/diff (manifest v2)", () => {
     });
     expect(stdout()).toBe(
       [
-        "Applied order-holds version 1",
+        "Applied order-holds version 1 on test:28000",
         "Not runnable: 2 profiles unbound",
         "  ixora agents bind order-holds inspect=<connection> release=<connection>",
+        "  or set your default: ixora connections default <name>",
         "",
       ].join("\n"),
     );
     expect(process.exitCode).toBe(0);
+  });
+
+  it("apply with a default connection: unbound slots run as the applier, findings name the default", async () => {
+    const calls = routeRequests({
+      response: applied({
+        default_connection: "ashedivy@common1",
+        defaulted: ["inspect", "release"],
+        findings: [
+          {
+            slot: "release",
+            kind: "special",
+            target: "*JOBCTL",
+            required: "",
+            status: "missing",
+            fix: null,
+          },
+        ],
+      }),
+      bindings: [
+        { slot: "inspect", description: null, requires: {}, connection: null, effective: null },
+        { slot: "release", description: null, requires: {}, connection: null, effective: null },
+      ],
+    });
+    await run("apply", write("order-holds.yaml", MANIFEST));
+
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      "POST /manifests:apply",
+      "GET /agents/order-holds/bindings",
+    ]);
+    expect(stdout()).toBe(
+      [
+        "Applied order-holds version 1 on test:28000",
+        "  ashedivy@common1 lacks *JOBCTL.",
+        "  runs as you  inspect, release → your default ashedivy@common1",
+        "  for other users and schedules: ixora agents bind order-holds inspect=<connection> release=<connection>",
+        "",
+      ].join("\n"),
+    );
   });
 
   it("apply --expect-version sends the version it expects to replace", async () => {
@@ -264,7 +306,7 @@ describe("agents apply/diff (manifest v2)", () => {
     ]);
     expect(stdout()).toContain(
       [
-        "Applied order-holds version 4",
+        "Applied order-holds version 4 on test:28000",
         "  authority  + ORDLIB/ORDDTL *USE for inspect",
         "  ohinspect@acmeprod lacks ORDLIB/ORDDTL *USE. Run:",
         "    GRTOBJAUT OBJ(ORDLIB/ORDDTL) OBJTYPE(*FILE) USER(OHINSPECT) AUT(*USE)",
@@ -299,7 +341,7 @@ describe("agents apply/diff (manifest v2)", () => {
 
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /manifests:diff"]);
     expect(stdout()).toBe(
-      ["order-holds on http://test: version 3 (v1.0.0) → working tree", "  content    instructions ~2 lines", ""].join("\n"),
+      ["order-holds on test:28000: version 3 (v1.0.0) → working tree", "  content    instructions ~2 lines", ""].join("\n"),
     );
   });
 

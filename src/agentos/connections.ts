@@ -9,7 +9,7 @@ import {
   readStdinSecret,
 } from "../lib/agentos-admin.js";
 import { type Connection, specialAuthorities } from "../lib/agent-runtime.js";
-import { getClient, urlContext } from "../lib/agentos-client.js";
+import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { ConfigError, handleError } from "../lib/agentos-errors.js";
 import { parsePositiveInt } from "../lib/agentos-options.js";
 import {
@@ -26,8 +26,10 @@ import {
 // `ixora connections` — stored IBM i sign-ons on the instance (`/connections`).
 // A connection is one system + one user profile + its stored password + JDBC
 // options + the pinned TLS certificate of the system's Mapepire daemon. Agents'
-// profile slots bind to connections (`ixora agents bind`). The CLI never keeps
-// the password: it goes from the prompt (or stdin) straight to the instance.
+// profile slots bind to connections (`ixora agents bind`); a user's default
+// connection (`connections default`) runs the unbound slots of the agents they
+// may use it for. The CLI never keeps the password: it goes from the prompt
+// (or stdin) straight to the instance.
 
 const DEFAULT_PORT = 8076;
 const ACCESS_LEVELS = ["read only", "read call", "all"];
@@ -321,9 +323,10 @@ connectionsCommand
         printJson(conn);
         return;
       }
-      process.stdout.write(
-        `${signOnSummary(conn)}\nAdded connection ${conn.name}\n`,
-      );
+      const lines = [signOnSummary(conn), `Added connection ${conn.name} on ${instanceLabel(cmd)}`];
+      // An owner's first connection becomes their default.
+      if (conn.is_default) lines.push(`Default connection: ${conn.name}`);
+      process.stdout.write(`${lines.join("\n")}\n`);
     } catch (err) {
       if (isPromptCancellation(err)) throw err;
       if (reportRefusal(err)) return;
@@ -354,10 +357,11 @@ connectionsCommand
               special: specialAuthorities(c),
               access: c.options.access ?? "",
               agents: (c.bound_agents ?? []).join(", "),
+              default: c.is_default ? "*" : "",
             }))
           : (conns as unknown as JsonObject[]);
-      const columns = ["NAME", "SYSTEM", "HOST", "USER", "SPECIAL", "ACCESS", "AGENTS"];
-      const keys = ["name", "system", "host", "user", "special", "access", "agents"];
+      const columns = ["NAME", "SYSTEM", "HOST", "USER", "SPECIAL", "ACCESS", "AGENTS", "DEFAULT"];
+      const keys = ["name", "system", "host", "user", "special", "access", "agents", "default"];
       outputList(cmd, rows, {
         columns: all ? ["OWNER", ...columns] : columns,
         keys: all ? ["owner", ...keys] : keys,
@@ -387,6 +391,7 @@ connectionsCommand
           name: conn.name,
           id: conn.id,
           owner: conn.owner,
+          default: conn.is_default ? "yes" : "no",
           system: conn.system_name ?? "",
           release: conn.release ?? "",
           host: conn.host,
@@ -409,6 +414,7 @@ connectionsCommand
             "Name",
             "ID",
             "Owner",
+            "Default",
             "System",
             "Release",
             "Host",
@@ -428,6 +434,7 @@ connectionsCommand
             "name",
             "id",
             "owner",
+            "default",
             "system",
             "release",
             "host",
@@ -558,7 +565,7 @@ connectionsCommand
       reportMutation(
         cmd,
         conn as unknown as JsonObject,
-        `Updated connection ${conn.name}: ${changes.join(", ")}`,
+        `Updated connection ${conn.name} on ${instanceLabel(cmd)}: ${changes.join(", ")}`,
       );
     } catch (err) {
       if (isPromptCancellation(err)) throw err;
@@ -606,11 +613,72 @@ connectionsCommand
       if (getOutputFormat(cmd) !== "table") {
         printJson({ removed, failed });
       } else {
-        for (const name of removed) writeSuccess(`Removed connection ${name}`);
+        const instance = instanceLabel(cmd);
+        for (const name of removed) writeSuccess(`Removed connection ${name} on ${instance}`);
       }
       for (const { error } of failed) writeError(error);
       if (failed.length) process.exitCode = 1;
     } catch (err) {
       handleError(err, urlContext(cmd));
+    }
+  });
+
+connectionsCommand
+  .command("default")
+  .argument("[name]", "Connection to make your default (name or ID); omit to show it")
+  .option("--clear", "Remove your default connection")
+  .description(
+    "Show, set, or clear your default connection: it runs the unbound profile slots of built-in agents and agents you applied (never schedules)",
+  )
+  .action(async (ref: string | undefined, options: { clear?: boolean }, cmd: Command) => {
+    try {
+      const client = getClient(cmd);
+      const instance = instanceLabel(cmd);
+      if (options.clear) {
+        if (ref !== undefined) throw new ConfigError("Pass a connection or --clear, not both.");
+        await client.request("DELETE", "/connections:default");
+        reportMutation(
+          cmd,
+          { default_connection: null },
+          `Cleared your default connection on ${instance}`,
+        );
+        return;
+      }
+      if (ref === undefined) {
+        const conn = await client.request<Connection>("GET", "/connections:default");
+        if (getOutputFormat(cmd) !== "table") {
+          outputDetail(cmd, conn as unknown as JsonObject, { labels: [], keys: [] });
+          return;
+        }
+        process.stdout.write(
+          `Default connection on ${instance}: ${conn.name} (${conn.user} on ${conn.system_name ?? conn.host})\n`,
+        );
+        return;
+      }
+      const conn = await client.request<Connection>(
+        "PUT",
+        "/connections:default",
+        jsonBody({ connection: ref }),
+      );
+      reportMutation(
+        cmd,
+        conn as unknown as JsonObject,
+        `Your default connection on ${instance} is now ${conn.name}`,
+      );
+    } catch (err) {
+      if (err instanceof APIError && err.errorId === "no_default_connection") {
+        writeError(
+          `You have no default connection on ${instanceLabel(cmd)}. Set one: ixora connections default <name>`,
+        );
+        process.exitCode = 1;
+        return;
+      }
+      // Another owner's connection (an admin's <owner>/<name>): the server says whose.
+      if (err instanceof APIError && err.errorId === "connection_not_owned") {
+        writeError(err.message);
+        process.exitCode = 1;
+        return;
+      }
+      handleError(err, ref === undefined ? urlContext(cmd) : notFoundContext(cmd, ref));
     }
   });

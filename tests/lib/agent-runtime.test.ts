@@ -8,6 +8,8 @@ import {
   connectionChoices,
   formatFindings,
   formatManifestReport,
+  formatProfiles,
+  formatReadiness,
   formatRuntime,
   parseBindArgs,
   type AgentRuntime,
@@ -33,11 +35,26 @@ const OHINSPECT: Connection = {
   updated_at: "2026-09-23T10:22:05Z",
   last_checked_at: null,
   last_used_at: null,
+  is_default: false,
 };
 const OHRELEASE: Connection = { ...OHINSPECT, name: "ohrelease@acmeprod", user: "OHRELEASE" };
+const ADAM: Connection = {
+  ...OHINSPECT,
+  owner: "adam",
+  name: "adam@acmeprod",
+  user: "ADAM",
+  special_authorities: ["*ALLOBJ"],
+  is_default: true,
+};
 
-function row(slot: string, connection: Connection | null): BindingRow {
-  return { slot, description: null, requires: {}, connection };
+/** A slot bound to `connection`; unbound, it runs on `fallback` (the caller's default) if given. */
+function row(slot: string, connection: Connection | null, fallback?: Connection): BindingRow {
+  const effective = connection
+    ? { connection, via: "binding" as const }
+    : fallback
+      ? { connection: fallback, via: "default" as const }
+      : null;
+  return { slot, description: null, requires: {}, connection, effective };
 }
 
 function response(patch: Partial<ApplyResponse>): ApplyResponse {
@@ -52,6 +69,8 @@ function response(patch: Partial<ApplyResponse>): ApplyResponse {
     warnings: [],
     unbound: [],
     bind_command: null,
+    default_connection: null,
+    defaulted: [],
     findings: [],
     checks: [],
     ...patch,
@@ -141,22 +160,43 @@ describe("formatFindings", () => {
 });
 
 describe("formatManifestReport", () => {
-  it("J1: first apply of an unbound agent prints the bind command", () => {
+  const firstApply = {
+    action: "created" as const,
+    version: 1,
+    previous_version: null,
+    previous_label: null,
+    unbound: ["inspect", "release"],
+    bind_command: "ixora agents bind order-holds inspect=<connection> release=<connection>",
+  };
+
+  it("J1: unbound slots run on the applier's default; others and schedules get the bind line", () => {
     const lines = formatManifestReport(
       response({
-        action: "created",
-        version: 1,
-        previous_version: null,
-        previous_label: null,
-        unbound: ["inspect", "release"],
-        bind_command: "ixora agents bind order-holds inspect=<connection> release=<connection>",
+        ...firstApply,
+        default_connection: "ashedivy@common1",
+        defaulted: ["inspect", "release"],
       }),
       { mode: "apply", instance: "local", git: BRANCH, connections: NONE },
     );
     expect(lines).toEqual([
-      "Applied order-holds version 1 (main@3f9c2e1)",
+      "Applied order-holds version 1 (main@3f9c2e1) on local",
+      "  runs as you  inspect, release → your default ashedivy@common1",
+      "  for other users and schedules: ixora agents bind order-holds inspect=<connection> release=<connection>",
+    ]);
+  });
+
+  it("J1: without a default, unbound slots are not runnable and the default is offered", () => {
+    const lines = formatManifestReport(response(firstApply), {
+      mode: "apply",
+      instance: "local",
+      git: BRANCH,
+      connections: NONE,
+    });
+    expect(lines).toEqual([
+      "Applied order-holds version 1 (main@3f9c2e1) on local",
       "Not runnable: 2 profiles unbound",
       "  ixora agents bind order-holds inspect=<connection> release=<connection>",
+      "  or set your default: ixora connections default <name>",
     ]);
   });
 
@@ -178,7 +218,7 @@ describe("formatManifestReport", () => {
       { mode: "apply", instance: "prod", git: TAG, connections: new Map([["inspect", "ohinspect@acmeprod"]]) },
     );
     expect(lines).toEqual([
-      "Applied order-holds version 4 (v1.1.0)",
+      "Applied order-holds version 4 (v1.1.0) on prod",
       "  authority  + ORDLIB/ORDDTL *USE for inspect",
       "  ohinspect@acmeprod lacks ORDLIB/ORDDTL *USE. Run:",
       "    GRTOBJAUT OBJ(ORDLIB/ORDDTL) OBJTYPE(*FILE) USER(OHINSPECT) AUT(*USE)",
@@ -235,10 +275,34 @@ describe("formatManifestReport", () => {
         git: TAG,
         connections: NONE,
       }),
-    ).toEqual(["order-holds unchanged at version 3"]);
+    ).toEqual(["order-holds unchanged at version 3 on prod"]);
     expect(
       formatManifestReport(response({}), { mode: "apply", instance: "prod", git: DIRTY, connections: NONE })[0],
-    ).toBe("Applied order-holds version 4 (v1.1.0, dirty)");
+    ).toBe("Applied order-holds version 4 (v1.1.0, dirty) on prod");
+  });
+});
+
+describe("formatProfiles / formatReadiness", () => {
+  it("shows the connection each slot runs on for the caller, marking their default", () => {
+    expect(
+      formatProfiles([row("inspect", OHINSPECT), row("release", null, ADAM), row("audit", null)]),
+    ).toEqual([
+      "PROFILE  CONNECTION                    USER       SPECIAL AUTHORITIES",
+      "inspect  ohinspect@acmeprod            OHINSPECT  (none)",
+      "release  adam@acmeprod (your default)  ADAM       *ALLOBJ",
+      "audit    (unbound)",
+    ]);
+  });
+
+  it("names the bind line: not runnable, or needed by others and schedules, or nothing", () => {
+    expect(formatReadiness("order-holds", [row("inspect", OHINSPECT), row("release", null)], false)).toEqual([
+      "Not runnable: 1 profile unbound",
+      "  ixora agents bind order-holds release=<connection>",
+    ]);
+    expect(
+      formatReadiness("order-holds", [row("inspect", OHINSPECT), row("release", null, ADAM)], true),
+    ).toEqual(["For other users and schedules: ixora agents bind order-holds release=<connection>"]);
+    expect(formatReadiness("order-holds", [row("inspect", OHINSPECT)], true)).toEqual([]);
   });
 });
 
@@ -254,11 +318,13 @@ describe("formatRuntime", () => {
     dirty: false,
     profiles: [row("inspect", OHINSPECT), row("release", OHRELEASE)],
     unbound: [],
+    runnable: true,
+    schedulable: true,
     model: { id: "anthropic:claude-sonnet-4-6", rule: "default" },
     schedules: [{ id: "s1", name: "order-holds-daily", cron: "0 7 * * 1-5", enabled: true }],
   };
 
-  it("J5: version, profiles, model with its rule, schedules", () => {
+  it("J5: version, profiles, model with its rule, schedules, schedulable", () => {
     expect(formatRuntime(runtime, "Reports orders stuck on hold.")).toEqual([
       "order-holds  version 4 (v1.1.0)",
       "",
@@ -270,6 +336,25 @@ describe("formatRuntime", () => {
       "DESCRIPTION  Reports orders stuck on hold.",
       "MODEL        anthropic:claude-sonnet-4-6  (instance default)",
       "SCHEDULE     order-holds-daily  0 7 * * 1-5",
+      "SCHEDULABLE  yes",
+    ]);
+  });
+
+  it("a slot on the caller's default runs for them but not for a schedule", () => {
+    const lines = formatRuntime(
+      {
+        ...runtime,
+        profiles: [row("inspect", OHINSPECT), row("release", null, ADAM)],
+        unbound: ["release"],
+        schedulable: false,
+      },
+      null,
+    );
+    expect(lines).toContain("release  adam@acmeprod (your default)  ADAM       *ALLOBJ");
+    expect(lines).toContain("SCHEDULABLE  no");
+    expect(lines.slice(-2)).toEqual([
+      "",
+      "For other users and schedules: ixora agents bind order-holds release=<connection>",
     ]);
   });
 
@@ -282,6 +367,8 @@ describe("formatRuntime", () => {
         dirty: true,
         profiles: [row("inspect", OHINSPECT), row("release", null)],
         unbound: ["release"],
+        runnable: false,
+        schedulable: false,
         model: { id: "openai:gpt-5", rule: "override" },
         schedules: [{ id: "s1", name: "daily", cron: "0 7 * * *", enabled: false }],
       },
@@ -289,9 +376,11 @@ describe("formatRuntime", () => {
     );
     expect(lines[0]).toBe("order-holds  version 4 (main@3f9c2e1, dirty)");
     expect(lines).toContain("release  (unbound)");
-    expect(lines).toContain("MODEL     openai:gpt-5  (override)");
-    expect(lines).toContain("SCHEDULE  daily  0 7 * * *  (paused)");
-    expect(lines.slice(-2)).toEqual([
+    expect(lines).toContain("MODEL        openai:gpt-5  (override)");
+    expect(lines).toContain("SCHEDULE     daily  0 7 * * *  (paused)");
+    expect(lines.slice(-4)).toEqual([
+      "SCHEDULABLE  no",
+      "",
       "Not runnable: 1 profile unbound",
       "  ixora agents bind order-holds release=<connection>",
     ]);
@@ -301,7 +390,7 @@ describe("formatRuntime", () => {
       null,
     );
     expect(code[0]).toBe("order-holds  code-defined");
-    expect(code).toContain("SCHEDULE  (none)");
+    expect(code).toContain("SCHEDULE     (none)");
 
     const studio = formatRuntime(
       { ...runtime, source: "stored", version: 2, label: null, source_ref: null, source_commit: null, dirty: null },

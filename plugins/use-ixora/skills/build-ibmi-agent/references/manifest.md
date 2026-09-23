@@ -51,13 +51,13 @@ Valid top-level keys: **`apiVersion, kind, id, name, description, instructions, 
 
 ## Profiles, slots, and `requires`
 
-A slot is a named set of authority. Each tool runs under one slot (`profile:` on the tool, else `tools.profile`, else the only slot), and each slot is bound to one connection on the instance (`ixora agents bind`) — never in the manifest.
+A slot is a named set of authority. Each tool runs under one slot (`profile:` on the tool, else `tools.profile`, else the only slot). A slot runs on the connection bound to it on the instance (`ixora agents bind`), else, for the user who applied the agent, on their default connection — never on anything in the manifest.
 
-- **No `profiles:`** — one slot, `default`; bind with `ixora agents bind <id> <connection>`.
+- **No `profiles:`** — one slot, `default`; bind it with `ixora agents bind <id> <connection>`.
 - **One declared slot** — every tool uses it.
 - **Several slots** — every tool needs a `profile:` naming a declared slot, or `tools.profile`. Without `tools.profile` the agent has no built-in IBM i tools and no toolsets (least authority); `tools.toolsets` is then refused.
 
-`requires` lists what the slot's user profile needs: `objects` (`GRTOBJAUT` form, **system names in CL form** — `QSYS2/SYS_STATUS`, not the SQL view name `SYSTEM_STATUS_INFO`), `sql_privileges` (`GRANT <privilege> ON <on>`), `special_authorities`, and `function_usage`. Apply, diff, and bind check it against the bound connection's user profile and print each missing grant with the command that fixes it. Keep it complete: diff reports objects the tools touch that it does not declare.
+`requires` lists what the slot's user profile needs: `objects` (`GRTOBJAUT` form, **system names in CL form** — `QSYS2/SYS_STATUS`, not the SQL view name `SYSTEM_STATUS_INFO`), `sql_privileges` (`GRANT <privilege> ON <on>`), `special_authorities`, and `function_usage`. Apply, diff, and bind check it against the slot's user profile (the bound connection's, or for an unbound slot the applier's default) and print each missing grant with the command that fixes it. Keep it complete: diff reports objects the tools touch that it does not declare.
 
 ## Canonical schema
 

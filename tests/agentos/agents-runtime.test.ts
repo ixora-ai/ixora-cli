@@ -3,8 +3,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 // Agent wiring commands:
 //   * bind: [<slot>=]<connection>... → PUT /agents/{id}/bindings; no args in a
 //     TTY prompts per slot over GET /connections; server 4xx detail verbatim
-//   * get: agent detail + GET /agents/{id}/runtime (J5 layout; JSON merges it)
+//   * get: agent detail + GET /agents/{id}/runtime (J5 layout; JSON merges it);
+//     a slot on the caller's default shows `(your default)`, plus SCHEDULABLE
 //   * versions: GET /agents/{id}/versions; rollback: POST …/versions/{v}/current
+//   * bind and rollback name the instance (host:port of --url)
 
 const requestFn = vi.fn();
 const agentsGetFn = vi.fn();
@@ -69,8 +71,19 @@ const ADAM = {
 };
 const OHINSPECT = { ...ADAM, name: "ohinspect@acmedev", user: "OHINSPECT", special_authorities: [] };
 
-function slot(name: string, connection: typeof ADAM | null, description: string | null = null) {
-  return { slot: name, description, requires: {}, connection };
+/** A slot bound to `connection`; unbound, it runs on `fallback` (the caller's default) if given. */
+function slot(
+  name: string,
+  connection: typeof ADAM | null,
+  description: string | null = null,
+  fallback?: typeof ADAM,
+) {
+  const effective = connection
+    ? { connection, via: "binding" }
+    : fallback
+      ? { connection: fallback, via: "default" }
+      : null;
+  return { slot: name, description, requires: {}, connection, effective };
 }
 
 async function run(...args: string[]): Promise<void> {
@@ -130,7 +143,7 @@ describe("agents bind/get/versions/rollback", () => {
     );
     expect(stdout()).toBe(
       [
-        "Bound order-holds",
+        "Bound order-holds on test",
         "PROFILE  CONNECTION         USER       SPECIAL AUTHORITIES",
         "inspect  ohinspect@acmedev  OHINSPECT  (none)",
         "release  (unbound)",
@@ -138,6 +151,24 @@ describe("agents bind/get/versions/rollback", () => {
         "    GRTOBJAUT OBJ(ORDLIB/ORDHDR) OBJTYPE(*FILE) USER(OHINSPECT) AUT(*USE)",
         "Not runnable: 1 profile unbound",
         "  ixora agents bind order-holds release=<connection>",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("bind leaves a slot on the caller's default runnable and names the bind line schedules need", async () => {
+    requestFn.mockResolvedValueOnce({
+      bindings: [slot("inspect", OHINSPECT), slot("release", null, null, ADAM)],
+      findings: [],
+    });
+    await run("bind", "order-holds", "inspect=ohinspect@acmedev");
+    expect(stdout()).toBe(
+      [
+        "Bound order-holds on test",
+        "PROFILE  CONNECTION                   USER       SPECIAL AUTHORITIES",
+        "inspect  ohinspect@acmedev            OHINSPECT  (none)",
+        "release  adam@acmedev (your default)  ADAM       *ALLOBJ *JOBCTL",
+        "For other users and schedules: ixora agents bind order-holds release=<connection>",
         "",
       ].join("\n"),
     );
@@ -236,6 +267,8 @@ describe("agents bind/get/versions/rollback", () => {
     dirty: false,
     profiles: [slot("inspect", OHINSPECT)],
     unbound: [],
+    runnable: true,
+    schedulable: true,
     model: { id: "anthropic:claude-sonnet-4-6", rule: "default" },
     schedules: [{ id: "s1", name: "order-holds-daily", cron: "0 7 * * 1-5", enabled: true }],
   };
@@ -256,6 +289,43 @@ describe("agents bind/get/versions/rollback", () => {
         "DESCRIPTION  Holds.",
         "MODEL        anthropic:claude-sonnet-4-6  (instance default)",
         "SCHEDULE     order-holds-daily  0 7 * * 1-5",
+        "SCHEDULABLE  yes",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("get shows a slot running on the caller's default and that no schedule can run it", async () => {
+    agentsGetFn.mockResolvedValue({ id: "jobs", name: "Jobs" });
+    requestFn.mockResolvedValue({
+      ...RUNTIME,
+      id: "jobs",
+      name: "Jobs",
+      source: "code",
+      version: null,
+      label: null,
+      source_ref: null,
+      source_commit: null,
+      dirty: null,
+      profiles: [slot("default", null, null, ADAM)],
+      unbound: ["default"],
+      schedulable: false,
+      schedules: [],
+    });
+    await run("get", "jobs");
+    expect(stdout()).toBe(
+      [
+        "jobs  code-defined",
+        "",
+        "PROFILE  CONNECTION                   USER  SPECIAL AUTHORITIES",
+        "default  adam@acmedev (your default)  ADAM  *ALLOBJ *JOBCTL",
+        "",
+        "NAME         Jobs",
+        "MODEL        anthropic:claude-sonnet-4-6  (instance default)",
+        "SCHEDULE     (none)",
+        "SCHEDULABLE  no",
+        "",
+        "For other users and schedules: ixora agents bind jobs <connection>",
         "",
       ].join("\n"),
     );
@@ -314,7 +384,7 @@ describe("agents bind/get/versions/rollback", () => {
     requestFn.mockResolvedValue({ agent_id: "order-holds", version: 3, previous_version: 4, label: "v1.0.0" });
     await run("rollback", "order-holds", "3");
     expect(requestFn).toHaveBeenCalledWith("POST", "/agents/order-holds/versions/3/current");
-    expect(stderr()).toContain("Agent 'order-holds' now runs version 3 (v1.0.0).");
+    expect(stderr()).toContain("Agent 'order-holds' now runs version 3 (v1.0.0) on test.");
     expect(process.exitCode).toBe(0);
   });
 

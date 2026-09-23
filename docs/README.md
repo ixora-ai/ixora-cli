@@ -59,7 +59,7 @@ Direct calls into the AgentOS API on the targeted instance.
 - [`agents`](runtime/agents.md) — list, get, run (streaming or one-shot), continue paused runs, resume SSE, cancel; apply/diff a manifest, bind profile slots, versions/rollback, set-model
 - [`teams`](runtime/teams.md) — list, get, run, continue, resume, cancel, set-model
 - [`workflows`](runtime/workflows.md) — list, get, run, continue, resume, cancel — experimental; enable with `ixora features enable workflows`
-- [`connections`](runtime/connections.md) — add, list, get, check, update, remove stored IBM i sign-ons (the connections agents run under)
+- [`connections`](runtime/connections.md) — add, list, get, check, update, remove stored IBM i sign-ons (the connections agents run under); default: your default connection
 - [`whoami` and `tokens`](runtime/tokens.md) — who you are on the instance; create, list, revoke access tokens
 - [`secrets`](runtime/secrets.md) — set, list, remove instance secrets such as provider API keys
 - [`sessions`](runtime/sessions.md) — list, get, create, update, delete, runs

@@ -104,7 +104,7 @@ describe("set-model commands", () => {
     );
     const stderr = errSpy.mock.calls.map((c) => String(c[0])).join("");
     expect(stderr).toContain(
-      "Agent 'ibmi-agent' model set to anthropic:claude-opus-4-6 (override).",
+      "Agent 'ibmi-agent' model set to anthropic:claude-opus-4-6 (override) on test.",
     );
     expect(process.exitCode).toBe(0);
   });

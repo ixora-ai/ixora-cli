@@ -82,6 +82,22 @@ export function getBaseUrl(cmd?: Command): string {
 }
 
 /**
+ * The instance a command acts on, as mutating commands name it in their
+ * human output (`… on <instance>`): the resolved instance id, or the
+ * `host:port` of a `--url` override.
+ */
+export function instanceLabel(cmd?: Command): string {
+  const id = getAgentOSContext().instanceId;
+  if (id) return id;
+  const url = getBaseUrl(cmd);
+  try {
+    return new URL(url).host || url;
+  } catch {
+    return url;
+  }
+}
+
+/**
  * True when the user passed --url on the command line. Connection-error
  * hints check this to avoid recommending `ixora stack status` (which only
  * diagnoses configured systems, not arbitrary URLs).

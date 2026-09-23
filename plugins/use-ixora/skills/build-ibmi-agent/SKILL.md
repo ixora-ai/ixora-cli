@@ -4,9 +4,10 @@ description: >
   Build, create, scaffold, register, or add a custom IBM i agent on a running
   Ixora instance. You describe the agent in an `agent.yaml` manifest (profile
   slots and the IBM i authority they need, curated toolsets, optional custom
-  Db2 for i SQL tools, instructions), apply it with `ixora agents apply`, and
-  bind its profile slots to IBM i connections with `ixora agents bind` —
-  versioned, served immediately, no restart. Use to make a custom IBM i
+  Db2 for i SQL tools, instructions), apply it with `ixora agents apply` —
+  it runs on your default IBM i connection; `ixora agents bind` pins its
+  profile slots for other users and schedules — versioned, served
+  immediately, no restart. Use to make a custom IBM i
   (Db2 for i) SQL agent, or to update / improve / harden one. NOT the
   workbench `ibmi-agent-builder` skill (that scaffolds a standalone local
   app); this targets a running instance via `ixora agents`.
@@ -15,13 +16,13 @@ allowed-tools: Bash(ixora:*), Bash(ibmi:*), Bash(command:*), Bash(cat:*), Bash(l
 
 # build-ibmi-agent
 
-Build a custom IBM i agent on a running Ixora instance. You write an `agent.yaml` manifest, apply it with `ixora agents apply`, and bind its profile slots to connections with `ixora agents bind`. Each apply that changes the definition becomes a new version on the instance (labelled with the git tag or branch it came from) and is served immediately — no restart. Keep the manifest folder in git; it's the source of truth.
+Build a custom IBM i agent on a running Ixora instance. You write an `agent.yaml` manifest and apply it with `ixora agents apply`; its profile slots run on your default connection, and `ixora agents bind` pins them to connections when other users or schedules run it. Each apply that changes the definition becomes a new version on the instance (labelled with the git tag or branch it came from) and is served immediately — no restart. Keep the manifest folder in git; it's the source of truth.
 
 **Discovery loop:** when a flag or shape is unclear, run `<cmd> --help`, read it, then act. Don't guess. Start with `ixora agents --help` and `ixora agents apply --help`.
 
 ## The model
 
-A manifest names no host, user profile, or password. It declares **profile slots** (`profiles:`), each with the IBM i authority its tools need (`requires:`), and each tool names the slot it runs under (`profile:`). A **connection** is an IBM i sign-on stored on the instance (`ixora connections add`). **Binding** fills each slot with one of your own connections; bindings persist across applies. An agent with an unbound slot refuses to run. `requires` is guidance: apply, diff, and bind report what the bound user profile lacks, with the GRTOBJAUT / GRANT to fix it, and never block.
+A manifest names no host, user profile, or password. It declares **profile slots** (`profiles:`), each with the IBM i authority its tools need (`requires:`), and each tool names the slot it runs under (`profile:`). A **connection** is an IBM i sign-on stored on the instance (`ixora connections add`); your first one becomes your **default connection** (`ixora connections default`). A slot runs on the connection **bound** to it (`ixora agents bind`, one of your own connections, for every user and schedule; bindings persist across applies), else — when you run an agent you applied — on your default. Working alone you need no binding. Bind for other users, for a slot that must run under a specific (service) profile, and before scheduling: scheduled runs never use a default. A slot with neither refuses to run. `requires` is guidance: apply, diff, and bind report what the slot's user profile (bound, or your default) lacks, with the GRTOBJAUT / GRANT to fix it, and never block.
 
 ## Two CLIs, kept straight
 
@@ -36,12 +37,12 @@ A toolset-only agent needs no introspection. For custom tools, point `ibmi` at t
 
 ```bash
 ixora instances list          # the instance you target (--instance <id> picks one of several)
-ixora whoami                  # the user your token acts as; you can bind only your own connections
+ixora whoami                  # the user your token acts as, and your default connection
 ixora connections list        # your IBM i sign-ons: system, user, special authorities, access
 ixora agents toolsets list    # the curated IBM i toolset catalog (JSON)
 ```
 
-No suitable connection? `ixora connections add --host <host> --user <USER>` — it shows the Mapepire certificate to trust, then prompts for the password. Leave the password prompt to the user.
+No suitable connection? `ixora connections add --host <host> --user <USER>` — it shows the Mapepire certificate to trust, then prompts for the password (the first one becomes the default). Leave the password prompt to the user.
 
 ## Build
 
@@ -59,14 +60,19 @@ Manifest keys, `requires`, `options`, `knowledge`: [manifest.md](references/mani
 ```bash
 ixora agents diff ./<agent-id>          # what apply would change; writes nothing
 ixora agents apply ./<agent-id>         # a new version when the definition changed
-# -> Applied <agent-id> version 1 (main@3f9c2e1)
-#    Not runnable: 1 profile unbound
-#      ixora agents bind <agent-id> <connection>
+# -> Applied <agent-id> version 1 (main@3f9c2e1) on <instance>
+#      runs as you  default → your default <connection>
+#      for other users and schedules: ixora agents bind <agent-id> <connection>
+```
+
+With no default connection the report says `Not runnable` instead, and offers `ixora connections default <name>` next to the bind line. Bind when others or a schedule will run the agent, or when a slot needs a specific profile:
+
+```bash
 ixora agents bind <agent-id> <connection>                  # the only slot
 ixora agents bind <agent-id> inspect=<conn> release=<conn> # several slots
 ```
 
-Apply and bind list each authority the bound user profile lacks, with the grant that fixes it — relay those to the user (someone with the authority runs them on the IBM i). With a slot bound, apply and diff also check each tool's SQL against that slot's `requires` and report undeclared or unqualified objects.
+Apply and bind list each authority the slot's user profile (bound, or your default) lacks, with the grant that fixes it — relay those to the user (someone with the authority runs them on the IBM i). Apply and diff also check each tool's SQL against its slot's `requires` and report undeclared or unqualified objects.
 
 ### Custom SQL tools (only when needed)
 
@@ -109,7 +115,7 @@ Bindings and a model override (`ixora agents set-model`) persist across applies.
 
 ## Command surface
 
-`ixora agents` has definition verbs (init, apply, diff, versions, rollback, delete), wiring verbs (bind, set-model), and run/inspect verbs (run, runs, continue, pending, resume, cancel, list, get, toolsets, skills). `ixora agents get <agent-id>` shows the version, each slot's connection, the resolved model, and schedules. `ixora connections` manages the sign-ons slots bind to. Run `ixora agents --help` for the full list and `ixora agents <verb> --help` for each verb's flags.
+`ixora agents` has definition verbs (init, apply, diff, versions, rollback, delete), wiring verbs (bind, set-model), and run/inspect verbs (run, runs, continue, pending, resume, cancel, list, get, toolsets, skills). `ixora agents get <agent-id>` shows the version, the connection each slot runs on for you (`(your default)` when unbound), the resolved model, schedules, and `SCHEDULABLE`. `ixora connections` manages the sign-ons slots bind to. Run `ixora agents --help` for the full list and `ixora agents <verb> --help` for each verb's flags.
 
 ## Hard rules
 

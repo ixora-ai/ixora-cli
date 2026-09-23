@@ -102,7 +102,7 @@ The installer does not ask for IBM i credentials. Once the stack is running, sto
 ixora connections add --host myibmi.example.com --user MYUSER
 ```
 
-The instance shows the Mapepire daemon's TLS certificate for you to trust, signs on as that user profile, and stores the password encrypted with the instance's vault key. Agents run under connections bound to their profile slots: `ixora agents bind <agent> <connection>`. See [`docs/runtime/connections.md`](docs/runtime/connections.md).
+The instance shows the Mapepire daemon's TLS certificate for you to trust, signs on as that user profile, and stores the password encrypted with the instance's vault key. Your first connection becomes your default: your runs of the built-in agents and of agents you apply use it, with no further setup. Bind a connection to an agent's profile slot (`ixora agents bind <agent> <connection>`) when other users or schedules run it. See [`docs/runtime/connections.md`](docs/runtime/connections.md).
 
 ### 3.5 Display name
 

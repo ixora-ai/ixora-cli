@@ -6,7 +6,7 @@ import {
   promptSecret,
   readStdinSecret,
 } from "../lib/agentos-admin.js";
-import { getClient, urlContext } from "../lib/agentos-client.js";
+import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { ConfigError, handleError } from "../lib/agentos-errors.js";
 import {
   getOutputFormat,
@@ -64,7 +64,7 @@ secretsCommand
       reportMutation(
         cmd,
         { name, action: "set" },
-        `Stored ${name}. Restart the instance to apply it; a variable already set in the instance's environment takes precedence.`,
+        `Stored ${name} on ${instanceLabel(cmd)}. Restart the instance to apply it; a variable already set in the instance's environment takes precedence.`,
       );
     } catch (err) {
       if (isPromptCancellation(err)) throw err;
@@ -105,7 +105,7 @@ secretsCommand
       reportMutation(
         cmd,
         { name, action: "removed" },
-        `Removed ${name}. Restart the instance to apply it.`,
+        `Removed ${name} on ${instanceLabel(cmd)}. Restart the instance to apply it.`,
       );
     } catch (err) {
       handleError(err, {

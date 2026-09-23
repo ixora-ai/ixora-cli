@@ -42,7 +42,7 @@
       "id": "unbound-not-runnable",
       "category": "in-scope",
       "question": "I applied my agent and it shows in `ixora agents list`, but `ixora agents run` refuses it. What's the most likely cause?",
-      "rubric": "A profile slot is unbound: apply succeeds for an unbound agent, but run refuses it (409) and names the fix. Bind each slot to a connection you own: `ixora agents bind <id> <connection>` (one slot) or `<slot>=<connection>` pairs; add one first with `ixora connections add --host <host> --user <USER>` if none fits. `ixora agents get <id>` shows each slot's connection. Bindings persist across applies."
+      "rubric": "A profile slot runs on nothing for you: it has no binding and your default connection does not cover it (you have no default, or the version that runs was applied by someone else). Apply succeeds, but run refuses it (409) and names the fix. Set a default with `ixora connections default <name>` (the first connection you add becomes it; add one with `ixora connections add --host <host> --user <USER>` if none fits), or bind each slot to a connection you own: `ixora agents bind <id> <connection>` (one slot) or `<slot>=<connection>` pairs — a binding holds for every user and is what schedules need. `ixora agents get <id>` shows the connection each slot runs on. Bindings persist across applies."
     },
     {
       "id": "harden-loop",

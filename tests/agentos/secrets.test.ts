@@ -133,7 +133,7 @@ describe("secrets commands", () => {
         "/secrets/ANTHROPIC_API_KEY",
         expect.objectContaining({ body: { value } }),
       );
-      expect(stderr()).toContain("Stored ANTHROPIC_API_KEY. Restart the instance");
+      expect(stderr()).toContain("Stored ANTHROPIC_API_KEY on test. Restart the instance");
       expect(stderr()).not.toContain("sk-ant");
     });
 
@@ -232,7 +232,7 @@ describe("secrets commands", () => {
       await run(["secrets", "remove", "OPENAI_API_KEY", "-o", "table"]);
 
       expect(requestFn).toHaveBeenCalledWith("DELETE", "/secrets/OPENAI_API_KEY");
-      expect(stderr()).toContain("Removed OPENAI_API_KEY");
+      expect(stderr()).toContain("Removed OPENAI_API_KEY on test. Restart the instance");
     });
 
     it("points at `secrets list` for an unknown secret", async () => {

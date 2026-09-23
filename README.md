@@ -37,8 +37,8 @@ Once an instance is up, talk to AgentOS directly:
 
 ```sh
 ixora agents list      # List registered agents
-ixora agents bind <id> <connection>   # Run an agent's IBM i tools under your connection
-ixora agents run <id> "what's running on QSYS?"
+ixora agents run <id> "what's running on QSYS?"   # IBM i tools run on your default connection
+ixora agents bind <id> <connection>   # Pin a profile slot for every user and for schedules
 ixora chat             # Interactive chat TUI (agents, teams, workflows)
 ixora traces list      # See recent runs
 ixora sessions list    # Browse sessions
@@ -178,7 +178,7 @@ Scaffold, run, and tear down standalone AgentOS workspaces (cloned starter templ
 | `agents list\|get\|run\|continue\|cancel\|init\|apply\|diff\|bind\|versions\|rollback\|set-model\|delete\|skills\|toolsets` | Manage agents: apply a manifest (`agent.yaml`, a new version when it changed), bind its profile slots to connections, set a model override, list and roll back versions; `delete` archives — undo with `components restore`. Also platform skills and the toolset catalog |
 | `teams list\|get\|run\|continue\|cancel\|set-model` | Manage teams |
 | `workflows list\|get\|run\|continue\|cancel` | Manage workflows **(gated — off by default)** |
-| `connections add\|list\|get\|check\|update\|remove` | Stored IBM i sign-ons agents run under (password kept in the instance vault; TLS certificate pinned on first use) |
+| `connections add\|list\|get\|check\|update\|remove\|default` | Stored IBM i sign-ons agents run under (password kept in the instance vault; TLS certificate pinned on first use); your default connection runs the unbound profile slots of your own runs |
 | `whoami` | Show the user and token the CLI authenticates as |
 | `tokens create\|list\|revoke` | Manage access tokens for the instance's users (create/list: admin) |
 | `secrets set\|list\|remove` | Manage instance secrets such as provider API keys (admin; applied at restart) |

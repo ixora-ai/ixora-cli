@@ -134,7 +134,7 @@ describe("tokens and whoami commands", () => {
       );
       expect(stdout()).toBe(`${ISSUED.token}\n`);
       expect(stderr()).toContain(
-        `Created token ${TOKEN_ID} for alice (member), expires 2026-12-22T10:00:00Z`,
+        `Created token ${TOKEN_ID} for alice (member) on test, expires 2026-12-22T10:00:00Z`,
       );
       expect(stderr()).toContain("shown only once");
     });
@@ -261,7 +261,7 @@ describe("tokens and whoami commands", () => {
       await run(["tokens", "revoke", TOKEN_ID, "-o", "table"]);
 
       expect(requestFn).toHaveBeenCalledWith("DELETE", `/auth/tokens/${TOKEN_ID}`);
-      expect(stderr()).toContain(`Revoked token ${TOKEN_ID}`);
+      expect(stderr()).toContain(`Revoked token ${TOKEN_ID} on test`);
     });
 
     it("rejects something that is not a token ID before any request", async () => {
@@ -287,10 +287,11 @@ describe("tokens and whoami commands", () => {
     const ME = {
       name: "alice",
       role: "member",
+      default_connection: "alice@acmedev",
       token: { id: TOKEN_ID, label: "laptop", prefix: "ixp_4Fz9Exam", expires_at: null },
     };
 
-    it("shows the user, role, and token", async () => {
+    it("shows the user, role, default connection, and token", async () => {
       requestFn.mockResolvedValueOnce(ME);
 
       await run(["whoami", "-o", "table"]);
@@ -299,16 +300,25 @@ describe("tokens and whoami commands", () => {
       const out = stdout();
       expect(out).toMatch(/User:\s+alice/);
       expect(out).toMatch(/Role:\s+member/);
+      expect(out).toMatch(/Default connection:\s+alice@acmedev/);
       expect(out).toMatch(/Token:\s+laptop \(ixp_4Fz9Exam…\)/);
       expect(out).toMatch(new RegExp(`Token ID:\\s+${TOKEN_ID}`));
       expect(out).toMatch(/Expires:\s+never/);
     });
 
-    it("says so when the instance runs without tokens", async () => {
-      requestFn.mockResolvedValueOnce({ name: "local", role: "admin", token: null });
+    it("says so when the instance runs without tokens or the user has no default", async () => {
+      requestFn.mockResolvedValueOnce({
+        name: "local",
+        role: "admin",
+        default_connection: null,
+        token: null,
+      });
 
       await run(["whoami", "-o", "table"]);
 
+      expect(stdout()).toMatch(
+        /Default connection:\s+\(none: set one with `ixora connections default <name>`\)/,
+      );
       expect(stdout()).toMatch(/Token:\s+\(none: the instance does not require tokens\)/);
     });
 

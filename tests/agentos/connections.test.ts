@@ -10,6 +10,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 //     naming its --trust value
 //   * list/get/check/update/remove: routes, bodies, table rows, and the
 //     refusal paths (400 sign-on, 409 in use with the bound agents)
+//   * default: show / set / --clear the caller's default connection
+//     (/connections:default); add, list and get mark it
+//   * mutations name the instance (host of --url)
 
 const requestFn = vi.fn();
 const passwordFn = vi.fn();
@@ -100,6 +103,7 @@ const CONN = {
   updated_at: "2026-09-23T10:22:05.123456Z",
   last_checked_at: "2026-09-23T11:00:00Z",
   last_used_at: null,
+  is_default: false,
   bound_agents: ["order-holds"],
 };
 
@@ -233,11 +237,33 @@ describe("connections commands", () => {
           "Signed on to ACMEDEV (7.5) as ADAM",
           "  Special authorities  *ALLOBJ *JOBCTL",
           "  Group profile        (none)",
-          "Added connection adam@acmedev",
+          "Added connection adam@acmedev on test",
           "",
         ].join("\n"),
       );
       expect(process.exitCode).toBe(0);
+    });
+
+    it("says when the new connection became the owner's default", async () => {
+      pipeStdin("pw\n");
+      requestFn.mockResolvedValueOnce(CERT).mockResolvedValueOnce({ ...CONN, is_default: true });
+
+      await run([
+        "connections",
+        "add",
+        "--host",
+        "acmedev.example.com",
+        "--user",
+        "ADAM",
+        "--password-stdin",
+        "--yes",
+        "-o",
+        "table",
+      ]);
+
+      expect(stdout()).toContain(
+        "Added connection adam@acmedev on test\nDefault connection: adam@acmedev\n",
+      );
     });
 
     it("stores nothing when the certificate is not trusted", async () => {
@@ -415,6 +441,7 @@ describe("connections commands", () => {
           system_name: "ACMEPROD",
           special_authorities: [],
           options: { access: "read only" },
+          is_default: true,
           bound_agents: [],
         },
       ]);
@@ -423,9 +450,11 @@ describe("connections commands", () => {
 
       expect(requestFn).toHaveBeenCalledWith("GET", "/connections?all=true");
       const out = stdout();
-      for (const header of ["OWNER", "NAME", "SYSTEM", "HOST", "USER", "SPECIAL", "ACCESS", "AGENTS"]) {
+      for (const header of ["OWNER", "NAME", "SYSTEM", "HOST", "USER", "SPECIAL", "ACCESS", "AGENTS", "DEFAULT"]) {
         expect(out).toContain(header);
       }
+      expect(out).toMatch(/ohinspect@acmeprod.*│\s*\*\s*│/);
+      expect(out).not.toMatch(/adam@acmedev.*│\s*\*\s*│/);
       expect(out).toContain("*ALLOBJ *JOBCTL");
       expect(out).toContain("order-holds");
       expect(out).toContain("acmeprod.example.com:9471");
@@ -453,6 +482,7 @@ describe("connections commands", () => {
         "/connections/adam%2Fadam%40acmedev",
       );
       const out = stdout();
+      expect(out).toMatch(/Default:\s+no/);
       expect(out).toMatch(/Special authorities:\s+\*ALLOBJ \*JOBCTL/);
       expect(out).toMatch(/Group profile:\s+\(none\)/);
       expect(out).toMatch(/JDBC options:\s+access=read call/);
@@ -526,7 +556,7 @@ describe("connections commands", () => {
         "/connections/adam%40acmedev",
         expect.objectContaining({ body: { password: "new-pw" } }),
       );
-      expect(stderr()).toContain("Updated connection adam@acmedev: stored password");
+      expect(stderr()).toContain("Updated connection adam@acmedev on test: stored password");
     });
 
     it("with no flags and no terminal fails before any request", async () => {
@@ -635,8 +665,8 @@ describe("connections commands", () => {
 
       expect(requestFn).toHaveBeenCalledWith("DELETE", "/connections/a%40x");
       expect(requestFn).toHaveBeenCalledWith("DELETE", "/connections/b%40x");
-      expect(stderr()).toContain("Removed connection a@x");
-      expect(stderr()).toContain("Removed connection b@x");
+      expect(stderr()).toContain("Removed connection a@x on test");
+      expect(stderr()).toContain("Removed connection b@x on test");
       expect(process.exitCode).toBe(0);
     });
 
@@ -668,6 +698,90 @@ describe("connections commands", () => {
       });
       expect(stderr()).toContain("Connection 'in-use' is bound to order-holds, audit");
       expect(stderr()).toContain("Connection 'ghost' not found");
+      expect(process.exitCode).toBe(1);
+    });
+  });
+
+  describe("default", () => {
+    it("shows the caller's default connection", async () => {
+      requestFn.mockResolvedValueOnce({ ...CONN, is_default: true });
+
+      await run(["connections", "default", "-o", "table"]);
+
+      expect(requestFn).toHaveBeenCalledWith("GET", "/connections:default");
+      expect(stdout()).toBe("Default connection on test: adam@acmedev (ADAM on ACMEDEV)\n");
+    });
+
+    it("passes the connection through in JSON mode", async () => {
+      requestFn.mockResolvedValueOnce({ ...CONN, is_default: true });
+
+      await run(["connections", "default"]);
+
+      expect(JSON.parse(stdout())).toEqual({ ...CONN, is_default: true });
+    });
+
+    it("exits 1 and says how to set one when there is none", async () => {
+      requestFn.mockRejectedValueOnce(
+        refusal(404, "You have no default connection", "no_default_connection"),
+      );
+
+      await run(["connections", "default"]);
+
+      expect(stdout()).toBe("");
+      expect(stderr()).toBe(
+        "Error: You have no default connection on test. Set one: ixora connections default <name>\n",
+      );
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("sets the default and names the instance", async () => {
+      requestFn.mockResolvedValueOnce({ ...CONN, is_default: true });
+
+      await run(["connections", "default", "adam@acmedev", "-o", "table"]);
+
+      expect(requestFn).toHaveBeenCalledWith(
+        "PUT",
+        "/connections:default",
+        expect.objectContaining({ body: { connection: "adam@acmedev" } }),
+      );
+      expect(stderr()).toContain("Success: Your default connection on test is now adam@acmedev");
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("prints the server's reason for another owner's connection", async () => {
+      const detail = "Connection bob/bob@acmedev belongs to bob: a default must be your own.";
+      requestFn.mockRejectedValueOnce(refusal(403, detail, "connection_not_owned"));
+
+      await run(["connections", "default", "bob/bob@acmedev"]);
+
+      expect(stderr()).toBe(`Error: ${detail}\n`);
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("points at `connections list` for an unknown connection", async () => {
+      requestFn.mockRejectedValueOnce(new NotFoundError("not found"));
+
+      await run(["connections", "default", "ghost"]);
+
+      expect(stderr()).toContain("Connection 'ghost' not found");
+      expect(stderr()).toContain("ixora connections list");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("clears the default", async () => {
+      requestFn.mockResolvedValueOnce(undefined);
+
+      await run(["connections", "default", "--clear", "-o", "table"]);
+
+      expect(requestFn).toHaveBeenCalledWith("DELETE", "/connections:default");
+      expect(stderr()).toContain("Success: Cleared your default connection on test");
+    });
+
+    it("refuses a name together with --clear before any request", async () => {
+      await run(["connections", "default", "adam@acmedev", "--clear"]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("Pass a connection or --clear, not both.");
       expect(process.exitCode).toBe(1);
     });
   });

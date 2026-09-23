@@ -5,11 +5,10 @@ import { select } from "@inquirer/prompts";
 import chalk from "chalk";
 import { Command } from "commander";
 import {
-  getBaseUrl,
   getClient,
+  instanceLabel,
   urlContext,
 } from "../lib/agentos-client.js";
-import { getAgentOSContext } from "../lib/agentos-context.js";
 import { handleError, isNotFoundError } from "../lib/agentos-errors.js";
 import {
   ManifestError,
@@ -20,17 +19,17 @@ import {
   submitBundle,
   withSkillNames,
   type AgentManifest,
+  type ApplyResponse,
   type LoadedManifest,
 } from "../lib/agent-manifest.js";
 import {
   BindError,
-  bindCommandFor,
   connectionChoices,
   formatFindings,
   formatManifestReport,
   formatProfiles,
+  formatReadiness,
   formatRuntime,
-  formatUnbound,
   parseBindArgs,
   type AgentRuntime,
   type AgentVersion,
@@ -696,7 +695,9 @@ agentsCommand
     "[bindings...]",
     "<slot>=<connection> per profile slot, or one <connection> for a single-slot agent (omit in a terminal to pick per slot)",
   )
-  .description("Fill an agent's profile slots with connections (kept across applies)")
+  .description(
+    "Fill an agent's profile slots with connections, for every user and for schedules (kept across applies)",
+  )
   .action(async (agentId: string, args: string[], _options, cmd) => {
     try {
       const client = getClient(cmd);
@@ -711,12 +712,12 @@ agentsCommand
         printJson(result);
         return;
       }
-      const unbound = result.bindings.filter((row) => !row.connection).map((row) => row.slot);
+      const runnable = result.bindings.every((row) => row.effective !== null);
       printLines([
-        `Bound ${agentId}`,
+        `Bound ${agentId} on ${instanceLabel(cmd)}`,
         ...formatProfiles(result.bindings),
         ...formatFindings(result.findings, slotConnections(result.bindings)),
-        ...formatUnbound(unbound, bindCommandFor(agentId, result.bindings)),
+        ...formatReadiness(agentId, result.bindings, runnable),
       ]);
     } catch (err) {
       // The server names what is wrong (unknown slot, a connection that is
@@ -780,7 +781,7 @@ agentsCommand
       reportMutation(
         cmd,
         result as unknown as Record<string, unknown>,
-        `Agent '${agentId}' now runs version ${result.version}${label}.`,
+        `Agent '${agentId}' now runs version ${result.version}${label} on ${instanceLabel(cmd)}.`,
       );
     } catch (err) {
       if (err instanceof APIError && err.errorId === "version_not_found") {
@@ -833,7 +834,7 @@ agentsCommand
         reportMutation(
           cmd,
           { agent_id: agentId, ...wiring },
-          `Agent '${agentId}' model ${verb} ${wiring.model ?? "(none)"} (${modelRuleLabel(wiring.rule)}).`,
+          `Agent '${agentId}' model ${verb} ${wiring.model ?? "(none)"} (${modelRuleLabel(wiring.rule)}) on ${instanceLabel(cmd)}.`,
         );
       } catch (err) {
         if (isNotFoundError(err)) {
@@ -1112,11 +1113,6 @@ function slotConnections(rows: BindingRow[]): Map<string, string> {
   return new Map(rows.flatMap((row) => (row.connection ? [[row.slot, row.connection.name] as const] : [])));
 }
 
-/** The name the diff header uses for the target: the instance id, else its URL. */
-function instanceName(cmd: Command): string {
-  return getAgentOSContext().instanceId ?? getBaseUrl(cmd);
-}
-
 /**
  * `apply` / `diff`: load the manifest and the files it references, record
  * where it came from in git, push local skill folders (apply only), then let
@@ -1159,10 +1155,10 @@ async function manifestAction(
     }
     for (const warning of result.warnings) writeWarning(warning);
     const connections = result.findings.some((f) => f.status !== "ok")
-      ? await boundConnections(client, result.agent_id)
+      ? await slotConnectionNames(client, result)
       : new Map<string, string>();
     printLines(
-      formatManifestReport(result, { mode, instance: instanceName(cmd), git, connections }),
+      formatManifestReport(result, { mode, instance: instanceLabel(cmd), git, connections }),
     );
   } catch (err) {
     handleManifestError(err, cmd, { resource: "Agent" });
@@ -1170,22 +1166,28 @@ async function manifestAction(
 }
 
 /**
- * Slot → connection name, so a missing authority names the connection that
- * lacks it. Cosmetic: on any failure the report names the slot instead.
+ * Slot → connection name (bound, else the applier's default for a defaulted
+ * slot), so a missing authority names the connection that lacks it.
+ * Cosmetic: when the bindings cannot be read the report names the slot.
  */
-async function boundConnections(
+async function slotConnectionNames(
   client: AgentOSClient,
-  agentId: string,
+  result: ApplyResponse,
 ): Promise<Map<string, string>> {
+  let names = new Map<string, string>();
   try {
     const rows = await client.request<BindingRow[]>(
       "GET",
-      `/agents/${encodeURIComponent(agentId)}/bindings`,
+      `/agents/${encodeURIComponent(result.agent_id)}/bindings`,
     );
-    return slotConnections(rows);
+    names = slotConnections(rows);
   } catch {
-    return new Map();
+    // A diff of a new agent has no bindings to read.
   }
+  if (result.default_connection) {
+    for (const slot of result.defaulted) names.set(slot, result.default_connection);
+  }
+  return names;
 }
 
 /**

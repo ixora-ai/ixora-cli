@@ -36,16 +36,23 @@ export interface Connection {
   updated_at: string;
   last_checked_at: string | null;
   last_used_at: string | null;
+  /** The owner's default: it runs the unbound slots of agents the owner may use it for. */
+  is_default: boolean;
   /** On `GET /connections` and `GET /connections/{ref}` only. */
   bound_agents?: string[];
 }
 
-/** `GET|PUT /agents/{id}/bindings` row: a profile slot and the connection filling it. */
+/**
+ * `GET|PUT /agents/{id}/bindings` row: a profile slot, the connection bound to
+ * it, and the one it runs on for the caller (`effective`): the binding in
+ * force, else the caller's default connection, else none.
+ */
 export interface BindingRow {
   slot: string;
   description: string | null;
   requires: Record<string, unknown>;
   connection: Connection | null;
+  effective: { connection: Connection; via: "binding" | "default" } | null;
 }
 
 export interface BindResponse {
@@ -65,6 +72,10 @@ export interface AgentRuntime {
   dirty: boolean | null;
   profiles: BindingRow[];
   unbound: string[];
+  /** The caller can run it: every slot is bound or runs on their default. */
+  runnable: boolean;
+  /** A schedule can run it: every slot is bound (schedules never use defaults). */
+  schedulable: boolean;
   model: { id: string | null; rule: ModelWiring["rule"] };
   schedules: Array<{ id: string; name: string; cron: string; enabled: boolean }>;
 }
@@ -165,15 +176,20 @@ export function connectionChoices(
   return connections.map((c, i) => ({ name: labels[i] ?? c.name, value: c.name }));
 }
 
+/** Each slot and the connection it runs on for the caller: bound, `(your default)`, or `(unbound)`. */
 export function formatProfiles(rows: BindingRow[]): string[] {
   return columns([
     ["PROFILE", "CONNECTION", "USER", "SPECIAL AUTHORITIES"],
-    ...rows.map((row) => [
-      row.slot,
-      row.connection?.name ?? "(unbound)",
-      row.connection?.user ?? "",
-      row.connection ? specialAuthorities(row.connection) : "",
-    ]),
+    ...rows.map((row) => {
+      if (!row.effective) return [row.slot, "(unbound)", "", ""];
+      const { connection, via } = row.effective;
+      return [
+        row.slot,
+        via === "default" ? `${connection.name} (your default)` : connection.name,
+        connection.user,
+        specialAuthorities(connection),
+      ];
+    }),
   ]);
 }
 
@@ -208,14 +224,47 @@ export function formatUnbound(unbound: string[], bindCommand: string | null): st
 }
 
 /**
+ * What an agent's unbound slots mean for `bind` and `get`: "Not runnable" when
+ * the caller cannot run it; when they can because a slot runs on their default
+ * connection, the bind line other users and schedules still need.
+ */
+export function formatReadiness(agentId: string, rows: BindingRow[], runnable: boolean): string[] {
+  const bindCommand = bindCommandFor(agentId, rows);
+  if (!bindCommand) return [];
+  if (!runnable) {
+    return formatUnbound(rows.filter((row) => !row.connection).map((row) => row.slot), bindCommand);
+  }
+  return [`For other users and schedules: ${bindCommand}`];
+}
+
+/**
+ * The unbound slots of an apply or diff, for the applier: they run on the
+ * applier's default connection (other users and schedules still need the bind
+ * line), or, with no default, they keep the agent from running.
+ */
+function formatApplyUnbound(result: ApplyResponse): string[] {
+  const { defaulted, default_connection: yourDefault, unbound, bind_command: bindCommand } = result;
+  if (defaulted.length > 0 && yourDefault) {
+    const lines = [`  runs as you  ${defaulted.join(", ")} → your default ${yourDefault}`];
+    if (bindCommand) lines.push(`  for other users and schedules: ${bindCommand}`);
+    return lines;
+  }
+  const lines = formatUnbound(unbound, bindCommand);
+  if (lines.length > 0 && !yourDefault) {
+    lines.push("  or set your default: ixora connections default <name>");
+  }
+  return lines;
+}
+
+/**
  * The `apply` / `diff` report:
  *
- *   Applied order-holds version 4 (v1.1.0)
+ *   Applied order-holds version 4 (v1.1.0) on prod
  *     authority  + ORDLIB/ORDDTL *USE for inspect
  *     ohinspect@acmeprod lacks ORDLIB/ORDDTL *USE. Run:
  *       GRTOBJAUT OBJ(ORDLIB/ORDDTL) OBJTYPE(*FILE) USER(OHINSPECT) AUT(*USE)
- *   Not runnable: 1 profile unbound
- *     ixora agents bind order-holds release=<connection>
+ *     runs as you  release → your default adam@acmeprod
+ *     for other users and schedules: ixora agents bind order-holds release=<connection>
  *
  * `diff` heads it with `order-holds on <instance>: version 3 (v1.0.0) → <source>`.
  */
@@ -240,10 +289,12 @@ export function formatManifestReport(
     lines.push(`${result.agent_id} on ${ctx.instance}: ${from} → ${to}`);
     if (result.action === "unchanged") lines.push("  no changes");
   } else if (result.action === "unchanged") {
-    lines.push(`${result.agent_id} unchanged at version ${result.version ?? result.previous_version}`);
+    lines.push(
+      `${result.agent_id} unchanged at version ${result.version ?? result.previous_version} on ${ctx.instance}`,
+    );
   } else {
     const from = display ? ` (${display}${dirty ? ", dirty" : ""})` : "";
-    lines.push(`Applied ${result.agent_id} version ${result.version}${from}`);
+    lines.push(`Applied ${result.agent_id} version ${result.version}${from} on ${ctx.instance}`);
   }
   for (const change of result.changes) {
     lines.push(`  ${change.class.padEnd(9)}  ${change.summary}`);
@@ -252,7 +303,7 @@ export function formatManifestReport(
   for (const check of result.checks) {
     lines.push(`  ${check.level.padEnd(9)}  ${check.tool ? `${check.tool}: ` : ""}${check.message}`);
   }
-  lines.push(...formatUnbound(result.unbound, result.bind_command));
+  lines.push(...formatApplyUnbound(result));
   return lines;
 }
 
@@ -272,8 +323,8 @@ function versionLine(runtime: AgentRuntime): string {
 
 /**
  * The `agents get` layout (J5): version, the profile table, then name,
- * description, resolved model and schedules; an unbound slot adds the
- * `bind` command that makes the agent runnable.
+ * description, resolved model, schedules and whether a schedule can run it;
+ * an unbound slot adds the `bind` command (see {@link formatReadiness}).
  */
 export function formatRuntime(runtime: AgentRuntime, description: string | null): string[] {
   const lines = [`${runtime.id}  ${versionLine(runtime)}`, ""];
@@ -293,9 +344,10 @@ export function formatRuntime(runtime: AgentRuntime, description: string | null)
       `${schedule.name}  ${schedule.cron}${schedule.enabled ? "" : "  (paused)"}`,
     ]);
   });
+  details.push(["SCHEDULABLE", runtime.schedulable ? "yes" : "no"]);
   lines.push(...columns(details));
 
-  const unbound = formatUnbound(runtime.unbound, bindCommandFor(runtime.id, runtime.profiles));
-  if (unbound.length > 0) lines.push("", ...unbound);
+  const readiness = formatReadiness(runtime.id, runtime.profiles, runtime.runnable);
+  if (readiness.length > 0) lines.push("", ...readiness);
   return lines;
 }

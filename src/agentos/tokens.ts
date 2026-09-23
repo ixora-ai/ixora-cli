@@ -1,6 +1,6 @@
 import { Command, InvalidArgumentError, Option } from "commander";
 import { formatTimestamp, jsonBody } from "../lib/agentos-admin.js";
-import { getClient, urlContext } from "../lib/agentos-client.js";
+import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
 import { parsePositiveInt } from "../lib/agentos-options.js";
 import {
@@ -49,6 +49,8 @@ interface TokenInfo {
 interface Me {
   name: string;
   role: string;
+  /** The user's default connection on this instance (`ixora connections default`). */
+  default_connection: string | null;
   token: {
     id: string;
     label: string;
@@ -139,7 +141,7 @@ tokensCommand
       }
       process.stdout.write(`${issued.token}\n`);
       writeSuccess(
-        `Created token ${issued.id} for ${issued.user} (${issued.role}), expires ${expiry(issued.expires_at)}. It is shown only once: store it now.`,
+        `Created token ${issued.id} for ${issued.user} (${issued.role}) on ${instanceLabel(cmd)}, expires ${expiry(issued.expires_at)}. It is shown only once: store it now.`,
       );
     } catch (err) {
       handleError(err, urlContext(cmd));
@@ -186,7 +188,7 @@ tokensCommand
   .action(async (id: string, _options, cmd: Command) => {
     try {
       await getClient(cmd).request("DELETE", `/auth/tokens/${id}`);
-      reportMutation(cmd, { id, action: "revoked" }, `Revoked token ${id}`);
+      reportMutation(cmd, { id, action: "revoked" }, `Revoked token ${id} on ${instanceLabel(cmd)}`);
     } catch (err) {
       handleError(err, {
         resource: "Token",
@@ -211,6 +213,8 @@ export const whoamiCommand = new Command("whoami")
         {
           name: me.name,
           role: me.role,
+          default_connection:
+            me.default_connection ?? "(none: set one with `ixora connections default <name>`)",
           token: me.token
             ? `${me.token.label} (${me.token.prefix}…)`
             : "(none: the instance does not require tokens)",
@@ -218,8 +222,8 @@ export const whoamiCommand = new Command("whoami")
           expires: me.token ? expiry(me.token.expires_at) : "",
         },
         {
-          labels: ["User", "Role", "Token", "Token ID", "Expires"],
-          keys: ["name", "role", "token", "token_id", "expires"],
+          labels: ["User", "Role", "Default connection", "Token", "Token ID", "Expires"],
+          keys: ["name", "role", "default_connection", "token", "token_id", "expires"],
         },
       );
     } catch (err) {

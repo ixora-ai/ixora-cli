@@ -93,6 +93,10 @@ export interface ApplyResponse {
   warnings: string[];
   unbound: string[];
   bind_command: string | null;
+  /** The applier's default connection, if they have one. */
+  default_connection: string | null;
+  /** The unbound slots that run on the applier's default connection. */
+  defaulted: string[];
   findings: Finding[];
   checks: ToolCheck[];
 }

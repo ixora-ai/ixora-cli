@@ -97,14 +97,15 @@ See [`stack/lifecycle.md`](stack/lifecycle.md) for details.
 
 ## 4. Talk to a running AgentOS
 
-Once an instance is up, the runtime commands target it implicitly. An agent
-with IBM i tools runs once its profile slot is bound to one of your
-connections:
+Once an instance is up, the runtime commands target it implicitly. Your first
+connection (`ixora connections add`) becomes your default, and an agent's IBM i
+tools run on it when you run a built-in agent or one you applied — no binding
+needed. Bind a profile slot (`ixora agents bind`) when other users or a
+schedule run the agent; see [connections](runtime/connections.md).
 
 ```bash
 ixora status              # AgentOS overview: agents, teams, knowledge, databases
 ixora agents list
-ixora agents bind sql-agent myuser@myibmi
 ixora agents run sql-agent "Show the 10 largest tables in QSYS2"
 ixora traces list
 ixora knowledge search "DB2 for i indexing"
