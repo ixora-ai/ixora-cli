@@ -17,6 +17,8 @@ import {
   getJsonFields,
   selectFields,
   printJson,
+  isWideOutput,
+  writeTable,
 } from "../lib/agentos-output.js";
 import { info, success, die, error, bold, dim, cyan, warn } from "../lib/ui.js";
 import { readUserProfile } from "../lib/profiles.js";
@@ -270,37 +272,23 @@ export async function cmdInstancesList(cmd?: Command): Promise<void> {
     return;
   }
 
-  // Header. The ID column grows with the longest id (min 14, +2 gap) —
-  // a fixed padEnd(14) is a no-op for ids of 14+ chars, gluing the id to
-  // the URL column.
-  const idWidth = Math.max(14, ...systems.map((s) => s.id.length + 2));
-  console.log(
-    `     ${dim("ID".padEnd(idWidth))}${dim("URL".padEnd(40))}${dim("KIND".padEnd(12))}${dim("NOTE")}`,
-  );
-
+  // The same fitted table as every list command: ids and URLs are never cut,
+  // NOTE hides first on a narrow terminal, and -o wide shows everything.
   let hasStoppedTemplate = false;
-  for (const sys of systems) {
-    // Pad the PLAIN text to the column width first, then colorize — padding a
-    // chalk-wrapped string counts the (invisible) ANSI escape codes toward the
-    // length and mangles the columns.
-    let urlCell: string;
-    let kindCell: string;
+  const rows = systems.map((sys) => {
+    let url: string;
+    let kind: string;
     let note: string;
     if (sys.kind === "workspace") {
       const live = templateUrls.get(sys.id) ?? null;
       if (live === null) hasStoppedTemplate = true;
-      urlCell =
-        live !== null ? live.padEnd(40) : dim("(stopped)".padEnd(40));
-      kindCell = chalk.yellow("workspace".padEnd(12));
+      url = live ?? dim("(stopped)");
+      kind = chalk.yellow("workspace");
       note = dim(basename(sys.workspace));
     } else {
-      urlCell = urlForSystem(sys, systems).padEnd(40);
-      kindCell =
-        sys.kind === "external"
-          ? chalk.magenta("external".padEnd(12))
-          : chalk.cyan("stack".padEnd(12));
-      const packProfile =
-        sys.kind === "stack" ? readUserProfile(sys.id) : null;
+      url = urlForSystem(sys, systems);
+      kind = sys.kind === "external" ? chalk.magenta("external") : chalk.cyan("stack");
+      const packProfile = sys.kind === "stack" ? readUserProfile(sys.id) : null;
       note =
         sys.kind === "external"
           ? dim("-")
@@ -308,11 +296,17 @@ export async function cmdInstancesList(cmd?: Command): Promise<void> {
     }
     const isDefault =
       defaultId.length > 0 ? sys.id === defaultId : sys.id === "default";
-    const marker = isDefault ? cyan("*") : " ";
-    console.log(
-      `  ${marker}  ${sys.id.padEnd(idWidth)}${urlCell}${kindCell}${note}`,
-    );
-  }
+    return { id: sys.id, url, kind, note, default: isDefault ? cyan("*") : "" };
+  });
+  await writeTable(
+    rows,
+    {
+      columns: ["ID", "URL", "KIND", "NOTE", "DEFAULT"],
+      keys: ["id", "url", "kind", "note", "default"],
+      hints: { id: { protected: true }, url: { protected: true }, note: { priority: 1 } },
+    },
+    cmd ? isWideOutput(cmd) : false,
+  );
 
   console.log();
 
@@ -320,8 +314,9 @@ export async function cmdInstancesList(cmd?: Command): Promise<void> {
   // annotation column. Pad plain text before colorizing (same ANSI-width
   // caveat as the table columns above); the kind annotations reuse the KIND
   // column colors so each add-command maps back to the table.
+  // The command column fits the longest command plus a two-space gap.
   const row = (label: string, command: string, note = "") =>
-    console.log(`  ${dim(label.padEnd(9))}${dim(command.padEnd(32))}${note}`);
+    console.log(`  ${dim(label.padEnd(9))}${dim(command.padEnd(33))}${note}`);
   row("Add", "ixora instances add", chalk.magenta("external"));
   row("", "ixora stack add", chalk.cyan("stack"));
   if (workspaceEnabled) {

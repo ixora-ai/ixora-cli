@@ -370,7 +370,7 @@ describe("agents bind/get/versions/rollback", () => {
     expect(requestFn).toHaveBeenCalledWith("GET", "/agents/order-holds/versions");
     const out = stdout();
     expect(out).toContain("VERSION");
-    expect(out).toMatch(/4\s*│\s*v1\.1\.0\s*│\s*published\s*│\s*3f9c2e1\s*│\s*2026-09-22T14:03:11Z\s*│\s*\*/);
+    expect(out).toMatch(/4\s+v1\.1\.0\s+published\s+3f9c2e1\s+2026-09-22T14:03:11Z\s+\*/);
     expect(out).toContain("9a1b2c3 (dirty)");
   });
 

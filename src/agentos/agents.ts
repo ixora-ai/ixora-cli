@@ -50,6 +50,7 @@ import {
 import { interactiveResume } from "../lib/agentos-interactive.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
+  fmt,
   getOutputFormat,
   outputDetail,
   outputList,
@@ -124,9 +125,13 @@ agentsCommand
         total_count: agents.length,
       };
 
-      outputList(cmd, paged as unknown as Record<string, unknown>[], {
+      await outputList(cmd, paged as unknown as Record<string, unknown>[], {
         columns: ["ID", "NAME", "DESCRIPTION"],
         keys: ["id", "name", "description"],
+        hints: {
+          id: { protected: true },
+          description: { format: fmt.firstLine, priority: 1 },
+        },
         meta,
       });
     } catch (err) {
@@ -503,7 +508,7 @@ agentsCommand
   .command("pending")
   .argument("[run_id]", "Show details for one paused run; omit to list all")
   .description("List runs paused awaiting tool confirmation")
-  .action((runId: string | undefined, _options, cmd) => {
+  .action(async (runId: string | undefined, _options, cmd) => {
     try {
       if (runId) {
         const cached = readPausedRun(runId);
@@ -544,7 +549,7 @@ agentsCommand
           tool_names: s.tools.map((t) => t.tool_name).join(", "),
         };
       });
-      outputList(cmd, rows as unknown as Record<string, unknown>[], {
+      await outputList(cmd, rows as unknown as Record<string, unknown>[], {
         columns: ["RUN ID", "AGENT", "AGE", "TOOLS", "TOOL NAMES"],
         keys: ["run_id", "agent_id", "age", "tools", "tool_names"],
         meta: { page: 1, limit: rows.length, total_pages: 1, total_count: rows.length },
@@ -749,7 +754,7 @@ agentsCommand
               current: v.current ? "*" : "",
             }))
           : versions;
-      outputList(cmd, rows as unknown as Record<string, unknown>[], {
+      await outputList(cmd, rows as unknown as Record<string, unknown>[], {
         columns: ["VERSION", "LABEL", "STAGE", "COMMIT", "CREATED", "CURRENT"],
         keys: ["version", "label", "stage", "commit", "created_at", "current"],
       });
@@ -950,7 +955,7 @@ skillsSubCommand
     try {
       const client = getClient(cmd);
       const skills = await listSkills(client);
-      outputList(
+      await outputList(
         cmd,
         skills.map((s) => ({
           name: s.name,

@@ -244,7 +244,7 @@ Precedence: `IXORA_FEATURE_<NAME>` (env) → `~/.ixora/config.yaml` → off.
 --timeout <seconds>    Override request timeout in seconds
 --no-color             Disable color output
 --json [fields]        Emit JSON; `--json id,name` projects fields
--o, --output <format>  Output format: json, table, or compact (auto-detects from TTY)
+-o, --output <format>  Output format: json, table, wide, or compact (auto-detects from TTY)
 ```
 
 ## Use with Claude Code (skill)

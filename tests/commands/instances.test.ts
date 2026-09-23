@@ -85,10 +85,16 @@ describe("instances commands", () => {
       );
 
       const { cmdInstancesList } = await import("../../src/commands/instances.js");
+      // The heading and help go through console.log; the table itself is
+      // written to stdout by the shared table renderer.
+      const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
       await cmdInstancesList();
+      const table = stdoutSpy.mock.calls.map((c) => String(c[0])).join("");
+      stdoutSpy.mockRestore();
 
-      const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
+      const output = `${consoleSpy.mock.calls.map((c) => c[0]).join("\n")}\n${table}`;
       expect(output).toContain("AgentOS instances");
+      expect(table).toMatch(/ID\s+URL\s+KIND\s+NOTE\s+DEFAULT/);
       // managed → computed local URL
       expect(output).toContain("local");
       expect(output).toContain("http://localhost:18000");

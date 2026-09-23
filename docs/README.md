@@ -19,7 +19,7 @@ The CLI exposes two distinct command trees:
 - [Getting Started](getting-started.md) — install the CLI, run `ixora stack install`, talk to your first agent
 - [Configuration](configuration.md) — `~/.ixora/.env`, `ixora-systems.yaml`, where state lives
 - [Global Options](global-options.md) — every top-level flag (`--instance`, `--json`, `--output`, …)
-- [Output Formats](output-formats.md) — `--output table|json|compact`, `--json id,name`, scripting tips
+- [Output Formats](output-formats.md) — `--output table|wide|json|compact`, `--json id,name`, scripting tips
 - [Troubleshooting](troubleshooting.md) — common installation and connection errors
 - [Skills](skills.md) — `ixora skills install|list|update`
 - [Features](features.md) — `ixora features list|enable|disable`; the `IXORA_FEATURE_<NAME>` env override

@@ -453,9 +453,11 @@ describe("connections commands", () => {
       for (const header of ["OWNER", "NAME", "SYSTEM", "HOST", "USER", "SPECIAL", "ACCESS", "AGENTS", "DEFAULT"]) {
         expect(out).toContain(header);
       }
-      expect(out).toMatch(/ohinspect@acmeprod.*│\s*\*\s*│/);
-      expect(out).not.toMatch(/adam@acmedev.*│\s*\*\s*│/);
-      expect(out).toContain("*ALLOBJ *JOBCTL");
+      // DEFAULT is the last column: only ohinspect's row ends in its "*".
+      expect(out).toMatch(/ohinspect@acmeprod.*\s\*$/m);
+      expect(out).not.toMatch(/adam@acmedev.*\s\*$/m);
+      // A list cell shows its first item and a count of the rest.
+      expect(out).toContain("*ALLOBJ +1");
       expect(out).toContain("order-holds");
       expect(out).toContain("acmeprod.example.com:9471");
       expect(out).toContain("(none)");

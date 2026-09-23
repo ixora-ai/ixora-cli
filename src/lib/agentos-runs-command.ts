@@ -266,7 +266,7 @@ export function runsAction(
           .filter(
             (r) => !statusFilter || r.status.toUpperCase() === statusFilter,
           );
-        outputList(
+        await outputList(
           cmd,
           runs.map((r) => ({
             run_id: r.run_id,

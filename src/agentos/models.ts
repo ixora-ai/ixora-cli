@@ -40,7 +40,7 @@ modelsCommand
         total_count: models.length,
       };
 
-      outputList(cmd, paged as unknown as Record<string, unknown>[], {
+      await outputList(cmd, paged as unknown as Record<string, unknown>[], {
         columns: ["ID", "PROVIDER"],
         keys: ["id", "provider"],
         meta,

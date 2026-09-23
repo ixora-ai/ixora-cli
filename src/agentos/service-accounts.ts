@@ -5,6 +5,7 @@ import { formatMinute, isPromptCancellation, jsonBody } from "../lib/agentos-adm
 import { getClient, urlContext } from "../lib/agentos-client.js";
 import { ConfigError, handleError } from "../lib/agentos-errors.js";
 import {
+  fmt,
   getOutputFormat,
   outputList,
   printJson,
@@ -312,9 +313,9 @@ serviceAccountsCommand
               name: a.name,
               token: a.token_prefix,
               id: a.id,
-              created: formatMinute(a.created_at),
-              last_used: formatMinute(a.last_used_at),
-              expires: formatMinute(a.expires_at, "never"),
+              created: a.created_at ?? "-",
+              last_used: a.last_used_at ?? "-",
+              expires: a.expires_at ?? "never",
               status: status(a, now),
             }))
           : (shown as unknown as JsonObject[]);
@@ -328,7 +329,17 @@ serviceAccountsCommand
         columns.push("STATUS");
         keys.push("status");
       }
-      outputList(cmd, rows, { columns, keys });
+      await outputList(cmd, rows, {
+        columns,
+        keys,
+        hints: {
+          name: { protected: true },
+          id: { format: fmt.shortId, priority: 1 },
+          created: { format: fmt.relativeTime, priority: 1 },
+          last_used: { format: fmt.relativeTime },
+          expires: { format: fmt.relativeTime },
+        },
+      });
     } catch (err) {
       handleError(err, urlContext(cmd));
     }

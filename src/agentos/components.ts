@@ -3,6 +3,7 @@ import { Command } from "commander";
 import { getBaseUrl, getClient, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
 import {
+  fmt,
   getOutputFormat,
   outputDetail,
   outputList,
@@ -59,7 +60,15 @@ componentsCommand
         columns.push("DELETED_AT");
         keys.push("deleted_at");
       }
-      outputList(cmd, data, { columns, keys, meta });
+      await outputList(cmd, data, {
+        columns,
+        keys,
+        hints: {
+          component_id: { protected: true },
+          deleted_at: { format: fmt.relativeTime },
+        },
+        meta,
+      });
     } catch (err) {
       handleError(err, urlContext(cmd));
     }
@@ -292,7 +301,7 @@ configSubCommand
         return;
       }
 
-      outputList(
+      await outputList(
         cmd,
         data.map((c) => ({
           version: c.version ?? "",

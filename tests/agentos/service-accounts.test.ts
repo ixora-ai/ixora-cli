@@ -315,14 +315,17 @@ describe("service-accounts commands", () => {
         : { data: [account({ id: "1a7f", name: "deploy-bot", user_id: "alice", expires_at: null })], meta: { total_pages: 2 } };
     });
 
+    // Two hours after the fixture's created_at (2026-09-23 14:10 UTC).
+    vi.setSystemTime(new Date("2026-09-23T16:10:00Z"));
     await run("sa", "list", "--all", "-o", "table");
+    vi.useRealTimers();
 
     const paths = requestFn.mock.calls.map((c) => c[1]);
     expect(paths).toContain("/service-accounts?include_revoked=true&limit=100&page=1");
     expect(paths).toContain("/service-accounts?include_revoked=true&limit=100&page=2");
     const out = stdout();
     expect(out).toMatch(/OWNER.*NAME.*TOKEN.*ACCOUNT-ID.*CREATED AT.*LAST USED.*EXPIRES.*STATUS/);
-    expect(out).toMatch(/bob.*ci-nightly.*agno_pat_5vNq3Xk.*2026-09-23 14:10.*-.*2026-10-23 14:10.*revoked/);
+    expect(out).toMatch(/bob.*ci-nightly.*agno_pat_5vNq3Xk.*2h ago.*-.*in 29d.*revoked/);
     expect(out).toMatch(/alice.*deploy-bot.*never.*active/);
   });
 

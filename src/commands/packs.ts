@@ -102,7 +102,7 @@ export async function cmdPacksList(
     }
     if (pack.components.length > 0) {
       // Indent the whole table two levels so it nests under the pack.
-      console.log(packComponentTable(pack, "      "));
+      console.log(await packComponentTable(pack, "      "));
     }
     console.log();
   }

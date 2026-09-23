@@ -82,7 +82,7 @@ ixora --timeout 60 traces get abc123               # longer timeout for slow tra
 |---|---|
 | `--no-color` | Disable ANSI colors in output. |
 | `--json [fields]` | Emit JSON instead of a table. Pass a comma list (e.g. `--json id,name`) to project a subset of fields. |
-| `-o, --output <format>` | Output format: `json`, `table`, or `compact`. Auto-detects from TTY when omitted (TTY → `table`, non-TTY → `json`). `compact` applies to `agents run` / `agents continue`. |
+| `-o, --output <format>` | Output format: `json`, `table`, `wide`, or `compact`. Auto-detects from TTY when omitted (TTY → `table`, non-TTY → `json`). `wide` is a table with every column, untruncated. `compact` applies to `agents run` / `agents continue`. |
 
 See [`output-formats.md`](output-formats.md) for examples and the full auto-detect matrix.
 

@@ -3,7 +3,7 @@ import readline from "node:readline";
 import { checkbox } from "@inquirer/prompts";
 import { Command } from "commander";
 import { execa } from "execa";
-import { outputList } from "../lib/agentos-output.js";
+import { fmt, outputList } from "../lib/agentos-output.js";
 import {
   bundledSkillsDir,
   IXORA_SKILLS,
@@ -288,11 +288,15 @@ skillsCommand
   .command("list")
   .description("List the skills in the Ixora bundle")
   .allowExcessArguments(false)
-  .action((_opts: unknown, cmd: Command) => {
-    outputList(
+  .action(async (_opts: unknown, cmd: Command) => {
+    await outputList(
       cmd,
       IXORA_SKILLS.map((skill) => ({ ...skill })),
-      { columns: ["Skill", "Description"], keys: ["name", "description"] },
+      {
+        columns: ["Skill", "Description"],
+        keys: ["name", "description"],
+        hints: { name: { protected: true }, description: { format: fmt.firstLine } },
+      },
     );
   });
 

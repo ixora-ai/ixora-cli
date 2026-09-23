@@ -107,14 +107,17 @@ describe("users commands", () => {
       { name: "bob", role: "member", status: "invited", created_at: "2026-09-23T14:05:00Z", activated_at: null, last_sign_in_at: null, service_accounts: 0, invited_by: "alice" },
     ]);
 
+    vi.setSystemTime(new Date("2026-09-23T17:03:10Z"));
     await run("users", "list", "-o", "table");
+    vi.useRealTimers();
 
     expect(requestFn).toHaveBeenCalledWith("GET", "/auth/users");
     const out = stdout();
     for (const heading of ["NAME", "ROLE", "STATUS", "LAST SIGN-IN", "SERVICE ACCOUNTS", "INVITED BY"]) {
       expect(out).toContain(heading);
     }
-    expect(out).toContain("2026-09-23 14:03");
+    // Last sign-in renders relative in a table; -o wide shows the timestamp.
+    expect(out).toMatch(/alice\s.*admin\s.*active\s.*3h ago\s/);
     expect(out).toMatch(/bob\s.*member\s.*invited\s.*-\s.*0\s.*alice/);
   });
 

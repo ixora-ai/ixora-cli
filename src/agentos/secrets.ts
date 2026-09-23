@@ -86,7 +86,7 @@ secretsCommand
               updated: formatTimestamp(s.updated_at),
             }))
           : (secrets as unknown as JsonObject[]);
-      outputList(cmd, rows, {
+      await outputList(cmd, rows, {
         columns: ["NAME", "CREATED", "UPDATED"],
         keys: ["name", "created", "updated"],
       });

@@ -1,10 +1,11 @@
 # Output Formats
 
-Every command supports three output formats — selected automatically from the TTY, or controlled with flags.
+Every command supports these output formats — selected automatically from the TTY, or controlled with flags.
 
 | Format | Selected when | Looks like |
 |---|---|---|
-| `table` | Default in an interactive TTY | Boxed table with colored headers |
+| `table` | Default in an interactive TTY | Bold headers over a rule, columns fitted to the terminal: long cells are cut with `…`, and columns that do not fit are hidden (a footer names them) |
+| `wide`  | Explicit `-o wide` | The same table with every column and nothing cut; long lines wrap |
 | `json`  | Default when piped (non-TTY), or explicit `--json` / `-o json` | Pretty-printed JSON to stdout |
 | `compact` | Explicit `-o compact` (only for `agents run` / `agents continue`) | Single-line condensed output |
 
@@ -14,13 +15,14 @@ One exception: [`ixora chat`](runtime/chat.md) is a full-screen TUI — it requi
 
 ## `--json` vs `-o <format>`
 
-Both work; `-o` is the canonical form and supports all three values. `--json` is a shortcut.
+Both work; `-o` is the canonical form and supports every value. `--json` is a shortcut.
 
 ```bash
 ixora agents list                      # auto: table in a TTY, JSON when piped
 ixora agents list -o json              # always JSON
 ixora agents list --json               # same — shortcut
 ixora agents list -o table             # force a table even when piped
+ixora connections list -o wide         # every column, nothing truncated
 ixora agents run sql "..." -o compact  # one-line summary; great for scripting
 ```
 
@@ -50,14 +52,13 @@ Without a field projection, JSON output is the **full payload**, wrapped in the 
 
 ```
 $ ixora agents list
-┌────────────┬─────────────────┬──────────────────────────────────┐
-│ ID         │ NAME            │ DESCRIPTION                      │
-├────────────┼─────────────────┼──────────────────────────────────┤
-│ sql-agent  │ SQL Services    │ Db2 for i queries + monitoring   │
-│ sec-agent  │ Security Auditor│ System security assessments      │
-└────────────┴─────────────────┴──────────────────────────────────┘
-Page 1 of 1 — 2 results
+  ID          NAME               DESCRIPTION
+ ────────────────────────────────────────────────────────────────────
+  sql-agent   SQL Services       Db2 for i queries + monitoring
+  sec-agent   Security Auditor   System security assessments
 ```
+
+Tables show timestamps as relative times (`3h ago`), lists as their first item and a count (`*ALLOBJ +7`), and multi-line text as its first line; `-o wide` shows the full values.
 
 ### JSON (piped or explicit)
 

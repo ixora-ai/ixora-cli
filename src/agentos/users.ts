@@ -9,6 +9,7 @@ import type { Connection } from "../lib/agent-runtime.js";
 import { getBaseUrl, getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { ConfigError, handleError } from "../lib/agentos-errors.js";
 import {
+  fmt,
   getOutputFormat,
   outputList,
   printJson,
@@ -109,14 +110,19 @@ usersCommand
               name: u.name,
               role: u.role,
               status: u.status,
-              last_sign_in: formatMinute(u.last_sign_in_at),
+              last_sign_in: u.last_sign_in_at ?? "-",
               service_accounts: String(u.service_accounts),
               invited_by: u.invited_by ?? "-",
             }))
           : (users as unknown as JsonObject[]);
-      outputList(cmd, rows, {
+      await outputList(cmd, rows, {
         columns: ["NAME", "ROLE", "STATUS", "LAST SIGN-IN", "SERVICE ACCOUNTS", "INVITED BY"],
         keys: ["name", "role", "status", "last_sign_in", "service_accounts", "invited_by"],
+        hints: {
+          name: { protected: true },
+          last_sign_in: { format: fmt.relativeTime },
+          invited_by: { priority: 1 },
+        },
       });
     } catch (err) {
       handleError(err, urlContext(cmd));

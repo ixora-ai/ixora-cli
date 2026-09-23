@@ -23,17 +23,19 @@ export async function promptPackPicker(
   const preselected = new Set(preselectedIds);
   // `short: pack.id` keeps inquirer's post-selection echo compact and
   // grep-friendly instead of dumping the full rendered rows.
-  const choices = manifest.packs.map((pack) => {
-    const base = {
-      name: renderRow(pack),
-      short: pack.id,
-      value: pack.id,
-      description: renderPackComponents(pack),
-    };
-    return pack.gated_by
-      ? { ...base, checked: false, disabled: dim(`(requires ${pack.gated_by})`) }
-      : { ...base, checked: preselected.has(pack.id) };
-  });
+  const choices = await Promise.all(
+    manifest.packs.map(async (pack) => {
+      const base = {
+        name: renderRow(pack),
+        short: pack.id,
+        value: pack.id,
+        description: await renderPackComponents(pack),
+      };
+      return pack.gated_by
+        ? { ...base, checked: false, disabled: dim(`(requires ${pack.gated_by})`) }
+        : { ...base, checked: preselected.has(pack.id) };
+    }),
+  );
 
   // Esc-to-cancel: piggy-back on inquirer's raw-mode stdin so a keypress
   // listener can spot the escape key and abort the prompt's controller.
@@ -88,10 +90,10 @@ function renderRow(pack: ManifestPack): string {
  * same Kind | ID | Component table `ixora stack packs list` renders, so
  * counts in the row ("4 agents") have names behind them.
  */
-export function renderPackComponents(pack: ManifestPack): string {
+export async function renderPackComponents(pack: ManifestPack): Promise<string> {
   if (pack.components.length === 0) {
     return dim(`   ${pack.id} ships no components`);
   }
   // Indent so the table reads as nested under the highlighted pack row.
-  return packComponentTable(pack, "   ");
+  return await packComponentTable(pack, "   ");
 }

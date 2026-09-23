@@ -56,7 +56,7 @@ approvalsCommand
           }
         | undefined;
 
-      outputList(
+      await outputList(
         cmd,
         data.map((a) => ({
           id: a.id ?? "",

@@ -318,7 +318,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     )
     .option(
       "-o, --output <format>",
-      "Output format: json, table, or compact (compact applies to `agents run`/`agents continue`; auto-detects from TTY otherwise)",
+      "Output format: json, table, wide, or compact (wide: tables with every column, untruncated; compact applies to `agents run`/`agents continue`; auto-detects from TTY otherwise)",
     );
 
   // Disable the built-in help command so we can register our own with
@@ -916,8 +916,8 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   featuresCmd
     .command("list", { isDefault: true })
     .description("List gated features and whether each is enabled")
-    .action((_opts: unknown, command: Command) => {
-      cmdFeaturesList(command, featureConfigPath);
+    .action(async (_opts: unknown, command: Command) => {
+      await cmdFeaturesList(command, featureConfigPath);
     });
 
   featuresCmd

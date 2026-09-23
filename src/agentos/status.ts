@@ -89,12 +89,12 @@ export const statusCommand = new Command("status")
       renderOsIdentity(cmd, config);
       renderDatabases(config);
       renderStorage(cmd, config);
-      renderModels(cmd, config.available_models);
-      renderAgents(cmd, config.agents);
-      renderTeams(cmd, config.teams);
-      renderWorkflows(cmd, config.workflows);
-      renderKnowledge(cmd, config.knowledge?.knowledge_instances);
-      renderInterfaces(cmd, config.interfaces);
+      await renderModels(cmd, config.available_models);
+      await renderAgents(cmd, config.agents);
+      await renderTeams(cmd, config.teams);
+      await renderWorkflows(cmd, config.workflows);
+      await renderKnowledge(cmd, config.knowledge?.knowledge_instances);
+      await renderInterfaces(cmd, config.interfaces);
     } catch (err) {
       handleError(err, urlContext(cmd));
     }
@@ -174,13 +174,13 @@ function renderStorage(cmd: Command, config: ConfigShape): void {
   });
 }
 
-function renderModels(
+async function renderModels(
   cmd: Command,
   models: ModelSummary[] | undefined,
-): void {
+): Promise<void> {
   if (!models?.length) return;
   printSection("MODELS", models.length);
-  outputList(
+  await outputList(
     cmd,
     models.map((m) => ({
       id: m.id ?? "",
@@ -193,13 +193,13 @@ function renderModels(
   );
 }
 
-function renderAgents(
+async function renderAgents(
   cmd: Command,
   agents: ResourceSummary[] | undefined,
-): void {
+): Promise<void> {
   if (!agents?.length) return;
   printSection("AGENTS", agents.length);
-  outputList(
+  await outputList(
     cmd,
     agents.map((a) => ({
       id: a.id ?? "",
@@ -214,10 +214,10 @@ function renderAgents(
   );
 }
 
-function renderTeams(cmd: Command, teams: TeamSummary[] | undefined): void {
+async function renderTeams(cmd: Command, teams: TeamSummary[] | undefined): Promise<void> {
   if (!teams?.length) return;
   printSection("TEAMS", teams.length);
-  outputList(
+  await outputList(
     cmd,
     teams.map((t) => ({
       id: t.id ?? "",
@@ -233,13 +233,13 @@ function renderTeams(cmd: Command, teams: TeamSummary[] | undefined): void {
   );
 }
 
-function renderWorkflows(
+async function renderWorkflows(
   cmd: Command,
   workflows: ResourceSummary[] | undefined,
-): void {
+): Promise<void> {
   if (!workflows?.length) return;
   printSection("WORKFLOWS", workflows.length);
-  outputList(
+  await outputList(
     cmd,
     workflows.map((w) => ({
       id: w.id ?? "",
@@ -254,13 +254,13 @@ function renderWorkflows(
   );
 }
 
-function renderKnowledge(
+async function renderKnowledge(
   cmd: Command,
   instances: KnowledgeInstance[] | undefined,
-): void {
+): Promise<void> {
   if (!instances?.length) return;
   printSection("KNOWLEDGE", instances.length);
-  outputList(
+  await outputList(
     cmd,
     instances.map((k) => ({
       id: k.id ?? "",
@@ -275,13 +275,13 @@ function renderKnowledge(
   );
 }
 
-function renderInterfaces(
+async function renderInterfaces(
   cmd: Command,
   interfaces: InterfaceSummary[] | undefined,
-): void {
+): Promise<void> {
   if (!interfaces?.length) return;
   printSection("INTERFACES", interfaces.length);
-  outputList(
+  await outputList(
     cmd,
     interfaces.map((i) => ({
       type: i.type ?? "",

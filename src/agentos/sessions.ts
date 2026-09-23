@@ -7,6 +7,7 @@ import {
 import { handleError } from "../lib/agentos-errors.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
+  fmt,
   getOutputFormat,
   outputDetail,
   outputList,
@@ -66,9 +67,15 @@ sessionsCommand
           }
         | undefined;
 
-      outputList(cmd, data, {
+      await outputList(cmd, data, {
         columns: ["SESSION_ID", "NAME", "TYPE", "CREATED_AT"],
         keys: ["session_id", "session_name", "session_type", "created_at"],
+        hints: {
+          session_id: { protected: true },
+          session_name: { format: fmt.firstLine, overflow: "truncate-end" },
+          session_type: { priority: 1 },
+          created_at: { format: fmt.relativeTime },
+        },
         meta,
       });
     } catch (err) {
@@ -333,7 +340,7 @@ sessionsCommand
         dbId: opts.dbId,
       });
 
-      outputList(cmd, runs as unknown as Record<string, unknown>[], {
+      await outputList(cmd, runs as unknown as Record<string, unknown>[], {
         columns: ["RUN_ID", "STATUS", "CREATED_AT"],
         keys: ["run_id", "status", "created_at"],
       });
@@ -345,4 +352,33 @@ sessionsCommand
         ...urlContext(cmd),
       });
     }
+  });
+
+sessionsCommand
+  .command("browse")
+  .description("Browse sessions and their runs interactively (terminal only)")
+  .option("--type <type>", "Filter by type (agent, team, workflow)")
+  .option("--component-id <id>", "Filter by component ID")
+  .option("--user-id <id>", "Filter by user ID")
+  .option("--limit <n>", "Rows fetched per page", parsePositiveInt, 20)
+  .option("--sort-by <field>", "Sort field")
+  .addOption(
+    new Option("--sort-order <order>", "Sort order").choices(["asc", "desc"]),
+  )
+  .option("--db-id <id>", "Database ID")
+  .action(async (_options, cmd) => {
+    const opts = cmd.optsWithGlobals();
+    const { runBrowse } = await import("../tui/browse.js");
+    await runBrowse(cmd, {
+      kind: "sessions",
+      query: {
+        type: opts.type,
+        componentId: opts.componentId,
+        userId: opts.userId,
+        limit: opts.limit,
+        sortBy: opts.sortBy,
+        sortOrder: opts.sortOrder,
+        dbId: opts.dbId,
+      },
+    });
   });

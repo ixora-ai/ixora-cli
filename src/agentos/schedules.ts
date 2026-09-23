@@ -62,7 +62,7 @@ schedulesCommand
           }
         | undefined;
 
-      outputList(
+      await outputList(
         cmd,
         data.map((s) => ({
           id: s.id ?? "",
@@ -440,7 +440,7 @@ schedulesCommand
           }
         | undefined;
 
-      outputList(
+      await outputList(
         cmd,
         (data as Record<string, unknown>[]).map((run) => ({
           id: run.id ?? "",

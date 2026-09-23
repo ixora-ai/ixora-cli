@@ -95,7 +95,7 @@ All list commands accept:
 | `--sort-by <field>` | — | Sort field (where supported) |
 | `--sort-order asc\|desc` | — | Sort direction |
 
-All commands respect the [output flags](../output-formats.md) `--json [fields]` and `-o table|json|compact`. Examples assume a TTY (table output) — pipe to anything else and the CLI auto-switches to JSON.
+All commands respect the [output flags](../output-formats.md) `--json [fields]` and `-o table|wide|json|compact`. Examples assume a TTY (table output) — pipe to anything else and the CLI auto-switches to JSON.
 
 `run` / `continue` commands support:
 
