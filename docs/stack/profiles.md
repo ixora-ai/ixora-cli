@@ -111,7 +111,7 @@ Default = **per-system**: each stack instance gets its own `ai_<id>` Postgres da
 | Setting | Behavior |
 |---|---|
 | (unset / `per-system`) | Each system → its own `ai_<id>` database and `/data` volume. With 2+ instances, a `db-init` container provisions missing DBs. |
-| `IXORA_DB_ISOLATION=shared` | One `ai` database holds everything. Useful for shared analytics. |
+| `IXORA_DB_ISOLATION=shared` | One `ai` database holds everything, and every instance mounts one vault key (`~/.ixora/secrets/shared.vault.key`). Useful for shared analytics. |
 
 ```bash
 ixora stack config set IXORA_DB_ISOLATION shared

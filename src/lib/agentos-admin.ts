@@ -9,7 +9,7 @@ import { ConfigError } from "./agentos-errors.js";
  * `client.request()` options for a JSON body. Pass the raw object: the SDK
  * stringifies it itself (a pre-stringified body double-encodes → server 422).
  */
-export function jsonBody(body: Record<string, unknown>): {
+export function jsonBody(body: unknown): {
   body: BodyInit;
   headers: Record<string, string>;
 } {

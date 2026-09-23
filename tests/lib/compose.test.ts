@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   mkdtempSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -435,7 +436,7 @@ describe("compose", () => {
       writeComposeFile();
 
       const keyFile = join(CONSTANTS_DIR, "secrets", "default.vault.key");
-      expect(statSync(keyFile).mode & 0o777).toBe(0o600);
+      expect(statSync(keyFile).mode & 0o777).toBe(0o644);
       const token = /^SYSTEM_DEFAULT_AGENTOS_KEY='(ixp_\w+)'$/m.exec(
         readFileSync(ENV_FILE, "utf-8"),
       )?.[1];
@@ -453,6 +454,26 @@ describe("compose", () => {
       writeComposeFile();
       expect(readFileSync(keyFile, "utf-8")).toBe(key);
       expect(readFileSync(ENV_FILE, "utf-8")).toBe(env);
+    });
+
+    it("creates the one shared vault key the compose mounts when instances share a database", async () => {
+      const { ENV_FILE, SYSTEMS_CONFIG, COMPOSE_FILE } = await import(
+        "../../src/lib/constants.js"
+      );
+      rmSync(CONSTANTS_DIR, { recursive: true, force: true });
+      mkdirSync(CONSTANTS_DIR, { recursive: true });
+      writeFileSync(ENV_FILE, "IXORA_VERSION='latest'\nIXORA_DB_ISOLATION='shared'\n");
+      writeFileSync(
+        SYSTEMS_CONFIG,
+        "systems:\n  - id: default\n    name: 'A'\n  - id: dev\n    name: 'B'\n",
+      );
+
+      writeComposeFile();
+
+      const secrets = join(CONSTANTS_DIR, "secrets");
+      expect(readdirSync(secrets)).toEqual(["shared.vault.key"]);
+      const compose = readFileSync(COMPOSE_FILE, "utf-8");
+      expect(compose.match(/secrets\/shared\.vault\.key/g)).toHaveLength(2);
     });
   });
 

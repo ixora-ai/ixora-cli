@@ -111,7 +111,7 @@ Each instance gets its **own** `ai_<id>` Postgres database (and its own `/data` 
 - **2+ instances**: a one-shot `db-init` container creates each missing `ai_<id>` and enables `pgvector`. Adding an instance later just works on the next `ixora stack restart`.
 - System IDs are lowercased; non-alphanumerics become `_` in database names. `my-prod` → `ai_my_prod`.
 
-To switch to a shared `ai` database:
+To switch to a shared `ai` database (every instance then mounts one vault key, `~/.ixora/secrets/shared.vault.key`, since they share its stored passwords):
 
 ```bash
 ixora stack config set IXORA_DB_ISOLATION shared

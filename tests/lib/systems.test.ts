@@ -416,6 +416,16 @@ describe("systems", () => {
       expect(envContent).toContain("OTHER='keep'");
     });
 
+    it("keeps the AGENTOS_KEY with keepKey (the entry is being replaced)", () => {
+      writeFileSync(envFile, "SYSTEM_DEV_AGENTOS_KEY='ixp_x'\n");
+      writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
+
+      removeSystem("dev", envFile, configFile, { keepKey: true });
+
+      expect(readSystems(configFile).map((s) => s.id)).toEqual(["default", "prod"]);
+      expect(readFileSync(envFile, "utf-8")).toContain("SYSTEM_DEV_AGENTOS_KEY='ixp_x'");
+    });
+
     it("throws for missing file", () => {
       expect(() => removeSystem("test", envFile, configFile)).toThrow(
         "No instances configured",

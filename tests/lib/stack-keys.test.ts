@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
+  chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -29,6 +31,7 @@ import {
   generateAdminToken,
   sha256Hex,
   vaultKeyFile,
+  vaultKeyName,
 } from "../../src/lib/stack-keys.js";
 
 const BASE62 = /^[0-9A-Za-z]+$/;
@@ -76,9 +79,16 @@ describe("stack keys", () => {
   });
 
   describe("ensureAdminToken", () => {
-    it("generates a token into .env once and never replaces it", () => {
+    const tempEnv = (content: string): string => {
       const envFile = join(mkdtempSync(join(tmpdir(), "ixora-sk-env-")), ".env");
-      writeFileSync(envFile, "IXORA_VERSION='latest'\n");
+      writeFileSync(envFile, content);
+      return envFile;
+    };
+    const stored = (envFile: string): string | undefined =>
+      /^SYSTEM_DEFAULT_AGENTOS_KEY='([^']*)'$/m.exec(readFileSync(envFile, "utf-8"))?.[1];
+
+    it("generates a token into .env once and never replaces it", () => {
+      const envFile = tempEnv("IXORA_VERSION='latest'\n");
 
       ensureAdminToken("default", envFile);
       const first = readFileSync(envFile, "utf-8");
@@ -87,10 +97,48 @@ describe("stack keys", () => {
       ensureAdminToken("default", envFile);
       expect(readFileSync(envFile, "utf-8")).toBe(first);
     });
+
+    it("keeps any well-formed ixp_ token, e.g. one set by hand", () => {
+      const token = generateAdminToken(Buffer.alloc(32));
+      const envFile = tempEnv(`SYSTEM_DEFAULT_AGENTOS_KEY='${token}'\n`);
+
+      ensureAdminToken("default", envFile);
+
+      expect(stored(envFile)).toBe(token);
+    });
+
+    it.each([
+      ["an older install's key", "sk-agentos-123"],
+      ["a pre-ixp_ token", "ixr_003aUlTJC7tjlCTQj2uNU3MFagCXG9LRKRcwGkBIDlf1Yo7hP"],
+      ["a bad checksum", "ixp_003aUlTJC7tjlCTQj2uNU3MFagCXG9LRKRcwGkBIDlf1Yo7hQ"],
+    ])("replaces %s, which the API would reject", (_what, value) => {
+      const envFile = tempEnv(`SYSTEM_DEFAULT_AGENTOS_KEY='${value}'\n`);
+
+      ensureAdminToken("default", envFile);
+
+      const token = stored(envFile);
+      expect(token).not.toBe(value);
+      expect(token).toMatch(/^ixp_[0-9A-Za-z]{49}$/);
+      expect(parseInt62(token!.slice(47))).toBe(crc32(token!.slice(4, 47)));
+    });
+  });
+
+  describe("vaultKeyName", () => {
+    it("is the instance's own id, or shared when every instance shares one database", () => {
+      const dir = mkdtempSync(join(tmpdir(), "ixora-sk-env-"));
+      const perSystem = join(dir, "per-system.env");
+      const shared = join(dir, "shared.env");
+      writeFileSync(perSystem, "IXORA_VERSION='latest'\n");
+      writeFileSync(shared, "IXORA_DB_ISOLATION='Shared'\n");
+
+      expect(vaultKeyName("prod", perSystem)).toBe("prod");
+      expect(vaultKeyName("prod", shared)).toBe("shared");
+      expect(vaultKeyName("default", shared)).toBe("shared");
+    });
   });
 
   describe("ensureVaultKeyFile", () => {
-    it("writes one padded base64url 32-byte key, 0600 in a 0700 dir", () => {
+    it("writes one padded base64url 32-byte key, 0644 in a 0700 dir", () => {
       ensureVaultKeyFile("default");
 
       const file = vaultKeyFile("default");
@@ -98,8 +146,21 @@ describe("stack keys", () => {
       const line = readFileSync(file, "utf-8");
       expect(line).toMatch(/^[A-Za-z0-9_-]{43}=\n$/);
       expect(Buffer.from(line.trim(), "base64url")).toHaveLength(32);
-      expect(statSync(file).mode & 0o777).toBe(0o600);
+      // The api image's uid 61000 reads it through a bind mount, which keeps
+      // the host mode; the 0700 directory keeps other host users out.
+      expect(statSync(file).mode & 0o777).toBe(0o644);
       expect(statSync(join(tmpDir, "secrets")).mode & 0o777).toBe(0o700);
+    });
+
+    it("makes an existing 0600 key readable by the container, keeping the key", () => {
+      mkdirSync(join(tmpDir, "secrets"), { recursive: true });
+      writeFileSync(vaultKeyFile("default"), "existing-key\n", { mode: 0o600 });
+      chmodSync(vaultKeyFile("default"), 0o600);
+
+      ensureVaultKeyFile("default");
+
+      expect(readFileSync(vaultKeyFile("default"), "utf-8")).toBe("existing-key\n");
+      expect(statSync(vaultKeyFile("default")).mode & 0o777).toBe(0o644);
     });
 
     it("never overwrites an existing key", () => {

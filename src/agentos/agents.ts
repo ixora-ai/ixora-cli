@@ -14,7 +14,6 @@ import { handleError, isNotFoundError } from "../lib/agentos-errors.js";
 import {
   ManifestError,
   bundlePaths,
-  jsonBody,
   loadManifest,
   readGitSource,
   scaffoldManifest,
@@ -37,10 +36,10 @@ import {
   type AgentVersion,
   type BindResponse,
   type BindingRow,
-  type ConnectionSummary,
+  type Connection,
   type RollbackResult,
 } from "../lib/agent-runtime.js";
-import { formatTimestamp } from "../lib/agentos-admin.js";
+import { formatTimestamp, jsonBody } from "../lib/agentos-admin.js";
 import {
   deleteSkill,
   getSkill,
@@ -844,7 +843,7 @@ agentsCommand
           process.exitCode = 1;
           return;
         }
-        // A model outside the catalog, or an agent built in Studio: the server says which.
+        // A model outside the catalog or unavailable: the server says which.
         if (err instanceof APIError && MODEL_REFUSALS.has(err.errorId ?? "")) {
           writeError(err.message);
           process.exitCode = 1;
@@ -1086,11 +1085,13 @@ toolsetsSubCommand
 
 agentsCommand.addCommand(toolsetsSubCommand);
 
-/** `PUT /agents/{id}/model` refusals (`error_id`) whose message says what to fix. */
+/**
+ * `PUT /agents/{id}/model` 400 refusals (`error_id`) whose message says what
+ * to fix. Its 409 (`model_not_overridable`) prints bare through `handleError`.
+ */
 const MODEL_REFUSALS: ReadonlySet<string> = new Set([
   "model_not_in_catalog",
   "model_unavailable",
-  "model_not_overridable",
 ]);
 
 /** `PUT /agents/{id}/bindings` refusals (`error_id`) whose message says what to fix. */
@@ -1212,7 +1213,7 @@ async function promptBindings(
     process.exitCode = 1;
     return null;
   }
-  const connections = await client.request<ConnectionSummary[]>("GET", "/connections");
+  const connections = await client.request<Connection[]>("GET", "/connections");
   if (connections.length === 0) {
     writeError("No connections to bind. Add one: ixora connections add --host <host> --user <USER>");
     process.exitCode = 1;

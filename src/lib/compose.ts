@@ -18,7 +18,7 @@ import {
 } from "./platform.js";
 import { isCliOnlyKey, readEnvEntries, writeApiEnvFile } from "./env.js";
 import { isRef, resolveEnvSecrets } from "./secrets.js";
-import { ensureAdminToken, ensureVaultKeyFile } from "./stack-keys.js";
+import { ensureAdminToken, ensureVaultKeyFile, vaultKeyName } from "./stack-keys.js";
 import { getManagedSystems, readSystems } from "./systems.js";
 import { generateMultiCompose } from "./templates/multi-compose.js";
 import { error, bold, warn } from "./ui.js";
@@ -198,7 +198,7 @@ export function writeComposeFile(envFile: string = ENV_FILE): void {
   // Both are created here when missing (a new instance's first start) and
   // never replaced.
   for (const sys of getManagedSystems(readSystems())) {
-    ensureVaultKeyFile(sys.id);
+    ensureVaultKeyFile(vaultKeyName(sys.id, envFile));
     ensureAdminToken(sys.id, envFile);
   }
   // api.env must exist before compose parses the file's `env_file:` entries.

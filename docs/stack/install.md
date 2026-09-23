@@ -81,7 +81,7 @@ Skip the picker with `--packs all` or `--packs <ids>` (comma-separated pack ids)
   .env                  # API keys, IXORA_PROFILE, the instance's admin token
   ixora-systems.yaml    # the new instance entry
   docker-compose.yml    # generated from your settings
-  secrets/default.vault.key  # the instance's vault key (0600) — back it up
+  secrets/default.vault.key  # the instance's vault key — back it up
   profiles/<id>.yaml    # only when a subset of packs is selected
 ```
 
@@ -98,10 +98,15 @@ CLI creates two things per instance, once, and never replaces them:
 - **Admin token** — `ixp_…`, stored in `.env` as `SYSTEM_<ID>_AGENTOS_KEY`. The
   runtime commands send it automatically. The container receives only its
   SHA-256 (`IXORA_ADMIN_TOKEN_SHA256`), from which the API creates the `admin`
-  user at boot. Reconfiguring (`ixora stack install` again) generates a new one.
+  user at boot. Reconfiguring (`ixora stack install` again) keeps it. A value
+  that is not a well-formed `ixp_` token can never authenticate, so the next
+  start replaces it.
 - **Vault key** — 32 random bytes in `~/.ixora/secrets/<id>.vault.key` (mode
-  `0600`, directory `0700`), mounted read-only at
-  `/run/secrets/ixora-vault.key` (`IXORA_VAULT_KEY_FILE`). The API encrypts the
+  `0644`, so the container's `app` user can read it through the bind mount;
+  directory `0700`, so other host users cannot), mounted read-only at
+  `/run/secrets/ixora-vault.key` (`IXORA_VAULT_KEY_FILE`). Under
+  `IXORA_DB_ISOLATION=shared` every instance shares one database, so they all
+  mount one key, `~/.ixora/secrets/shared.vault.key`. The API encrypts the
   IBM i passwords you store with `ixora connections add` under this key. It is
   not in any database dump: back it up. Losing it loses the stored passwords
   (re-add the connections); the API refuses to start with a key that doesn't

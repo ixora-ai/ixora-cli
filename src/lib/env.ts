@@ -189,6 +189,14 @@ export function getApiPortBase(envFile: string = ENV_FILE): number {
   return n;
 }
 
+/**
+ * `IXORA_DB_ISOLATION=shared`: every stack instance uses the one `ai`
+ * database. Anything else is the per-system default (an `ai_<id>` each).
+ */
+export function isSharedDb(envFile: string = ENV_FILE): boolean {
+  return envGet("IXORA_DB_ISOLATION", envFile).trim().toLowerCase() === "shared";
+}
+
 export function removeEnvKey(
   key: string,
   envFile: string = ENV_FILE,

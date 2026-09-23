@@ -63,7 +63,7 @@ There is no `--password` flag: a password on the command line ends up in shell h
 
 ### Scripts and CI
 
-Without a terminal, the password must come from `--password-stdin`, and the certificate needs `--trust` or `--yes` (stdin cannot answer a prompt once it carries the password). Prefer `--trust`: get the fingerprint out of band and pin exactly that.
+Without a terminal, the password must come from `--password-stdin`, and the certificate needs `--trust` or `--yes` (stdin cannot answer a prompt once it carries the password). Without either, `add` prints the certificate to stderr, stores nothing, and exits 1 with the exact `--trust sha256:…` value to pass. Prefer `--trust`: get the fingerprint out of band and pin exactly that.
 
 ```bash
 # The fingerprint, from a machine you trust. --trust accepts this AB:CD:… form too.

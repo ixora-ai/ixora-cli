@@ -1,15 +1,15 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { getManagedSystems, readSystems } from "../systems.js";
-import { DEFAULT_DB_ISOLATION, ENV_FILE, SYSTEMS_CONFIG } from "../constants.js";
+import { ENV_FILE, SYSTEMS_CONFIG } from "../constants.js";
 import {
-  envGet,
   envGetResolved,
   getApiPortBase,
   getSecretPassthroughKeys,
+  isSharedDb,
 } from "../env.js";
 import { PROFILES_DIR } from "../profiles.js";
-import { adminTokenKey, sha256Hex } from "../stack-keys.js";
+import { adminTokenKey, sha256Hex, vaultKeyName } from "../stack-keys.js";
 
 // Env keys the api-<id> template sets explicitly. Secret-reference keys that
 // collide with these are skipped — duplicate YAML keys are invalid, and the
@@ -47,10 +47,7 @@ export function generateMultiCompose(
   // `ai_<id>` database inside the shared agentos-db container, so sessions,
   // memory, knowledge, and learning are isolated per system. Only the literal
   // `IXORA_DB_ISOLATION=shared` opts back into one shared `ai` database.
-  const perSystemDb =
-    (envGet("IXORA_DB_ISOLATION", envFile) || DEFAULT_DB_ISOLATION)
-      .trim()
-      .toLowerCase() !== "shared";
+  const perSystemDb = !isSharedDb(envFile);
   // Postgres database names must be valid identifiers — lowercase the system
   // id, map anything non-alphanumeric to `_`, and keep the `ai_` prefix so
   // the name always starts with a letter.
@@ -214,7 +211,7 @@ ${extensionLines}
         bind:
           create_host_path: true
       - type: bind
-        source: \${HOME}/.ixora/secrets/${sys.id}.vault.key
+        source: \${HOME}/.ixora/secrets/${vaultKeyName(sys.id, envFile)}.vault.key
         target: /run/secrets/ixora-vault.key
         read_only: true${customProfileMount}
     depends_on:

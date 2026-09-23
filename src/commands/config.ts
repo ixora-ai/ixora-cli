@@ -9,7 +9,7 @@ import {
   refBackend,
   sealSecret,
 } from "../lib/secrets.js";
-import { adminTokenKey, vaultKeyFile } from "../lib/stack-keys.js";
+import { adminTokenKey, vaultKeyFile, vaultKeyName } from "../lib/stack-keys.js";
 import { readSystems } from "../lib/systems.js";
 import {
   die,
@@ -86,14 +86,12 @@ export function cmdConfigShow(): void {
     for (const sys of systems) {
       console.log(`  ${bold(sys.id)}  ${dim(sys.name)}`);
       if (sys.kind === "external") {
-        const idUpper = sys.id.toUpperCase().replace(/-/g, "_");
-        const key = envGet(`SYSTEM_${idUpper}_AGENTOS_KEY`);
+        const key = envGet(adminTokenKey(sys.id));
         console.log(`    ${cyan("kind")}      external`);
         console.log(`    ${cyan("url")}       ${sys.url}`);
         console.log(`    ${cyan("key")}       ${displaySecret(key)}`);
       } else if (sys.kind === "workspace") {
-        const idUpper = sys.id.toUpperCase().replace(/-/g, "_");
-        const key = envGet(`SYSTEM_${idUpper}_AGENTOS_KEY`);
+        const key = envGet(adminTokenKey(sys.id));
         console.log(`    ${cyan("kind")}      workspace`);
         console.log(`    ${cyan("workspace")} ${sys.workspace}`);
         if (key) console.log(`    ${cyan("key")}       ${displaySecret(key)}`);
@@ -101,7 +99,7 @@ export function cmdConfigShow(): void {
         const key = envGet(adminTokenKey(sys.id));
         console.log(`    ${cyan("kind")}      stack`);
         console.log(`    ${cyan("key")}       ${displaySecret(key)}  ${dim("(admin token)")}`);
-        console.log(`    ${cyan("vault")}     ${vaultKeyFile(sys.id)}`);
+        console.log(`    ${cyan("vault")}     ${vaultKeyFile(vaultKeyName(sys.id))}`);
       }
       console.log();
     }

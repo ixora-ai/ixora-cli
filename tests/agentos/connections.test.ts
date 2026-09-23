@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // client.request. Asserts:
 //   * add: probe → certificate shown → trust (prompt, --trust match, --yes)
 //     → password (masked prompt or --password-stdin) → POST, then the
-//     sign-on summary; non-TTY input requirements fail before any request
+//     sign-on summary; no password source fails before any request, and
+//     without a terminal an unconfirmed certificate is shown, then refused
+//     naming its --trust value
 //   * list/get/check/update/remove: routes, bodies, table rows, and the
 //     refusal paths (400 sign-on, 409 in use with the bound agents)
 
@@ -324,21 +326,35 @@ describe("connections commands", () => {
       expect(bodyOf(1)).toMatchObject({ password: "pw", fingerprint: CERT.fingerprint });
     });
 
-    it.each([
-      [[], "--password-stdin"],
-      [["--password-stdin"], "--trust <sha256:…>"],
-    ])(
-      "fails before any request without a terminal (flags %j)",
-      async (flags, hint) => {
-        pipeStdin("pw\n");
+    it("fails before any request without a terminal or --password-stdin", async () => {
+      pipeStdin("pw\n");
 
-        await run(["connections", "add", "--host", "h", "--user", "ADAM", ...flags]);
+      await run(["connections", "add", "--host", "h", "--user", "ADAM"]);
 
-        expect(requestFn).not.toHaveBeenCalled();
-        expect(stderr()).toContain(hint);
-        expect(process.exitCode).toBe(1);
-      },
-    );
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("--password-stdin");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("without a terminal, shows the certificate and names its --trust value", async () => {
+      pipeStdin("pw\n");
+      requestFn.mockResolvedValueOnce(CERT);
+
+      await run(["connections", "add", "--host", "h", "--user", "ADAM", "--password-stdin"]);
+
+      // Only the probe: nothing is stored.
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(confirmFn).not.toHaveBeenCalled();
+      const err = stderr();
+      expect(err).toContain("Subject      CN=acmedev.example.com");
+      expect(err).toContain("Expires      2030-01-01T00:00:00Z");
+      expect(err).toContain(`Fingerprint  sha256:${HEX}`);
+      expect(err).toContain(`Error: Cannot confirm the certificate without a terminal`);
+      expect(err).toContain(`pass --trust sha256:${HEX} (or --yes)`);
+      // The block comes before the error.
+      expect(err.indexOf("Fingerprint")).toBeLessThan(err.indexOf("Error:"));
+      expect(process.exitCode).toBe(1);
+    });
 
     it.each([
       [["--option", "naming"], "Expected key=value"],
@@ -480,6 +496,17 @@ describe("connections commands", () => {
       );
       expect(process.exitCode).toBe(1);
     });
+
+    it("prints the server's reason when the stored password no longer decrypts", async () => {
+      const detail = "The stored password of adam@acmedev cannot be decrypted.";
+      requestFn.mockRejectedValueOnce(refusal(409, detail, "credential_unreadable"));
+
+      await run(["connections", "check", "adam@acmedev"]);
+
+      expect(stderr()).toBe(`Error: ${detail}\n`);
+      expect(exitSpy).toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
+    });
   });
 
   describe("update", () => {
@@ -567,6 +594,18 @@ describe("connections commands", () => {
         "/connections/adam%40acmedev",
         expect.objectContaining({ body: { fingerprint: next.fingerprint } }),
       );
+    });
+
+    it("without a terminal, shows a changed certificate and names its --trust value", async () => {
+      const next = { ...CERT, fingerprint: `sha256:${"cd".repeat(32)}` };
+      requestFn.mockResolvedValueOnce(CONN).mockResolvedValueOnce(next);
+
+      await run(["connections", "update", "adam@acmedev", "--trust-new-certificate"]);
+
+      expect(requestFn).toHaveBeenCalledTimes(2);
+      expect(stderr()).toContain(`Fingerprint  ${next.fingerprint}`);
+      expect(stderr()).toContain(`pass --trust ${next.fingerprint}`);
+      expect(process.exitCode).toBe(1);
     });
 
     it("sends nothing when the certificate is unchanged", async () => {

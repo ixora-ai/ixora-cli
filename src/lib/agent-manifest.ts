@@ -14,6 +14,7 @@ import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, posix, resolve } from "node:path";
 import { parse } from "yaml";
 import { AGENT_MANIFEST_SCHEMA } from "./agent-manifest-schema.js";
+import { jsonBody } from "./agentos-admin.js";
 import type { Finding } from "./agent-runtime.js";
 
 export const API_VERSION = "ixora/v2";
@@ -426,15 +427,6 @@ export function bundlePaths(loaded: LoadedManifest): string[] {
 // ---------------------------------------------------------------------------
 // Server calls
 // ---------------------------------------------------------------------------
-
-export function jsonBody(body: unknown): { body: BodyInit; headers: Record<string, string> } {
-  // Raw object — the SDK's request() stringifies the body itself (passing a
-  // string double-encodes → server 422).
-  return {
-    body: body as unknown as BodyInit,
-    headers: { "Content-Type": "application/json" },
-  };
-}
 
 /** `POST /manifests:apply` writes a version when the definition changed; `:diff` never writes. */
 export async function submitBundle(

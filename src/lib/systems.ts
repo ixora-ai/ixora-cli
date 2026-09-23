@@ -10,6 +10,7 @@ import { SYSTEMS_CONFIG } from "./constants.js";
 import { readEnvEntries, updateEnvKey } from "./env.js";
 import { ENV_FILE } from "./constants.js";
 import { isRef, keyringDelete, parseRef } from "./secrets.js";
+import { adminTokenKey } from "./stack-keys.js";
 
 export type SystemKind = "stack" | "external" | "workspace";
 
@@ -264,14 +265,13 @@ export function addSystem(
   envFile: string = ENV_FILE,
   configFile: string = SYSTEMS_CONFIG,
 ): void {
-  const idUpper = system.id.toUpperCase().replace(/-/g, "_");
   const escapedName = system.name.replace(/'/g, "'\\''");
 
   let entry: string;
   if (system.kind === "external") {
     entry = `  - id: ${system.id}\n    name: '${escapedName}'\n    kind: external\n    url: '${system.url.replace(/'/g, "'\\''")}'\n`;
     if (system.key && system.key.length > 0) {
-      updateEnvKey(`SYSTEM_${idUpper}_AGENTOS_KEY`, system.key, envFile);
+      updateEnvKey(adminTokenKey(system.id), system.key, envFile);
     }
   } else if (system.kind === "workspace") {
     // Anchored to a workspace path (single-quoted YAML scalar; internal
@@ -285,7 +285,7 @@ export function addSystem(
         : "";
     entry = `  - id: ${system.id}\n    name: '${escapedName}'\n    kind: workspace\n    workspace: '${escapedWs}'\n${portLine}`;
     if (system.key && system.key.length > 0) {
-      updateEnvKey(`SYSTEM_${idUpper}_AGENTOS_KEY`, system.key, envFile);
+      updateEnvKey(adminTokenKey(system.id), system.key, envFile);
     }
   } else {
     // Stack instance (default). Its admin token is generated on first start
@@ -319,6 +319,7 @@ export function removeSystem(
   id: string,
   envFile: string = ENV_FILE,
   configFile: string = SYSTEMS_CONFIG,
+  { keepKey = false }: { keepKey?: boolean } = {},
 ): void {
   if (!existsSync(configFile)) {
     throw new Error("No instances configured");
@@ -361,11 +362,12 @@ export function removeSystem(
   chmodSync(configFile, 0o600);
 
   // Remove the instance's AgentOS key (SYSTEM_<ID>_AGENTOS_KEY, its only
-  // .env key, for every kind) by exact name: a SYSTEM_<ID>_ prefix would also
-  // match instance `<id>-x`'s key. A ref value also gets its OS-keyring entry
-  // deleted — checked before filtering so the ref is still readable.
-  if (existsSync(envFile)) {
-    const key = `SYSTEM_${id.toUpperCase().replace(/-/g, "_")}_AGENTOS_KEY`;
+  // .env key, for every kind) by exact name, unless `keepKey` (the entry is
+  // being replaced): a SYSTEM_<ID>_ prefix would also match instance
+  // `<id>-x`'s key. A ref value also gets its OS-keyring entry deleted —
+  // checked before filtering so the ref is still readable.
+  if (!keepKey && existsSync(envFile)) {
+    const key = adminTokenKey(id);
     for (const entry of readEnvEntries(envFile)) {
       if (entry.key === key && isRef(entry.value)) {
         try {

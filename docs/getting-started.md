@@ -53,7 +53,7 @@ Everything is written to `~/.ixora/`:
 ~/.ixora/
   .env                  # settings, API keys, the instance's admin token (mode 0600)
   ixora-systems.yaml    # configured instances (stack + external)
-  secrets/<id>.vault.key  # the instance's vault key (mode 0600) — back it up
+  secrets/<id>.vault.key  # the instance's vault key — back it up
   docker-compose.yml    # auto-generated; do not edit
   user_tools/           # custom tool definitions (mounted into the API container)
 ```

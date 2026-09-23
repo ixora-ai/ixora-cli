@@ -389,5 +389,18 @@ describe("templates", () => {
       expect(content).not.toContain("- agentos-data-default:/data");
       expect(content).toMatch(/volumes:\n {2}pgdata:\n {2}agentos-data:\n/);
     });
+
+    it("mounts one shared vault key when every instance shares the database", () => {
+      writeFileSync(envFile, SHARED_ENV);
+      writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
+
+      const content = generateMultiCompose(envFile, configFile);
+      // One vault table, so one key: a per-instance key would make every other
+      // instance refuse to boot on secrets sealed with it.
+      expect(
+        content.match(/^ {8}source: \$\{HOME\}\/\.ixora\/secrets\/shared\.vault\.key$/gm),
+      ).toHaveLength(3);
+      expect(content).not.toMatch(/secrets\/(default|dev|prod)\.vault\.key/);
+    });
   });
 });

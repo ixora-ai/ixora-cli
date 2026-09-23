@@ -183,8 +183,11 @@ describe("set-model commands", () => {
     requestFn.mockRejectedValueOnce(
       new APIError(status, detail, undefined, undefined, { errorId }),
     );
+    // The 409 goes through handleError, which ends in process.exit().
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
 
     await run(["agents", "set-model", "helper", "openai:gpt-9"]);
+    exitSpy.mockRestore();
 
     expect(process.exitCode).toBe(1);
     const stderr = errSpy.mock.calls.map((c) => String(c[0])).join("");

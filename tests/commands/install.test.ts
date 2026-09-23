@@ -166,7 +166,38 @@ describe("install command", () => {
     );
     expect(composeContent).toContain("IXORA_SYSTEM_NAME: My laptop");
     const keyFile = join(tmpDir, "secrets", "default.vault.key");
-    expect(statSync(keyFile).mode & 0o777).toBe(0o600);
+    expect(statSync(keyFile).mode & 0o777).toBe(0o644);
+  });
+
+  it("reconfigure keeps the instance's admin token and vault key", async () => {
+    const tokenIn = () =>
+      /^SYSTEM_DEFAULT_AGENTOS_KEY='(ixp_[0-9A-Za-z]{49})'$/m.exec(
+        readFileSync(join(tmpDir, ".env"), "utf-8"),
+      )?.[1];
+    const keyFile = join(tmpDir, "secrets", "default.vault.key");
+    const token = tokenIn();
+    const key = readFileSync(keyFile, "utf-8");
+    expect(token).toBeDefined();
+
+    const { select, input, password } = await import("@inquirer/prompts");
+    vi.mocked(select)
+      .mockResolvedValueOnce("reconfigure")
+      .mockResolvedValueOnce("anthropic")
+      .mockResolvedValueOnce("v0.0.11");
+    vi.mocked(password).mockResolvedValueOnce("sk-ant-test123");
+    vi.mocked(input).mockResolvedValueOnce("Renamed laptop");
+    const { cmdInstall } = await import("../../src/commands/install.js");
+    await cmdInstall({ runtime: undefined, packs: "all" });
+
+    // The database outlives a reinstall and still accepts the old token: a
+    // new one would leave that one valid beside it.
+    expect(tokenIn()).toBe(token);
+    expect(readFileSync(keyFile, "utf-8")).toBe(key);
+    const compose = readFileSync(join(tmpDir, "docker-compose.yml"), "utf-8");
+    expect(compose).toContain("IXORA_SYSTEM_NAME: Renamed laptop");
+    expect(compose).toContain(
+      `IXORA_ADMIN_TOKEN_SHA256: ${createHash("sha256").update(token!).digest("hex")}`,
+    );
   });
 });
 

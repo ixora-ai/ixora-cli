@@ -11,6 +11,7 @@ import { APIError, type AgentOSClient } from "@worksofadam/agentos-sdk";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
 import { ManifestError, type AgentManifest, type SkillRef } from "./agent-manifest.js";
+import { jsonBody } from "./agentos-admin.js";
 
 export const SKILL_FILE = "SKILL.md";
 export const SKILL_DIRS = ["references", "scripts"] as const;
@@ -52,13 +53,6 @@ export interface PushSkillResult extends SkillRecord {
 
 export interface SkillDetail extends SkillRecord {
   versions: number[];
-}
-
-function jsonBody(body: unknown): { body: BodyInit; headers: Record<string, string> } {
-  return {
-    body: body as unknown as BodyInit,
-    headers: { "Content-Type": "application/json" },
-  };
 }
 
 /** Read a skill folder into the `{relative_path: text}` upload shape. */

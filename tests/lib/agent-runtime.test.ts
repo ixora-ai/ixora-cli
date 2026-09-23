@@ -12,19 +12,31 @@ import {
   parseBindArgs,
   type AgentRuntime,
   type BindingRow,
-  type ConnectionSummary,
+  type Connection,
 } from "../../src/lib/agent-runtime.js";
 
-const OHINSPECT: ConnectionSummary = {
+const OHINSPECT: Connection = {
+  id: "5f0b8a52-6a3e-4a0c-9d5e-2f1c0d9e8a71",
+  owner: "ops",
   name: "ohinspect@acmeprod",
   host: "acmeprod.example.com",
+  port: 8076,
   user: "OHINSPECT",
   system_name: "ACMEPROD",
+  release: "7.5",
   special_authorities: [],
+  group_profile: null,
+  options: {},
+  tls_fingerprint: `sha256:${"ab".repeat(32)}`,
+  credential_version: 1,
+  created_at: "2026-09-23T10:22:05Z",
+  updated_at: "2026-09-23T10:22:05Z",
+  last_checked_at: null,
+  last_used_at: null,
 };
-const OHRELEASE: ConnectionSummary = { ...OHINSPECT, name: "ohrelease@acmeprod", user: "OHRELEASE" };
+const OHRELEASE: Connection = { ...OHINSPECT, name: "ohrelease@acmeprod", user: "OHRELEASE" };
 
-function row(slot: string, connection: ConnectionSummary | null): BindingRow {
+function row(slot: string, connection: Connection | null): BindingRow {
   return { slot, description: null, requires: {}, connection };
 }
 

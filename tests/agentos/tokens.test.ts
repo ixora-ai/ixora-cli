@@ -11,11 +11,20 @@ vi.mock("@worksofadam/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
   }
+  // The real SDK's signature: (status, message, requestId, headers, {errorId}).
   class APIError extends Error {
     status: number;
-    constructor(status: number, message = "") {
+    errorId?: string;
+    constructor(
+      status: number,
+      message = "",
+      _requestId?: string,
+      _headers?: Record<string, string>,
+      options?: { errorId?: string },
+    ) {
       super(message);
       this.status = status;
+      this.errorId = options?.errorId;
     }
   }
   class NotFoundError extends APIError {
@@ -158,7 +167,9 @@ describe("tokens and whoami commands", () => {
 
     it("prints the server's reason when --role conflicts with the user's role", async () => {
       requestFn.mockRejectedValueOnce(
-        new APIError(409, "User 'alice' exists with role member, not admin"),
+        new APIError(409, "User 'alice' exists with role member, not admin", undefined, undefined, {
+          errorId: "principal_conflict",
+        }),
       );
 
       await run(["tokens", "create", "--user", "alice", "--role", "admin"]);

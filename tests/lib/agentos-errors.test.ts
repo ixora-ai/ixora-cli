@@ -319,4 +319,22 @@ describe("handleError — auth and the instance's guards", () => {
     expect(stderr()).toBe(`Error: ${detail}\n`);
     expect(process.exitCode).toBe(1);
   });
+
+  it("any other refusal with an error_id prints its detail as is", () => {
+    // e.g. `connections check` on a stored password that no longer decrypts.
+    const detail = "The stored password of adam@acmedev cannot be decrypted.";
+    const err = new ConflictError(detail, undefined, undefined, { errorId: "credential_unreadable" });
+
+    expect(() => handleError(err)).toThrow("__exit__");
+
+    expect(stderr()).toBe(`Error: ${detail}\n`);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("a 4xx without an error_id keeps the API error prefix", () => {
+    expect(() => handleError(new ConflictError("Skill 'x' is referenced"))).toThrow("__exit__");
+
+    expect(stderr()).toBe("Error: API error (409): Skill 'x' is referenced\n");
+    expect(process.exitCode).toBe(1);
+  });
 });

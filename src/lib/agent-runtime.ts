@@ -17,13 +17,27 @@ export interface Finding {
   fix: string | null;
 }
 
-/** The fields of a stored connection these commands show (the server sends more). */
-export interface ConnectionSummary {
+/** A stored connection as the server shows it (never the password). */
+export interface Connection {
+  id: string;
+  owner: string;
   name: string;
   host: string;
+  port: number;
   user: string;
   system_name: string | null;
+  release: string | null;
   special_authorities: string[];
+  group_profile: string | null;
+  options: Record<string, string>;
+  tls_fingerprint: string;
+  credential_version: number;
+  created_at: string;
+  updated_at: string;
+  last_checked_at: string | null;
+  last_used_at: string | null;
+  /** On `GET /connections` and `GET /connections/{ref}` only. */
+  bound_agents?: string[];
 }
 
 /** `GET|PUT /agents/{id}/bindings` row: a profile slot and the connection filling it. */
@@ -31,7 +45,7 @@ export interface BindingRow {
   slot: string;
   description: string | null;
   requires: Record<string, unknown>;
-  connection: ConnectionSummary | null;
+  connection: Connection | null;
 }
 
 export interface BindResponse {
@@ -135,7 +149,7 @@ export function columns(rows: string[][]): string[] {
   );
 }
 
-export function specialAuthorities(connection: ConnectionSummary): string {
+export function specialAuthorities(connection: Connection): string {
   return connection.special_authorities.length > 0
     ? connection.special_authorities.join(" ")
     : "(none)";
@@ -143,7 +157,7 @@ export function specialAuthorities(connection: ConnectionSummary): string {
 
 /** One prompt choice per connection: name, system, user, special authorities, aligned. */
 export function connectionChoices(
-  connections: ConnectionSummary[],
+  connections: Connection[],
 ): Array<{ name: string; value: string }> {
   const labels = columns(
     connections.map((c) => [c.name, c.system_name ?? c.host, c.user, specialAuthorities(c)]),

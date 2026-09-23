@@ -6,7 +6,6 @@ import {
   addSystem,
   readSystems,
   removeSystem,
-  systemIdExists,
 } from "../lib/systems.js";
 import {
   detectComposeCmd,
@@ -15,7 +14,13 @@ import {
   persistRuntime,
 } from "../lib/platform.js";
 import { waitForHealthy, dieUnhealthy } from "../lib/health.js";
-import { SCRIPT_VERSION, IXORA_DIR, COMPOSE_FILE } from "../lib/constants.js";
+import {
+  SCRIPT_VERSION,
+  IXORA_DIR,
+  COMPOSE_FILE,
+  ENV_FILE,
+  SYSTEMS_CONFIG,
+} from "../lib/constants.js";
 import { info, success, warn, die, bold, dim } from "../lib/ui.js";
 import { printRunningBanner, printUsageBanner } from "../lib/banner.js";
 import { ensureRegistryAuth } from "../lib/ghcr.js";
@@ -196,14 +201,20 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
   }
   console.log();
 
-  // Register default system in YAML (create or overwrite). Reconfigure drops
-  // the old entry and its SYSTEM_DEFAULT_* keys, so the next step generates
-  // a fresh admin token.
-  if (systemIdExists("default")) removeSystem("default");
+  // Register default system in YAML (create or overwrite). Reconfigure keeps
+  // a stack instance's admin token, as it keeps its vault key: its database
+  // survives and still accepts that token, so a new one would leave the old
+  // one valid beside it.
+  const previous = readSystems().find((s) => s.id === "default");
+  if (previous) {
+    removeSystem("default", ENV_FILE, SYSTEMS_CONFIG, {
+      keepKey: previous.kind === "stack",
+    });
+  }
   addSystem({ id: "default", name: displayName });
   success("Wrote ixora-systems.yaml");
 
-  // Also generates the instance's vault key file and admin token.
+  // Also generates the instance's vault key file and admin token when missing.
   writeComposeFile();
   success("Wrote docker-compose.yml");
 

@@ -32,6 +32,7 @@ import {
 import { COMPOSE_FILE } from "./constants.js";
 import { envGet, envGetResolved, getApiPortBase } from "./env.js";
 import { detectComposeCmd } from "./platform.js";
+import { adminTokenKey } from "./stack-keys.js";
 import {
   DEFAULT_WORKSPACE_PORT,
   getWorkspaceSystems,
@@ -325,10 +326,9 @@ export async function resolveAgentOSTarget(
   // 6. Per-system auth key (empty string → undefined). May be a secret
   // reference (ref+keyring://…) — resolve it; an unresolvable ref is a hard
   // failure since silently sending no key would just yield a confusing 401.
-  const idUpper = target.id.toUpperCase().replace(/-/g, "_");
   let envKey: string;
   try {
-    envKey = envGetResolved(`SYSTEM_${idUpper}_AGENTOS_KEY`);
+    envKey = envGetResolved(adminTokenKey(target.id));
   } catch (err) {
     fail(
       "internal",

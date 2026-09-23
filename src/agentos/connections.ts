@@ -8,6 +8,7 @@ import {
   promptSecret,
   readStdinSecret,
 } from "../lib/agentos-admin.js";
+import { type Connection, specialAuthorities } from "../lib/agent-runtime.js";
 import { getClient, urlContext } from "../lib/agentos-client.js";
 import { ConfigError, handleError } from "../lib/agentos-errors.js";
 import { parsePositiveInt } from "../lib/agentos-options.js";
@@ -34,29 +35,6 @@ const USER_PROFILE = /^[A-Z$#@][A-Z0-9$#@_]{0,9}$/;
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 type JsonObject = Record<string, unknown>;
-
-/** A connection as the server shows it (never the password). */
-interface Connection {
-  id: string;
-  owner: string;
-  name: string;
-  host: string;
-  port: number;
-  user: string;
-  system_name: string | null;
-  release: string | null;
-  special_authorities: string[];
-  group_profile: string | null;
-  options: Record<string, string>;
-  tls_fingerprint: string;
-  credential_version: number;
-  created_at: string;
-  updated_at: string;
-  last_checked_at: string | null;
-  last_used_at: string | null;
-  /** On list/get only. */
-  bound_agents?: string[];
-}
 
 /** `POST /connections/probe`: the daemon's certificate, fetched unverified. */
 interface CertificateInfo {
@@ -156,12 +134,6 @@ function notFoundContext(cmd: Command, ref: string) {
   };
 }
 
-function specialAuthorities(conn: Connection): string {
-  return conn.special_authorities.length
-    ? conn.special_authorities.join(" ")
-    : "(none)";
-}
-
 /** What `add` and `check` print after a sign-on. */
 function signOnSummary(conn: Connection): string {
   const release = conn.release ? ` (${conn.release})` : "";
@@ -185,29 +157,18 @@ async function probeCertificate(
 }
 
 /**
- * Refuse up front when a certificate would need a prompt that stdin cannot
- * answer (piped input, or stdin already carrying the password).
- */
-function requireConsentWithoutPrompt(
-  interactive: boolean,
-  consent: CertificateConsent,
-): void {
-  if (!interactive && consent.trust === undefined && !consent.yes) {
-    throw new ConfigError(
-      "Cannot confirm the certificate without a terminal. Pass --trust <sha256:…> with the fingerprint you expect, or --yes.",
-    );
-  }
-}
-
-/**
  * Show the certificate and get the user's trust: `--trust` must match its
  * fingerprint, `--yes` accepts it, otherwise ask. Throws when not trusted.
+ * Without a terminal to ask on (`interactive` false: piped input, or stdin
+ * already carrying the password) it throws naming the `--trust` value, after
+ * the certificate is shown so the user can check it.
  */
 async function trustCertificate(
   cert: CertificateInfo,
   host: string,
   port: number,
   consent: CertificateConsent,
+  interactive: boolean,
 ): Promise<void> {
   const expired = Date.parse(cert.not_after) < Date.now() ? " (expired)" : "";
   process.stderr.write(
@@ -229,21 +190,27 @@ async function trustCertificate(
     return;
   }
   if (consent.yes) return;
+  if (!interactive) {
+    throw new ConfigError(
+      `Cannot confirm the certificate without a terminal. If it is the one you expect, pass --trust ${cert.fingerprint} (or --yes). Nothing was stored.`,
+    );
+  }
   if (!(await confirmPrompt(`Trust this certificate for ${host}?`))) {
     throw new ConfigError("Certificate not trusted. Nothing was stored.");
   }
 }
 
 /**
- * The server's refusals whose message says what to fix (`error_id`): a bad
+ * The server's 400/422 refusals whose message says what to fix (`error_id`),
+ * printed bare rather than as `Invalid request:` / `Validation error:`: a bad
  * host, user, name or option; a failed sign-on (bad password, disabled
- * profile, unreachable daemon); a changed certificate; a name already taken.
+ * profile, unreachable daemon); a changed certificate. Its 409s (name taken,
+ * in use, unreadable password) print bare through `handleError`.
  */
 const REFUSALS: ReadonlySet<string> = new Set([
   "invalid_connection",
   "signon_failed",
   "certificate_mismatch",
-  "connection_name_taken",
 ]);
 
 /** Print a refusal's reason and exit 1; false for any other error. */
@@ -327,11 +294,10 @@ connectionsCommand
       const piped = opts.passwordStdin
         ? await readStdinSecret("--password-stdin")
         : undefined;
-      requireConsentWithoutPrompt(interactive, opts);
 
       const client = getClient(cmd);
       const cert = await probeCertificate(client, opts.host, opts.port);
-      await trustCertificate(cert, opts.host, opts.port, opts);
+      await trustCertificate(cert, opts.host, opts.port, opts, interactive);
       const password =
         piped ?? (await promptSecret(`Password for ${opts.user} on ${opts.host}:`));
 
@@ -558,7 +524,6 @@ connectionsCommand
         patch.password = await readStdinSecret("--password-stdin");
         changes.push("stored password");
       }
-      if (opts.trustNewCertificate) requireConsentWithoutPrompt(interactive, opts);
       if (opts.option) patch.options = opts.option;
       if (opts.unsetOption) patch.unset_options = opts.unsetOption;
       if (opts.option || opts.unsetOption) changes.push("JDBC options");
@@ -572,7 +537,7 @@ connectionsCommand
             `The certificate is unchanged: ${current.name} already pins ${cert.fingerprint}.\n`,
           );
         } else {
-          await trustCertificate(cert, current.host, current.port, opts);
+          await trustCertificate(cert, current.host, current.port, opts, interactive);
           patch.fingerprint = cert.fingerprint;
           changes.push("pinned certificate");
         }
