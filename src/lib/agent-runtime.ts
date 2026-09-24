@@ -11,6 +11,7 @@ import {
   type ManifestSource,
   type Scope,
 } from "./agent-manifest.js";
+import type { TableSpec } from "./agentos-output.js";
 import { modelRuleLabel, type ModelWiring } from "./agentos-set-model.js";
 
 /** One authority check of a bound connection against its slot's `requires` (warn only). */
@@ -184,21 +185,24 @@ export function connectionChoices(
   return connections.map((c, i) => ({ name: labels[i] ?? c.name, value: c.name }));
 }
 
+/** The profile table of `agents get` and `agents bind`. */
+export const PROFILE_TABLE: TableSpec = {
+  columns: ["PROFILE", "CONNECTION", "USER", "SPECIAL AUTHORITIES"],
+  keys: ["profile", "connection", "user", "special"],
+};
+
 /** Each slot and the connection it runs on for the caller: bound, `(your default)`, or `(unbound)`. */
-export function formatProfiles(rows: BindingRow[]): string[] {
-  return columns([
-    ["PROFILE", "CONNECTION", "USER", "SPECIAL AUTHORITIES"],
-    ...rows.map((row) => {
-      if (!row.effective) return [row.slot, "(unbound)", "", ""];
-      const { connection, via } = row.effective;
-      return [
-        row.slot,
-        via === "default" ? `${connection.name} (your default)` : connection.name,
-        connection.user,
-        specialAuthorities(connection),
-      ];
-    }),
-  ]);
+export function profileRows(rows: BindingRow[]): Array<Record<string, string>> {
+  return rows.map((row) => {
+    if (!row.effective) return { profile: row.slot, connection: "(unbound)", user: "", special: "" };
+    const { connection, via } = row.effective;
+    return {
+      profile: row.slot,
+      connection: via === "default" ? `${connection.name} (your default)` : connection.name,
+      user: connection.user,
+      special: specialAuthorities(connection),
+    };
+  });
 }
 
 /**
@@ -348,32 +352,27 @@ function versionLine(runtime: AgentRuntime): string {
 }
 
 /**
- * The `agents get` layout (J5): version, the profile table, then name,
- * description, resolved model, schedules and whether a schedule can run it;
- * an unbound slot adds the `bind` command (see {@link formatReadiness}).
+ * The `agents get` detail rows (J5): agent, name, description, version,
+ * resolved model, schedules (one per line), and whether a schedule can run
+ * it. The profile table and the readiness lines print after them.
  */
-export function formatRuntime(runtime: AgentRuntime, description: string | null): string[] {
-  const lines = [`${runtime.id}  ${versionLine(runtime)}`, ""];
-  if (runtime.profiles.length > 0) lines.push(...formatProfiles(runtime.profiles), "");
-
-  const details: string[][] = [];
-  if (runtime.name) details.push(["NAME", runtime.name]);
-  if (description) details.push(["DESCRIPTION", description]);
-  details.push([
-    "MODEL",
-    runtime.model.id ? `${runtime.model.id}  (${modelRuleLabel(runtime.model.rule)})` : "(none)",
+export function runtimeDetail(runtime: AgentRuntime, description: string | null): Array<[string, string]> {
+  const rows: Array<[string, string]> = [["Agent", runtime.id]];
+  if (runtime.name) rows.push(["Name", runtime.name]);
+  if (description) rows.push(["Description", description]);
+  rows.push(["Version", versionLine(runtime)]);
+  rows.push([
+    "Model",
+    runtime.model.id ? `${runtime.model.id} (${modelRuleLabel(runtime.model.rule)})` : "(none)",
   ]);
-  if (runtime.schedules.length === 0) details.push(["SCHEDULE", "(none)"]);
-  runtime.schedules.forEach((schedule, i) => {
-    details.push([
-      i === 0 ? "SCHEDULE" : "",
-      `${schedule.name}  ${schedule.cron}${schedule.enabled ? "" : "  (paused)"}`,
-    ]);
-  });
-  details.push(["SCHEDULABLE", runtime.schedulable ? "yes" : "no"]);
-  lines.push(...columns(details));
-
-  const readiness = formatReadiness(runtime.id, runtime.profiles, runtime.runnable);
-  if (readiness.length > 0) lines.push("", ...readiness);
-  return lines;
+  rows.push([
+    "Schedules",
+    runtime.schedules.length === 0
+      ? "(none)"
+      : runtime.schedules
+          .map((s) => `${s.name}  ${s.cron}${s.enabled ? "" : "  (paused)"}`)
+          .join("\n"),
+  ]);
+  rows.push(["Schedulable", runtime.schedulable ? "yes" : "no"]);
+  return rows;
 }

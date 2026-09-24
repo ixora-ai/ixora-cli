@@ -37,10 +37,11 @@ import {
   connectionChoices,
   formatFindings,
   formatManifestReport,
-  formatProfiles,
   formatReadiness,
-  formatRuntime,
   parseBindArgs,
+  PROFILE_TABLE,
+  profileRows,
+  runtimeDetail,
   type AgentRuntime,
   type AgentVersion,
   type BindResponse,
@@ -62,12 +63,14 @@ import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
   fmt,
   getOutputFormat,
+  isWideOutput,
   outputDetail,
   outputList,
   printJson,
   reportMutation,
   writeError,
   writeSuccess,
+  writeTable,
   writeWarning,
 } from "../lib/agentos-output.js";
 import {
@@ -192,7 +195,17 @@ agentsCommand
         });
         return;
       }
-      printLines(formatRuntime(runtime, agent.description ?? null));
+      const detail = runtimeDetail(runtime, agent.description ?? null);
+      outputDetail(cmd, Object.fromEntries(detail), {
+        labels: detail.map(([label]) => label),
+        keys: detail.map(([label]) => label),
+      });
+      if (runtime.profiles.length > 0) {
+        process.stdout.write("\n");
+        await writeTable(profileRows(runtime.profiles), PROFILE_TABLE, isWideOutput(cmd));
+      }
+      const readiness = formatReadiness(runtime.id, runtime.profiles, runtime.runnable);
+      if (readiness.length > 0) printLines(["", ...readiness]);
     } catch (err) {
       handleError(err, {
         resource: "Agent",
@@ -786,13 +799,14 @@ agentsCommand
         return;
       }
       const runnable = result.bindings.every((row) => row.effective !== null);
-      printLines([
-        `Bound ${agentId} on ${instanceLabel(cmd)}`,
-        ...formatProfiles(result.bindings),
+      printLines([`Bound ${agentId} on ${instanceLabel(cmd)}`, ""]);
+      await writeTable(profileRows(result.bindings), PROFILE_TABLE, isWideOutput(cmd));
+      const after = [
         ...formatFindings(result.findings, slotConnections(result.bindings)),
         ...result.notes.map((note) => `  note  ${note}`),
         ...formatReadiness(agentId, result.bindings, runnable),
-      ]);
+      ];
+      if (after.length > 0) printLines(["", ...after]);
     } catch (err) {
       // The server names what is wrong (unknown slot, a connection that is
       // missing or not yours, an agent with no slots): say exactly that.

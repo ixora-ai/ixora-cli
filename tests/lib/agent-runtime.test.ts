@@ -8,9 +8,9 @@ import {
   connectionChoices,
   formatFindings,
   formatManifestReport,
-  formatProfiles,
   formatReadiness,
-  formatRuntime,
+  profileRows,
+  runtimeDetail,
   parseBindArgs,
   type AgentRuntime,
   type BindingRow,
@@ -333,15 +333,14 @@ describe("formatManifestReport", () => {
   });
 });
 
-describe("formatProfiles / formatReadiness", () => {
+describe("profileRows / formatReadiness", () => {
   it("shows the connection each slot runs on for the caller, marking their default", () => {
     expect(
-      formatProfiles([row("inspect", OHINSPECT), row("release", null, ADAM), row("audit", null)]),
+      profileRows([row("inspect", OHINSPECT), row("release", null, ADAM), row("audit", null)]),
     ).toEqual([
-      "PROFILE  CONNECTION                    USER       SPECIAL AUTHORITIES",
-      "inspect  ohinspect@acmeprod            OHINSPECT  (none)",
-      "release  adam@acmeprod (your default)  ADAM       *ALLOBJ",
-      "audit    (unbound)",
+      { profile: "inspect", connection: "ohinspect@acmeprod", user: "OHINSPECT", special: "(none)" },
+      { profile: "release", connection: "adam@acmeprod (your default)", user: "ADAM", special: "*ALLOBJ" },
+      { profile: "audit", connection: "(unbound)", user: "", special: "" },
     ]);
   });
 
@@ -357,7 +356,7 @@ describe("formatProfiles / formatReadiness", () => {
   });
 });
 
-describe("formatRuntime", () => {
+describe("runtimeDetail", () => {
   const runtime: AgentRuntime = {
     id: "order-holds",
     name: "Order Holds",
@@ -374,77 +373,44 @@ describe("formatRuntime", () => {
     schedules: [{ id: "s1", name: "order-holds-daily", cron: "0 7 * * 1-5", enabled: true }],
   };
 
-  it("J5: version, profiles, model with its rule, schedules, schedulable", () => {
-    expect(formatRuntime(runtime, "Reports orders stuck on hold.")).toEqual([
-      "order-holds  version 4 (v1.1.0@3f9c2e1)",
-      "",
-      "PROFILE  CONNECTION          USER       SPECIAL AUTHORITIES",
-      "inspect  ohinspect@acmeprod  OHINSPECT  (none)",
-      "release  ohrelease@acmeprod  OHRELEASE  (none)",
-      "",
-      "NAME         Order Holds",
-      "DESCRIPTION  Reports orders stuck on hold.",
-      "MODEL        anthropic:claude-sonnet-4-6  (instance default)",
-      "SCHEDULE     order-holds-daily  0 7 * * 1-5",
-      "SCHEDULABLE  yes",
+  it("J5: agent, name, description, version, model with its rule, schedules, schedulable", () => {
+    expect(runtimeDetail(runtime, "Reports orders stuck on hold.")).toEqual([
+      ["Agent", "order-holds"],
+      ["Name", "Order Holds"],
+      ["Description", "Reports orders stuck on hold."],
+      ["Version", "version 4 (v1.1.0@3f9c2e1)"],
+      ["Model", "anthropic:claude-sonnet-4-6 (instance default)"],
+      ["Schedules", "order-holds-daily  0 7 * * 1-5"],
+      ["Schedulable", "yes"],
     ]);
   });
 
-  it("a slot on the caller's default runs for them but not for a schedule", () => {
-    const lines = formatRuntime(
-      {
-        ...runtime,
-        profiles: [row("inspect", OHINSPECT), row("release", null, ADAM)],
-        unbound: ["release"],
-        schedulable: false,
-      },
-      null,
+  it("lists every schedule on its own line and marks a paused one", () => {
+    const detail = new Map(
+      runtimeDetail(
+        {
+          ...runtime,
+          schedules: [
+            { id: "s1", name: "daily", cron: "0 7 * * *", enabled: true },
+            { id: "s2", name: "weekly", cron: "0 7 * * 1", enabled: false },
+          ],
+        },
+        null,
+      ),
     );
-    expect(lines).toContain("release  adam@acmeprod (your default)  ADAM       *ALLOBJ");
-    expect(lines).toContain("SCHEDULABLE  no");
-    expect(lines.slice(-2)).toEqual([
-      "",
-      "For other users and schedules: ixora agents bind order-holds release=<connection>",
-    ]);
+    expect(detail.get("Schedules")).toBe("daily  0 7 * * *\nweekly  0 7 * * 1  (paused)");
+    expect(detail.has("Description")).toBe(false);
   });
 
-  it("marks unbound slots and paused schedules, and names a code-defined agent", () => {
-    const lines = formatRuntime(
-      {
-        ...runtime,
-        source_ref: "main",
-        dirty: true,
-        profiles: [row("inspect", OHINSPECT), row("release", null)],
-        unbound: ["release"],
-        runnable: false,
-        schedulable: false,
-        model: { id: "openai:gpt-5", rule: "override" },
-        schedules: [{ id: "s1", name: "daily", cron: "0 7 * * *", enabled: false }],
-      },
-      null,
-    );
-    expect(lines[0]).toBe("order-holds  version 4 (main@3f9c2e1, dirty)");
-    expect(lines).toContain("release  (unbound)");
-    expect(lines).toContain("MODEL        openai:gpt-5  (override)");
-    expect(lines).toContain("SCHEDULE     daily  0 7 * * *  (paused)");
-    expect(lines.slice(-4)).toEqual([
-      "SCHEDULABLE  no",
-      "",
-      "Not runnable: 1 profile unbound",
-      "  ixora agents bind order-holds release=<connection>",
-    ]);
-
-    const code = formatRuntime(
-      { ...runtime, source: "code", version: null, profiles: [row("default", OHINSPECT)], schedules: [] },
-      null,
-    );
-    expect(code[0]).toBe("order-holds  code-defined");
-    expect(code).toContain("SCHEDULE     (none)");
-
-    const studio = formatRuntime(
-      { ...runtime, source: "stored", version: 2, source_ref: null, source_commit: null, dirty: null },
-      null,
-    );
-    expect(studio[0]).toBe("order-holds  version 2 (built in Studio)");
+  it("names the version of a dirty checkout, a code-defined agent and a Studio agent", () => {
+    const version = (r: AgentRuntime): string | undefined => new Map(runtimeDetail(r, null)).get("Version");
+    expect(version({ ...runtime, source_ref: "main", dirty: true })).toBe("version 4 (main@3f9c2e1, dirty)");
+    expect(version({ ...runtime, source: "code", version: null })).toBe("code-defined");
+    expect(
+      version({ ...runtime, source: "stored", version: 2, source_ref: null, source_commit: null, dirty: null }),
+    ).toBe("version 2 (built in Studio)");
+    const model = new Map(runtimeDetail({ ...runtime, model: { id: "openai:gpt-5", rule: "override" }, schedules: [] }, null));
+    expect(model.get("Model")).toBe("openai:gpt-5 (override)");
+    expect(model.get("Schedules")).toBe("(none)");
   });
 });
