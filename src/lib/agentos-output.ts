@@ -90,8 +90,9 @@ function pickFields(
  * - `priority`: drop order when the terminal is too narrow for every column at
  *   its minimum width. Higher numbers are hidden first (0, the default, last);
  *   ties hide the rightmost column first. `-o wide` never hides a column.
- * - `overflow`: how a too-long cell is cut. Default `truncate-end`, or
- *   `truncate-middle` for identifier columns (name, id, ref, connection, host).
+ * - `overflow`: what a too-long cell does. Default `wrap` (the cell continues
+ *   on the next lines), or `truncate-middle` for identifier columns (name, id,
+ *   ref, connection, host), which stay on one line.
  * - `width`: the most the column may take in a table (`-o wide` ignores it).
  * - `protected`: never truncated or hidden, unless the protected columns alone
  *   are wider than the terminal.
@@ -342,7 +343,7 @@ function textWidth(text: string): number {
 const IDENTIFIER = /(^|[^a-z])(name|id|ref|connection|host)$/i;
 
 function defaultOverflow(key: string, header: string): Overflow {
-  return IDENTIFIER.test(key) || IDENTIFIER.test(header) ? "truncate-middle" : "truncate-end";
+  return IDENTIFIER.test(key) || IDENTIFIER.test(header) ? "truncate-middle" : "wrap";
 }
 
 /** Columns cost their content plus one padding space each side and a border. */

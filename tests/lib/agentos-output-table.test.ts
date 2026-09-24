@@ -247,16 +247,18 @@ describe("outputList", () => {
     expect(stderr()).toBe("2 columns hidden (SPECIAL, AGENTS): -o wide\n");
   });
 
-  it("truncates identifiers in the middle and other text at the end", async () => {
+  it("truncates identifiers in the middle and wraps other text", async () => {
     process.env.COLUMNS = "60";
     await outputList(
       cmdWith({ output: "table" }),
       [{ host: "common1.iinthecloud.example.com", note: "a long free-text note that keeps going" }],
       { columns: ["HOST", "NOTE"], keys: ["host", "note"] },
     );
-    const row = strip(stdout()).split("\n")[2] ?? "";
-    expect(row).toMatch(/^\s+common1\.iin\S*…\S*example\.com\s/); // truncate-middle
-    expect(row).toMatch(/a long free-text.*…$/); // truncate-end
+    const lines = strip(stdout()).trimEnd().split("\n").slice(2);
+    expect(lines[0]).toMatch(/^\s+common1\.iin\S*…\S*example\.com\s/); // truncate-middle
+    expect(lines.length).toBeGreaterThan(1); // the note continues on the next line
+    expect(lines.join(" ").replace(/\s+/g, " ")).toContain("a long free-text note that keeps going");
+    expect(stdout()).not.toMatch(/going…|keeps…/);
   });
 
   it("-o wide shows every column in full with no footer, whatever the width", async () => {
