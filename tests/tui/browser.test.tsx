@@ -178,7 +178,7 @@ describe("Browser", () => {
     const bare = mount({ source: fixture(), copy: () => false });
     await bare.until("session number 0");
     await bare.press("y");
-    expect(bare.frame()).toContain(ROWS[0]!.id);
+    expect(bare.frame()).toContain(`No clipboard in this terminal; select the id: ${ROWS[0]!.id}`);
     expect(bare.frame()).not.toContain("Copied");
   });
 

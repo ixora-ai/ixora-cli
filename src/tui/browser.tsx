@@ -213,7 +213,11 @@ export function Browser<T>(props: BrowserProps<T>): React.JSX.Element {
 
   // ── Keys ──
   const copyId = (id: string): void => {
-    setNotice(copy(id) ? { text: `Copied ${id}`, tone: "green" } : { text: id });
+    setNotice(
+      copy(id)
+        ? { text: `Copied ${id}`, tone: "green" }
+        : { text: `No clipboard in this terminal; select the id: ${id}` },
+    );
   };
 
   useInput((input, key) => {
