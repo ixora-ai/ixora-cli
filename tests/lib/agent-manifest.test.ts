@@ -61,6 +61,25 @@ describe("validateManifest", () => {
     ).not.toThrow();
   });
 
+  it("accepts tools.toolkits by name and as a narrowing mapping", () => {
+    const spec = parseManifestYaml(
+      [
+        MINIMAL.trimEnd(),
+        "tools:",
+        "  toolsets: [daily_health]",
+        "  toolkits:",
+        "    - web",
+        "    - name: github",
+        "      include_tools: [search_issues, create_issue]",
+        "      exclude_tools: [delete_repo]",
+        "      confirm: [create_issue]",
+        "",
+      ].join("\n"),
+      "agent.yaml",
+    );
+    expect(() => validateManifest(spec)).not.toThrow();
+  });
+
   it.each([
     [{ instructionz: "x" }, /Unknown field\(s\) in manifest: instructionz/],
     [{ stage: "published" }, /Unknown field\(s\) in manifest: stage/],

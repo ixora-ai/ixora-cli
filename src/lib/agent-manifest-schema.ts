@@ -60,6 +60,21 @@ export const AGENT_MANIFEST_SCHEMA = {
           },
           "title": "Ibmi Files",
           "type": "array"
+        },
+        "toolkits": {
+          "description": "External MCP servers stored on the instance (ixora toolkits add); tools.toolsets are curated IBM i SQL bundles. Every call sends data to the toolkit's host, outside the instance.",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/$defs/ToolkitRef"
+              }
+            ]
+          },
+          "title": "Toolkits",
+          "type": "array"
         }
       },
       "title": "ManifestTools",
@@ -168,7 +183,7 @@ export const AGENT_MANIFEST_SCHEMA = {
     },
     "SkillRef": {
       "additionalProperties": false,
-      "description": "A platform skill by name (latest visible version unless pinned) or, on\nthe client only, by local folder path — the CLI pushes it and rewrites the\nreference to ``{name, version}`` before sending the bundle.",
+      "description": "A platform skill by name (its latest version unless pinned) or, on\nthe client only, by local folder path — the CLI pushes it and rewrites the\nreference to ``{name, version}`` before sending the bundle.",
       "properties": {
         "name": {
           "anyOf": [
@@ -235,6 +250,54 @@ export const AGENT_MANIFEST_SCHEMA = {
         "on"
       ],
       "title": "SqlPrivilege",
+      "type": "object"
+    },
+    "ToolkitRef": {
+      "additionalProperties": false,
+      "description": "A toolkit by name, narrowed for this agent. Options only narrow what the\nstored toolkit offers; its URL and credentials are never the manifest's.",
+      "properties": {
+        "name": {
+          "description": "Toolkit name (see `ixora toolkits list`).",
+          "title": "Name",
+          "type": "string"
+        },
+        "include_tools": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only these of the toolkit's tools (narrows its include_tools).",
+          "title": "Include Tools"
+        },
+        "exclude_tools": {
+          "description": "Tools to leave out, besides the toolkit's.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Exclude Tools",
+          "type": "array"
+        },
+        "confirm": {
+          "description": "Tools that pause the run for approval, besides the toolkit's.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Confirm",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "ToolkitRef",
       "type": "object"
     }
   },
@@ -318,7 +381,7 @@ export const AGENT_MANIFEST_SCHEMA = {
       "$ref": "#/$defs/ManifestTools"
     },
     "skills": {
-      "description": "Platform skills: a name (latest visible version), {name, version} to pin, or {path} for the CLI to push.",
+      "description": "Platform skills: a name (its latest version), {name, version} to pin, or {path} for the CLI to push.",
       "items": {
         "anyOf": [
           {

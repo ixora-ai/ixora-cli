@@ -162,13 +162,13 @@ describe("agents skills", () => {
     requestFn.mockRejectedValueOnce(
       new APIError(
         409,
-        "Skill 'ops-runbook' belongs to alice; only alice or an admin may push it.",
+        "Skill 'ops-runbook' belongs to alice; only its owner or an admin may push it.",
         "skill_name_taken",
       ),
     );
     await run("skills", "push", skillFolder());
     expect(stderr()).toContain(
-      "Skill 'ops-runbook' belongs to alice; only alice or an admin may push it.",
+      "Skill 'ops-runbook' belongs to alice; only its owner or an admin may push it.",
     );
     expect(process.exitCode).toBe(1);
   });
@@ -177,14 +177,14 @@ describe("agents skills", () => {
     requestFn.mockRejectedValueOnce(
       new APIError(
         400,
-        "references/jobs.md:12 (GitHub token); SKILL.md:3 (vault secret)",
+        "references/jobs.md:12 (GitHub token); SKILL.md:3 (AWS access key)",
         "skill_secret_detected",
       ),
     );
     const folder = skillFolder();
     await run("skills", "push", folder);
     expect(stderr()).toContain(
-      `Skill ${folder} rejected: references/jobs.md:12 (GitHub token); SKILL.md:3 (vault secret)`,
+      `Skill ${folder} rejected: references/jobs.md:12 (GitHub token); SKILL.md:3 (AWS access key)`,
     );
     expect(process.exitCode).toBe(1);
   });

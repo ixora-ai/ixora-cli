@@ -43,6 +43,14 @@ An admin can stop members from adding toolkits. Set `IXORA_MEMBER_TOOLKITS=false
 
 Connection bindings work the same way: the credential stays its owner's, and the agent uses it. Give a toolkit a credential that allows only what the agent needs, such as a read-only token. Share a toolkit only if everyone on the instance may use its credential. The instance audits each time it reads a header value, with the caller and the agent.
 
+When an admin disables the owner (`ixora users disable`), the toolkit stops working, as a binding on the owner's connection does:
+
+- The instance never reads its header values.
+- Agents that name it run without its tools. The instance logs a warning.
+- `test` fails with `409 toolkit_owner_disabled`.
+
+The toolkit and its header values stay, and it works again if the owner is enabled. To replace it, add the server again as a toolkit you own under another name, apply the agents with the new name, then remove the old toolkit (an admin can).
+
 Header values:
 
 - Come from a masked prompt (`--header <Name>`) or from stdin (`--header-stdin`), never from the command line. The instance stores them encrypted in its vault.
@@ -60,11 +68,12 @@ The instance checks the URL when you add a toolkit, when you change its URL, whe
 - **Every toolkit:** `http` or `https`, with a host, and no user name, password, or `#fragment` in the URL.
 - **A toolkit owned by a member:** `https` only. Every address the host resolves to must be public. The instance refuses:
   - loopback, private networks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`), link-local (`169.254.0.0/16`, including the cloud metadata address `169.254.169.254`, and `fe80::/10`), carrier-grade NAT (`100.64.0.0/10`), and unspecified, multicast, and reserved addresses;
+  - an IPv6 address that carries one of those IPv4 addresses (IPv4-mapped, IPv4-compatible, NAT64, 6to4, or Teredo);
   - a host that does not resolve;
   - the stack's own service names, such as `localhost` and `agentos-db`.
 - **A toolkit owned by an admin:** any `http` or `https` URL, private addresses included.
 
-The rule depends on the owner's role, not the caller's. An admin cannot point a member's toolkit at a private address. If the admin who owns a toolkit on a private address is demoted or disabled, the toolkit stops connecting.
+The rule depends on the owner's role, not the caller's. An admin cannot point a member's toolkit at a private address. If the admin who owns a toolkit on a private address is demoted, the toolkit stops connecting.
 
 A refused URL fails with `400 toolkit_url_refused` and the reason, for example `https is required` or `mcp.acmedev.example.com resolves to a private address`.
 
@@ -205,9 +214,16 @@ github_create_issue   yes      Create an issue.
 ```
 
 - `TOOL` is the name agents call, with the prefix.
-- A warning follows for each name in the toolkit's include, exclude, or confirm list that the server does not offer. An unknown name in the include or exclude list means every run goes on without the toolkit. Fix the list with `update`.
-- You can test a toolkit you own, a shared one, or, as an admin, any toolkit.
-- An unreachable server fails with `502 toolkit_unreachable`. The message names the host and the error type, and the command exits `1`.
+- A warning follows for each name in the toolkit's include, exclude, or confirm list that the server does not offer. Fix the list with `update`:
+
+  ```text
+  Warning: github's include list names 'close_issue', which the server does not offer; agents run without this toolkit until you fix it (ixora toolkits update github).
+  Warning: github's confirm list names 'delete_issue', which the server does not offer; agents still get the toolkit, and this entry has no effect (ixora toolkits update github).
+  ```
+
+  An unknown name in the include or exclude list means every run goes on without the toolkit. An unknown name in the confirm list has no effect.
+- You can test a toolkit you own, a shared one, or, as an admin, any toolkit. A disabled owner's toolkit fails with `409 toolkit_owner_disabled`.
+- An unreachable server fails with `400 toolkit_unreachable`. The message names the host and the error type, and the command exits `1`. The instance connects once and reads the header values once.
 - `-o json` prints `{name, host, tools: [{name, agent_name, description, confirm}], missing}`.
 
 ---
@@ -245,7 +261,7 @@ Adding or removing a toolkit, or changing its lists in the manifest, is a `surfa
 - The toolkit connects when a run starts and closes when the run ends. Listing or getting agents never connects.
 - Before connecting, the instance checks the URL again and reads the owner's header values once for the run.
 - The run goes on without the toolkit, and the instance logs a warning, when the URL check fails, the owner's header values cannot be read, the server cannot be reached, or the include or exclude list names a tool the server does not offer.
-- A toolkit that was removed, or that the applier can no longer use (it was unshared, or the applier stopped being an admin), is left out of the agent. The agent still runs.
+- A toolkit that was removed, whose owner is disabled, or that the applier can no longer use (it was unshared, or the applier stopped being an admin), is left out of the agent. The agent still runs.
 
 ---
 
@@ -265,5 +281,6 @@ Adding or removing a toolkit, or changing its lists in the manifest, is a `surfa
 | `toolkit_builtin` | 409 | `web` cannot be changed or removed |
 | `toolkit_in_use` | 409 | An agent's current version uses the toolkit. The message names the agents |
 | `credential_unreadable` | 409 | A stored header value no longer decrypts. Set it again with `update --header` |
-| `toolkit_unreachable` | 502 | `test` could not connect to the server or list its tools |
+| `toolkit_owner_disabled` | 409 | `test`: the toolkit's owner is disabled, so the toolkit does not run |
+| `toolkit_unreachable` | 400 | `test` could not connect to the server or list its tools |
 | `vault_unavailable` | 503 | The instance has no usable vault key file |

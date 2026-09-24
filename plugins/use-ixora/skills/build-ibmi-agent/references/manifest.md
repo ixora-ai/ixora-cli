@@ -116,13 +116,13 @@ ixora toolkits test tracker -o table   # connects as a run would; lists the tool
 
 The server URL is `add`'s second argument: `--url` is the global option that picks the instance. `test` warns when the toolkit's own filters name a tool the server does not offer. It does not check the manifest's filters, and nothing before a run does: check each name in the manifest's `include_tools` and `exclude_tools` against `test`'s list, because a name the server does not offer leaves the toolkit out of every run.
 
-Diff and apply end their report with one line per toolkit, even when nothing changed. Relay these lines to the user. JSON output lists them as `toolkits[]` (`{name, owner, host, builtin}`).
+Diff and apply print one line per toolkit after the changes and before any findings, checks, and bind lines, even when nothing changed. Relay these lines to the user. JSON output lists them as `toolkits[]` (`{name, owner, host, builtin}`).
 
 ```text
   toolkit    tracker (devuser) sends data to tracker.example.com, outside this instance
 ```
 
-At run time the instance checks the URL again. It leaves a toolkit out of the run, with a warning in the API log, when it cannot connect, when an `include_tools` or `exclude_tools` name (the toolkit's or the manifest's) is a tool the server does not offer, or when the applier may no longer use it (it was unshared, or the applier is no longer an admin). The agent still runs, without those tools. In the verify run, check that the toolkit's tools ran: `ixora sessions runs <session-id> -o json | jq -r '.data[].tools[]?.tool_name'` lists every call.
+At run time the instance checks the URL again. It leaves a toolkit out of the run, with a warning in the API log, when it cannot connect, when an `include_tools` or `exclude_tools` name (the toolkit's or the manifest's) is a tool the server does not offer, when the applier may no longer use it (it was unshared, or the applier is no longer an admin), or when its owner is disabled. The agent still runs, without those tools. In the verify run, check that the toolkit's tools ran: `ixora sessions runs <session-id> -o json | jq -r '.data[].tools[]?.tool_name'` lists every call.
 
 ## Skills
 
@@ -168,7 +168,7 @@ Read this when a run is refused although you applied or bound the agent, a verif
 | A tool `profile:` that names no declared agent profile, or a tool with neither `profile:` nor `tools.profile` on an agent with several | Declare the agent profile, or set `tools.profile`. |
 | `tools.toolsets: unknown toolsets … Available: …` | Use a name from `ixora agents toolsets list`. |
 | `skills: unknown skill …` | Push it with `ixora agents skills push <dir>`, or reference it as `{path}`. |
-| `Skill '<name>' belongs to <owner>; only <owner> or an admin may push it.` | Another user owns the name. Rename your skill (`name` in its SKILL.md frontmatter), reference theirs by name if it is what you need, or ask the owner or an admin to push. |
+| `Skill '<name>' belongs to <owner>; only its owner or an admin may push it.` | Another user owns the name. Rename your skill (`name` in its SKILL.md frontmatter), reference theirs by name if it is what you need, or ask the owner or an admin to push. |
 | `Skill <dir> rejected: <file>:<line> (<kind>)` | That line looks like a secret. Remove it and push again; a skill never holds a credential. |
 | `toolkits: unknown toolkit …` | Use a name from `ixora toolkits list`, or have the user add it with `ixora toolkits add`. |
 | `toolkits: '<name>' belongs to <owner> and is not shared.` | Use a toolkit you own, or ask an admin to share it (`ixora toolkits update <name> --shared`). |

@@ -466,7 +466,7 @@ skills: [ibmi]                       # a name, {name, version}, or {path: skills
 | `model` | Preferred `provider:model-id`. Used only when the instance catalog has it; otherwise the instance default runs. |
 | `profiles` | Profile slots, each with a `description` and `requires` (`objects`, `sql_privileges`, `special_authorities`, `function_usage`). |
 | `tools` | `ibmi` (inline SQL tools keyed by name), `ibmi_files` (tool YAML files), `toolsets` (curated IBM i toolset names), `toolkits` (external MCP servers stored on the instance, see [toolkits](#toolkits-in-a-manifest)), `profile` (the default slot for tools). |
-| `skills` | Platform skills: a name (latest version), `{name, version}` to pin, or `{path}` for a local folder `apply` pushes first. See [skills](#skills-push-dir--skills-list--skills-get-name--skills-delete-name). |
+| `skills` | Platform skills: a name (its latest version), `{name, version}` to pin, or `{path}` for a local folder `apply` pushes first. See [skills](#skills-push-dir--skills-list--skills-get-name--skills-delete-name). |
 | `knowledge` | A knowledge base by **display name**, for example `"User Documents"`. List names with [`ixora knowledge bases`](knowledge.md#bases). |
 | `learning` | `true` wires the shared learning machine. |
 | `options` | Raw agno `Agent` fields under agno's names. A key that has its own top-level field is refused. |

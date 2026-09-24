@@ -27,11 +27,21 @@ export interface SkillRef {
   path?: string;
 }
 
+/** A stored toolkit by name, narrowed for this agent (options only narrow). */
+export interface ToolkitRef {
+  name: string;
+  include_tools?: string[] | null;
+  exclude_tools?: string[];
+  confirm?: string[];
+}
+
 export interface ManifestTools {
   profile?: string;
   toolsets?: string[];
   ibmi?: Record<string, Record<string, unknown>>;
   ibmi_files?: string[];
+  /** External MCP servers stored on the instance (`ixora toolkits`); toolsets are IBM i SQL bundles. */
+  toolkits?: Array<string | ToolkitRef>;
 }
 
 export interface AgentManifest {

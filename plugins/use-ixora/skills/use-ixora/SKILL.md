@@ -85,7 +85,7 @@ A toolkit is an external MCP server stored on the instance: a URL, tool filters,
 
 - Anyone may add a toolkit, and owns it. To let only admins add them, set the instance setting `IXORA_MEMBER_TOOLKITS=false` (on a stack: `ixora stack config set IXORA_MEMBER_TOOLKITS false`, then `ixora stack restart`). Existing member toolkits keep working.
 - Everyone sees every definition and its header names. No command returns a header value.
-- **Every run uses the toolkit owner's header values, whoever runs the agent.** A shared toolkit (admin only) lends its owner's credential to every agent that lists it.
+- **Every run uses the toolkit owner's header values, whoever runs the agent.** A shared toolkit (admin only) lends its owner's credential to every agent that lists it. A disabled owner's toolkit does not run.
 - A member's toolkit may use only an `https` URL whose host resolves to public addresses: no loopback, private, link-local (including the cloud metadata address) or CGNAT address, and none of the stack's own services. An admin's toolkit may use any `http` or `https` URL. The instance checks the URL again at test time and every time a run connects.
 - Stdio MCP servers are not supported. Run one as a sidecar that serves it over HTTP, and add the sidecar's URL (an admin does, when the sidecar is on a private address).
 - `web` is built in: the Parallel web search that every manifest may list. Its name is reserved.

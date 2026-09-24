@@ -189,6 +189,24 @@ function reportRefusal(err: unknown): boolean {
   return true;
 }
 
+/**
+ * agno refuses to build a toolkit whose include or exclude list names a tool
+ * the server does not offer, so agents lose the whole toolkit; an unknown
+ * confirm name only logs a warning, and the toolkit still attaches.
+ */
+function missingToolWarning(name: string, tool: string, toolkit: Toolkit | undefined): string {
+  const list = toolkit?.include_tools?.includes(tool)
+    ? "include"
+    : toolkit?.exclude_tools.includes(tool)
+      ? "exclude"
+      : "confirm";
+  const consequence =
+    list === "confirm"
+      ? "agents still get the toolkit, and this entry has no effect"
+      : "agents run without this toolkit until you fix it";
+  return `${name}'s ${list} list names '${tool}', which the server does not offer; ${consequence} (ixora toolkits update ${name}).`;
+}
+
 function joinedOr(values: string[] | null | undefined, empty: string): string {
   return values && values.length > 0 ? values.join(", ") : empty;
 }
@@ -546,14 +564,15 @@ toolkitsCommand
   .description("Connect to a toolkit's MCP server and list the tools agents get (after its filters)")
   .action(async (name: string, _options, cmd: Command) => {
     try {
-      const result = await getClient(cmd).request<ToolkitTestResult>(
-        "POST",
-        toolkitPath(name, "/test"),
-      );
+      const client = getClient(cmd);
+      const result = await client.request<ToolkitTestResult>("POST", toolkitPath(name, "/test"));
       if (getOutputFormat(cmd) !== "table") {
         printJson(result);
         return;
       }
+      // `missing` does not say which list names a tool: read the stored filters.
+      const toolkit =
+        result.missing.length > 0 ? await client.request<Toolkit>("GET", toolkitPath(name)) : undefined;
       const count = result.tools.length;
       process.stdout.write(`${result.name} (${result.host}): ${count} tool${count === 1 ? "" : "s"}\n`);
       if (count > 0) {
@@ -572,9 +591,7 @@ toolkitsCommand
         );
       }
       for (const missing of result.missing) {
-        writeWarning(
-          `${result.name}'s filters name '${missing}', which the server does not offer; agents run without this toolkit until you fix it (ixora toolkits update ${result.name}).`,
-        );
+        writeWarning(missingToolWarning(result.name, missing, toolkit));
       }
     } catch (err) {
       if (reportRefusal(err)) return;

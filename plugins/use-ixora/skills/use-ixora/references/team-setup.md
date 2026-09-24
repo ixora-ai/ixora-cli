@@ -62,4 +62,4 @@ The token prints once; the user stores it in the product's secret store. Rotate 
 
 `ixora users disable <name>` revokes the person's sign-in keys and service accounts, refuses schedules they own, and makes bindings on their connections refuse at the next tool call. It prints this plan and asks before acting, so the user runs it in their terminal. Rebind the affected agents to another connection first.
 
-Disabling does not touch the person's toolkits: agents that list them keep sending the person's header values. `ixora toolkits list -o table` shows each owner. Replace the values (`ixora toolkits update <name> --header <Name>`, which prompts) or move the agents off the toolkit so that it can be removed.
+The person's toolkits stop working too: agents that name one run without its tools, and `ixora toolkits test` fails with `toolkit_owner_disabled`. `ixora toolkits list -o table` shows each owner. To keep an agent's toolkit, someone adds the same server as their own toolkit under another name, applies the agent with it, and then removes the old one (an admin can).

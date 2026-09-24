@@ -685,15 +685,22 @@ describe("toolkits commands", () => {
           confirm: true,
         },
       ],
-      missing: ["delete_repo"],
+      missing: ["close_issue", "delete_issue"],
+    };
+    // The stored filters name both missing tools: one in include, one in confirm.
+    const FILTERS = {
+      ...GITHUB,
+      include_tools: ["search_issues", "create_issue", "close_issue"],
+      confirm: ["create_issue", "delete_issue"],
     };
 
     it("prints the host, the tools agents get, and a warning per missing filter name", async () => {
-      requestFn.mockResolvedValueOnce(RESULT);
+      requestFn.mockResolvedValueOnce(RESULT).mockResolvedValueOnce(FILTERS);
 
       await run(["test", "github", "-o", "table"]);
 
       expect(requestFn).toHaveBeenCalledWith("POST", "/toolkits/github/test");
+      expect(requestFn).toHaveBeenCalledWith("GET", "/toolkits/github");
       const lines = stdout().split("\n").map((l) => l.trim());
       expect(lines[0]).toBe("github (api.githubcopilot.com): 2 tools");
       expect(lines[1]).toMatch(/^TOOL\s+CONFIRM\s+DESCRIPTION$/);
@@ -703,9 +710,35 @@ describe("toolkits commands", () => {
       expect(lines.find((l) => l.startsWith("github_create_issue"))).toMatch(
         /^github_create_issue\s+yes\s+Create an issue\.$/,
       );
+      // agno refuses a toolkit whose include or exclude list names a missing
+      // tool, but only logs one in its confirm list.
       expect(stderr()).toContain(
-        "Warning: github's filters name 'delete_repo', which the server does not offer",
+        "Warning: github's include list names 'close_issue', which the server does not offer; agents run without this toolkit until you fix it (ixora toolkits update github).",
       );
+      expect(stderr()).toContain(
+        "Warning: github's confirm list names 'delete_issue', which the server does not offer; agents still get the toolkit, and this entry has no effect (ixora toolkits update github).",
+      );
+    });
+
+    it("names the exclude list when that is where the missing tool is", async () => {
+      requestFn
+        .mockResolvedValueOnce({ ...RESULT, missing: ["delete_repo"] })
+        .mockResolvedValueOnce({ ...GITHUB, exclude_tools: ["delete_repo"] });
+
+      await run(["test", "github", "-o", "table"]);
+
+      expect(stderr()).toContain(
+        "Warning: github's exclude list names 'delete_repo', which the server does not offer; agents run without this toolkit until you fix it",
+      );
+    });
+
+    it("reads the stored filters only when a name is missing", async () => {
+      requestFn.mockResolvedValueOnce({ ...RESULT, missing: [] });
+
+      await run(["test", "github", "-o", "table"]);
+
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(stderr()).toBe("");
     });
 
     it("emits the TestResult in JSON", async () => {
@@ -714,11 +747,12 @@ describe("toolkits commands", () => {
       await run(["test", "github"]);
 
       expect(JSON.parse(stdout())).toEqual(RESULT);
+      expect(requestFn).toHaveBeenCalledTimes(1);
     });
 
     it("prints an unreachable server bare and exits 1", async () => {
       requestFn.mockRejectedValueOnce(
-        refusal(502, "could not list tools from api.githubcopilot.com: ConnectError", "toolkit_unreachable"),
+        refusal(400, "could not list tools from api.githubcopilot.com: ConnectError", "toolkit_unreachable"),
       );
 
       await run(["test", "github"]);
@@ -726,6 +760,17 @@ describe("toolkits commands", () => {
       expect(stderr()).toBe(
         "Error: could not list tools from api.githubcopilot.com: ConnectError\n",
       );
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("prints a disabled owner's refusal bare and exits 1", async () => {
+      const detail =
+        "Toolkit 'github' belongs to carol, who is disabled; it does not run until carol is enabled again.";
+      requestFn.mockRejectedValueOnce(refusal(409, detail, "toolkit_owner_disabled"));
+
+      await run(["test", "github"]);
+
+      expect(stderr()).toBe(`Error: ${detail}\n`);
       expect(process.exitCode).toBe(1);
     });
   });
