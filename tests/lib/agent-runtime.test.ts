@@ -54,7 +54,7 @@ function row(slot: string, connection: Connection | null, fallback?: Connection)
     : fallback
       ? { connection: fallback, via: "default" as const }
       : null;
-  return { slot, description: null, requires: {}, connection, effective };
+  return { slot, description: null, requires: {}, connection, allow_override: false, effective };
 }
 
 function response(patch: Partial<ApplyResponse>): ApplyResponse {
@@ -344,6 +344,28 @@ describe("profileRows / formatReadiness", () => {
     ]);
   });
 
+  it("labels a binding that allows override by who is looking", () => {
+    const OPS: Connection = { ...OHINSPECT, name: "ops@acmeprod", user: "OPS", special_authorities: ["*JOBCTL"] };
+    const BOB: Connection = { ...OHINSPECT, owner: "bob", name: "bob@acmedev", user: "BOB", is_default: true };
+    const bound = { slot: "default", description: null, requires: {}, connection: OPS, allow_override: true };
+    const onBinding: BindingRow = { ...bound, effective: { connection: OPS, via: "binding" } };
+    const onDefault: BindingRow = { ...bound, effective: { connection: BOB, via: "default" } };
+
+    // The owner or an admin: the binding, and that it allows override.
+    expect(profileRows([onBinding], true)).toEqual([
+      { profile: "default", connection: "ops@acmeprod (override allowed)", user: "OPS", special: "*JOBCTL" },
+    ]);
+    expect(profileRows([onDefault], true)[0]?.connection).toBe("ops@acmeprod (override allowed)");
+    // A caller override runs on their default.
+    expect(profileRows([onDefault])).toEqual([
+      { profile: "default", connection: "bob@acmedev (your default)", user: "BOB", special: "(none)" },
+    ]);
+    // A caller without a default: the binding.
+    expect(profileRows([onBinding])).toEqual([
+      { profile: "default", connection: "ops@acmeprod", user: "OPS", special: "*JOBCTL" },
+    ]);
+  });
+
   it("names the bind line: not runnable, or needed by others and schedules, or nothing", () => {
     expect(formatReadiness("order-holds", [row("inspect", OHINSPECT), row("release", null)], false)).toEqual([
       "Not runnable: 1 profile unbound",
@@ -369,6 +391,8 @@ describe("runtimeDetail", () => {
     unbound: [],
     runnable: true,
     schedulable: true,
+    can_bind: true,
+    override_ignored: false,
     model: { id: "anthropic:claude-sonnet-4-6", rule: "default" },
     schedules: [{ id: "s1", name: "order-holds-daily", cron: "0 7 * * 1-5", enabled: true }],
   };

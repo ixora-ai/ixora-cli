@@ -6,16 +6,20 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 //   * get: agent detail + GET /agents/{id}/runtime (J5 layout; JSON merges it);
 //     a slot on the caller's default shows `(your default)`, plus Schedulable
 //   * bind prints the server's notes (an *ALLOBJ profile) after the findings
+//   * bind --allow-override (or the prompt's yes/no) sends allow_override; the
+//     owner or an admin sees `(override allowed)`, a caller override moves
+//     sees `(your default)`, and get says when a personal toolkit ignores it
 //   * versions: GET /agents/{id}/versions, SOURCE as <ref>@<commit>; rollback: POST …/versions/{v}/current
 //   * bind and rollback name the instance (host:port of --url)
 
 const requestFn = vi.fn();
 const agentsGetFn = vi.fn();
 const selectFn = vi.fn();
+const confirmFn = vi.fn();
 
 vi.mock("@inquirer/prompts", async () => {
   const actual = await vi.importActual<typeof import("@inquirer/prompts")>("@inquirer/prompts");
-  return { ...actual, select: selectFn };
+  return { ...actual, select: selectFn, confirm: confirmFn };
 });
 
 vi.mock("@worksofadam/agentos-sdk", () => {
@@ -71,6 +75,7 @@ const ADAM = {
   special_authorities: ["*ALLOBJ", "*JOBCTL"],
 };
 const OHINSPECT = { ...ADAM, name: "ohinspect@acmedev", user: "OHINSPECT", special_authorities: [] };
+const BOB = { ...ADAM, name: "bob@acmedev", user: "BOB", special_authorities: [] };
 
 /** A slot bound to `connection`; unbound, it runs on `fallback` (the caller's default) if given. */
 function slot(
@@ -84,7 +89,13 @@ function slot(
     : fallback
       ? { connection: fallback, via: "default" }
       : null;
-  return { slot: name, description, requires: {}, connection, effective };
+  return { slot: name, description, requires: {}, connection, allow_override: false, effective };
+}
+
+/** A slot bound to `connection` allowing override; the caller runs on `mine` (their default) if given. */
+function overridable(name: string, connection: typeof ADAM, mine?: typeof ADAM) {
+  const effective = mine ? { connection: mine, via: "default" } : { connection, via: "binding" };
+  return { ...slot(name, connection), allow_override: true, effective };
 }
 
 async function run(...args: string[]): Promise<void> {
@@ -104,6 +115,7 @@ describe("agents bind/get/versions/rollback", () => {
     requestFn.mockReset();
     agentsGetFn.mockReset();
     selectFn.mockReset();
+    confirmFn.mockReset();
     Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
     stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
@@ -205,6 +217,30 @@ describe("agents bind/get/versions/rollback", () => {
     ]);
   });
 
+  it("bind --allow-override sends it and shows the binding it allows override on", async () => {
+    requestFn.mockResolvedValueOnce({
+      bindings: [overridable("default", OHINSPECT, ADAM)],
+      findings: [],
+      notes: [],
+    });
+    await run("bind", "jobs", "ohinspect@acmedev", "--allow-override");
+    expect(requestFn).toHaveBeenCalledWith(
+      "PUT",
+      "/agents/jobs/bindings",
+      expect.objectContaining({
+        body: { bindings: { "": "ohinspect@acmedev" }, allow_override: true },
+      }),
+    );
+    // The binder manages it: the binding, not their own default.
+    expect(screen()).toEqual([
+      "Bound jobs on test",
+      "",
+      "PROFILE  CONNECTION  USER  SPECIAL AUTHORITIES",
+      "default  ohinspect@acmedev (override allowed)  OHINSPECT  (none)",
+      "",
+    ]);
+  });
+
   it("bind with one bare connection fills the only slot", async () => {
     requestFn.mockResolvedValueOnce({ bindings: [slot("default", ADAM)], findings: [], notes: [] });
     await run("bind", "jobs", "adam@acmedev", "-o", "json");
@@ -225,6 +261,11 @@ describe("agents bind/get/versions/rollback", () => {
     [403, "connection_not_owned", "Only the owner of connection 'bob@acmedev' can bind it."],
     [400, "unknown_slot", "Agent 'order-holds' has no profile 'inspct'. Profiles: inspect, release."],
     [400, "not_an_ibmi_agent", "Agent 'chat' has no IBM i profile slots."],
+    [
+      400,
+      "override_personal_toolkit",
+      "jobs uses the personal toolkit github, so its bindings cannot allow override.",
+    ],
   ])("bind surfaces the server's %i %s detail verbatim", async (status, errorId, detail) => {
     requestFn.mockRejectedValueOnce(refusal(status, detail, errorId));
     await run("bind", "order-holds", "inspect=nope");
@@ -244,10 +285,12 @@ describe("agents bind/get/versions/rollback", () => {
       throw new Error(`unexpected ${method} ${path}`);
     });
     selectFn.mockResolvedValueOnce("ohinspect@acmedev").mockResolvedValueOnce("adam@acmedev");
+    confirmFn.mockResolvedValueOnce(false);
 
     await run("bind", "order-holds");
 
     expect(selectFn).toHaveBeenCalledTimes(2);
+    expect(confirmFn).toHaveBeenCalledWith(expect.objectContaining({ default: false }));
     expect(selectFn.mock.calls[0]?.[0]).toMatchObject({
       message: "inspect — Read orders",
       default: undefined,
@@ -265,6 +308,35 @@ describe("agents bind/get/versions/rollback", () => {
       }),
     );
     expect(stdout()).not.toContain("Not runnable");
+  });
+
+  it("bind with no arguments asks once whether to allow override, defaulting to the current binding", async () => {
+    requestFn.mockImplementation(async (method: string, path: string) => {
+      if (method === "GET" && path === "/agents/jobs/bindings") return [overridable("default", ADAM)];
+      if (method === "GET" && path === "/connections") return [ADAM];
+      return { bindings: [slot("default", ADAM)], findings: [], notes: [] };
+    });
+    selectFn.mockResolvedValue("adam@acmedev");
+    confirmFn.mockResolvedValueOnce(true);
+
+    await run("bind", "jobs");
+    expect(confirmFn).toHaveBeenCalledTimes(1);
+    expect(confirmFn.mock.calls[0]?.[0]).toMatchObject({ default: true });
+    expect(requestFn).toHaveBeenLastCalledWith(
+      "PUT",
+      "/agents/jobs/bindings",
+      expect.objectContaining({ body: { bindings: { default: "adam@acmedev" }, allow_override: true } }),
+    );
+
+    // The flag answers the question.
+    confirmFn.mockClear();
+    await run("bind", "jobs", "--allow-override");
+    expect(confirmFn).not.toHaveBeenCalled();
+    expect(requestFn).toHaveBeenLastCalledWith(
+      "PUT",
+      "/agents/jobs/bindings",
+      expect.objectContaining({ body: { bindings: { default: "adam@acmedev" }, allow_override: true } }),
+    );
   });
 
   it("bind with no arguments outside a terminal asks for them instead of prompting", async () => {
@@ -299,6 +371,8 @@ describe("agents bind/get/versions/rollback", () => {
     unbound: [],
     runnable: true,
     schedulable: true,
+    can_bind: false,
+    override_ignored: false,
     model: { id: "anthropic:claude-sonnet-4-6", rule: "default" },
     schedules: [{ id: "s1", name: "order-holds-daily", cron: "0 7 * * 1-5", enabled: true }],
   };
@@ -354,6 +428,41 @@ describe("agents bind/get/versions/rollback", () => {
       "default  adam@acmedev (your default)  ADAM  *ALLOBJ *JOBCTL",
       "",
       "For other users and schedules: ixora agents bind jobs <connection>",
+      "",
+    ]);
+  });
+
+  it("get shows a caller override moves their default, and the owner the binding", async () => {
+    agentsGetFn.mockResolvedValue({ id: "order-holds", name: "Order Holds" });
+    const table = () => screen().filter((line) => line.startsWith("inspect"));
+
+    requestFn.mockResolvedValue({ ...RUNTIME, profiles: [overridable("inspect", OHINSPECT, BOB)] });
+    await run("get", "order-holds");
+    expect(table()).toEqual(["inspect  bob@acmedev (your default)  BOB  (none)"]);
+
+    stdoutSpy.mockClear();
+    requestFn.mockResolvedValue({
+      ...RUNTIME,
+      can_bind: true,
+      profiles: [overridable("inspect", OHINSPECT, ADAM)],
+    });
+    await run("get", "order-holds");
+    expect(table()).toEqual(["inspect  ohinspect@acmedev (override allowed)  OHINSPECT  (none)"]);
+  });
+
+  it("get says when a personal toolkit keeps everyone on the binding", async () => {
+    agentsGetFn.mockResolvedValue({ id: "order-holds", name: "Order Holds" });
+    requestFn.mockResolvedValue({
+      ...RUNTIME,
+      can_bind: true,
+      override_ignored: true,
+      profiles: [overridable("inspect", OHINSPECT)],
+    });
+    await run("get", "order-holds");
+    expect(screen().slice(-4)).toEqual([
+      "inspect  ohinspect@acmedev (override allowed)  OHINSPECT  (none)",
+      "",
+      "Override ignored: this version uses a personal toolkit, so everyone runs on the binding.",
       "",
     ]);
   });

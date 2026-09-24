@@ -89,6 +89,14 @@ describe("validateManifest", () => {
     expect(() => validateManifest(spec)).not.toThrow();
   });
 
+  it("accepts another member's skill as owner/name or {name, owner}", () => {
+    const spec = parseManifestYaml(
+      `${MINIMAL}skills: [alice/order-rules, { name: ops, owner: alice, version: 2 }]\n`,
+      "agent.yaml",
+    );
+    expect(() => validateManifest(spec)).not.toThrow();
+  });
+
   it.each([
     [{ instructionz: "x" }, /Unknown field\(s\) in manifest: instructionz/],
     [{ stage: "published" }, /Unknown field\(s\) in manifest: stage/],
@@ -102,6 +110,7 @@ describe("validateManifest", () => {
     [{ skills: "ibmi" }, /skills. must be a list/],
     [{ skills: [{ name: "a", path: "b" }] }, /exactly one of name or path/],
     [{ skills: [{ nam: "a" }] }, /Unknown field\(s\) in skills entry/],
+    [{ skills: [{ path: "b", owner: "alice" }] }, /owner names a stored skill; it cannot go with path/],
   ])("rejects %j", (patch, pattern) => {
     const spec = { ...parseManifestYaml(MINIMAL, "m"), ...patch };
     expect(() => validateManifest(spec as never)).toThrow(pattern);

@@ -240,16 +240,18 @@ describe("agents skills", () => {
     expect(lines.find((l) => l.includes("shop-rules"))).toMatch(/shop-rules\s+1\s+instance\s+Ops/);
   });
 
-  it("list passes --scope and --all as query parameters", async () => {
+  it("list passes --scope and --owner as query parameters", async () => {
     requestFn.mockResolvedValue([]);
     await run("skills", "list", "--scope", "instance");
     expect(requestFn.mock.calls[0]?.[1]).toBe("/skills?scope=instance");
 
-    await run("skills", "list", "--all");
-    expect(requestFn.mock.calls[1]?.[1]).toBe("/skills?all=true");
+    await run("skills", "list", "--owner", "bob");
+    expect(requestFn.mock.calls[1]?.[1]).toBe("/skills?scope=personal&owner=bob");
+  });
 
-    await run("skills", "list", "--scope", "personal", "--all");
-    expect(requestFn.mock.calls[2]?.[1]).toBe("/skills?scope=personal&all=true");
+  it("list has no --all: every member already sees every skill", async () => {
+    await expect(run("skills", "list", "--all")).rejects.toThrow();
+    expect(requestFn).not.toHaveBeenCalled();
   });
 
   it("get shows the scope, the owner only for a personal skill, and the served record in JSON", async () => {

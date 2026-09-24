@@ -31,6 +31,8 @@ export interface SkillRef {
   name?: string;
   /** Resolve the name in this scope only. */
   scope?: Scope;
+  /** Another member's personal skill (implies `scope: personal`); the string form is `owner/name`. */
+  owner?: string;
   version?: number;
   path?: string;
 }
@@ -64,6 +66,7 @@ export interface AgentManifest {
   model?: string;
   profiles?: Record<string, unknown>;
   tools?: ManifestTools;
+  /** A name, `owner/name` (another member's personal skill), or a {@link SkillRef}. */
   skills?: Array<string | SkillRef>;
   knowledge?: string;
   learning?: boolean;
@@ -321,6 +324,10 @@ export function validateManifest(spec: AgentManifest): void {
       }
       if (ref.path !== undefined && typeof ref.path !== "string") {
         throw new ManifestError("A skills entry's path must be a string.");
+      }
+      if (ref.path !== undefined && ref.owner !== undefined) {
+        // A path is pushed to your own personal scope; an owner would be dropped.
+        throw new ManifestError("A skills entry's owner names a stored skill; it cannot go with path.");
       }
     }
   }

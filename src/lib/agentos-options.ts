@@ -57,8 +57,8 @@ export interface ScopeFlags {
 
 /**
  * `scope`, `owner` and `all` query parameters for `/skills` and `/toolkits`.
- * `--owner` names another person's personal item (admins), so it sends
- * `scope=personal` and refuses any other `--scope`.
+ * `--owner` names a person's personal item (any member for skills, admins
+ * for toolkits), so it sends `scope=personal` and refuses any other `--scope`.
  */
 export function scopeParams(flags: ScopeFlags): URLSearchParams {
   const params = new URLSearchParams();

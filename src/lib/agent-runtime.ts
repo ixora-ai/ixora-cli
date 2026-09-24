@@ -53,13 +53,16 @@ export interface Connection {
 /**
  * `GET|PUT /agents/{id}/bindings` row: a profile slot, the connection bound to
  * it, and the one it runs on for the caller (`effective`): the binding in
- * force, else the caller's default connection, else none.
+ * force (the caller's default instead when it allows override), else the
+ * caller's default connection, else none.
  */
 export interface BindingRow {
   slot: string;
   description: string | null;
   requires: Record<string, unknown>;
   connection: Connection | null;
+  /** The binding in force allows override: a person with a default connection runs the slot on it. */
+  allow_override: boolean;
   effective: { connection: Connection; via: "binding" | "default" } | null;
 }
 
@@ -85,6 +88,10 @@ export interface AgentRuntime {
   runnable: boolean;
   /** A schedule can run it: every slot is bound (schedules never use defaults). */
   schedulable: boolean;
+  /** The caller may bind it: the agent's owner or an admin. */
+  can_bind: boolean;
+  /** A binding allows override, but this version uses a personal toolkit: everyone runs on the binding. */
+  override_ignored: boolean;
   model: { id: string | null; rule: ModelWiring["rule"] };
   schedules: Array<{ id: string; name: string; cron: string; enabled: boolean }>;
 }
@@ -191,19 +198,34 @@ export const PROFILE_TABLE: TableSpec = {
   keys: ["profile", "connection", "user", "special"],
 };
 
-/** Each slot and the connection it runs on for the caller: bound, `(your default)`, or `(unbound)`. */
-export function profileRows(rows: BindingRow[]): Array<Record<string, string>> {
+/**
+ * Each slot and the connection it runs on for the caller: bound, `(your
+ * default)`, or `(unbound)`. Those who can bind the agent (`canBind`: its
+ * owner or an admin) see a binding that allows override as the binding,
+ * `(override allowed)`.
+ */
+export function profileRows(rows: BindingRow[], canBind = false): Array<Record<string, string>> {
   return rows.map((row) => {
     if (!row.effective) return { profile: row.slot, connection: "(unbound)", user: "", special: "" };
-    const { connection, via } = row.effective;
+    const override = canBind && row.allow_override ? row.connection : null;
+    const connection = override ?? row.effective.connection;
+    const note = override
+      ? " (override allowed)"
+      : row.effective.via === "default"
+        ? " (your default)"
+        : "";
     return {
       profile: row.slot,
-      connection: via === "default" ? `${connection.name} (your default)` : connection.name,
+      connection: `${connection.name}${note}`,
       user: connection.user,
       special: specialAuthorities(connection),
     };
   });
 }
+
+/** `agents get` when a binding allows override but this version uses a personal toolkit. */
+export const OVERRIDE_IGNORED =
+  "Override ignored: this version uses a personal toolkit, so everyone runs on the binding.";
 
 /**
  * Missing and uncheckable authorities, each with the line that grants it.

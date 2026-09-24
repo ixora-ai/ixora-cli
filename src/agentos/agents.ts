@@ -6,7 +6,7 @@ import {
 } from "../lib/agentos-options.js";
 import { AgentStream, APIError } from "@worksofadam/agentos-sdk";
 import type { AgentOSClient } from "@worksofadam/agentos-sdk";
-import { select } from "@inquirer/prompts";
+import { confirm, select } from "@inquirer/prompts";
 import chalk from "chalk";
 import { Command, InvalidArgumentError } from "commander";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -38,6 +38,7 @@ import {
   formatFindings,
   formatManifestReport,
   formatReadiness,
+  OVERRIDE_IGNORED,
   parseBindArgs,
   PROFILE_TABLE,
   profileRows,
@@ -202,10 +203,17 @@ agentsCommand
       });
       if (runtime.profiles.length > 0) {
         process.stdout.write("\n");
-        await writeTable(profileRows(runtime.profiles), PROFILE_TABLE, isWideOutput(cmd));
+        await writeTable(
+          profileRows(runtime.profiles, runtime.can_bind),
+          PROFILE_TABLE,
+          isWideOutput(cmd),
+        );
       }
-      const readiness = formatReadiness(runtime.id, runtime.profiles, runtime.runnable);
-      if (readiness.length > 0) printLines(["", ...readiness]);
+      const after = [
+        ...(runtime.override_ignored ? [OVERRIDE_IGNORED] : []),
+        ...formatReadiness(runtime.id, runtime.profiles, runtime.runnable),
+      ];
+      if (after.length > 0) printLines(["", ...after]);
     } catch (err) {
       handleError(err, {
         resource: "Agent",
@@ -784,15 +792,25 @@ agentsCommand
   .description(
     "Fill an agent's profile slots with connections, for every user and for schedules (kept across applies)",
   )
-  .action(async (agentId: string, args: string[], _options, cmd) => {
+  .option(
+    "--allow-override",
+    "Let each person who runs the agent use their own default connection instead (schedules and service accounts keep the binding)",
+  )
+  .action(async (agentId: string, args: string[], options: { allowOverride?: boolean }, cmd) => {
     try {
       const client = getClient(cmd);
-      const bindings = args.length > 0 ? parseBindArgs(args) : await promptBindings(client, agentId);
-      if (bindings === null) return;
+      const chosen =
+        args.length > 0
+          ? { bindings: parseBindArgs(args), allowOverride: Boolean(options.allowOverride) }
+          : await promptBindings(client, agentId, options.allowOverride);
+      if (chosen === null) return;
       const result = await client.request<BindResponse>(
         "PUT",
         `/agents/${encodeURIComponent(agentId)}/bindings`,
-        jsonBody({ bindings }),
+        jsonBody({
+          bindings: chosen.bindings,
+          ...(chosen.allowOverride ? { allow_override: true } : {}),
+        }),
       );
       if (getOutputFormat(cmd) !== "table") {
         printJson(result);
@@ -800,7 +818,8 @@ agentsCommand
       }
       const runnable = result.bindings.every((row) => row.effective !== null);
       printLines([`Bound ${agentId} on ${instanceLabel(cmd)}`, ""]);
-      await writeTable(profileRows(result.bindings), PROFILE_TABLE, isWideOutput(cmd));
+      // Only the agent's owner or an admin gets this far: they manage the binding.
+      await writeTable(profileRows(result.bindings, true), PROFILE_TABLE, isWideOutput(cmd));
       const after = [
         ...formatFindings(result.findings, slotConnections(result.bindings)),
         ...result.notes.map((note) => `  note  ${note}`),
@@ -1007,7 +1026,7 @@ const skillsSubCommand = new Command("skills").description(
   "Manage platform skills (SKILL.md bundles) agents can reference from a manifest",
 );
 
-const OWNER_OPTION_TEXT = "Another person's personal skill, by user name (admin only)";
+const OWNER_OPTION_TEXT = "A person's personal skill, by user name (implies --scope personal)";
 
 skillsSubCommand
   .command("push")
@@ -1045,10 +1064,10 @@ skillsSubCommand
 
 skillsSubCommand
   .command("list")
-  .description("List the skills you can use: builtin, instance, and your personal ones (latest version per name)")
+  .description("List every skill: builtin, instance, and everyone's personal ones (latest version per name)")
   .addOption(scopeOption("Only this scope"))
-  .option("--all", "Include everyone's personal skills (admin only)")
-  .action(async (options: { scope?: string; all?: boolean }, cmd) => {
+  .option("--owner <user>", "Only this person's personal skills")
+  .action(async (options: { scope?: string; owner?: string }, cmd) => {
     try {
       const client = getClient(cmd);
       const skills = await listSkills(client, options);
@@ -1260,6 +1279,7 @@ const BIND_REFUSALS: ReadonlySet<string> = new Set([
   "connection_not_found",
   "agent_not_found",
   "not_an_ibmi_agent",
+  "override_personal_toolkit",
 ]);
 
 function printLines(lines: string[]): void {
@@ -1351,12 +1371,14 @@ async function slotConnectionNames(
 /**
  * `bind` with no arguments: one prompt per slot over the caller's
  * connections (system, user, special authorities), defaulting to the
- * current binding. Returns null (error written, exit 1) when it cannot ask.
+ * current binding, then whether to allow override (unless `--allow-override`
+ * was passed). Returns null (error written, exit 1) when it cannot ask.
  */
 async function promptBindings(
   client: AgentOSClient,
   agentId: string,
-): Promise<Record<string, string> | null> {
+  allowOverride: boolean | undefined,
+): Promise<{ bindings: Record<string, string>; allowOverride: boolean } | null> {
   if (!process.stdin.isTTY) {
     writeError(
       `Pass [<slot>=]<connection>... to bind '${agentId}' (the per-slot prompt needs a terminal).`,
@@ -1388,7 +1410,15 @@ async function promptBindings(
       default: slot.connection?.name,
     });
   }
-  return bindings;
+  return {
+    bindings,
+    allowOverride:
+      allowOverride ||
+      (await confirm({
+        message: "Allow override (people with a default connection run on it instead of this binding)?",
+        default: slots.some((slot) => slot.allow_override),
+      })),
+  };
 }
 
 function skillPushLine(result: PushSkillResult): string {
