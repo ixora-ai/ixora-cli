@@ -152,9 +152,10 @@ function validateSystemId(id: string): SystemConfig {
 }
 
 /**
- * Exits non-zero when `sys` is external. Used by per-instance lifecycle
+ * Exits non-zero unless `sys` is a local stack. Used by per-instance lifecycle
  * commands (start/stop/restart) — ixora doesn't lifecycle-manage external
- * endpoints, so the hint redirects users at the runtime tree.
+ * endpoints, and a workspace has no compose service here, so the hint
+ * redirects users at the tool that does manage it.
  */
 export function assertManaged(sys: SystemConfig): asserts sys is Extract<
   SystemConfig,
@@ -170,6 +171,16 @@ export function assertManaged(sys: SystemConfig): asserts sys is Extract<
     );
     process.stderr.write(`Start it via its own tooling, then:\n`);
     process.stderr.write(`  ixora --instance ${sys.id} agents list\n`);
+    process.exit(1);
+  }
+  if (sys.kind === "workspace") {
+    process.stderr.write(
+      `${chalk.red("Error:")} '${sys.id}' is a workspace instance, not a local stack.\n`,
+    );
+    process.stderr.write(`  Workspace:  ${sys.workspace}\n`);
+    process.stderr.write(
+      `Start or stop it with ${bold("ixora workspace up|down")} from that directory.\n`,
+    );
     process.exit(1);
   }
 }
@@ -260,6 +271,11 @@ export async function cmdSystemRestart(id: string): Promise<void> {
   success(`Instance '${id}' restarted`);
 }
 
+/** "1 pack" / "3 packs" — shared with the `ixora instances` directory view. */
+export function packCount(n: number): string {
+  return `${n} pack${n === 1 ? "" : "s"}`;
+}
+
 /**
  * Resolve an instance's AgentOS URL. External entries carry it verbatim; stack
  * entries run on incremental localhost ports (base + index-among-managed).
@@ -311,11 +327,10 @@ export function cmdSystemList(): void {
 
   for (const sys of managed) {
     const url = urlForSystem(sys, systems);
-    const isDefault =
-      defaultId.length > 0 ? sys.id === defaultId : sys.id === "default";
+    const isDefault = defaultId.length > 0 && sys.id === defaultId;
     const marker = isDefault ? cyan("*") : cyan(" ");
     const profile = readUserProfile(sys.id);
-    const packs = profile ? `${profile.packs.length} packs` : "all";
+    const packs = profile ? packCount(profile.packs.length) : "all";
     console.log(
       `  ${marker}  ${sys.id.padEnd(idWidth)}${url.padEnd(40)}${dim(packs)}`,
     );

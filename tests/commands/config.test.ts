@@ -86,6 +86,20 @@ describe("config commands", () => {
       }
     });
 
+    it("prints a set IXORA_LEADER_MODEL once, under Model", async () => {
+      writeFileSync(
+        ENV_FILE,
+        SAMPLE_ENV + "IXORA_LEADER_MODEL='anthropic:claude-opus-4-6'\n",
+      );
+      writeFileSync(SYSTEMS_CONFIG, SAMPLE_SYSTEMS_YAML_SINGLE);
+      const { cmdConfigShow } = await import("../../src/commands/config.js");
+      cmdConfigShow();
+
+      const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
+      expect(output.match(/IXORA_LEADER_MODEL/g)).toHaveLength(1);
+      expect(output.match(/anthropic:claude-opus-4-6/g)).toHaveLength(1);
+    });
+
     it("shows a 'no instances configured' hint when ixora-systems.yaml is empty", async () => {
       writeFileSync(ENV_FILE, SAMPLE_ENV);
       // No SYSTEMS_CONFIG file written — simulate a partial install

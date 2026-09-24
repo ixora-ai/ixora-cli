@@ -108,6 +108,46 @@ describe("instances commands", () => {
       expect(output).toContain("(stopped)");
     });
 
+    it("marks only a configured default and pluralizes the pack count", async () => {
+      // No IXORA_DEFAULT_INSTANCE: the resolver has no `default` fallback, so
+      // an instance named `default` gets no marker.
+      writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
+      writeFileSync(
+        SYSTEMS_CONFIG,
+        `systems:
+  - id: default
+    name: 'Default'
+    mode: full
+  - id: lab
+    name: 'Lab'
+    mode: full
+`,
+      );
+      const { writeUserProfile } = await import("../../src/lib/profiles.js");
+      writeUserProfile("lab", { packs: ["core"] });
+
+      const { cmdInstancesList } = await import("../../src/commands/instances.js");
+      const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+      const table = async (): Promise<string> => {
+        stdoutSpy.mockClear();
+        await cmdInstancesList();
+        return stdoutSpy.mock.calls.map((c) => String(c[0])).join("");
+      };
+      const line = (t: string, id: string) =>
+        t.split("\n").find((l) => l.trimStart().startsWith(`${id} `)) ?? "";
+
+      const unset = await table();
+      expect(unset).not.toContain("*");
+      expect(line(unset, "lab")).toContain("1 pack");
+      expect(line(unset, "lab")).not.toContain("1 packs");
+
+      writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\nIXORA_DEFAULT_INSTANCE='lab'\n");
+      const set = await table();
+      stdoutSpy.mockRestore();
+      expect(line(set, "lab")).toContain("*");
+      expect(line(set, "default")).not.toContain("*");
+    });
+
     it("emits a flat JSON array when --json is passed", async () => {
       writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
       writeFileSync(

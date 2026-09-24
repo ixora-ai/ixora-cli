@@ -42,7 +42,7 @@ export async function cmdVersion(opts?: { runtime?: string }): Promise<void> {
             const id = img.ID ? dim(` (${img.ID.slice(0, 12)})`) : "";
             const imageStr = `${img.Repository || ""}:${tag}${id}`;
             console.log(
-              `    ${(img.Service || "").padEnd(22)} ${dim(imageStr)}`,
+              `    ${(img.ContainerName || "").padEnd(22)} ${dim(imageStr)}`,
             );
           }
         }

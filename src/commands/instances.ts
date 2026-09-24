@@ -25,7 +25,7 @@ import {
 import { info, success, die, error, bold, dim, cyan, warn } from "../lib/ui.js";
 import { readUserProfile } from "../lib/profiles.js";
 import { isFeatureEnabled } from "../lib/features.js";
-import { urlForSystem } from "./system.js";
+import { packCount, urlForSystem } from "./system.js";
 import { signIn, signedInMessage } from "../agentos/access.js";
 import { isPromptCancellation } from "../lib/agentos-admin.js";
 import { describeError } from "../lib/agentos-errors.js";
@@ -310,10 +310,9 @@ export async function cmdInstancesList(cmd?: Command): Promise<void> {
       note =
         sys.kind === "external"
           ? dim("-")
-          : dim(packProfile ? `${packProfile.packs.length} packs` : "all packs");
+          : dim(packProfile ? packCount(packProfile.packs.length) : "all packs");
     }
-    const isDefault =
-      defaultId.length > 0 ? sys.id === defaultId : sys.id === "default";
+    const isDefault = defaultId.length > 0 && sys.id === defaultId;
     const user = identityCell(users.get(sys.id) ?? null);
     return { id: sys.id, url, kind, user, note, default: isDefault ? cyan("*") : "" };
   });

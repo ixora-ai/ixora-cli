@@ -564,20 +564,23 @@ export async function cmdModelsSet(
   await applyLiveOrHintRestart(scope);
 }
 
-/** Persist done — try to apply the change to the running local stack so no
- * restart is needed; fall back to the restart prompt/hint otherwise. */
+/** Persist done — try to apply the change to the running local stack's teams
+ * so no restart is needed; fall back to the restart prompt/hint otherwise.
+ * Standalone agents only pick up a base change on restart. */
 async function applyLiveOrHintRestart(scope: ModelScope): Promise<void> {
   const live = await applyModelLive(scope);
-  const total = live.agents + live.leaders + live.members;
-  if (live.applied && total > 0) {
+  if (live.applied && live.leaders + live.members > 0) {
     const plural = (n: number, w: string): string =>
       `${n} ${w}${n === 1 ? "" : "s"}`;
     const parts: string[] = [];
-    if (live.agents) parts.push(plural(live.agents, "agent"));
     if (live.leaders) parts.push(plural(live.leaders, "team leader"));
     if (live.members) parts.push(plural(live.members, "team member"));
-    success(`Applied live to ${parts.join(", ")} — no restart needed.`);
-    return;
+    if (scope !== "agent") {
+      success(`Applied live to ${parts.join(", ")} — no restart needed.`);
+      return;
+    }
+    success(`Applied live to ${parts.join(", ")}.`);
+    info("Agents pick up the new model on restart.");
   }
   await promptOrHintRestart();
 }

@@ -21,7 +21,6 @@ vi.mock("../../src/lib/agentos-resolver.js", () => ({
 
 // Fixed resolved values so the PATCH bodies are predictable.
 vi.mock("../../src/lib/models.js", () => ({
-  getActiveAgentModel: () => "anthropic:base",
   getActiveTeamModel: () => "anthropic:member",
   getActiveLeaderModel: () => "anthropic:leader",
 }));
@@ -127,7 +126,7 @@ describe("applyModelLive", () => {
 
     const result = await applyModelLive("leader");
 
-    expect(result).toMatchObject({ applied: true, agents: 0, leaders: 2, members: 0 });
+    expect(result).toMatchObject({ applied: true, leaders: 2, members: 0 });
     expect(patches()).toEqual([
       { path: "/teams/t1/model", body: { model: "anthropic:leader" } },
       { path: "/teams/t2/model", body: { model: "anthropic:leader" } },
@@ -142,14 +141,16 @@ describe("applyModelLive", () => {
 
     const result = await applyModelLive("team");
 
-    expect(result).toMatchObject({ applied: true, agents: 0, leaders: 0, members: 2 });
+    expect(result).toMatchObject({ applied: true, leaders: 0, members: 2 });
     expect(patches()).toEqual([
       { path: "/teams/t1/model", body: { model: "anthropic:member", member_id: "m1" } },
       { path: "/teams/t1/model", body: { model: "anthropic:member", member_id: "m2" } },
     ]);
   });
 
-  it("scope=agent patches standalone agents, leaders, and members", async () => {
+  it("scope=agent patches leaders and members, never a standalone agent", async () => {
+    // The platform has no runtime-only agent model switch: PUT /agents/{id}/model
+    // persists a per-agent override, so agents take the base on restart.
     resolveMock.mockResolvedValue(STACK_CTX);
     getRoutes["/agents"] = [{ id: "a1" }];
     getRoutes["/teams"] = [{ id: "t1" }];
@@ -157,18 +158,11 @@ describe("applyModelLive", () => {
 
     const result = await applyModelLive("agent");
 
-    expect(result).toMatchObject({ applied: true, agents: 1, leaders: 1, members: 1 });
-    expect(patches()).toContainEqual({
-      path: "/agents/a1/model",
-      body: { model: "anthropic:base" },
-    });
-    expect(patches()).toContainEqual({
-      path: "/teams/t1/model",
-      body: { model: "anthropic:leader" },
-    });
-    expect(patches()).toContainEqual({
-      path: "/teams/t1/model",
-      body: { model: "anthropic:member", member_id: "m1" },
-    });
+    expect(result).toEqual({ applied: true, leaders: 1, members: 1 });
+    expect(patches()).toEqual([
+      { path: "/teams/t1/model", body: { model: "anthropic:leader" } },
+      { path: "/teams/t1/model", body: { model: "anthropic:member", member_id: "m1" } },
+    ]);
+    expect(calls.some((c) => c.path.startsWith("/agents"))).toBe(false);
   });
 });

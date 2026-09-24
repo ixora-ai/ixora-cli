@@ -1,7 +1,7 @@
 import type { AgentOSClient } from "@worksofadam/agentos-sdk";
 import { clientForContext } from "./agentos-client.js";
 import { resolveAgentOSTarget } from "./agentos-resolver.js";
-import { getActiveAgentModel, getActiveLeaderModel, getActiveTeamModel } from "./models.js";
+import { getActiveLeaderModel, getActiveTeamModel } from "./models.js";
 
 /** Which default a `stack models set` invocation changed. */
 export type ModelScope = "agent" | "team" | "leader";
@@ -9,20 +9,18 @@ export type ModelScope = "agent" | "team" | "leader";
 export interface LiveApplyResult {
   /** True when a single local stack was reachable and PATCHes were attempted. */
   applied: boolean;
-  agents: number;
   leaders: number;
   members: number;
 }
 
 const EMPTY: LiveApplyResult = {
   applied: false,
-  agents: 0,
   leaders: 0,
   members: 0,
 };
 
-/** PATCH one component's model, swallowing errors (e.g. a builder/DB-backed
- * agent returns 404 — it rebuilds per request and isn't code-defined). */
+/** PATCH one team's leader or member model, swallowing errors (e.g. a
+ * DB-backed team returns 404 — it rebuilds per request and isn't code-defined). */
 async function patchModel(
   client: AgentOSClient,
   path: string,
@@ -43,11 +41,11 @@ async function patchModel(
 
 /**
  * Best-effort: push a just-persisted model default to the running local stack
- * so it takes effect without a restart. Mirrors what a restart would resolve —
- * standalone agents plus the leaders/members that inherit follow the base;
- * explicit overrides are respected because the per-role value is read back from
- * the env we just wrote (getActive* inherit the base when their override is
- * unset).
+ * so team leaders and members take it without a restart. Explicit overrides are
+ * respected because the per-role value is read back from the env we just wrote
+ * (getActive* inherit the base when their override is unset). Standalone agents
+ * have no runtime-only model switch (`PUT /agents/{id}/model` persists a
+ * per-agent override), so they pick up a base change on restart.
  *
  * Returns `applied: false` (caller falls back to the restart hint) when no
  * single managed local stack is running — not installed, stopped, ambiguous
@@ -67,30 +65,11 @@ export async function applyModelLive(scope: ModelScope): Promise<LiveApplyResult
 
   const result: LiveApplyResult = {
     applied: true,
-    agents: 0,
     leaders: 0,
     members: 0,
   };
   try {
-    // A base change moves every standalone agent.
-    if (scope === "agent") {
-      const agentModel = getActiveAgentModel();
-      for (const agent of await client.agents.list()) {
-        if (
-          agent.id &&
-          (await patchModel(client, `/agents/${encodeURIComponent(agent.id)}/model`, {
-            model: agentModel,
-          }))
-        ) {
-          result.agents++;
-        }
-      }
-    }
-
-    const teams =
-      scope === "agent" || scope === "leader" || scope === "team"
-        ? await client.teams.list()
-        : [];
+    const teams = await client.teams.list();
 
     // Leaders follow their resolved value when the base or the leader override changed.
     if (scope === "agent" || scope === "leader") {

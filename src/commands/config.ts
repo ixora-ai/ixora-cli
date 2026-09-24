@@ -139,6 +139,7 @@ export function cmdConfigShow(): void {
     "IXORA_PREVIOUS_VERSION",
     "IXORA_AGENT_MODEL",
     "IXORA_TEAM_MODEL",
+    "IXORA_LEADER_MODEL",
     "IXORA_API_PORT",
     "IXORA_DB_ISOLATION",
   ]);

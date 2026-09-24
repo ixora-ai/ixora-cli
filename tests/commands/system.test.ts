@@ -138,6 +138,35 @@ describe("system commands", () => {
       expect(output).toContain("prod");
     });
 
+    it("marks only a configured default and pluralizes the pack count", async () => {
+      // No IXORA_DEFAULT_INSTANCE: the resolver has no `default` fallback, so
+      // nothing gets the marker.
+      writeFileSync(ENV_FILE, SAMPLE_ENV);
+      writeFileSync(SYSTEMS_CONFIG, SAMPLE_SYSTEMS_YAML);
+      const { writeUserProfile } = await import("../../src/lib/profiles.js");
+      writeUserProfile("dev", { packs: ["core"] });
+      writeUserProfile("prod", { packs: ["core", "security"] });
+
+      const { cmdSystemList } = await import("../../src/commands/system.js");
+      cmdSystemList();
+      const lines = consoleSpy.mock.calls.map((c) => String(c[0]));
+      const row = (id: string) =>
+        lines.find((l) => l.trimStart().replace(/^\*\s+/, "").startsWith(`${id} `)) ?? "";
+      expect(lines.some((l) => l.includes("*"))).toBe(false);
+      expect(row("dev")).toContain("1 pack");
+      expect(row("dev")).not.toContain("1 packs");
+      expect(row("prod")).toContain("2 packs");
+
+      consoleSpy.mockClear();
+      writeFileSync(ENV_FILE, SAMPLE_ENV + "IXORA_DEFAULT_INSTANCE='dev'\n");
+      cmdSystemList();
+      const marked = consoleSpy.mock.calls
+        .map((c) => String(c[0]))
+        .filter((l) => l.includes("*"));
+      expect(marked).toHaveLength(1);
+      expect(marked[0]).toMatch(/\*\s+dev /);
+    });
+
     it("shows empty message when no managed stacks", async () => {
       writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
       if (existsSync(SYSTEMS_CONFIG)) unlinkSync(SYSTEMS_CONFIG);
@@ -240,6 +269,35 @@ describe("system commands", () => {
   });
 
   describe("assertManaged (lifecycle guard)", () => {
+    it("rejects a workspace instance and points at `ixora workspace up|down`", async () => {
+      const { assertManaged } = await import("../../src/commands/system.js");
+      const sys = {
+        id: "myagent",
+        name: "myagent",
+        kind: "workspace" as const,
+        workspace: "/tmp/acmedev-agent",
+      };
+
+      const exitSpy = vi
+        .spyOn(process, "exit")
+        .mockImplementation(((_code?: number) => {
+          throw new Error("__exit__");
+        }) as never);
+      const stderrSpy = vi
+        .spyOn(process.stderr, "write")
+        .mockImplementation(() => true);
+
+      expect(() => assertManaged(sys)).toThrow("__exit__");
+      expect(exitSpy).toHaveBeenCalledWith(1);
+      const errMsg = stderrSpy.mock.calls.map((c) => c[0]).join("");
+      expect(errMsg).toMatch(/workspace instance, not a local stack/);
+      expect(errMsg).toContain("/tmp/acmedev-agent");
+      expect(errMsg).toContain("ixora workspace up|down");
+
+      exitSpy.mockRestore();
+      stderrSpy.mockRestore();
+    });
+
     it("exits non-zero with hint when run against an external system", async () => {
       writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
       writeFileSync(
