@@ -84,6 +84,7 @@ These options belong to the commands listed and go after the command name (`ixor
 | `users list\|invite\|role\|disable\|enable\|reset` | Manage the people who sign in (admin) |
 | `service-accounts` (`sa`) `scopes\|create\|list\|revoke\|rotate` | Manage service accounts: scoped `agno_pat_` tokens for scripts, CI, and products |
 | `connections add\|list\|get\|check\|update\|remove\|default` | Stored IBM i sign-ons that agents run under; the TLS certificate is pinned and the password kept in the instance vault |
+| `toolkits add\|list\|get\|update\|remove\|test` | External MCP servers agents call (data leaves the instance); every run sends the owner's header values, kept in the instance vault |
 | `secrets set\|list\|remove` | Instance secrets such as provider API keys, stored in the vault (admin; applied at restart) |
 | `features list\|enable\|disable` | Turn gated command groups on or off |
 
@@ -102,7 +103,7 @@ These options belong to the commands listed and go after the command name (`ixor
 | `chat` | Interactive chat TUI for agents, teams, and workflows, with inline approvals (terminal only) |
 | `agents list\|get\|run\|runs\|continue\|pending\|resume\|cancel` | Run agents, continue paused runs, and manage background runs |
 | `agents init\|apply\|diff\|bind\|versions\|rollback\|set-model\|delete` | Create, apply, and version manifest agents; bind profile slots to connections; set an agent's default model; archive an agent |
-| `agents skills push\|list\|get\|delete` / `agents toolsets` | Platform skills that manifests reference; the curated IBM i toolset catalog |
+| `agents skills push\|list\|get\|delete` / `agents toolsets` | Platform skills that manifests reference, shared across the instance (one owner per name); the curated IBM i toolset catalog |
 | `teams list\|get\|run\|runs\|continue\|resume\|cancel\|set-model` | Run and manage teams |
 | `workflows list\|get\|run\|runs\|continue\|resume\|cancel` | Run and manage workflows (**gated**) |
 | `sessions list\|get\|create\|update\|delete\|delete-all\|runs\|browse` | Manage sessions; `browse` is interactive |

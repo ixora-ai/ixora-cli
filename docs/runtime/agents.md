@@ -195,7 +195,8 @@ An agent with a slot that runs on nothing for you is refused with
 
 Three IBM i tools pause for your approval: `validate_and_run_sql` (ad-hoc
 SQL), `run_cl` (CL commands), and `run_write_tool` (a named tool that changes
-data). Named read-only SQL tools do not pause. The CLI caches the paused run
+data). Named read-only SQL tools do not pause. A [toolkit](toolkits.md) tool
+listed under `confirm` pauses too. The CLI caches the paused run
 for 24 hours and prints the next steps on stderr, so `-o json` and
 `-o compact` output on stdout stays clean:
 
@@ -446,6 +447,7 @@ tools:
   ibmi_files: [tools/holds.yaml, tools/release.yaml]
   # profile: inspect                 # slot for toolsets and tools without `profile:`
   # toolsets: [daily_health]         # ixora agents toolsets list
+  # toolkits: [web]                  # external MCP servers: ixora toolkits list
   # ibmi: { <name>: <tool> }         # inline tools
 skills: [ibmi]                       # a name, {name, version}, or {path: skills/mine}
 # knowledge: "User Documents"        # ixora knowledge bases
@@ -463,8 +465,8 @@ skills: [ibmi]                       # a name, {name, version}, or {path: skills
 | `instructions` | System instructions: an inline string, or `{file: <path>}` relative to the manifest. |
 | `model` | Preferred `provider:model-id`. Used only when the instance catalog has it; otherwise the instance default runs. |
 | `profiles` | Profile slots, each with a `description` and `requires` (`objects`, `sql_privileges`, `special_authorities`, `function_usage`). |
-| `tools` | `ibmi` (inline SQL tools keyed by name), `ibmi_files` (tool YAML files), `toolsets` (curated toolset names), `profile` (the default slot for tools). |
-| `skills` | Platform skills: a name (latest visible version), `{name, version}` to pin, or `{path}` for a local folder `apply` pushes first. See [skills](#skills-push-dir--skills-list--skills-get-name--skills-delete-name). |
+| `tools` | `ibmi` (inline SQL tools keyed by name), `ibmi_files` (tool YAML files), `toolsets` (curated IBM i toolset names), `toolkits` (external MCP servers stored on the instance, see [toolkits](#toolkits-in-a-manifest)), `profile` (the default slot for tools). |
+| `skills` | Platform skills: a name (latest version), `{name, version}` to pin, or `{path}` for a local folder `apply` pushes first. See [skills](#skills-push-dir--skills-list--skills-get-name--skills-delete-name). |
 | `knowledge` | A knowledge base by **display name**, for example `"User Documents"`. List names with [`ixora knowledge bases`](knowledge.md#bases). |
 | `learning` | `true` wires the shared learning machine. |
 | `options` | Raw agno `Agent` fields under agno's names. A key that has its own top-level field is refused. |
@@ -498,6 +500,29 @@ the instance.
 Tools are SQL and CL templates: inline under `tools.ibmi`, or in the files
 listed in `tools.ibmi_files` (each a `tools:` mapping). Tool files carry no
 host or credentials: no `sources:` block and no `source:` key.
+
+### Toolkits in a manifest
+
+`tools.toolkits` names [toolkits](toolkits.md): external MCP servers stored on
+the instance with `ixora toolkits add`. They are not `tools.toolsets`, the
+curated IBM i SQL bundles. A toolkit's calls run on its host, outside the
+instance, and send the toolkit owner's header values, whoever runs the agent.
+
+```yaml
+tools:
+  toolkits:
+    - web                                  # built in: web search
+    - name: github                         # or just `- github`
+      include_tools: [search_issues, get_issue]
+```
+
+- An entry is a name, or `{name, include_tools, exclude_tools, confirm}`. The
+  options only narrow the stored toolkit. They never change its URL or
+  credentials.
+- You can name a toolkit you own, a shared one, or, as an admin, any toolkit.
+  `apply` refuses any other (exit `1`).
+- A toolkit change is a `surface` change, so it can make a binding lapse
+  ([`bind`](#bind-agent_id-slotconnection)).
 
 ### `init <dir>`
 
@@ -578,7 +603,8 @@ Each change has a class:
 
 - `content`: instructions, a statement's text, skills, knowledge, options.
 - `surface`: a tool added, removed, or moved to another slot; parameters;
-  toolsets.
+  toolsets; a toolkit added or removed, or its `include_tools`,
+  `exclude_tools`, or `confirm` changed.
 - `authority`: profiles or `requires` changed.
 
 For each slot whose authority changed, and on the first apply, the instance
@@ -587,6 +613,13 @@ default connection's for an unbound slot) against `requires`. It prints each
 missing grant with the command that grants it, and `could not check` for a
 grant it cannot verify. This is a warning, never a block. The first line of
 the report names the instance.
+
+After the changes, the report prints one line per toolkit the agent calls, on
+every apply and diff, even when nothing changed:
+
+```text
+  toolkit    github (devuser) sends data to api.githubcopilot.com, outside this instance
+```
 
 Unbound slots run on your default connection when you run the agent, because
 you applied it. Other users and schedules need bindings, so the report prints
@@ -643,7 +676,7 @@ stderr.
 ```text
 {agent_id, action, version, previous_version, source, previous_source,
  changes, warnings, unbound, bind_command, default_connection, defaulted,
- covered, findings, checks, suggested_requires, references}
+ covered, findings, checks, suggested_requires, references, toolkits}
 ```
 
 - `action` is `created`, `updated`, or `unchanged`.
@@ -655,6 +688,8 @@ stderr.
   routines, and what the IBM services they call need.
 - `references` lists each object a tool names: `{tool, slot, object, type,
   usage, requires, note}`.
+- `toolkits` lists each toolkit the agent calls: `{name, owner, host,
+  builtin}`. `owner` is `null` for `web`.
 
 `diff` returns the checks even when the definition is unchanged. `apply`
 returns them when it writes.
@@ -679,11 +714,12 @@ default connection when you run a built-in agent or one you applied. Bind when:
 Another user's agent runs for you on the binding its owner or an admin set.
 
 **When a binding lapses.** A binding covers what the agent could run when the
-connection's owner bound it: its tools, their SQL, its toolsets, and the slot
-each tool runs under. If someone else changes any of these (an apply, a
-rollback, or a Studio edit), the slot reads as unbound until the connection's
-owner binds it again. `apply` warns when this happens. An apply or rollback by
-the connection's owner keeps their binding.
+connection's owner bound it: its tools, their SQL, its toolsets, its toolkits
+with the tool lists the manifest gives them, and the slot each tool runs
+under. If someone else changes any of these (an apply, a rollback, or a Studio
+edit), the slot reads as unbound until the connection's owner binds it again.
+`apply` warns when this happens. An apply or rollback by the connection's
+owner keeps their binding.
 
 ```bash
 ixora agents bind order-holds inspect=ohinspect@acmedev release=ohrelease@acmedev
@@ -839,17 +875,20 @@ manifest's `skills:` list. It holds `SKILL.md` (YAML frontmatter `name` and
 executed on the stack.
 
 The stack seeds its built-in skills (`ibmi`, `sysadmin`, …) at boot. Their
-names are reserved. A skill you push is visible to you and to admins.
+names are reserved. Every skill is visible to everyone on the instance. The
+first push of a name claims it: the pusher (a user, or `sa:<name>` for a
+service account) owns it, and only the owner or an admin can push new versions
+or delete it. An admin's push adds a version and keeps the owner.
 
 Top-level [`ixora skills`](../skills.md) is different: it installs the
 coding-agent skill bundle into your editor.
 
 | Command | Behavior |
 |---|---|
-| `push <dir>` | Upload the folder as the next version of the skill. Versions count per name and owner. The CLI sends `SKILL.md`, `references/**`, and `scripts/**`; other files in the folder are not sent. At most 64 files and 1 MiB. An unchanged folder reports `Unchanged … version N`. The server validates the frontmatter (exit `1` with the reasons) and refuses a built-in name. `--dry-run` lists the files without contacting the server. |
-| `list` | The latest visible version of every skill. Columns: `NAME`, `VERSION`, `OWNER` (`builtin`, `shared`, or the owner's id), `DESCRIPTION`, `SCRIPTS`, `REFERENCES`. |
+| `push <dir>` | Upload the folder as the next version of the skill. Versions count per name. The CLI sends `SKILL.md`, `references/**`, and `scripts/**`; other files in the folder are not sent. At most 64 files and 1 MiB. An unchanged folder reports `Unchanged … version N`. The server validates the frontmatter, refuses content that looks like a secret such as a private key or an API token (naming each file, line, and kind of secret, never the value), refuses a built-in name, and refuses a name another user owns (naming the owner); each exits `1`. `--dry-run` lists the files without contacting the server. |
+| `list` | The latest version of every skill on the instance. Columns: `NAME`, `VERSION`, `OWNER` (`builtin`, or the owner: a user name or `sa:<name>`), `DESCRIPTION`, `SCRIPTS`, `REFERENCES`. |
 | `get <name>` | One skill: `Name`, `Version`, `Versions`, `Owner`, `Description`, `References`, `Scripts`, `Hash`. `--version <n>` picks a version. `--files` prints the record with every file's contents, as JSON. |
-| `delete <name>` | Delete every version you own. Refused while an agent's current version references the skill (the error names the agents), and for built-in skills. `--dry-run` checks the skill exists. `-o json` prints `{"skill": "<name>", "action": "deleted"}`. |
+| `delete <name>` | Delete every version. Only the owner or an admin can. Refused while an agent's current version references the skill (the error names the agents), and for built-in skills. `--dry-run` checks the skill exists. `-o json` prints `{"skill": "<name>", "action": "deleted"}`. |
 
 A push never moves the agents that pin the skill. It warns which agents still
 pin an older version, so you know which manifests to apply again. `-o json`
@@ -871,12 +910,12 @@ folder:
 
 ```yaml
 skills:
-  - ibmi                               # built-in: latest visible version, pinned at apply
+  - ibmi                               # built-in: latest version, pinned at apply
   - {name: ops-runbook, version: 3}    # pinned
   - {path: ./skills/my-skill}          # pushed by apply first (relative to the manifest)
 ```
 
-A by-name reference pins the latest visible version when you apply, and stays
+A by-name reference pins the latest version when you apply, and stays
 there until you apply again.
 
 ---

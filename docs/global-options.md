@@ -21,7 +21,7 @@ ixora help --json            # the whole command tree as JSON, for coding agents
 | `--key <key>` | the instance's stored credential | Credential for this call: a service-account token (`agno_pat_…`) or a sign-in key (`ixp_…`). |
 | `--timeout <seconds>` | `60` | Request timeout. Accepts decimals. |
 
-Every command that talks to an instance uses these flags: the Runtime groups, `explore`, and the access commands (`whoami`, `login`, `logout`, `ui`, `users`, `service-accounts`, `connections`, `secrets`). `stack`, `instances`, `workspace`, `features`, `skills` and `help` ignore them.
+Every command that talks to an instance uses these flags: the Runtime groups, `explore`, and the access commands (`whoami`, `login`, `logout`, `ui`, `users`, `service-accounts`, `connections`, `toolkits`, `secrets`). `stack`, `instances`, `workspace`, `features`, `skills` and `help` ignore them.
 
 ```bash
 ixora --instance prod agents list
@@ -63,7 +63,7 @@ Before each command that talks to an instance, a 1.x CLI reads the target's `GET
 
 ### Where the output names the instance
 
-- Commands that change the instance say which one in their human output, for example `Bound order-holds on prod` or `Stored ANTHROPIC_API_KEY on prod`. The name is the instance id, or the `host:port` of `--url`. This applies to `agents apply`, `bind`, `rollback` and `set-model`; `connections add`, `update`, `remove` and `default`; `secrets set` and `remove`; `users invite`; `login` and `logout`. JSON output does not change.
+- Commands that change the instance say which one in their human output, for example `Bound order-holds on prod` or `Stored ANTHROPIC_API_KEY on prod`. The name is the instance id, or the `host:port` of `--url`. This applies to `agents apply`, `bind`, `rollback` and `set-model`; `connections add`, `update`, `remove` and `default`; `toolkits add`, `update` and `remove`; `secrets set` and `remove`; `users invite`; `login` and `logout`. JSON output does not change.
 - In a terminal, commands that talk to an instance end with one dim line on stderr: `<instance> · <user> · <role>`, for example `prod · devuser · member`. The line is left out for JSON and compact output, when stderr is not a terminal, and for `whoami`, `login`, `logout`, `chat`, `sessions browse` and `traces browse`. See [Who am I signed in as](runtime/access.md#who-am-i-signed-in-as).
 
 ---

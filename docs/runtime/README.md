@@ -32,6 +32,7 @@ Groups marked *gated* are hidden until you run `ixora features enable <group>`. 
 ### Connections and access
 
 - [`connections`](connections.md): the stored IBM i sign-ons agents run under, and your default connection.
+- [`toolkits`](toolkits.md): the external MCP servers agents call, and the header values they send.
 - [`explore`](explore.md): read the IBM i as one of your connections, read-only.
 - [Access](access.md): `login`, `logout`, `whoami`, `ui`; `users` (admin); `service-accounts` (`sa`).
 - [`secrets`](secrets.md): instance secrets such as model provider API keys (admin; applied at restart).
@@ -70,5 +71,5 @@ Groups marked *gated* are hidden until you run `ixora features enable <group>`. 
 
 - **Output.** A table in a terminal, fitted to its width; `-o wide` shows every column in full. JSON when stdout is not a terminal. `--json [fields]` and `-o json|table|wide|compact` choose explicitly. See [`output-formats.md`](../output-formats.md).
 - **Identity line.** Under table output in a terminal, a dim `<instance> · <user> · <role>` line prints on stderr. Set `IXORA_NO_IDENTITY=1` to hide it.
-- **Paging.** Most list commands take `--limit <n>` (default `20`) and `--page <n>` (default `1`); some also take `--sort-by` and `--sort-order`. The `connections`, `users`, `service-accounts`, and `secrets` lists are not paged. Each page lists its flags.
+- **Paging.** Most list commands take `--limit <n>` (default `20`) and `--page <n>` (default `1`); some also take `--sort-by` and `--sort-order`. The `connections`, `toolkits`, `users`, `service-accounts`, and `secrets` lists are not paged. Each page lists its flags.
 - **Runs.** `run` takes `--stream`, `--background`, and `--session-id <id>`. Reconnect a dropped stream with the group's `resume`.

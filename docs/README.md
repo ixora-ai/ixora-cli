@@ -2,7 +2,7 @@
 
 `ixora` (npm package `@ibm/ixora`) installs and runs the local Ixora stack and drives a running Ixora instance. An *instance* is one AgentOS server: the API that hosts the agents. The pages below follow the three sections of `ixora --help`:
 
-- **Management**: the local stack, the instance list, sign-in and access, IBM i connections, secrets, feature flags.
+- **Management**: the local stack, the instance list, sign-in and access, IBM i connections, toolkits, secrets, feature flags.
 - **Development**: building agents and workspaces, and the skills bundle for your coding agent.
 - **Runtime**: running agents, teams and workflows, and reading what they did.
 
@@ -27,6 +27,7 @@
   - [Model registry](stack/models.md): `stack models` (`list`, `show`, `add`, `set`, `discover`, `migrate`, `endpoint`).
 - [Access](runtime/access.md): `login`, `logout`, `whoami`, `ui`, `users` (admin), `service-accounts` (alias `sa`).
 - [Connections](runtime/connections.md): `connections` (`add`, `list`, `get`, `check`, `update`, `remove`, `default`), the stored IBM i sign-ons agents run under.
+- [Toolkits](runtime/toolkits.md): `toolkits` (`add`, `list`, `get`, `update`, `remove`, `test`), the external MCP servers agents call; every run sends the owner's header values, kept in the instance's vault.
 - [Instance secrets](runtime/secrets.md): `secrets` (`set`, `list`, `remove`, admin), values such as provider API keys, stored in the instance's vault.
 - [Features](features.md): `features` (`list`, `enable`, `disable`) and the `IXORA_FEATURE_<NAME>` override for the gated groups.
 

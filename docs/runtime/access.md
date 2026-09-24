@@ -151,7 +151,7 @@ $ ixora whoami -i prod
 User:                bob
 Kind:                user
 Role:                member
-Scopes:              33 (config:read agents:read agents:run … skills:write skills:delete; `--json` lists all)
+Scopes:              36 (config:read agents:read agents:run … toolkits:write toolkits:delete; `--json` lists all)
 Default connection:  bob@acmedev
 Signed in with:      cli key ixp_2mWc… (bob-laptop), expires 2026-12-22
 ```
@@ -303,6 +303,7 @@ config            ✓     ·      -       -
 …
 connections       ✓     ✓      ✓       ✓
 skills            ✓     ✓      ✓       -
+toolkits          ✓     ✓      ✓       -
 users             ·     ·      -       -
 vault             ·     ·      ·       -
 ✓ you can grant   · you cannot grant   - not a scope

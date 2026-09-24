@@ -1,6 +1,6 @@
 # Set up an instance for several people
 
-Preparing one instance for a team or a product: provider keys, people, their IBM i connections, shared agents, and service accounts. Flags: [access.md](../docs/runtime/access.md), [connections.md](../docs/runtime/connections.md), [secrets.md](../docs/runtime/secrets.md).
+Preparing one instance for a team or a product: provider keys, people, their IBM i connections, shared agents, toolkits, and service accounts. Flags: [access.md](../docs/runtime/access.md), [connections.md](../docs/runtime/connections.md), [secrets.md](../docs/runtime/secrets.md).
 
 Most steps need the admin role; check with `ixora whoami -i <id>`. Do only the steps the request needs. Invite codes and tokens are credentials: have the user run the commands that print them, so the value lands in their terminal and not in your context.
 
@@ -39,6 +39,14 @@ ixora agents bind order-holds ordsvc@acmedev -i prod -o table
 - A binding holds for the tools and statements the agent had when it was bound. When someone else applies or rolls back to a version that changes them, the agent profile reads as unbound until the connection's owner binds it again.
 - Precisely, a default connection runs an agent's unbound agent profiles when the agent is built in or when the connection's owner applied the version that runs. When an admin applies a new version of alice's agent, alice's default connection stops running it until the agent is bound; alice re-applying the same definition is `unchanged` and does not restore it.
 
+## Toolkits
+
+Toolkits are the external MCP servers agents call ([toolkits.md](../docs/runtime/toolkits.md)). Decide who may add them and whose credentials they carry:
+
+- By default any member may add a toolkit, on `https` hosts with public addresses only. A server on a private network needs an admin to add it.
+- To let only admins add toolkits, set `IXORA_MEMBER_TOOLKITS=false` on the instance and restart it (the operator of a remote instance does this). Members' existing toolkits keep working.
+- Every run through a toolkit sends its owner's header values, whoever runs the agent. Share a toolkit (`ixora toolkits update <name> --shared`, admin only) only when its credential may serve every agent on the instance.
+
 ## Products and CI
 
 Give each product, client application or job its own service account with only the scopes it needs. It runs as `sa:<name>` with its own sessions and traces, on its owner's connections.
@@ -53,3 +61,5 @@ The token prints once; the user stores it in the product's secret store. Rotate 
 ## When someone leaves
 
 `ixora users disable <name>` revokes the person's sign-in keys and service accounts, refuses schedules they own, and makes bindings on their connections refuse at the next tool call. It prints this plan and asks before acting, so the user runs it in their terminal. Rebind the affected agents to another connection first.
+
+Disabling does not touch the person's toolkits: agents that list them keep sending the person's header values. `ixora toolkits list -o table` shows each owner. Replace the values (`ixora toolkits update <name> --header <Name>`, which prompts) or move the agents off the toolkit so that it can be removed.

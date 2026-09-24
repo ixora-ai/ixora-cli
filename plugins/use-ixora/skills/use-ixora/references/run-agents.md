@@ -49,7 +49,7 @@ Teams take the same form: `ixora teams run ibmi-team--default '<message>' -o com
 
 ## Approval pauses
 
-`validate_and_run_sql` (ad-hoc SQL), `run_cl` (CL commands) and `run_write_tool` (named tools that change data) pause for approval. The run exits `4` and `pending_tool` holds the call. Named read-only tools never pause.
+`validate_and_run_sql` (ad-hoc SQL), `run_cl` (CL commands) and `run_write_tool` (named tools that change data) pause for approval, as does a toolkit tool listed under `confirm` in the toolkit or the agent's manifest. The run exits `4` and `pending_tool` holds the call. Named read-only tools never pause.
 
 The user decides, not you. Show them the pending call, then continue with their answer:
 

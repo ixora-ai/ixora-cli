@@ -4,11 +4,12 @@ description: >
   Operate Ixora with the `ixora` CLI: install and run the local stack, target
   and sign in to instances, store IBM i connections, run agents and teams and
   handle their approval pauses, investigate runs through traces and sessions,
-  manage knowledge bases, learnings and schedules, and administer users,
-  service accounts and instance secrets. Use it whenever the user mentions
-  Ixora, the ixora CLI, AgentOS, the Ixora stack, or an Ixora agent, team, run,
-  trace, session, connection, binding, schedule or knowledge base, even in
-  passing. Building or changing an agent manifest belongs to build-ibmi-agent.
+  manage knowledge bases, learnings, schedules and toolkits (external MCP
+  servers agents call), and administer users, service accounts and instance
+  secrets. Use it whenever the user mentions Ixora, the ixora CLI, AgentOS, the
+  Ixora stack, or an Ixora agent, team, run, trace, session, connection,
+  binding, toolkit, schedule or knowledge base, even in passing. Building or
+  changing an agent manifest belongs to build-ibmi-agent.
 allowed-tools: Bash(ixora:*), Bash(docker:*), Bash(podman:*), Bash(jq:*), Bash(cat:*), Bash(ls:*), Bash(grep:*), Bash(head:*), Bash(tail:*), Bash(which:*), Bash(command:*)
 ---
 
@@ -27,6 +28,7 @@ The CLI's flag reference ships with this skill in [docs/](docs/README.md). `ixor
 - **Agent profile**: an entry under an agent manifest's `profiles:` key. Each runs on one connection. Most agents have one, `default`. The CLI's JSON calls it `slot`.
 - **Bind**: attach one of your own connections to an agent profile (a **binding**).
 - **Default connection**: your connection that runs your own agents and the built-in agents when nothing is bound.
+- **Toolkit**: an external MCP server stored on the instance, which agents call from their manifest's `tools.toolkits`. Not a **toolset**, a curated IBM i SQL bundle that runs on the system.
 - Two stack settings are neither: the stack's `--profile` (full or headless) picks which containers run, and **pack selection** (`ixora stack packs`, kept in `~/.ixora/profiles/<id>.yaml`) picks which packs (bundles of agents, teams and knowledge bases) an instance loads.
 
 ## Getting oriented
@@ -54,8 +56,9 @@ Connections, default connections, bindings and sign-ins are per instance. When t
 
 - A local stack signs the CLI in as `admin` at install. No `login` is needed.
 - A remote instance: `ixora instances add` registers it and offers to sign in; `ixora login -i <id>` signs in later. Both prompt for a password or a one-time invite code.
-- Roles are `admin` and `member`. A member sees only their own sessions, traces, memories and schedules, and the instance ignores a member's `--user-id`. Admin only: `users`, `secrets`, knowledge upload and delete, changes to learnings, `evals`, `metrics`, `databases`, `agents delete`, `teams set-model`, and binding or setting the model of a built-in agent.
+- Roles are `admin` and `member`. A member sees only their own sessions, traces, memories and schedules, and the instance ignores a member's `--user-id`. Admin only: `users`, `secrets`, knowledge upload and delete, changes to learnings, `evals`, `metrics`, `databases`, `agents delete`, `teams set-model`, sharing a toolkit, and binding or setting the model of a built-in agent.
 - A custom agent belongs to the person who first applied it. Only its owner or an admin applies new versions, binds it, rolls it back or sets its model (`403 not_agent_owner`). Anyone signed in can run any agent.
+- Platform skills (`ixora agents skills`) and toolkits have owners the same way. Everyone sees all of them. The first to push a skill name or add a toolkit owns it, and only the owner or an admin pushes new versions of that skill, changes or removes that toolkit, or deletes either. Refusals name the owner.
 - Products, CI jobs and scripts use a service account: `ixora sa create <name> --scope <scope>` mints an `agno_pat_…` token that runs as `sa:<name>` on its owner's connections.
 
 A 401 means the credential is missing, expired or revoked: sign in again, or replace the service-account token. A 403 names the scope the caller lacks. Details: [docs/runtime/access.md](docs/runtime/access.md).
@@ -76,6 +79,25 @@ Each agent profile runs on its binding (`ixora agents bind`), else on your defau
 
 Details: [docs/runtime/connections.md](docs/runtime/connections.md), [docs/runtime/explore.md](docs/runtime/explore.md).
 
+## Toolkits
+
+A toolkit is an external MCP server stored on the instance: a URL, tool filters, and the names of the HTTP headers (API keys, tokens) sent with every request. Agents use it only when their manifest lists it under `tools.toolkits` (build-ibmi-agent covers that side). Every call through a toolkit sends the agent's data to its host, outside the instance.
+
+- Anyone may add a toolkit, and owns it. To let only admins add them, set the instance setting `IXORA_MEMBER_TOOLKITS=false` (on a stack: `ixora stack config set IXORA_MEMBER_TOOLKITS false`, then `ixora stack restart`). Existing member toolkits keep working.
+- Everyone sees every definition and its header names. No command returns a header value.
+- **Every run uses the toolkit owner's header values, whoever runs the agent.** A shared toolkit (admin only) lends its owner's credential to every agent that lists it.
+- A member's toolkit may use only an `https` URL whose host resolves to public addresses: no loopback, private, link-local (including the cloud metadata address) or CGNAT address, and none of the stack's own services. An admin's toolkit may use any `http` or `https` URL. The instance checks the URL again at test time and every time a run connects.
+- Stdio MCP servers are not supported. Run one as a sidecar that serves it over HTTP, and add the sidecar's URL (an admin does, when the sidecar is on a private address).
+- `web` is built in: the Parallel web search that every manifest may list. Its name is reserved.
+
+```bash
+ixora toolkits add tracker https://tracker.example.com/mcp --header Authorization   # prompts for the value
+ixora toolkits test tracker -o table   # connects as a run would; lists the tools agents get
+ixora toolkits get tracker -o table    # definition, header names, and the agents that use it
+```
+
+The server URL is `add`'s second argument (`--server-url` on `update`), and the per-call timeout is `--call-timeout`. `--url` and `--timeout` are global options: they pick the instance and set the CLI's request timeout. Details: [docs/runtime/toolkits.md](docs/runtime/toolkits.md).
+
 ## Command map
 
 | Task | Commands | Flag reference |
@@ -85,9 +107,10 @@ Details: [docs/runtime/connections.md](docs/runtime/connections.md), [docs/runti
 | Add or remove instances | `instances`, `stack add`, `stack remove` | [instances](docs/stack/systems.md) |
 | Sign in, users, service accounts, web UI | `login`, `logout`, `whoami`, `users`, `sa`, `ui` | [access](docs/runtime/access.md) |
 | IBM i connections, read a system | `connections`, `explore` | [connections](docs/runtime/connections.md), [explore](docs/runtime/explore.md) |
+| External MCP servers agents call | `toolkits add`, `list`, `get`, `update`, `remove`, `test` | [toolkits](docs/runtime/toolkits.md) |
 | Provider API keys on the instance | `secrets` | [secrets](docs/runtime/secrets.md) |
 | Run agents and teams, answer pauses | `agents run`, `runs`, `pending`, `continue`, `resume`, `cancel`; `teams …` | [agents](docs/runtime/agents.md), [teams](docs/runtime/teams.md) |
-| Build, version or bind an agent | `agents init`, `diff`, `apply`, `bind`, `versions`, `rollback`, `set-model`, `delete` | build-ibmi-agent skill; [agents](docs/runtime/agents.md) |
+| Build, version or bind an agent; platform skills | `agents init`, `diff`, `apply`, `bind`, `versions`, `rollback`, `set-model`, `delete`; `agents skills` | build-ibmi-agent skill; [agents](docs/runtime/agents.md) |
 | Look into past runs | `traces`, `sessions`, `stack logs` | [traces](docs/runtime/traces.md), [sessions](docs/runtime/sessions.md) |
 | Knowledge bases | `knowledge bases`, `upload`, `search`, `list` | [knowledge](docs/runtime/knowledge.md) |
 | What agents learned | `learnings`, `memories` | [learnings](docs/runtime/learnings.md), [memories](docs/runtime/memories.md) |
@@ -118,7 +141,7 @@ Output formats in detail: [docs/output-formats.md](docs/output-formats.md). For 
 
 These are the fragile parts; follow them as written.
 
-- The user types every password, invite code and secret value. `stack install` (which has no unattended mode), `login`, `instances add`, `connections add` and `update`, and `secrets set` prompt for them: give the user the command to run in their own terminal. Never put a credential on a command line or in a file.
+- The user types every password, invite code and secret value, toolkit header values included. `stack install` (which has no unattended mode), `login`, `instances add`, `connections add` and `update`, `secrets set`, and `toolkits add` and `update` with `--header` prompt for them: give the user the command to run in their own terminal. Never put a credential on a command line or in a file, and do not pipe one to a `--*-stdin` option yourself; those options are for the user's own scripts.
 - Do not read `~/.ixora/.env`. `ixora stack config show` prints its settings with secrets masked.
 - Before a command that deletes, revokes or overwrites, say what it will change and wait for the user's go-ahead. Where the command takes `--dry-run`, run that first and show the plan.
 - `ixora stack uninstall --purge` deletes the data volumes and all of `~/.ixora`, including the vault keys that decrypt stored IBM i passwords and secrets, and the keyring entries `.env` refers to. Plain `uninstall` keeps them.
