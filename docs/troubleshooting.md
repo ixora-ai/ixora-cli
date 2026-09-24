@@ -163,7 +163,7 @@ The service-account token was revoked or expired, or its owner was disabled. Min
 
 Your role, or the token's scopes, do not include the scope the command needs. `users` and `secrets` need the `admin` role. Check your role and scopes with `ixora whoami`.
 
-### `<agent> is owned by <owner>: only <owner> or an admin may change it`
+### `<agent> is owned by <owner>: only its owner or an admin may change it`
 
 The server refused with `403 not_agent_owner`. Only a custom agent's owner, or an admin, may apply to it, bind it, roll it back, or set its default model. An agent with no owner (a built-in agent) prints `<agent> is shared (it has no owner): only an admin may change it`.
 

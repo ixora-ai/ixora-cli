@@ -449,7 +449,7 @@ tools:
   # toolsets: [daily_health]         # ixora agents toolsets list
   # toolkits: [web]                  # external MCP servers: ixora toolkits list
   # ibmi: { <name>: <tool> }         # inline tools
-skills: [ibmi]                       # a name, {name, version}, or {path: skills/mine}
+skills: [ibmi]                       # a name, {name, scope, version}, or {path: skills/mine}
 # knowledge: "User Documents"        # ixora knowledge bases
 # learning: true
 # options: { num_history_runs: 3 }   # raw agno Agent fields, agno's names
@@ -466,7 +466,7 @@ skills: [ibmi]                       # a name, {name, version}, or {path: skills
 | `model` | Preferred `provider:model-id`. Used only when the instance catalog has it; otherwise the instance default runs. |
 | `profiles` | Profile slots, each with a `description` and `requires` (`objects`, `sql_privileges`, `special_authorities`, `function_usage`). |
 | `tools` | `ibmi` (inline SQL tools keyed by name), `ibmi_files` (tool YAML files), `toolsets` (curated IBM i toolset names), `toolkits` (external MCP servers stored on the instance, see [toolkits](#toolkits-in-a-manifest)), `profile` (the default slot for tools). |
-| `skills` | Platform skills: a name (its latest version), `{name, version}` to pin, or `{path}` for a local folder `apply` pushes first. See [skills](#skills-push-dir--skills-list--skills-get-name--skills-delete-name). |
+| `skills` | Platform skills: a name (its latest version, resolved as in [Scopes](#scopes)), `{name, scope, version}` to pick a scope or pin a version, or `{path}` for a local folder `apply` pushes to your personal scope first. See [skills](#skills-push-dir--skills-list--skills-get-name--skills-delete-name). |
 | `knowledge` | A knowledge base by **display name**, for example `"User Documents"`. List names with [`ixora knowledge bases`](knowledge.md#bases). |
 | `learning` | `true` wires the shared learning machine. |
 | `options` | Raw agno `Agent` fields under agno's names. A key that has its own top-level field is refused. |
@@ -506,7 +506,8 @@ host or credentials: no `sources:` block and no `source:` key.
 `tools.toolkits` names [toolkits](toolkits.md): external MCP servers stored on
 the instance with `ixora toolkits add`. They are not `tools.toolsets`, the
 curated IBM i SQL bundles. A toolkit's calls run on its host, outside the
-instance, and send the toolkit owner's header values, whoever runs the agent.
+instance, whoever runs the agent. A personal toolkit sends its owner's header
+values; an instance toolkit sends the instance's.
 
 ```yaml
 tools:
@@ -514,15 +515,40 @@ tools:
     - web                                  # built in: web search
     - name: github                         # or just `- github`
       include_tools: [search_issues, get_issue]
+    - {name: jira, scope: instance}        # the instance's jira, even if you have your own
 ```
 
-- An entry is a name, or `{name, include_tools, exclude_tools, confirm}`. The
-  options only narrow the stored toolkit. They never change its URL or
-  credentials.
-- You can name a toolkit you own, a shared one, or, as an admin, any toolkit.
-  `apply` refuses any other (exit `1`).
+- An entry is a name, or `{name, scope, include_tools, exclude_tools,
+  confirm}`. The options only narrow the stored toolkit. They never change its
+  URL or credentials.
+- An agent can use your personal toolkits, instance toolkits, and `web`.
+  Another person's personal toolkit is unknown to your apply (exit `1`).
 - A toolkit change is a `surface` change, so it can make a binding lapse
   ([`bind`](#bind-agent_id-slotconnection)).
+
+### Scopes
+
+Every skill and toolkit lives in one scope:
+
+| Scope | Holds | Who writes it | Who sees and uses it |
+|---|---|---|---|
+| `builtin` | The skills the stack seeds at boot (`ibmi`, `sysadmin`, …) and the `web` toolkit | The image | Everyone |
+| `instance` | Shared skills and toolkits | Admins | Everyone |
+| `personal` | One person's skills and toolkits | That person | That person; admins can list and delete them |
+
+- Names are unique within a scope. Your personal `github` and the instance's
+  `github` are two toolkits.
+- A bare name resolves for you, most specific first: your `personal` item,
+  then `instance`, then `builtin`.
+- `apply` resolves every skill and toolkit as the person who applies, and pins
+  the result. Another person's personal items never change your agent.
+- A manifest entry's `scope:` picks a scope. On the commands, `--scope` does;
+  an admin reaches another person's personal item with `--owner <user>`, and
+  lists everyone's with `--all`. A member who passes `--owner` or `--all`, or
+  writes to `instance`, gets `403 admin_required`.
+- `skills push` and `toolkits add` write to your personal scope unless you
+  pass `--scope instance`.
+- A service account's personal items belong to the person who owns it.
 
 ### `init <dir>`
 
@@ -577,12 +603,12 @@ names a version by it: `<tag or branch>@<commit>` (`main@3f9c2e1`,
 `v1.1.0@3f9c2e1`), a bare commit when `HEAD` is detached, plus `, dirty` for
 uncommitted changes. A folder outside git has no source.
 
-**Skills.** `apply` first pushes each `skills: [{path: …}]` folder to the skill
-store, as [`skills push`](#skills-push-dir--skills-list--skills-get-name--skills-delete-name)
-does, and sends the entry as `{name, version}`. Each push is reported on
-stderr (`Success: Pushed skill 'my-skill' version 2`). `diff` never pushes: it
-compares by name against the version already in the store, and says so on
-stderr.
+**Skills.** `apply` first pushes each `skills: [{path: …}]` folder to your
+personal scope, as [`skills push`](#skills-push-dir--skills-list--skills-get-name--skills-delete-name)
+does, and sends the entry as `{name, scope: personal, version}`. Each push is
+reported on stderr (`Success: Pushed skill 'my-skill' version 2 (personal)`).
+`diff` never pushes: it compares by name against the latest version in your
+personal scope, and says so on stderr.
 
 **Refusals.** These print the instance's reason and exit `1`:
 
@@ -614,11 +640,15 @@ missing grant with the command that grants it, and `could not check` for a
 grant it cannot verify. This is a warning, never a block. The first line of
 the report names the instance.
 
-After the changes, the report prints one line per toolkit the agent calls, on
-every apply and diff, even when nothing changed:
+After the changes, the report prints one line per skill the agent pins and per
+toolkit it calls, each with the [scope](#scopes) its name resolved to, on every
+apply and diff, even when nothing changed:
 
 ```text
-  toolkit    github (devuser) sends data to api.githubcopilot.com, outside this instance
+  skill      ibmi (builtin) v1
+  skill      ops-runbook (personal: devuser) v4
+  toolkit    github (personal: devuser) sends data to api.githubcopilot.com, outside this instance
+  toolkit    jira (instance) sends data to jira.acmedev.example.com, outside this instance
 ```
 
 Unbound slots run on your default connection when you run the agent, because
@@ -676,7 +706,7 @@ stderr.
 ```text
 {agent_id, action, version, previous_version, source, previous_source,
  changes, warnings, unbound, bind_command, default_connection, defaulted,
- covered, findings, checks, suggested_requires, references, toolkits}
+ covered, findings, checks, suggested_requires, references, skills, toolkits}
 ```
 
 - `action` is `created`, `updated`, or `unchanged`.
@@ -688,8 +718,10 @@ stderr.
   routines, and what the IBM services they call need.
 - `references` lists each object a tool names: `{tool, slot, object, type,
   usage, requires, note}`.
-- `toolkits` lists each toolkit the agent calls: `{name, owner, host,
-  builtin}`. `owner` is `null` for `web`.
+- `skills` lists each skill the agent pins: `{name, version, scope, owner}`.
+- `toolkits` lists each toolkit the agent calls: `{name, scope, owner, host,
+  builtin}`.
+- `owner` is the person for a `personal` item, else `null`.
 
 `diff` returns the checks even when the definition is unchanged. `apply`
 returns them when it writes.
@@ -874,21 +906,25 @@ manifest's `skills:` list. It holds `SKILL.md` (YAML frontmatter `name` and
 `scripts/` text files. Scripts are stored and readable by the agent, never
 executed on the stack.
 
-The stack seeds its built-in skills (`ibmi`, `sysadmin`, …) at boot. Their
-names are reserved. Every skill is visible to everyone on the instance. The
-first push of a name claims it: the pusher (a user, or `sa:<name>` for a
-service account) owns it, and only the owner or an admin can push new versions
-or delete it. An admin's push adds a version and keeps the owner.
+Each skill lives in a [scope](#scopes). The stack seeds its built-in skills
+(`ibmi`, `sysadmin`, …) at boot, as `builtin`. `push` adds to your `personal`
+scope; an admin shares a skill with `push --scope instance`. An instance skill
+may take a builtin's name: it then wins for everyone who has no personal skill
+of that name, so an admin can tailor `ibmi` to their shop.
+
+- **Personal:** only you push; you or an admin delete.
+- **Instance:** admins push and delete.
+- **Builtin:** read-only.
 
 Top-level [`ixora skills`](../skills.md) is different: it installs the
 coding-agent skill bundle into your editor.
 
 | Command | Behavior |
 |---|---|
-| `push <dir>` | Upload the folder as the next version of the skill. Versions count per name. The CLI sends `SKILL.md`, `references/**`, and `scripts/**`; other files in the folder are not sent. At most 64 files and 1 MiB. An unchanged folder reports `Unchanged … version N`. The server validates the frontmatter, refuses content that looks like a secret such as a private key or an API token (naming each file, line, and kind of secret, never the value), refuses a built-in name, and refuses a name another user owns (naming the owner); each exits `1`. `--dry-run` lists the files without contacting the server. |
-| `list` | The latest version of every skill on the instance. Columns: `NAME`, `VERSION`, `OWNER` (`builtin`, or the owner: a user name or `sa:<name>`), `DESCRIPTION`, `SCRIPTS`, `REFERENCES`. |
-| `get <name>` | One skill: `Name`, `Version`, `Versions`, `Owner`, `Description`, `References`, `Scripts`, `Hash`. `--version <n>` picks a version. `--files` prints the record with every file's contents, as JSON. |
-| `delete <name>` | Delete every version. Only the owner or an admin can. Refused while an agent's current version references the skill (the error names the agents), and for built-in skills. `--dry-run` checks the skill exists. `-o json` prints `{"skill": "<name>", "action": "deleted"}`. |
+| `push <dir>` | Upload the folder as the next version of the skill. `--scope personal` (the default) or `instance` (admin only). Versions count per scope and name. The CLI sends `SKILL.md`, `references/**`, and `scripts/**`; other files in the folder are not sent. At most 64 files and 1 MiB. Reports `Pushed skill '<name>' version N (<scope>)`; an unchanged folder reports `Unchanged … version N`. The server validates the frontmatter and refuses content that looks like a secret such as a private key or an API token (naming each file, line, and kind of secret, never the value); each exits `1`. `--dry-run` lists the files without contacting the server. |
+| `list` | The latest version of each skill you can use: builtin, instance, and your personal ones. Columns: `NAME`, `VERSION`, `SCOPE`, `OWNER` (the person, for a personal skill), `DESCRIPTION`, `SCRIPTS`, `REFERENCES`. `--scope <scope>` shows one scope. `--all` adds everyone's personal skills (admin only). `-o json` prints the records as served. |
+| `get <name>` | One skill, the name resolved for you: `Name`, `Version`, `Versions`, `Scope`, `Owner` (personal only), `Description`, `References`, `Scripts`, `Hash`. `--scope` picks a scope, and `--owner <user>` another person's personal skill (admin only). `--version <n>` picks a version. `--files` prints the record with every file's contents, as JSON. |
+| `delete <name>` | Delete every version of the skill the name resolves to. `--scope` and `--owner` as for `get`. Refused while an agent's current version references the skill (the error names the agents), and for built-in skills (`409 skill_builtin`). `--dry-run` prints the scope and owner of the skill it would delete. `-o json` prints `{"skill": "<name>", "action": "deleted"}`. |
 
 A push never moves the agents that pin the skill. It warns which agents still
 pin an older version, so you know which manifests to apply again. `-o json`
@@ -896,23 +932,25 @@ lists them as `referenced_by`, with the version each one pins.
 
 ```bash
 ixora agents skills push ./skills/ops-runbook
-# Success: Pushed skill 'ops-runbook' version 2
+# Success: Pushed skill 'ops-runbook' version 2 (personal)
 # Warning: 1 agent(s) still pin an older version of 'ops-runbook':
 # - jobs-monitor (v1)
 # Re-apply their manifests to move them to version 2.
+ixora agents skills push ./skills/ibmi --scope instance   # admin: the shop's own ibmi
 ixora agents skills list
 ixora agents skills get ops-runbook --version 1 --files
-ixora agents skills delete ops-runbook
+ixora agents skills delete ops-runbook --owner bob         # admin: bob's personal skill
 ```
 
-Reference a skill from a manifest by name, by pinned version, or by local
-folder:
+Reference a skill from a manifest by name, by scope, by pinned version, or by
+local folder:
 
 ```yaml
 skills:
-  - ibmi                               # built-in: latest version, pinned at apply
+  - ibmi                               # yours, else the instance's, else the built-in; latest version, pinned at apply
+  - {name: ibmi, scope: builtin}       # the built-in, even when an instance or personal ibmi exists
   - {name: ops-runbook, version: 3}    # pinned
-  - {path: ./skills/my-skill}          # pushed by apply first (relative to the manifest)
+  - {path: ./skills/my-skill}          # pushed to your personal scope by apply first (relative to the manifest)
 ```
 
 A by-name reference pins the latest version when you apply, and stays

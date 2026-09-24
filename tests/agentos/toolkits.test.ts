@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 //     dry runs that name headers without values, and the refusals printed bare
 //   * the MCP server URL and call timeout do not collide with the root
 //     `--url` / `--timeout` (the instance endpoint and request timeout)
+//   * scopes: `--scope` in the add body; `--scope`, `--owner`, `--all` as query
+//     parameters; SCOPE and OWNER columns
 //   * list/get/test: table rows and JSON as served
 //   * remove: {removed, failed}, the in-use detail, exit 1 on any failure
 
@@ -75,8 +77,9 @@ const SECRET = "ghp_notarealtokenbutlongenoughtolookreal0001";
 const WEB = {
   id: null,
   name: "web",
+  scope: "builtin",
   owner: null,
-  builtin: true,
+  added_by: null,
   url: "https://search.parallel.ai/mcp",
   host: "search.parallel.ai",
   transport: "streamable-http",
@@ -85,7 +88,6 @@ const WEB = {
   confirm: [],
   tool_name_prefix: null,
   timeout_seconds: null,
-  shared: true,
   header_names: [],
   created_at: null,
   updated_at: null,
@@ -93,8 +95,9 @@ const WEB = {
 const GITHUB = {
   id: "5f0b8a52-6a3e-4a0c-9d5e-2f1c0d9e8a71",
   name: "github",
+  scope: "personal",
   owner: "alice",
-  builtin: false,
+  added_by: null,
   url: "https://api.githubcopilot.com/mcp/",
   host: "api.githubcopilot.com",
   transport: "streamable-http",
@@ -103,10 +106,23 @@ const GITHUB = {
   confirm: ["create_issue"],
   tool_name_prefix: "github",
   timeout_seconds: 30,
-  shared: false,
   header_names: ["Authorization", "X-Team"],
   created_at: "2026-09-24T10:22:05Z",
   updated_at: "2026-09-24T10:22:05Z",
+};
+const JIRA = {
+  ...GITHUB,
+  id: "0c8e7d1a-2b3c-4d5e-8f90-1a2b3c4d5e6f",
+  name: "jira",
+  scope: "instance",
+  owner: null,
+  added_by: "admin",
+  url: "https://jira.acmedev.example/mcp",
+  host: "jira.acmedev.example",
+  include_tools: null,
+  confirm: [],
+  tool_name_prefix: "jira",
+  header_names: ["Authorization"],
 };
 
 const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
@@ -247,37 +263,70 @@ describe("toolkits commands", () => {
         }),
         { output: process.stderr },
       );
-      expect(stdout()).toBe("Added toolkit github on test\nTest it: ixora toolkits test github\n");
+      expect(stdout()).toBe("Added toolkit github (personal) on test\nTest it: ixora toolkits test github\n");
       expectNoSecretPrinted();
       expect(process.exitCode).toBe(0);
     });
 
-    it("sends --transport, --exclude, an empty --prefix, and --shared", async () => {
-      requestFn.mockResolvedValueOnce({ ...GITHUB, shared: true });
+    it("sends --transport, --exclude, an empty --prefix, and --scope", async () => {
+      requestFn.mockResolvedValueOnce(JIRA);
 
       await run([
         "add",
-        "github",
-        "https://api.githubcopilot.com/mcp/",
+        "jira",
+        "https://jira.acmedev.example/mcp",
         "--transport",
         "sse",
         "--exclude",
-        "delete_repo",
+        "delete_project",
         "--prefix",
         "",
-        "--shared",
+        "--scope",
+        "instance",
       ]);
 
       expect(bodyOf(0)).toEqual({
-        name: "github",
-        url: "https://api.githubcopilot.com/mcp/",
+        name: "jira",
+        url: "https://jira.acmedev.example/mcp",
         transport: "sse",
-        exclude_tools: ["delete_repo"],
+        exclude_tools: ["delete_project"],
         tool_name_prefix: "",
-        shared: true,
+        scope: "instance",
       });
       // Piped stdout: the toolkit as served.
-      expect(JSON.parse(stdout())).toEqual({ ...GITHUB, shared: true });
+      expect(JSON.parse(stdout())).toEqual(JIRA);
+    });
+
+    it("names an instance toolkit's scope, and tests it with --scope instance", async () => {
+      requestFn.mockResolvedValueOnce(JIRA);
+
+      await run(["add", "jira", "https://jira.acmedev.example/mcp", "--scope", "instance", "-o", "table"]);
+
+      expect(stdout()).toBe(
+        "Added toolkit jira (instance) on test\nTest it: ixora toolkits test jira --scope instance\n",
+      );
+    });
+
+    it("refuses --scope builtin before any request", async () => {
+      await run(["add", "web2", "https://x.example/mcp", "--scope", "builtin"]);
+      expect(stderr()).toContain("Allowed choices are personal, instance.");
+      expect(requestFn).not.toHaveBeenCalled();
+    });
+
+    it("prints the admin-only and member-toolkits refusals bare", async () => {
+      requestFn.mockRejectedValueOnce(
+        refusal(403, "Only an admin may add an instance toolkit.", "admin_required"),
+      );
+      await run(["add", "jira", "https://jira.acmedev.example/mcp", "--scope", "instance"]);
+      expect(stderr()).toBe("Error: Only an admin may add an instance toolkit.\n");
+
+      errSpy.mockClear();
+      requestFn.mockRejectedValueOnce(
+        refusal(403, "Members may not add toolkits on this instance.", "member_toolkits_disabled"),
+      );
+      await run(["add", "github", "https://api.githubcopilot.com/mcp/"]);
+      expect(stderr()).toBe("Error: Members may not add toolkits on this instance.\n");
+      expect(process.exitCode).toBe(1);
     });
 
     it("reads header values from --header-stdin", async () => {
@@ -380,40 +429,53 @@ describe("toolkits commands", () => {
 
     it("prints a taken name as the server words it", async () => {
       requestFn.mockRejectedValueOnce(
-        refusal(409, "Toolkit 'github' belongs to bob.", "toolkit_name_taken"),
+        refusal(409, "Toolkit 'github' (personal: alice) already exists.", "toolkit_name_taken"),
       );
 
       await run(["add", "github", "https://api.githubcopilot.com/mcp/"]);
 
-      expect(stderr()).toBe("Error: Toolkit 'github' belongs to bob.\n");
+      expect(stderr()).toBe("Error: Toolkit 'github' (personal: alice) already exists.\n");
       expect(process.exitCode).toBe(1);
     });
   });
 
   describe("list", () => {
-    it("shows web as built-in and each toolkit's owner, sharing and header names", async () => {
-      requestFn.mockResolvedValueOnce([WEB, GITHUB]);
+    it("shows each toolkit's scope, its owner when personal, and its header names", async () => {
+      requestFn.mockResolvedValueOnce([WEB, JIRA, GITHUB]);
 
       await run(["list", "-o", "table"]);
 
       expect(requestFn).toHaveBeenCalledWith("GET", "/toolkits");
       const lines = stdout().split("\n").map((l) => l.trim());
-      expect(lines[0]).toMatch(/^NAME\s+OWNER\s+URL\s+TRANSPORT\s+SHARED\s+HEADERS$/);
+      expect(lines[0]).toMatch(/^NAME\s+SCOPE\s+OWNER\s+URL\s+TRANSPORT\s+HEADERS$/);
       const row = (name: string) => lines.find((l) => l.startsWith(`${name} `)) ?? "";
       expect(row("web")).toMatch(
-        /^web\s+builtin\s+https:\/\/search\.parallel\.ai\/mcp\s+streamable-http\s+yes\s+-$/,
+        /^web\s+builtin\s+https:\/\/search\.parallel\.ai\/mcp\s+streamable-http\s+-$/,
+      );
+      expect(row("jira")).toMatch(
+        /^jira\s+instance\s+https:\/\/jira\.acmedev\.example\/mcp\s+streamable-http\s+Authorization$/,
       );
       expect(row("github")).toMatch(
-        /^github\s+alice\s+https:\/\/api\.githubcopilot\.com\/mcp\/\s+streamable-http\s+no\s+Authorization, X-Team$/,
+        /^github\s+personal\s+alice\s+https:\/\/api\.githubcopilot\.com\/mcp\/\s+streamable-http\s+Authorization, X-Team$/,
       );
     });
 
+    it("passes --scope and --all as query parameters", async () => {
+      requestFn.mockResolvedValue([]);
+
+      await run(["list", "--scope", "instance"]);
+      expect(requestFn).toHaveBeenNthCalledWith(1, "GET", "/toolkits?scope=instance");
+
+      await run(["list", "--all"]);
+      expect(requestFn).toHaveBeenNthCalledWith(2, "GET", "/toolkits?all=true");
+    });
+
     it("emits the toolkits as served in JSON", async () => {
-      requestFn.mockResolvedValueOnce([WEB, GITHUB]);
+      requestFn.mockResolvedValueOnce([WEB, JIRA, GITHUB]);
 
       await run(["list"]);
 
-      expect(JSON.parse(stdout())).toEqual({ data: [WEB, GITHUB] });
+      expect(JSON.parse(stdout())).toEqual({ data: [WEB, JIRA, GITHUB] });
     });
   });
 
@@ -426,6 +488,7 @@ describe("toolkits commands", () => {
       expect(requestFn).toHaveBeenCalledWith("GET", "/toolkits/github");
       expect(stdout().split("\n")).toEqual([
         "Name:       github",
+        "Scope:      personal",
         "Owner:      alice",
         "URL:        https://api.githubcopilot.com/mcp/",
         "Transport:  streamable-http",
@@ -434,19 +497,34 @@ describe("toolkits commands", () => {
         "Confirm:    create_issue",
         "Prefix:     github",
         "Timeout:    30s",
-        "Shared:     no",
         "Headers:    Authorization, X-Team",
         "Agents:     order-holds, triage",
         "",
       ]);
     });
 
-    it("shows (all) for no include list, and web's built-in owner", async () => {
+    it("shows who added an instance toolkit, and no owner", async () => {
+      requestFn.mockResolvedValueOnce({ ...JIRA, agents: [] });
+
+      await run(["get", "jira", "-o", "table"]);
+
+      const lines = stdout().split("\n");
+      expect(lines.slice(0, 4)).toEqual([
+        "Name:       jira",
+        "Scope:      instance",
+        "Added by:   admin",
+        "URL:        https://jira.acmedev.example/mcp",
+      ]);
+      expect(stdout()).not.toContain("Owner:");
+    });
+
+    it("shows (all) for no include list, and web's builtin scope", async () => {
       requestFn.mockResolvedValueOnce({ ...WEB, agents: [] });
 
       await run(["get", "web", "-o", "table"]);
 
-      expect(stdout()).toContain("Owner:      builtin");
+      expect(stdout()).toContain("Scope:      builtin");
+      expect(stdout()).not.toContain("Owner:");
       expect(stdout()).toContain("Include:    (all)");
       expect(stdout()).toContain("Prefix:     (none)");
       expect(stdout()).toContain("Timeout:    -");
@@ -460,6 +538,27 @@ describe("toolkits commands", () => {
       await run(["get", "github"]);
 
       expect(JSON.parse(stdout())).toEqual(served);
+    });
+
+    it("passes --scope, and --owner as scope=personal&owner", async () => {
+      requestFn.mockResolvedValue(GITHUB);
+
+      await run(["get", "github", "--scope", "instance"]);
+      expect(requestFn).toHaveBeenNthCalledWith(1, "GET", "/toolkits/github?scope=instance");
+
+      await run(["get", "github", "--owner", "bob"]);
+      expect(requestFn).toHaveBeenNthCalledWith(2, "GET", "/toolkits/github?scope=personal&owner=bob");
+
+      await run(["get", "github", "--owner", "bob", "--scope", "personal"]);
+      expect(requestFn).toHaveBeenNthCalledWith(3, "GET", "/toolkits/github?scope=personal&owner=bob");
+    });
+
+    it("refuses --owner with another scope before any request", async () => {
+      await run(["get", "github", "--owner", "bob", "--scope", "instance"]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("Error: --owner names a personal item; drop --scope instance.");
+      expect(process.exitCode).toBe(1);
     });
 
     it("names the missing toolkit and the list command", async () => {
@@ -485,14 +584,13 @@ describe("toolkits commands", () => {
       expect(process.exitCode).toBe(1);
     });
 
-    it("PATCHes only the fields given: --all-tools clears include, --no-shared, --remove-header", async () => {
+    it("PATCHes only the fields given: --all-tools clears include, --remove-header", async () => {
       requestFn.mockResolvedValueOnce(GITHUB);
 
       await run([
         "update",
         "github",
         "--all-tools",
-        "--no-shared",
         "--remove-header",
         "X-Team",
         "--exclude",
@@ -505,20 +603,20 @@ describe("toolkits commands", () => {
       expect(bodyOf(0)).toEqual({
         include_tools: null,
         exclude_tools: ["delete_repo"],
-        shared: false,
         remove_headers: ["X-Team"],
       });
       expect(stderr()).toContain("Success: Updated toolkit github on test");
     });
 
-    it("sends shared: true with --shared, and nothing about sharing without either flag", async () => {
-      requestFn.mockResolvedValue(GITHUB);
+    it("addresses the toolkit with --scope or --owner", async () => {
+      requestFn.mockResolvedValue(JIRA);
 
-      await run(["update", "github", "--shared"]);
-      expect(bodyOf(0)).toEqual({ shared: true });
+      await run(["update", "jira", "--scope", "instance", "--prefix", "jr"]);
+      expect(requestFn).toHaveBeenNthCalledWith(1, "PATCH", "/toolkits/jira?scope=instance", expect.anything());
+      expect(bodyOf(0)).toEqual({ tool_name_prefix: "jr" });
 
-      await run(["update", "github", "--prefix", "gh"]);
-      expect(bodyOf(1)).toEqual({ tool_name_prefix: "gh" });
+      await run(["update", "github", "--owner", "bob", "--dry-run", "--transport", "sse"]);
+      expect(requestFn).toHaveBeenNthCalledWith(2, "GET", "/toolkits/github?scope=personal&owner=bob");
     });
 
     it("refuses --include with --all-tools", async () => {
@@ -616,10 +714,10 @@ describe("toolkits commands", () => {
 
       errSpy.mockClear();
       requestFn.mockRejectedValueOnce(
-        refusal(403, "Toolkit 'github' belongs to alice.", "not_toolkit_owner"),
+        refusal(403, "Toolkit 'github' (personal: alice) — only its owner can change it.", "not_toolkit_owner"),
       );
       await run(["update", "github", "--transport", "sse"]);
-      expect(stderr()).toBe("Error: Toolkit 'github' belongs to alice.\n");
+      expect(stderr()).toBe("Error: Toolkit 'github' (personal: alice) — only its owner can change it.\n");
       expect(process.exitCode).toBe(1);
     });
   });
@@ -635,6 +733,17 @@ describe("toolkits commands", () => {
       expect(stderr()).toContain("Removed toolkit github on test");
       expect(stderr()).toContain("Removed toolkit jira on test");
       expect(process.exitCode).toBe(0);
+    });
+
+    it("addresses every name with --scope or --owner", async () => {
+      requestFn.mockResolvedValue(undefined);
+
+      await run(["remove", "jira", "--scope", "instance"]);
+      expect(requestFn).toHaveBeenNthCalledWith(1, "DELETE", "/toolkits/jira?scope=instance");
+
+      await run(["remove", "github", "gitlab", "--owner", "bob"]);
+      expect(requestFn).toHaveBeenNthCalledWith(2, "DELETE", "/toolkits/github?scope=personal&owner=bob");
+      expect(requestFn).toHaveBeenNthCalledWith(3, "DELETE", "/toolkits/gitlab?scope=personal&owner=bob");
     });
 
     it("keeps going past failures, prints each reason, and exits 1", async () => {
@@ -732,6 +841,19 @@ describe("toolkits commands", () => {
       );
     });
 
+    it("tests and reads the filters of the toolkit --scope names", async () => {
+      requestFn.mockResolvedValueOnce({ ...RESULT, name: "jira" }).mockResolvedValueOnce(FILTERS);
+
+      await run(["test", "jira", "--scope", "instance", "-o", "table"]);
+
+      expect(requestFn).toHaveBeenNthCalledWith(1, "POST", "/toolkits/jira/test?scope=instance");
+      expect(requestFn).toHaveBeenNthCalledWith(2, "GET", "/toolkits/jira?scope=instance");
+
+      requestFn.mockResolvedValueOnce({ ...RESULT, missing: [] });
+      await run(["test", "github", "--owner", "bob"]);
+      expect(requestFn).toHaveBeenNthCalledWith(3, "POST", "/toolkits/github/test?scope=personal&owner=bob");
+    });
+
     it("reads the stored filters only when a name is missing", async () => {
       requestFn.mockResolvedValueOnce({ ...RESULT, missing: [] });
 
@@ -765,7 +887,7 @@ describe("toolkits commands", () => {
 
     it("prints a disabled owner's refusal bare and exits 1", async () => {
       const detail =
-        "Toolkit 'github' belongs to carol, who is disabled; it does not run until carol is enabled again.";
+        "Toolkit 'github' (personal: carol) belongs to a disabled user; it does not run until carol is enabled again.";
       requestFn.mockRejectedValueOnce(refusal(409, detail, "toolkit_owner_disabled"));
 
       await run(["test", "github"]);

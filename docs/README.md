@@ -27,7 +27,7 @@
   - [Model registry](stack/models.md): `stack models` (`list`, `show`, `add`, `set`, `discover`, `migrate`, `endpoint`).
 - [Access](runtime/access.md): `login`, `logout`, `whoami`, `ui`, `users` (admin), `service-accounts` (alias `sa`).
 - [Connections](runtime/connections.md): `connections` (`add`, `list`, `get`, `check`, `update`, `remove`, `default`), the stored IBM i sign-ons agents run under.
-- [Toolkits](runtime/toolkits.md): `toolkits` (`add`, `list`, `get`, `update`, `remove`, `test`), the external MCP servers agents call; every run sends the owner's header values, kept in the instance's vault.
+- [Toolkits](runtime/toolkits.md): `toolkits` (`add`, `list`, `get`, `update`, `remove`, `test`), the external MCP servers agents call, in personal or instance scope; header values are kept in the instance's vault.
 - [Instance secrets](runtime/secrets.md): `secrets` (`set`, `list`, `remove`, admin), values such as provider API keys, stored in the instance's vault.
 - [Features](features.md): `features` (`list`, `enable`, `disable`) and the `IXORA_FEATURE_<NAME>` override for the gated groups.
 

@@ -7,8 +7,15 @@ import {
   readStdinSecret,
 } from "../lib/agentos-admin.js";
 import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
+import type { Scope } from "../lib/agent-manifest.js";
 import { ConfigError, handleError } from "../lib/agentos-errors.js";
-import { parsePositiveInt } from "../lib/agentos-options.js";
+import {
+  WRITE_SCOPES,
+  parsePositiveInt,
+  scopeOption,
+  withScope,
+  type ScopeFlags,
+} from "../lib/agentos-options.js";
 import {
   fmt,
   getOutputFormat,
@@ -25,11 +32,13 @@ import {
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 
 // `ixora toolkits` — external MCP servers stored on the instance
-// (`/toolkits`), which manifest agents name under `tools.toolkits`. Anyone may
-// add one and owns it; everyone sees the definitions. Header values (API keys,
-// tokens) go from a masked prompt or stdin to the instance's vault: never on
-// argv, never in output, and the API never returns them. Every run through a
-// toolkit uses its owner's header values and sends data to its host.
+// (`/toolkits`), which manifest agents name under `tools.toolkits`. Each lives
+// in a scope: personal (added by anyone, seen and used only by its owner),
+// instance (admins manage it, everyone uses it), or builtin (`web`). A bare
+// name resolves for the caller: personal → instance → builtin. Header values
+// (API keys, tokens) go from a masked prompt or stdin to the instance's vault:
+// never on argv, never in output, and the API never returns them. Every run
+// through a toolkit sends data to its host.
 //
 // The server URL is `add`'s second argument and `update --server-url`, and the
 // call timeout is `--call-timeout`: the root program owns `--url` (the AgentOS
@@ -46,9 +55,11 @@ type JsonObject = Record<string, unknown>;
 export interface Toolkit {
   id: string | null;
   name: string;
-  /** null for the built-in `web`. */
+  scope: Scope;
+  /** The person, for a personal toolkit; null otherwise. */
   owner: string | null;
-  builtin: boolean;
+  /** Who added an instance toolkit (audit); null otherwise. */
+  added_by?: string | null;
   url: string;
   host: string;
   transport: "streamable-http" | "sse";
@@ -58,7 +69,6 @@ export interface Toolkit {
   confirm: string[];
   tool_name_prefix: string | null;
   timeout_seconds: number | null;
-  shared: boolean;
   header_names: string[];
   created_at: string | null;
   updated_at: string | null;
@@ -155,8 +165,17 @@ function needTerminal(): ConfigError {
 
 // ── Helpers ───────────────────────────────────────────────────────────────
 
-function toolkitPath(name: string, suffix = ""): string {
-  return `/toolkits/${encodeURIComponent(name)}${suffix}`;
+function toolkitPath(name: string, flags: ScopeFlags, suffix = ""): string {
+  return withScope(`/toolkits/${encodeURIComponent(name)}${suffix}`, flags);
+}
+
+// `--scope` and `--owner` on the commands that address one toolkit by name.
+const SCOPE_TEXT = "Look in this scope only (default: yours, then instance, then builtin)";
+const OWNER_TEXT = "Another person's personal toolkit, by user name (admin only)";
+
+function addressFlags(cmd: Command): ScopeFlags {
+  const { scope, owner } = cmd.opts<ScopeFlags>();
+  return { scope, owner };
 }
 
 function notFoundContext(cmd: Command, name: string) {
@@ -261,21 +280,23 @@ function checkHeaderOptions(opts: DefinitionOptions & { removeHeader?: string[] 
 // ── Commands ──────────────────────────────────────────────────────────────
 
 interface AddOptions extends DefinitionOptions {
-  shared?: boolean;
+  scope?: Scope;
 }
 
 toolkitsCommand
   .command("add")
   .argument("<name>", "Toolkit name: lower case, digits, underscores (agents' tools become <name>_<tool>)")
   .argument("<url>", "The MCP server's URL (https; members only reach public hosts)")
-  .description("Store an external MCP server as a toolkit; you own it (header values are prompted)")
+  .description("Store an external MCP server as a toolkit (header values are prompted)")
+  .addOption(
+    scopeOption("personal (yours; the default) or instance (everyone's; admin only)", WRITE_SCOPES),
+  )
   .addOption(transportOption("MCP transport (default: streamable-http)"))
   .option("--include <tool>", "Offer only this tool (repeatable; default: all)", collectTool)
   .option("--exclude <tool>", "Never offer this tool (repeatable)", collectTool)
   .option("--confirm <tool>", "Pause runs for approval before this tool (repeatable)", collectTool)
   .option("--prefix <prefix>", "Tool name prefix (default: the toolkit name; '' for none)")
   .option("--call-timeout <seconds>", "Per-call timeout, 1-300 seconds (default: 30)", parseTimeout)
-  .option("--shared", "Let every agent use it, with your header values (admin only)")
   .option("--header <name>", "HTTP header sent with every request; its value is prompted (repeatable)", collectHeaderName)
   .option("--header-stdin", "Read header values from stdin as 'Name: value' lines")
   .option("--dry-run", "Show the request without storing anything (header names only)")
@@ -286,7 +307,7 @@ toolkitsCommand
       const dryRun = isDryRun(cmd);
       if (opts.header && !dryRun && !process.stdin.isTTY) throw needTerminal();
       const body: JsonObject = { name, ...definitionBody({ ...opts, serverUrl: url }) };
-      if (opts.shared) body.shared = true;
+      if (opts.scope) body.scope = opts.scope;
       const piped = opts.headerStdin ? await readHeaderStdin() : undefined;
       if (dryRun) {
         const headerNames = piped ? Object.keys(piped) : (opts.header ?? []);
@@ -305,8 +326,10 @@ toolkitsCommand
         printJson(toolkit);
         return;
       }
+      // A bare name resolves to the caller's personal toolkit first.
+      const test = `ixora toolkits test ${toolkit.name}${toolkit.scope === "instance" ? " --scope instance" : ""}`;
       process.stdout.write(
-        `Added toolkit ${toolkit.name} on ${instanceLabel(cmd)}\nTest it: ixora toolkits test ${toolkit.name}\n`,
+        `Added toolkit ${toolkit.name} (${toolkit.scope}) on ${instanceLabel(cmd)}\nTest it: ${test}\n`,
       );
     } catch (err) {
       if (isPromptCancellation(err)) throw err;
@@ -317,24 +340,29 @@ toolkitsCommand
 
 toolkitsCommand
   .command("list")
-  .description("List the toolkits on the instance, the built-in web first")
-  .action(async (_options, cmd: Command) => {
+  .description("List the toolkits you can use: builtin, instance, and your personal ones")
+  .addOption(scopeOption("Only this scope"))
+  .option("--all", "Include everyone's personal toolkits (admin only)")
+  .action(async (options: ScopeFlags, cmd: Command) => {
     try {
-      const toolkits = await getClient(cmd).request<Toolkit[]>("GET", "/toolkits");
+      const toolkits = await getClient(cmd).request<Toolkit[]>(
+        "GET",
+        withScope("/toolkits", { scope: options.scope, all: options.all }),
+      );
       const rows =
         getOutputFormat(cmd) === "table"
           ? toolkits.map((t) => ({
               name: t.name,
-              owner: t.builtin ? "builtin" : (t.owner ?? ""),
+              scope: t.scope,
+              owner: t.owner ?? "",
               url: t.url,
               transport: t.transport,
-              shared: t.shared ? "yes" : "no",
               headers: joinedOr(t.header_names, "-"),
             }))
           : (toolkits as unknown as JsonObject[]);
       await outputList(cmd, rows, {
-        columns: ["NAME", "OWNER", "URL", "TRANSPORT", "SHARED", "HEADERS"],
-        keys: ["name", "owner", "url", "transport", "shared", "headers"],
+        columns: ["NAME", "SCOPE", "OWNER", "URL", "TRANSPORT", "HEADERS"],
+        keys: ["name", "scope", "owner", "url", "transport", "headers"],
         hints: {
           name: { protected: true },
           url: { overflow: "truncate-middle" },
@@ -350,19 +378,27 @@ toolkitsCommand
 toolkitsCommand
   .command("get")
   .argument("<name>", "Toolkit name")
-  .description("Show a toolkit: URL, tool filters, header names, and the agents that use it")
+  .description("Show a toolkit: scope, URL, tool filters, header names, and the agents that use it")
+  .addOption(scopeOption(SCOPE_TEXT))
+  .option("--owner <user>", OWNER_TEXT)
   .action(async (name: string, _options, cmd: Command) => {
     try {
-      const t = await getClient(cmd).request<Toolkit>("GET", toolkitPath(name));
+      const t = await getClient(cmd).request<Toolkit>("GET", toolkitPath(name, addressFlags(cmd)));
       if (getOutputFormat(cmd) !== "table") {
         outputDetail(cmd, t as unknown as JsonObject, { labels: [], keys: [] });
         return;
       }
+      // Owner for a personal toolkit, Added by for an instance one.
+      const who: Array<[string, string]> = [];
+      if (t.owner) who.push(["Owner", "owner"]);
+      if (t.added_by) who.push(["Added by", "added_by"]);
       outputDetail(
         cmd,
         {
           name: t.name,
-          owner: t.builtin ? "builtin" : (t.owner ?? ""),
+          scope: t.scope,
+          owner: t.owner,
+          added_by: t.added_by,
           url: t.url,
           transport: t.transport,
           include: t.include_tools === null ? "(all)" : joinedOr(t.include_tools, "(none)"),
@@ -370,14 +406,14 @@ toolkitsCommand
           confirm: joinedOr(t.confirm, "(none)"),
           prefix: t.tool_name_prefix ?? "(none)",
           timeout: t.timeout_seconds === null ? "-" : `${t.timeout_seconds}s`,
-          shared: t.shared ? "yes" : "no",
           headers: joinedOr(t.header_names, "(none)"),
           agents: joinedOr(t.agents, "(none)"),
         },
         {
           labels: [
             "Name",
-            "Owner",
+            "Scope",
+            ...who.map(([label]) => label),
             "URL",
             "Transport",
             "Include",
@@ -385,13 +421,13 @@ toolkitsCommand
             "Confirm",
             "Prefix",
             "Timeout",
-            "Shared",
             "Headers",
             "Agents",
           ],
           keys: [
             "name",
-            "owner",
+            "scope",
+            ...who.map(([, key]) => key),
             "url",
             "transport",
             "include",
@@ -399,7 +435,6 @@ toolkitsCommand
             "confirm",
             "prefix",
             "timeout",
-            "shared",
             "headers",
             "agents",
           ],
@@ -412,7 +447,6 @@ toolkitsCommand
 
 interface UpdateOptions extends DefinitionOptions {
   allTools?: boolean;
-  shared?: boolean;
   removeHeader?: string[];
 }
 
@@ -455,7 +489,9 @@ async function updateHeaders(
 toolkitsCommand
   .command("update")
   .argument("<name>", "Toolkit name")
-  .description("Change a toolkit's URL, tool filters, sharing, or header values (its owner or an admin)")
+  .description("Change a toolkit's URL, tool filters, or header values (personal: its owner; instance: an admin)")
+  .addOption(scopeOption(SCOPE_TEXT))
+  .option("--owner <user>", OWNER_TEXT)
   .option("--server-url <url>", "New MCP server URL (header values must be entered again)")
   .addOption(transportOption("MCP transport"))
   .option("--include <tool>", "Offer only these tools; replaces the list (repeatable)", collectTool)
@@ -464,8 +500,6 @@ toolkitsCommand
   .option("--confirm <tool>", "Tools that pause for approval; replaces the list (repeatable)", collectTool)
   .option("--prefix <prefix>", "Tool name prefix ('' for none)")
   .option("--call-timeout <seconds>", "Per-call timeout, 1-300 seconds", parseTimeout)
-  .option("--shared", "Let every agent use it, with the owner's header values (admin only)")
-  .option("--no-shared", "Stop sharing it")
   .option("--header <name>", "Set or replace a header value, prompted (repeatable)", collectHeaderName)
   .option("--remove-header <name>", "Stop sending a header (repeatable)", collectHeaderName)
   .option("--header-stdin", "Read header values from stdin as 'Name: value' lines")
@@ -479,19 +513,19 @@ toolkitsCommand
       }
       const patch = definitionBody(opts);
       if (opts.allTools) patch.include_tools = null;
-      if (opts.shared !== undefined) patch.shared = opts.shared;
       if (opts.removeHeader) patch.remove_headers = opts.removeHeader;
       if (Object.keys(patch).length === 0 && !opts.header && !opts.headerStdin) {
         throw new ConfigError(
-          "Nothing to update. Pass --server-url, --transport, --include, --all-tools, --exclude, --confirm, --prefix, --call-timeout, --shared, --no-shared, --header, --remove-header, or --header-stdin.",
+          "Nothing to update. Pass --server-url, --transport, --include, --all-tools, --exclude, --confirm, --prefix, --call-timeout, --header, --remove-header, or --header-stdin.",
         );
       }
 
       const dryRun = isDryRun(cmd);
       const client = getClient(cmd);
+      const path = toolkitPath(name, addressFlags(cmd));
       // A url change needs the stored header names; a dry run checks the toolkit exists.
       const current =
-        opts.serverUrl || dryRun ? await client.request<Toolkit>("GET", toolkitPath(name)) : undefined;
+        opts.serverUrl || dryRun ? await client.request<Toolkit>("GET", path) : undefined;
       const headers = await updateHeaders(name, opts, current, dryRun);
       if (dryRun) {
         emitDryRunPlan({
@@ -503,7 +537,7 @@ toolkitsCommand
       }
       if (Object.keys(headers).length > 0) patch.headers = headers;
 
-      const toolkit = await client.request<Toolkit>("PATCH", toolkitPath(name), jsonBody(patch));
+      const toolkit = await client.request<Toolkit>("PATCH", path, jsonBody(patch));
       reportMutation(
         cmd,
         toolkit as unknown as JsonObject,
@@ -520,14 +554,17 @@ toolkitsCommand
   .command("remove")
   .argument("<name...>", "Toolkit names")
   .description("Remove toolkits and their stored header values (refused while an agent uses one)")
+  .addOption(scopeOption(SCOPE_TEXT))
+  .option("--owner <user>", OWNER_TEXT)
   .action(async (names: string[], _options, cmd: Command) => {
     try {
       const client = getClient(cmd);
+      const flags = addressFlags(cmd);
       const removed: string[] = [];
       const failed: { name: string; error: string }[] = [];
       for (const name of names) {
         try {
-          await client.request("DELETE", toolkitPath(name));
+          await client.request("DELETE", toolkitPath(name, flags));
           removed.push(name);
         } catch (err) {
           if (!(err instanceof APIError)) throw err;
@@ -562,17 +599,20 @@ toolkitsCommand
   .command("test")
   .argument("<name>", "Toolkit name")
   .description("Connect to a toolkit's MCP server and list the tools agents get (after its filters)")
+  .addOption(scopeOption(SCOPE_TEXT))
+  .option("--owner <user>", OWNER_TEXT)
   .action(async (name: string, _options, cmd: Command) => {
     try {
       const client = getClient(cmd);
-      const result = await client.request<ToolkitTestResult>("POST", toolkitPath(name, "/test"));
+      const flags = addressFlags(cmd);
+      const result = await client.request<ToolkitTestResult>("POST", toolkitPath(name, flags, "/test"));
       if (getOutputFormat(cmd) !== "table") {
         printJson(result);
         return;
       }
       // `missing` does not say which list names a tool: read the stored filters.
       const toolkit =
-        result.missing.length > 0 ? await client.request<Toolkit>("GET", toolkitPath(name)) : undefined;
+        result.missing.length > 0 ? await client.request<Toolkit>("GET", toolkitPath(name, flags)) : undefined;
       const count = result.tools.length;
       process.stdout.write(`${result.name} (${result.host}): ${count} tool${count === 1 ? "" : "s"}\n`);
       if (count > 0) {

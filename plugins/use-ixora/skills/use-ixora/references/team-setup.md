@@ -43,9 +43,12 @@ ixora agents bind order-holds ordsvc@acmedev -i prod -o table
 
 Toolkits are the external MCP servers agents call ([toolkits.md](../docs/runtime/toolkits.md)). Decide who may add them and whose credentials they carry:
 
-- By default any member may add a toolkit, on `https` hosts with public addresses only. A server on a private network needs an admin to add it.
-- To let only admins add toolkits, set `IXORA_MEMBER_TOOLKITS=false` on the instance and restart it (the operator of a remote instance does this). Members' existing toolkits keep working.
-- Every run through a toolkit sends its owner's header values, whoever runs the agent. Share a toolkit (`ixora toolkits update <name> --shared`, admin only) only when its credential may serve every agent on the instance.
+- By default any member may add a personal toolkit, on `https` hosts with public addresses only. It serves only the agents that member applies. A server on a private network needs an admin.
+- A toolkit the whole team's agents use belongs at instance scope: an admin adds it with `ixora toolkits add <name> <url> --scope instance`. Its header values belong to the instance, so give it a credential that may serve every agent, such as a read-only service token.
+- To stop members adding personal toolkits, set `IXORA_MEMBER_TOOLKITS=false` on the instance and restart it (the operator of a remote instance does this). Instance toolkits stay usable, and members' existing toolkits keep working.
+- Every run through a toolkit sends its header values, whoever runs the agent: a personal toolkit's owner's, an instance toolkit's own.
+
+Platform skills work the same way: `ixora agents skills push <dir>` keeps a skill personal, and an admin shares one with `--scope instance`. An instance skill with a builtin's name (an `ibmi` tailored to the shop) replaces the builtin for everyone without a personal skill of that name.
 
 ## Products and CI
 
@@ -62,4 +65,4 @@ The token prints once; the user stores it in the product's secret store. Rotate 
 
 `ixora users disable <name>` revokes the person's sign-in keys and service accounts, refuses schedules they own, and makes bindings on their connections refuse at the next tool call. It prints this plan and asks before acting, so the user runs it in their terminal. Rebind the affected agents to another connection first.
 
-The person's toolkits stop working too: agents that name one run without its tools, and `ixora toolkits test` fails with `toolkit_owner_disabled`. `ixora toolkits list -o table` shows each owner. To keep an agent's toolkit, someone adds the same server as their own toolkit under another name, applies the agent with it, and then removes the old one (an admin can).
+The person's personal toolkits stop working too: agents that name one run without its tools, and `ixora toolkits test` fails with `toolkit_owner_disabled`. Instance toolkits they added keep working. `ixora toolkits list --all -o table` shows everyone's personal toolkits and their owners. To keep an agent's toolkit, an admin adds the same server at instance scope and applies the agent with it, then removes the old one.

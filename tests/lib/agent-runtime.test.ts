@@ -75,6 +75,7 @@ function response(patch: Partial<ApplyResponse>): ApplyResponse {
     checks: [],
     suggested_requires: {},
     references: [],
+    skills: [],
     toolkits: [],
     ...patch,
   };
@@ -277,40 +278,48 @@ describe("formatManifestReport", () => {
     expect(apply({ source: OUTSIDE_GIT })[0]).toBe("Applied order-holds version 4 on prod");
   });
 
-  it("names each toolkit's owner and the host it sends data to, after the changes, even when nothing changed", () => {
+  it("names each skill's and toolkit's resolved scope, and each toolkit's host, after the changes, even when nothing changed", () => {
+    const skills = [
+      { name: "ibmi", version: 1, scope: "builtin" as const, owner: null },
+      { name: "shop-rules", version: 2, scope: "instance" as const, owner: null },
+      { name: "ops-runbook", version: 4, scope: "personal" as const, owner: "alice" },
+    ];
     const toolkits = [
-      { name: "web", owner: null, host: "search.parallel.ai", builtin: true },
-      { name: "github", owner: "alice", host: "api.githubcopilot.com", builtin: false },
+      { name: "web", scope: "builtin" as const, owner: null, host: "search.parallel.ai" },
+      { name: "jira", scope: "instance" as const, owner: null, host: "jira.acmedev.example" },
+      { name: "github", scope: "personal" as const, owner: "alice", host: "api.githubcopilot.com" },
+    ];
+    const listed = [
+      "  skill      ibmi (builtin) v1",
+      "  skill      shop-rules (instance) v2",
+      "  skill      ops-runbook (personal: alice) v4",
+      "  toolkit    web (builtin) sends data to search.parallel.ai, outside this instance",
+      "  toolkit    jira (instance) sends data to jira.acmedev.example, outside this instance",
+      "  toolkit    github (personal: alice) sends data to api.githubcopilot.com, outside this instance",
     ];
     expect(
       formatManifestReport(
-        response({ toolkits, changes: [{ class: "surface", summary: "+ toolkit github" }] }),
+        response({ skills, toolkits, changes: [{ class: "surface", summary: "+ toolkit github" }] }),
         { mode: "apply", instance: "prod", connections: NONE },
       ),
     ).toEqual([
       "Applied order-holds version 4 (v1.1.0@3f9c2e1) on prod",
       "  surface    + toolkit github",
-      "  toolkit    web (built-in) sends data to search.parallel.ai, outside this instance",
-      "  toolkit    github (alice) sends data to api.githubcopilot.com, outside this instance",
+      ...listed,
     ]);
     expect(
       formatManifestReport(
-        response({ toolkits, action: "unchanged", version: 3, previous_source: TAG }),
+        response({ skills, toolkits, action: "unchanged", version: 3, previous_source: TAG }),
         { mode: "diff", instance: "prod", connections: NONE },
       ),
-    ).toEqual([
-      "order-holds on prod: version 3 (v1.1.0@3f9c2e1) → v1.1.0@3f9c2e1",
-      "  no changes",
-      "  toolkit    web (built-in) sends data to search.parallel.ai, outside this instance",
-      "  toolkit    github (alice) sends data to api.githubcopilot.com, outside this instance",
-    ]);
+    ).toEqual(["order-holds on prod: version 3 (v1.1.0@3f9c2e1) → v1.1.0@3f9c2e1", "  no changes", ...listed]);
     expect(
-      formatManifestReport(response({ toolkits, action: "unchanged", version: 3 }), {
+      formatManifestReport(response({ skills, toolkits, action: "unchanged", version: 3 }), {
         mode: "apply",
         instance: "prod",
         connections: NONE,
-      }),
-    ).toContain("  toolkit    github (alice) sends data to api.githubcopilot.com, outside this instance");
+      }).slice(1),
+    ).toEqual(listed);
   });
 
   it("prints the *ALLOBJ note among the checks", () => {

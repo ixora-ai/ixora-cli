@@ -61,7 +61,7 @@ describe("validateManifest", () => {
     ).not.toThrow();
   });
 
-  it("accepts tools.toolkits by name and as a narrowing mapping", () => {
+  it("accepts tools.toolkits by name and as a narrowing mapping with a scope", () => {
     const spec = parseManifestYaml(
       [
         MINIMAL.trimEnd(),
@@ -70,11 +70,20 @@ describe("validateManifest", () => {
         "  toolkits:",
         "    - web",
         "    - name: github",
+        "      scope: instance",
         "      include_tools: [search_issues, create_issue]",
         "      exclude_tools: [delete_repo]",
         "      confirm: [create_issue]",
         "",
       ].join("\n"),
+      "agent.yaml",
+    );
+    expect(() => validateManifest(spec)).not.toThrow();
+  });
+
+  it("accepts a skills entry that picks a scope", () => {
+    const spec = parseManifestYaml(
+      `${MINIMAL}skills: [{ name: ibmi, scope: instance }, { name: ops, scope: personal, version: 2 }]\n`,
       "agent.yaml",
     );
     expect(() => validateManifest(spec)).not.toThrow();
@@ -148,7 +157,7 @@ describe("loadManifest", () => {
     expect(loaded.manifest.instructions).toBe("Report holds.");
   });
 
-  it("names local skill folders by frontmatter, else by folder, without pushing", () => {
+  it("names local skill folders by frontmatter, else by folder, in personal scope, without pushing", () => {
     write("skills/a/SKILL.md", "---\nname: ops-runbook\ndescription: d\n---\n# A\n");
     write("skills/b/SKILL.md", "# no frontmatter\n");
     const file = write(
@@ -160,10 +169,11 @@ describe("loadManifest", () => {
       ["skills/a", "ops-runbook"],
       ["skills/b", "b"],
     ]);
+    // diff compares against the applier's personal skill, where apply pushes it.
     expect(withSkillNames(loaded).skills).toEqual([
       "ibmi",
-      { name: "ops-runbook" },
-      { name: "b" },
+      { name: "ops-runbook", scope: "personal" },
+      { name: "b", scope: "personal" },
     ]);
     expect(loaded.manifest.skills?.[1]).toEqual({ path: "skills/a" }); // input untouched
   });

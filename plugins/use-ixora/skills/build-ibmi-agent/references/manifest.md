@@ -41,7 +41,7 @@ tools:
   toolkits:                          # external MCP servers: ixora toolkits list (see Toolkits)
     - web
     - { name: tracker, include_tools: [search_issues, create_issue], confirm: [create_issue] }
-skills: [ibmi, {name: ops-runbook, version: 3}, {path: ./skills/my-skill}]   # platform skills; apply pushes a {path} first
+skills: [ibmi, {name: ops-runbook, scope: instance, version: 3}, {path: ./skills/my-skill}]   # platform skills (see Skills); apply pushes a {path} first
 knowledge: "User Documents"          # optional: a knowledge base by display name (ixora knowledge bases)
 learning: true                       # optional: wires the shared learning machine
 options:                             # optional: raw agno Agent fields, under agno's names
@@ -94,16 +94,19 @@ tools:
       include_tools: [search_issues, create_issue]   # only these; each must be a tool the toolkit offers
       exclude_tools: [delete_issue]                  # added to the toolkit's own exclusions
       confirm: [create_issue]                        # pause the run for approval; added to the toolkit's own
+    - {name: jira, scope: instance}                  # this scope only
 ```
 
 A manifest can narrow a toolkit, never widen it, and never change its URL or header values. Filters take the server's tool names (`name` in `ixora toolkits test <toolkit> -o json`). The agent sees each tool as `<prefix>_<tool>` (`agent_name`), where the prefix defaults to the toolkit's name.
 
-Who may use which toolkit (`ixora toolkits get <name>` shows the owner, whether it is shared, and the filters):
+Which toolkit a name means, and which ones an agent may use (`ixora toolkits list -o table` shows each toolkit's SCOPE and OWNER):
 
-- Anyone may add a toolkit with `ixora toolkits add`, and owns it. An admin can turn this off for members on the instance (`IXORA_MEMBER_TOOLKITS=false`); then only admins add toolkits.
-- A manifest may name a toolkit its applier owns or a shared one (only an admin shares). A manifest an admin applies may name any toolkit. Every manifest may name `web`.
-- **Every run sends the toolkit owner's header values (API keys, tokens), whoever runs the agent.** Other users and schedules that run the agent use the owner's credential for that service, as they use a connection bound to the agent. Tell the user whose credential the agent will use.
-- A member's toolkit may use only an `https` URL whose host resolves to public addresses. A server on a private network, or on the stack's own network, needs a toolkit an admin added.
+- Each toolkit lives in a scope: `personal` (one person's), `instance` (shared; admins add it), or `builtin` (`web`). Names are unique within a scope, so you and the instance can each have a `tracker`.
+- A name resolves as the person who applies: their personal toolkit, then the instance's, then `web`. `scope:` in an entry picks one. Apply pins the result, so nobody else's personal toolkits change the agent.
+- An agent may use its applier's personal toolkits, instance toolkits, and `web`. Another person's personal toolkit is unknown to the apply.
+- `ixora toolkits add` makes a personal toolkit; an admin adds one every agent may use with `--scope instance`. An admin can stop members adding personal toolkits (`IXORA_MEMBER_TOOLKITS=false`).
+- **Every run sends the toolkit's header values (API keys, tokens), whoever runs the agent**: a personal toolkit's owner's, an instance toolkit's own. Other users and schedules that run the agent use that credential, as they use a connection bound to the agent. Tell the user whose credential the agent will use.
+- A member's personal toolkit may use only an `https` URL whose host resolves to public addresses. A server on a private network, or on the stack's own network, needs an admin's personal toolkit or an instance toolkit.
 - Stdio MCP servers are not supported. Run one as a sidecar that serves it over HTTP, and add the sidecar's URL. A sidecar on a private address needs an admin to add it.
 
 When the agent needs a toolkit that does not exist yet, the user adds it and you test it:
@@ -116,19 +119,27 @@ ixora toolkits test tracker -o table   # connects as a run would; lists the tool
 
 The server URL is `add`'s second argument: `--url` is the global option that picks the instance. `test` warns when the toolkit's own filters name a tool the server does not offer. It does not check the manifest's filters, and nothing before a run does: check each name in the manifest's `include_tools` and `exclude_tools` against `test`'s list, because a name the server does not offer leaves the toolkit out of every run.
 
-Diff and apply print one line per toolkit after the changes and before any findings, checks, and bind lines, even when nothing changed. Relay these lines to the user. JSON output lists them as `toolkits[]` (`{name, owner, host, builtin}`).
+Diff and apply print one line per skill and per toolkit, with the scope each name resolved to, after the changes and before any findings, checks, and bind lines, even when nothing changed. Relay the toolkit lines to the user, and check that each name resolved to the scope you meant. JSON output lists them as `skills[]` (`{name, version, scope, owner}`) and `toolkits[]` (`{name, scope, owner, host, builtin}`).
 
 ```text
-  toolkit    tracker (devuser) sends data to tracker.example.com, outside this instance
+  skill      ibmi (builtin) v1
+  toolkit    tracker (personal: devuser) sends data to tracker.example.com, outside this instance
+  toolkit    jira (instance) sends data to jira.example.com, outside this instance
 ```
 
-At run time the instance checks the URL again. It leaves a toolkit out of the run, with a warning in the API log, when it cannot connect, when an `include_tools` or `exclude_tools` name (the toolkit's or the manifest's) is a tool the server does not offer, when the applier may no longer use it (it was unshared, or the applier is no longer an admin), or when its owner is disabled. The agent still runs, without those tools. In the verify run, check that the toolkit's tools ran: `ixora sessions runs <session-id> -o json | jq -r '.data[].tools[]?.tool_name'` lists every call.
+At run time the instance checks the URL again. It leaves a toolkit out of the run, with a warning in the API log, when it cannot connect, when an `include_tools` or `exclude_tools` name (the toolkit's or the manifest's) is a tool the server does not offer, or when it is a personal toolkit whose owner did not apply the running version or is disabled. The agent still runs, without those tools. In the verify run, check that the toolkit's tools ran: `ixora sessions runs <session-id> -o json | jq -r '.data[].tools[]?.tool_name'` lists every call.
 
 ## Skills
 
-Every platform skill on the instance is visible to everyone, and any manifest may reference it. A skill's name is `name` in its SKILL.md frontmatter, else the folder name. The first push of a name claims it: only its owner (a user, or `sa:<name>` for a service account) or an admin pushes new versions or deletes it, and a push of that name by anyone else is refused with the owner's name. Built-in names (`ibmi`, `sysadmin`, …) are reserved. `ixora agents skills list` shows each skill's owner.
+A skill's name is `name` in its SKILL.md frontmatter, else the folder name. Each skill lives in a scope: `builtin` (seeded at boot: `ibmi`, `sysadmin`, …), `instance` (shared; admins push with `--scope instance`), or `personal` (yours; the default for `ixora agents skills push`). Names are unique within a scope. `ixora agents skills list -o table` shows the skills you can use, with SCOPE and OWNER.
 
-A reference by name pins the latest version when you apply; `{name, version}` pins that version; `{path}` pushes the folder first, under the same rules. A push is refused when a line looks like a secret, such as a private key, an API key, or a token; the error names each file and line, never the value.
+A name resolves as the person who applies: their personal skill, then the instance's, then the builtin. An instance skill with a builtin's name (an `ibmi` tailored to the shop) therefore replaces the builtin for everyone without a personal one.
+
+- A name pins the latest version of the skill it resolves to when you apply.
+- `{name, scope}` resolves in that scope only; `{name, version}` pins that version.
+- `{path}` pushes the folder to your personal scope first, then pins what it pushed.
+
+A push is refused when a line looks like a secret, such as a private key, an API key, or a token; the error names each file and line, never the value.
 
 ## Versions
 
@@ -167,11 +178,10 @@ Read this when a run is refused although you applied or bound the agent, a verif
 | A reference that leaves the manifest's folder (`..`, an absolute path) | Refused by the CLI. Move the file into the folder. |
 | A tool `profile:` that names no declared agent profile, or a tool with neither `profile:` nor `tools.profile` on an agent with several | Declare the agent profile, or set `tools.profile`. |
 | `tools.toolsets: unknown toolsets … Available: …` | Use a name from `ixora agents toolsets list`. |
-| `skills: unknown skill …` | Push it with `ixora agents skills push <dir>`, or reference it as `{path}`. |
-| `Skill '<name>' belongs to <owner>; only its owner or an admin may push it.` | Another user owns the name. Rename your skill (`name` in its SKILL.md frontmatter), reference theirs by name if it is what you need, or ask the owner or an admin to push. |
+| `skills: unknown skill …` | Push it with `ixora agents skills push <dir>`, or reference it as `{path}`. With `scope:`, it must exist in that scope. |
+| `admin_required` on `skills push --scope instance` or `toolkits add --scope instance` | Only an admin shares a skill or toolkit. Keep it personal, or ask an admin. |
 | `Skill <dir> rejected: <file>:<line> (<kind>)` | That line looks like a secret. Remove it and push again; a skill never holds a credential. |
-| `toolkits: unknown toolkit …` | Use a name from `ixora toolkits list`, or have the user add it with `ixora toolkits add`. |
-| `toolkits: '<name>' belongs to <owner> and is not shared.` | Use a toolkit you own, or ask an admin to share it (`ixora toolkits update <name> --shared`). |
+| `toolkits: unknown toolkit …` | Use a name from `ixora toolkits list` (another person's personal toolkit is not yours to use), or have the user add it with `ixora toolkits add`. |
 | `toolkits: '<name>' does not offer '<tool>' (include_tools may only narrow)` | Name only tools the toolkit allows: `ixora toolkits get <name>` shows its Include and Exclude lists. |
 | `toolkits: 'web' is built in and takes no options.` | List `web` by name alone. |
 | `knowledge: unknown knowledge base …` | Use a display name from `ixora knowledge bases`. |

@@ -1,4 +1,9 @@
-import { parseNonNegativeInt, parsePositiveInt } from "../lib/agentos-options.js";
+import {
+  WRITE_SCOPES,
+  parseNonNegativeInt,
+  parsePositiveInt,
+  scopeOption,
+} from "../lib/agentos-options.js";
 import { AgentStream, APIError } from "@worksofadam/agentos-sdk";
 import type { AgentOSClient } from "@worksofadam/agentos-sdk";
 import { select } from "@inquirer/prompts";
@@ -25,6 +30,7 @@ import {
   type AgentManifest,
   type ApplyResponse,
   type LoadedManifest,
+  type Scope,
 } from "../lib/agent-manifest.js";
 import {
   BindError,
@@ -987,12 +993,17 @@ const skillsSubCommand = new Command("skills").description(
   "Manage platform skills (SKILL.md bundles) agents can reference from a manifest",
 );
 
+const OWNER_OPTION_TEXT = "Another person's personal skill, by user name (admin only)";
+
 skillsSubCommand
   .command("push")
   .argument("<dir>", "Skill folder: SKILL.md plus optional references/ and scripts/")
   .description("Upload a skill folder as the next version (no-op when unchanged)")
+  .addOption(
+    scopeOption("personal (yours; the default) or instance (everyone's; admin only)", WRITE_SCOPES),
+  )
   .option("--dry-run", "List the files that would be uploaded without contacting the server")
-  .action(async (dir: string, _options, cmd) => {
+  .action(async (dir: string, options: { scope?: Scope }, cmd) => {
     try {
       const client = getClient(cmd);
       if (isDryRun(cmd)) {
@@ -1001,11 +1012,15 @@ skillsSubCommand
         emitDryRunPlan({
           action: "agents.skills.push",
           target: bundle.name,
-          payload: { name: bundle.name, files: Object.keys(bundle.files) },
+          payload: {
+            name: bundle.name,
+            ...(options.scope ? { scope: options.scope } : {}),
+            files: Object.keys(bundle.files),
+          },
         });
         return;
       }
-      const result = await pushSkill(client, dir);
+      const result = await pushSkill(client, dir, options.scope);
       reportMutation(cmd, result as unknown as Record<string, unknown>, skillPushLine(result));
       const stale = stalePinsWarning(result);
       if (stale) writeWarning(stale);
@@ -1016,24 +1031,29 @@ skillsSubCommand
 
 skillsSubCommand
   .command("list")
-  .description("List platform skills on the instance (latest version per name)")
-  .action(async (_options, cmd) => {
+  .description("List the skills you can use: builtin, instance, and your personal ones (latest version per name)")
+  .addOption(scopeOption("Only this scope"))
+  .option("--all", "Include everyone's personal skills (admin only)")
+  .action(async (options: { scope?: string; all?: boolean }, cmd) => {
     try {
       const client = getClient(cmd);
-      const skills = await listSkills(client);
+      const skills = await listSkills(client, options);
       await outputList(
         cmd,
-        skills.map((s) => ({
-          name: s.name,
-          version: s.version,
-          owner: s.builtin ? "builtin" : s.owner,
-          description: s.description,
-          scripts: s.scripts.length,
-          references: s.references.length,
-        })),
+        getOutputFormat(cmd) === "table"
+          ? skills.map((s) => ({
+              name: s.name,
+              version: s.version,
+              scope: s.scope,
+              owner: s.owner ?? "",
+              description: s.description,
+              scripts: s.scripts.length,
+              references: s.references.length,
+            }))
+          : (skills as unknown as Record<string, unknown>[]),
         {
-          columns: ["NAME", "VERSION", "OWNER", "DESCRIPTION", "SCRIPTS", "REFERENCES"],
-          keys: ["name", "version", "owner", "description", "scripts", "references"],
+          columns: ["NAME", "VERSION", "SCOPE", "OWNER", "DESCRIPTION", "SCRIPTS", "REFERENCES"],
+          keys: ["name", "version", "scope", "owner", "description", "scripts", "references"],
         },
       );
     } catch (err) {
@@ -1043,14 +1063,18 @@ skillsSubCommand
 
 skillsSubCommand
   .command("get")
-  .argument("<name>", "Skill name")
+  .argument("<name>", "Skill name (yours first, then instance, then builtin)")
   .description("Show a skill (latest version unless --version) and its version list")
+  .addOption(scopeOption("Look in this scope only"))
+  .option("--owner <user>", OWNER_OPTION_TEXT)
   .option("--version <n>", "A specific version", parsePositiveInt)
   .option("--files", "Include file contents")
   .action(async (name: string, options, cmd) => {
     try {
       const client = getClient(cmd);
       const skill = await getSkill(client, name, {
+        scope: options.scope as string | undefined,
+        owner: options.owner as string | undefined,
         version: options.version as number | undefined,
         files: Boolean(options.files),
       });
@@ -1058,21 +1082,28 @@ skillsSubCommand
         printJson(skill);
         return;
       }
+      const labels = ["Name", "Version", "Versions", "Scope"];
+      const keys = ["name", "version", "versions", "scope"];
+      if (skill.owner) {
+        labels.push("Owner");
+        keys.push("owner");
+      }
       outputDetail(
         cmd,
         {
           name: skill.name,
           version: skill.version,
           versions: skill.versions.join(", "),
-          owner: skill.builtin ? "builtin" : skill.owner,
+          scope: skill.scope,
+          owner: skill.owner,
           description: skill.description,
           references: skill.references.join(", ") || "(none)",
           scripts: skill.scripts.join(", ") || "(none)",
           content_hash: skill.content_hash,
         },
         {
-          labels: ["Name", "Version", "Versions", "Owner", "Description", "References", "Scripts", "Hash"],
-          keys: ["name", "version", "versions", "owner", "description", "references", "scripts", "content_hash"],
+          labels: [...labels, "Description", "References", "Scripts", "Hash"],
+          keys: [...keys, "description", "references", "scripts", "content_hash"],
         },
       );
     } catch (err) {
@@ -1087,18 +1118,25 @@ skillsSubCommand
 
 skillsSubCommand
   .command("delete")
-  .argument("<name>", "Skill name")
-  .description("Delete every version of a skill (its owner or an admin)")
+  .argument("<name>", "Skill name (yours first, then instance, then builtin)")
+  .description("Delete every version of a skill (personal: its owner or an admin; instance: an admin)")
+  .addOption(scopeOption("Look in this scope only"))
+  .option("--owner <user>", OWNER_OPTION_TEXT)
   .option("--dry-run", "Check the skill exists and print the plan without deleting")
-  .action(async (name: string, _options, cmd) => {
+  .action(async (name: string, options: { scope?: string; owner?: string }, cmd) => {
     try {
       const client = getClient(cmd);
+      const flags = { scope: options.scope, owner: options.owner };
       if (isDryRun(cmd)) {
-        await getSkill(client, name);
-        emitDryRunPlan({ action: "agents.skills.delete", target: name });
+        const skill = await getSkill(client, name, flags);
+        emitDryRunPlan({
+          action: "agents.skills.delete",
+          target: name,
+          payload: { scope: skill.scope, owner: skill.owner },
+        });
         return;
       }
-      await deleteSkill(client, name);
+      await deleteSkill(client, name, flags);
       reportMutation(cmd, { skill: name, action: "deleted" }, `Skill '${name}' deleted.`);
     } catch (err) {
       if (err instanceof APIError && err.status === 409) {
@@ -1341,7 +1379,7 @@ async function promptBindings(
 
 function skillPushLine(result: PushSkillResult): string {
   const verb = result.action === "created" ? "Pushed" : "Unchanged";
-  return `${verb} skill '${result.name}' version ${result.version}`;
+  return `${verb} skill '${result.name}' version ${result.version} (${result.scope})`;
 }
 
 /**

@@ -267,7 +267,7 @@ Success: Disabled bob.
 - Revokes every sign-in key and service account the user owns.
 - The user's next request, from an open CLI or UI, fails with ``Your sign-in on prod was revoked. Sign in again with `ixora login -i prod`. (401 session_revoked)``.
 - The user's connections and passwords stay. A binding on one of them refuses until the agent is bound to another connection.
-- The user's toolkits and header values stay, but the toolkits stop working: agents run without them, and `ixora toolkits test` fails with `409 toolkit_owner_disabled`. See [Whose credentials a run uses](toolkits.md#whose-credentials-a-run-uses).
+- The user's personal toolkits and header values stay, but the toolkits stop working: agents run without them, and `ixora toolkits test` fails with `409 toolkit_owner_disabled`. Instance toolkits the user added keep working. See [Whose credentials a run uses](toolkits.md#whose-credentials-a-run-uses).
 - The confirmation lists what will change. `--yes` skips it and is required without a terminal.
 
 ### `users enable <name>` and `users reset <name>`

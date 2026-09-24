@@ -6,8 +6,10 @@
 import {
   sourceLabel,
   type ApplyResponse,
+  type ApplySkill,
   type ApplyToolkit,
   type ManifestSource,
+  type Scope,
 } from "./agent-manifest.js";
 import { modelRuleLabel, type ModelWiring } from "./agentos-set-model.js";
 
@@ -267,7 +269,8 @@ function formatApplyUnbound(result: ApplyResponse): string[] {
  *
  *   Applied order-holds version 4 (v1.1.0@3f9c2e1) on prod
  *     authority  + ORDLIB/ORDDTL *USE for inspect
- *     toolkit    github (alice) sends data to api.githubcopilot.com, outside this instance
+ *     skill      ibmi (builtin) v1
+ *     toolkit    github (personal: alice) sends data to api.githubcopilot.com, outside this instance
  *     ohinspect@acmeprod lacks ORDLIB/ORDDTL *USE. Run:
  *       GRTOBJAUT OBJ(ORDLIB/ORDDTL) OBJTYPE(*FILE) USER(OHINSPECT) AUT(*USE)
  *     runs as you  release → your default devuser@acmeprod
@@ -305,6 +308,7 @@ export function formatManifestReport(
   for (const change of result.changes) {
     lines.push(`  ${change.class.padEnd(9)}  ${change.summary}`);
   }
+  lines.push(...result.skills.map(skillLine));
   lines.push(...result.toolkits.map(toolkitLine));
   lines.push(...formatFindings(result.findings, ctx.connections));
   for (const check of result.checks) {
@@ -314,10 +318,20 @@ export function formatManifestReport(
   return lines;
 }
 
+/** `builtin`, `instance`, or `personal: alice`: where a name resolved for the applier. */
+function scopeLabel(scope: Scope, owner: string | null): string {
+  return scope === "personal" && owner ? `personal: ${owner}` : scope;
+}
+
+/** The skill version an agent pins and its scope, printed on every apply and diff. */
+function skillLine(skill: ApplySkill): string {
+  return `  ${"skill".padEnd(9)}  ${skill.name} (${scopeLabel(skill.scope, skill.owner)}) v${skill.version}`;
+}
+
 /** Where a toolkit the agent calls sends its data, printed on every apply and diff. */
 function toolkitLine(toolkit: ApplyToolkit): string {
-  const owner = toolkit.builtin ? "built-in" : toolkit.owner;
-  return `  ${"toolkit".padEnd(9)}  ${toolkit.name} (${owner}) sends data to ${toolkit.host}, outside this instance`;
+  const scope = scopeLabel(toolkit.scope, toolkit.owner);
+  return `  ${"toolkit".padEnd(9)}  ${toolkit.name} (${scope}) sends data to ${toolkit.host}, outside this instance`;
 }
 
 /** `version 4 (v1.1.0@3f9c2e1)`, `version 2 (main@3f9c2e1, dirty)`, `version 3 (built in Studio)`, or `code-defined`. */

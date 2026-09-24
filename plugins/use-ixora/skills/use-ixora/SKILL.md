@@ -29,6 +29,7 @@ The CLI's flag reference ships with this skill in [docs/](docs/README.md). `ixor
 - **Bind**: attach one of your own connections to an agent profile (a **binding**).
 - **Default connection**: your connection that runs your own agents and the built-in agents when nothing is bound.
 - **Toolkit**: an external MCP server stored on the instance, which agents call from their manifest's `tools.toolkits`. Not a **toolset**, a curated IBM i SQL bundle that runs on the system.
+- **Scope**: where a platform skill or toolkit lives: `personal` (one person's; the default for `skills push` and `toolkits add`), `instance` (shared; admins write it), or `builtin` (ships with the image). A bare name resolves for the caller: personal, then instance, then builtin. Names are unique within a scope, not across the instance.
 - Two stack settings are neither: the stack's `--profile` (full or headless) picks which containers run, and **pack selection** (`ixora stack packs`, kept in `~/.ixora/profiles/<id>.yaml`) picks which packs (bundles of agents, teams and knowledge bases) an instance loads.
 
 ## Getting oriented
@@ -56,9 +57,9 @@ Connections, default connections, bindings and sign-ins are per instance. When t
 
 - A local stack signs the CLI in as `admin` at install. No `login` is needed.
 - A remote instance: `ixora instances add` registers it and offers to sign in; `ixora login -i <id>` signs in later. Both prompt for a password or a one-time invite code.
-- Roles are `admin` and `member`. A member sees only their own sessions, traces, memories and schedules, and the instance ignores a member's `--user-id`. Admin only: `users`, `secrets`, knowledge upload and delete, changes to learnings, `evals`, `metrics`, `databases`, `agents delete`, `teams set-model`, sharing a toolkit, and binding or setting the model of a built-in agent.
+- Roles are `admin` and `member`. A member sees only their own sessions, traces, memories and schedules, and the instance ignores a member's `--user-id`. Admin only: `users`, `secrets`, knowledge upload and delete, changes to learnings, `evals`, `metrics`, `databases`, `agents delete`, `teams set-model`, writing instance-scope skills and toolkits, reading other people's personal ones (`--owner`, `--all`), and binding or setting the model of a built-in agent.
 - A custom agent belongs to the person who first applied it. Only its owner or an admin applies new versions, binds it, rolls it back or sets its model (`403 not_agent_owner`). Anyone signed in can run any agent.
-- Platform skills (`ixora agents skills`) and toolkits have owners the same way. Everyone sees all of them. The first to push a skill name or add a toolkit owns it, and only the owner or an admin pushes new versions of that skill, changes or removes that toolkit, or deletes either. Refusals name the owner.
+- Platform skills (`ixora agents skills`) and toolkits live in a scope. Your personal ones are yours to push, change and delete (an admin can also delete them); a member never sees another person's. Instance ones are everyone's to use and admins' to change. Refusals name the scope.
 - Products, CI jobs and scripts use a service account: `ixora sa create <name> --scope <scope>` mints an `agno_pat_…` token that runs as `sa:<name>` on its owner's connections.
 
 A 401 means the credential is missing, expired or revoked: sign in again, or replace the service-account token. A 403 names the scope the caller lacks. Details: [docs/runtime/access.md](docs/runtime/access.md).
@@ -83,12 +84,12 @@ Details: [docs/runtime/connections.md](docs/runtime/connections.md), [docs/runti
 
 A toolkit is an external MCP server stored on the instance: a URL, tool filters, and the names of the HTTP headers (API keys, tokens) sent with every request. Agents use it only when their manifest lists it under `tools.toolkits` (build-ibmi-agent covers that side). Every call through a toolkit sends the agent's data to its host, outside the instance.
 
-- Anyone may add a toolkit, and owns it. To let only admins add them, set the instance setting `IXORA_MEMBER_TOOLKITS=false` (on a stack: `ixora stack config set IXORA_MEMBER_TOOLKITS false`, then `ixora stack restart`). Existing member toolkits keep working.
-- Everyone sees every definition and its header names. No command returns a header value.
-- **Every run uses the toolkit owner's header values, whoever runs the agent.** A shared toolkit (admin only) lends its owner's credential to every agent that lists it. A disabled owner's toolkit does not run.
-- A member's toolkit may use only an `https` URL whose host resolves to public addresses: no loopback, private, link-local (including the cloud metadata address) or CGNAT address, and none of the stack's own services. An admin's toolkit may use any `http` or `https` URL. The instance checks the URL again at test time and every time a run connects.
+- `add` makes a personal toolkit: only its owner changes it (an admin can remove it), and only agents its owner applied can call it. An admin adds one that every agent may use with `--scope instance`. To stop members adding personal toolkits, set the instance setting `IXORA_MEMBER_TOOLKITS=false` (on a stack: `ixora stack config set IXORA_MEMBER_TOOLKITS false`, then `ixora stack restart`). Existing ones keep working.
+- Everyone sees instance toolkits and `web`; a personal toolkit, URL included, only its owner and admins. No command returns a header value.
+- **Every run sends the toolkit's header values, whoever runs the agent**: a personal toolkit's owner's, or an instance toolkit's own. A disabled owner's personal toolkit does not run; an instance toolkit does not depend on the admin who added it.
+- A member's personal toolkit may use only an `https` URL whose host resolves to public addresses: no loopback, private, link-local (including the cloud metadata address) or CGNAT address, and none of the stack's own services. An admin's personal toolkit or an instance toolkit may use any `http` or `https` URL. The instance checks the URL again at test time and every time a run connects.
 - Stdio MCP servers are not supported. Run one as a sidecar that serves it over HTTP, and add the sidecar's URL (an admin does, when the sidecar is on a private address).
-- `web` is built in: the Parallel web search that every manifest may list. Its name is reserved.
+- `web` is built in (scope `builtin`): the Parallel web search that every manifest may list. Its name is reserved.
 
 ```bash
 ixora toolkits add tracker https://tracker.example.com/mcp --header Authorization   # prompts for the value

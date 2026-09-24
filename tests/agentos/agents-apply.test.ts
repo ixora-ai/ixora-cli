@@ -79,6 +79,7 @@ function applied(patch: Record<string, unknown> = {}) {
     checks: [],
     suggested_requires: {},
     references: [],
+    skills: [],
     toolkits: [],
     ...patch,
   };
@@ -99,7 +100,7 @@ function routeRequests(opts: {
       return opts.response ?? applied();
     }
     if (path === "/skills") {
-      return { name: "ops-runbook", version: 4, action: "created", referenced_by: [] };
+      return { name: "ops-runbook", version: 4, scope: "personal", owner: "alice", action: "created", referenced_by: [] };
     }
     if (method === "GET" && path.endsWith("/bindings")) return opts.bindings ?? [];
     if (method === "DELETE") return undefined;
@@ -319,12 +320,13 @@ describe("agents apply/diff (manifest v2)", () => {
     expect(stderr()).toContain("Warning: model hint 'x:y' is not in this instance's catalog");
   });
 
-  it("diff lists the toolkits the agent would call and where they send data", async () => {
+  it("diff names each skill's and toolkit's resolved scope, and where the toolkits send data", async () => {
     routeRequests({
       response: applied({
         unbound: [],
         bind_command: null,
-        toolkits: [{ name: "github", owner: "alice", host: "api.githubcopilot.com", builtin: false }],
+        skills: [{ name: "ibmi", version: 1, scope: "builtin", owner: null }],
+        toolkits: [{ name: "github", scope: "personal", owner: "alice", host: "api.githubcopilot.com" }],
       }),
     });
     write("agent.yaml", MANIFEST);
@@ -334,7 +336,8 @@ describe("agents apply/diff (manifest v2)", () => {
     expect(stdout()).toBe(
       [
         "order-holds on test:28000: new agent → files outside git",
-        "  toolkit    github (alice) sends data to api.githubcopilot.com, outside this instance",
+        "  skill      ibmi (builtin) v1",
+        "  toolkit    github (personal: alice) sends data to api.githubcopilot.com, outside this instance",
         "",
       ].join("\n"),
     );
@@ -375,25 +378,27 @@ describe("agents apply/diff (manifest v2)", () => {
     );
   });
 
-  it("apply pushes skills {path} first and sends {name, version}; diff only names them", async () => {
+  it("apply pushes skills {path} to personal scope first and sends {name, scope, version}; diff only names them", async () => {
     write("skills/ops/SKILL.md", "---\nname: ops-runbook\ndescription: d\n---\n# Ops\n");
     const file = write("agent.yaml", `${MANIFEST}skills: [ibmi, { path: ./skills/ops }]\n`);
 
     let calls = routeRequests();
     await run("apply", file);
     expect(calls.map((c) => c.path)).toEqual(["/skills", "/manifests:apply"]);
+    // No scope in the push body: the server's default, the applier's personal scope.
+    expect(calls[0]?.body).not.toHaveProperty("scope");
     expect((calls[1]?.body?.manifest as { skills: unknown }).skills).toEqual([
       "ibmi",
-      { name: "ops-runbook", version: 4 },
+      { name: "ops-runbook", scope: "personal", version: 4 },
     ]);
-    expect(stderr()).toContain("Pushed skill 'ops-runbook' version 4");
+    expect(stderr()).toContain("Pushed skill 'ops-runbook' version 4 (personal)");
 
     calls = routeRequests();
     await run("diff", file);
     expect(calls.map((c) => c.path)).toEqual(["/manifests:diff"]);
     expect((calls[0]?.body?.manifest as { skills: unknown }).skills).toEqual([
       "ibmi",
-      { name: "ops-runbook" },
+      { name: "ops-runbook", scope: "personal" },
     ]);
     expect(stderr()).toContain("diff does not push local skills; it compares 'ops-runbook' as last pushed.");
   });

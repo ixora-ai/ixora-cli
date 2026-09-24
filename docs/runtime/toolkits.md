@@ -10,12 +10,12 @@ Two manifest keys give an agent tools. They are different things:
 | `tools.toolkits` | External MCP servers stored on the instance (`ixora toolkits list`) | On the toolkit's host, outside the instance |
 
 ```bash
-ixora toolkits add <name> <url> [--transport streamable-http|sse] [--include <tool>]... [--exclude <tool>]... [--confirm <tool>]... [--prefix <p>] [--call-timeout <s>] [--shared] [--header <Name>... | --header-stdin] [--dry-run]
-ixora toolkits list
-ixora toolkits get <name>
-ixora toolkits update <name> [--server-url <url>] [--transport …] [--include <tool>... | --all-tools] [--exclude <tool>]... [--confirm <tool>]... [--prefix <p>] [--call-timeout <s>] [--shared | --no-shared] [--header <Name>... | --header-stdin] [--remove-header <Name>]... [--dry-run]
-ixora toolkits remove <name>...
-ixora toolkits test <name>
+ixora toolkits add <name> <url> [--scope personal|instance] [--transport streamable-http|sse] [--include <tool>]... [--exclude <tool>]... [--confirm <tool>]... [--prefix <p>] [--call-timeout <s>] [--header <Name>... | --header-stdin] [--dry-run]
+ixora toolkits list [--scope <scope>] [--all]
+ixora toolkits get <name> [--scope <scope>] [--owner <user>]
+ixora toolkits update <name> [--scope <scope>] [--owner <user>] [--server-url <url>] [--transport …] [--include <tool>... | --all-tools] [--exclude <tool>]... [--confirm <tool>]... [--prefix <p>] [--call-timeout <s>] [--header <Name>... | --header-stdin] [--remove-header <Name>]... [--dry-run]
+ixora toolkits remove <name>... [--scope <scope>] [--owner <user>]
+ixora toolkits test <name> [--scope <scope>] [--owner <user>]
 ```
 
 The server URL is the second argument of `add` and `--server-url` on `update`. The per-call timeout is `--call-timeout`. `--url` and `--timeout` are [global options](../global-options.md): they pick the instance and set the request timeout.
@@ -24,32 +24,42 @@ The server URL is the second argument of `add` and `--server-url` on `update`. T
 
 ## Who can do what
 
-- **Anyone signed in** can add a toolkit, and owns it. A service account adds toolkits for its owner, so the owner is that person.
-- **Everyone signed in** sees every toolkit: its owner, URL, filters, and header names. No command and no API route returns a header value.
-- **The owner or an admin** can update or remove a toolkit. Anyone else gets `403 not_toolkit_owner`.
-- **Only an admin** can share a toolkit (`--shared`). A shared toolkit can be used by every agent.
-- **An agent** can use a toolkit that the person who applied it owns, a shared toolkit, or, when an admin applied it, any toolkit. `apply` checks this, and the instance checks it again each time it loads the agent.
-- Toolkit names are unique on the instance. `add` with a taken name fails with `409 toolkit_name_taken`, which names the owner. `web` is a built-in toolkit, and its name is reserved.
+Each toolkit lives in a [scope](agents.md#scopes): `personal`, `instance`, or `builtin` (`web` only).
 
-An admin can stop members from adding toolkits. Set `IXORA_MEMBER_TOOLKITS=false` in the instance's environment and restart the instance. On a local stack, run `ixora stack config set IXORA_MEMBER_TOOLKITS false`, then `ixora stack restart`. On a remote instance, the operator sets the variable. From then on only admins can add toolkits, and members get `403 member_toolkits_disabled`. Toolkits that members already added keep working. The default is `true`.
+| | Personal | Instance |
+|---|---|---|
+| Add | Anyone signed in (the default scope of `add`) | Admins (`add --scope instance`) |
+| Read, URL included | Its owner and admins | Everyone |
+| Update | Its owner | Admins |
+| Remove | Its owner or an admin | Admins |
+| Agents that can use it | Agents its owner applied | Every agent |
+| Header values sent | The owner's | The instance's |
+
+- A bare name resolves for you: your personal toolkit, then the instance's, then `web`. `--scope` picks one. An admin reaches another person's personal toolkit with `--owner <user>`, and `list --all` shows everyone's.
+- A member who adds, updates, or removes an instance toolkit, or passes `--owner` or `--all`, gets `403 admin_required`. An admin who updates or tests another person's personal toolkit gets `403 not_toolkit_owner`.
+- Another person's personal toolkit is `404 toolkit_not_found` to a member: its existence does not leak.
+- Names are unique within a scope. `add` with a name the scope already holds fails with `409 toolkit_name_taken`.
+- A service account adds personal toolkits for the person who owns it.
+- No command and no API route returns a header value.
+
+An admin can stop members from adding personal toolkits. Set `IXORA_MEMBER_TOOLKITS=false` in the instance's environment and restart the instance. On a local stack, run `ixora stack config set IXORA_MEMBER_TOOLKITS false`, then `ixora stack restart`. On a remote instance, the operator sets the variable. From then on members get `403 member_toolkits_disabled` from `add`. Instance toolkits stay usable, and toolkits that members already added keep working. The default is `true`.
 
 ## Whose credentials a run uses
 
-**Every run sends the toolkit owner's header values, whoever runs the agent.** Anyone signed in can run any agent, so:
+Anyone signed in can run any agent, so the header values a toolkit sends reach every run of every agent that uses it, schedules included:
 
-- If you put your own toolkit in an agent, everyone who runs that agent calls the server with your header values. The agent's schedules do too.
-- If a toolkit is shared, every agent that names it uses its owner's header values.
-- If an admin puts a member's toolkit in an agent, that agent uses the member's header values too.
+- **Personal toolkit:** every run sends its owner's header values. If you put your toolkit in an agent you applied, everyone who runs that agent calls the server with your header values.
+- **Instance toolkit:** every run sends the header values stored with it, which belong to the instance. Disabling the admin who added it does not stop it; `added_by` records who did.
 
-Connection bindings work the same way: the credential stays its owner's, and the agent uses it. Give a toolkit a credential that allows only what the agent needs, such as a read-only token. Share a toolkit only if everyone on the instance may use its credential. The instance audits each time it reads a header value, with the caller and the agent.
+Connection bindings work the same way: the credential stays its owner's, and the agent uses it. Give a toolkit a credential that allows only what its agents need, such as a read-only token. Add a toolkit at instance scope only if every agent on the instance may use its credential. The instance audits each time it reads a header value, with the caller and the agent.
 
-When an admin disables the owner (`ixora users disable`), the toolkit stops working, as a binding on the owner's connection does:
+When an admin disables the owner of a personal toolkit (`ixora users disable`), the toolkit stops working, as a binding on the owner's connection does:
 
 - The instance never reads its header values.
 - Agents that name it run without its tools. The instance logs a warning.
 - `test` fails with `409 toolkit_owner_disabled`.
 
-The toolkit and its header values stay, and it works again if the owner is enabled. To replace it, add the server again as a toolkit you own under another name, apply the agents with the new name, then remove the old toolkit (an admin can).
+The toolkit and its header values stay, and it works again if the owner is enabled. To replace it, add the server again (as your own personal toolkit or, as an admin, at instance scope) and apply the agents again.
 
 Header values:
 
@@ -57,7 +67,7 @@ Header values:
 - Are tied to the toolkit and its URL. A new URL needs every value again.
 - Are deleted with the toolkit.
 
-Put credentials in headers, never in the URL. Everyone on the instance can read a toolkit's URL.
+Put credentials in headers, never in the URL. Everyone on the instance can read an instance toolkit's URL; a personal toolkit's owner and the admins can read its URL.
 
 The instance refuses header names that the MCP client sets itself: `Host`, `Content-Length`, `Content-Type`, `Connection`, `Transfer-Encoding`, `Mcp-Session-Id`, and `Mcp-Protocol-Version`.
 
@@ -66,14 +76,14 @@ The instance refuses header names that the MCP client sets itself: `Host`, `Cont
 The instance checks the URL when you add a toolkit, when you change its URL, when you test it, and each time a run connects.
 
 - **Every toolkit:** `http` or `https`, with a host, and no user name, password, or `#fragment` in the URL.
-- **A toolkit owned by a member:** `https` only. Every address the host resolves to must be public. The instance refuses:
+- **A member's personal toolkit:** `https` only. Every address the host resolves to must be public. The instance refuses:
   - loopback, private networks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`), link-local (`169.254.0.0/16`, including the cloud metadata address `169.254.169.254`, and `fe80::/10`), carrier-grade NAT (`100.64.0.0/10`), and unspecified, multicast, and reserved addresses;
   - an IPv6 address that carries one of those IPv4 addresses (IPv4-mapped, IPv4-compatible, NAT64, 6to4, or Teredo);
   - a host that does not resolve;
   - the stack's own service names, such as `localhost` and `agentos-db`.
-- **A toolkit owned by an admin:** any `http` or `https` URL, private addresses included.
+- **An admin's personal toolkit, or an instance toolkit:** any `http` or `https` URL, private addresses included.
 
-The rule depends on the owner's role, not the caller's. An admin cannot point a member's toolkit at a private address. If the admin who owns a toolkit on a private address is demoted, the toolkit stops connecting.
+For a personal toolkit the rule depends on the owner's role, not the caller's. An admin cannot point a member's toolkit at a private address. If the admin who owns a personal toolkit on a private address is demoted, the toolkit stops connecting.
 
 A refused URL fails with `400 toolkit_url_refused` and the reason, for example `https is required` or `mcp.acmedev.example.com resolves to a private address`.
 
@@ -85,7 +95,7 @@ The instance does not run stdio MCP servers, because that would mean starting a 
 
 ## The built-in `web` toolkit
 
-`web` is built in. `list` shows it first, with the owner `builtin`. Every manifest can name it, and it takes no options. It gives the agent one tool, `query_web`, which searches the web through `search.parallel.ai` and answers with citations. It works without a key. The instance uses `PARALLEL_API_KEY` when it is set (see [`secrets`](secrets.md)). `web` cannot be updated or removed (`409 toolkit_builtin`). `test web` lists `query_web` without connecting to anything.
+`web` is built in. `list` shows it with the scope `builtin`. Every manifest can name it, and it takes no options. It gives the agent one tool, `query_web`, which searches the web through `search.parallel.ai` and answers with citations. It works without a key. The instance uses `PARALLEL_API_KEY` when it is set (see [`secrets`](secrets.md)). `web` cannot be updated or removed (`409 toolkit_builtin`). `test web` lists `query_web` without connecting to anything.
 
 ---
 
@@ -98,21 +108,23 @@ ixora toolkits add github https://api.githubcopilot.com/mcp/ --header Authorizat
 
 ```text
 ? Value for header Authorization on toolkit github: ********
-Added toolkit github on prod
+Added toolkit github (personal) on prod
 Test it: ixora toolkits test github
 ```
+
+An admin adds a toolkit every agent can use with `--scope instance`. Its `Test it:` line carries `--scope instance`.
 
 | Flag | Default | Purpose |
 |---|---|---|
 | `<name>` | required | A lower-case letter, then up to 31 lower-case letters, digits, or `_` |
 | `<url>` | required | The MCP server's URL. See [Which URLs a toolkit can use](#which-urls-a-toolkit-can-use) |
+| `--scope` | `personal` | `personal` (yours) or `instance` (every agent's; admin only) |
 | `--transport` | `streamable-http` | `streamable-http` or `sse` |
 | `--include <tool>` | all tools | Offer only these tools (repeatable) |
 | `--exclude <tool>` | none | Never offer these tools (repeatable) |
 | `--confirm <tool>` | none | Pause the run for approval before these tools (repeatable) |
 | `--prefix <p>` | the toolkit name | Agents see each tool as `<prefix>_<tool>`. `''` means no prefix. Up to 32 letters, digits, `_`, or `-` |
 | `--call-timeout <s>` | `30` | Timeout for each call to the server, 1 to 300 seconds |
-| `--shared` | off | Let every agent use it, with your header values (admin only) |
 | `--header <Name>` | none | A header sent with every request. The CLI prompts for its value, masked (repeatable) |
 | `--header-stdin` | off | Read header values from stdin, one `Name: value` per line. Cannot be combined with `--header` |
 | `--dry-run` | off | Print the request as JSON, with header names only, and store nothing |
@@ -134,12 +146,15 @@ A tool listed under `--confirm` pauses the run, as some built-in IBM i tools do.
 ## `list`
 
 ```text
-NAME    OWNER    URL                                 TRANSPORT        SHARED  HEADERS
-web     builtin  https://search.parallel.ai/mcp      streamable-http  yes     -
-github  devuser  https://api.githubcopilot.com/mcp/  streamable-http  no      Authorization
+NAME    SCOPE     OWNER    URL                                   TRANSPORT        HEADERS
+web     builtin            https://search.parallel.ai/mcp        streamable-http  -
+jira    instance           https://jira.acmedev.example.com/mcp  streamable-http  Authorization
+github  personal  devuser  https://api.githubcopilot.com/mcp/    streamable-http  Authorization
 ```
 
-`web` comes first, then the others by name. The list is not paged. JSON output is `{data: [...]}`, with each toolkit as the instance serves it.
+- Lists `web`, the instance toolkits, and your personal ones. `OWNER` is filled for personal toolkits only.
+- `--scope <scope>` lists one scope. `--all` adds everyone's personal toolkits (admin only).
+- The list is not paged. JSON output is `{data: [...]}`, with each toolkit as the instance serves it.
 
 ---
 
@@ -147,6 +162,7 @@ github  devuser  https://api.githubcopilot.com/mcp/  streamable-http  no      Au
 
 ```text
 Name:       github
+Scope:      personal
 Owner:      devuser
 URL:        https://api.githubcopilot.com/mcp/
 Transport:  streamable-http
@@ -155,12 +171,14 @@ Exclude:    (none)
 Confirm:    create_issue
 Prefix:     github
 Timeout:    30s
-Shared:     no
 Headers:    Authorization
 Agents:     triage-bot
 ```
 
-`Include` is `(all)` when the toolkit offers every tool. `Agents` lists the agents whose current version uses the toolkit. `-o json` prints the toolkit as served, with `agents`.
+- `Owner` shows for a personal toolkit. An instance toolkit shows `Added by` instead.
+- `Include` is `(all)` when the toolkit offers every tool. `Agents` lists the agents whose current version uses the toolkit.
+- `--scope` picks a scope, and `--owner <user>` another person's personal toolkit (admin only). `update`, `remove`, and `test` take the same two flags.
+- `-o json` prints the toolkit as served: `scope`, `owner` (the person, for a personal toolkit), `added_by` (for an instance toolkit), and `agents`.
 
 ---
 
@@ -169,7 +187,7 @@ Agents:     triage-bot
 ```bash
 ixora toolkits update github --header Authorization             # replace the value (prompted)
 ixora toolkits update github --include search_issues --include get_issue
-ixora toolkits update github --shared                           # admin only
+ixora toolkits update jira --scope instance --call-timeout 60   # admin only
 ixora toolkits update github --server-url https://mcp.acmedev.example.com/mcp
 ```
 
@@ -178,10 +196,10 @@ Success: Updated toolkit github on prod
 ```
 
 - `update` changes only what you pass.
+- Only its owner updates a personal toolkit, admins included. Admins update instance toolkits.
 - The change reaches every agent that uses the toolkit from its next run. It does not create agent versions, and it does not make bindings lapse.
 - `--include`, `--exclude`, and `--confirm` replace their lists. `--all-tools` clears the include list, so the toolkit offers every tool again. You cannot pass it together with `--include`.
 - `--header` sets or replaces one value (prompted). `--remove-header` stops sending a header and deletes its value.
-- `--shared` needs an admin. The owner or an admin can pass `--no-shared`.
 - Header values are tied to the URL. With `--server-url` on a toolkit that has headers, the CLI prompts for every stored header that you do not pass or remove. With `--header-stdin`, pipe a value for every one of them. Otherwise the instance refuses with `400 toolkit_headers_required` and names the missing headers.
 - With no flags, `update` exits `1` with `Nothing to update`.
 - `--dry-run` checks that the toolkit exists and prints the request, with header names only.
@@ -194,7 +212,7 @@ Success: Updated toolkit github on prod
 Success: Removed toolkit github on prod
 ```
 
-- Removes each toolkit and its stored header values.
+- Removes each toolkit and its stored header values. A personal toolkit: its owner or an admin. An instance toolkit: an admin.
 - A toolkit that an agent's current version uses is not removed. The error names the agents. Apply those agents without the toolkit, or delete them, first.
 - `remove` continues past a failure and exits `1` if any name failed.
 - `-o json` prints `{"removed": [...], "failed": [{"name", "error"}]}`.
@@ -203,7 +221,7 @@ Success: Removed toolkit github on prod
 
 ## `test <name>`
 
-Connects to the MCP server as a run would, with the owner's header values, and lists the tools agents get after the toolkit's filters:
+Connects to the MCP server as a run would, with the toolkit's header values (the owner's, or the instance's), and lists the tools agents get after the toolkit's filters:
 
 ```text
 github (api.githubcopilot.com): 3 tools
@@ -222,7 +240,7 @@ github_create_issue   yes      Create an issue.
   ```
 
   An unknown name in the include or exclude list means every run goes on without the toolkit. An unknown name in the confirm list has no effect.
-- You can test a toolkit you own, a shared one, or, as an admin, any toolkit. A disabled owner's toolkit fails with `409 toolkit_owner_disabled`.
+- You can test the toolkits your agents can use: your personal ones, the instance's, and `web`. A personal toolkit whose owner is disabled fails with `409 toolkit_owner_disabled`.
 - An unreachable server fails with `400 toolkit_unreachable`. The message names the host and the error type, and the command exits `1`. The instance connects once and reads the header values once.
 - `-o json` prints `{name, host, tools: [{name, agent_name, description, confirm}], missing}`.
 
@@ -237,31 +255,33 @@ tools:
     - web                       # built in, takes no options
     - name: github              # `- github` alone gives the agent all of the toolkit's tools
       include_tools: [search_issues, get_issue]
+    - {name: jira, scope: instance}
 ```
 
-An entry is a toolkit name or `{name, include_tools, exclude_tools, confirm}`. The options can only narrow the stored toolkit:
+An entry is a toolkit name or `{name, scope, include_tools, exclude_tools, confirm}`. The name resolves as the person who applies: their personal toolkit, then the instance's, then `web`. `scope` (`personal`, `instance`, or `builtin`) picks one. An agent can use the applier's personal toolkits, instance toolkits, and `web`. The options can only narrow the stored toolkit:
 
 - `include_tools` must be tools the toolkit offers. The agent gets the tools on both lists.
 - `exclude_tools` and `confirm` add to the toolkit's own lists.
 - No entry changes the URL or the header values.
 
-`apply` and `diff` refuse, with exit `1`: an unknown toolkit, a toolkit listed twice, options on `web`, a toolkit you may not use (`toolkits: 'github' belongs to alice and is not shared`), and an `include_tools` name the toolkit does not offer.
+`apply` and `diff` refuse, with exit `1`: an unknown toolkit (another person's personal toolkit is unknown to you), a toolkit listed twice, options on `web`, and an `include_tools` name the toolkit does not offer.
 
-The report of `agents diff` and `agents apply` prints one line for each toolkit the agent calls, after the changes. It prints them on every apply and diff, even when nothing changed:
+The report of `agents diff` and `agents apply` prints one line for each toolkit the agent calls, after the changes, with the scope its name resolved to. It prints them on every apply and diff, even when nothing changed:
 
 ```text
-  toolkit    github (devuser) sends data to api.githubcopilot.com, outside this instance
-  toolkit    web (built-in) sends data to search.parallel.ai, outside this instance
+  toolkit    github (personal: devuser) sends data to api.githubcopilot.com, outside this instance
+  toolkit    jira (instance) sends data to jira.acmedev.example.com, outside this instance
+  toolkit    web (builtin) sends data to search.parallel.ai, outside this instance
 ```
 
-Adding or removing a toolkit, or changing its lists in the manifest, is a `surface` change: the agent can now send what it reads on the IBM i somewhere else. When anyone but a bound connection's owner makes that change, the slots bound to that connection read as unbound until its owner binds them again. See [When a binding lapses](agents.md#bind-agent_id-slotconnection).
+Adding or removing a toolkit, switching which toolkit a name resolves to (another scope, or another person's personal one), or changing its lists in the manifest, is a `surface` change: the agent can now send what it reads on the IBM i somewhere else. When anyone but a bound connection's owner makes that change, the slots bound to that connection read as unbound until its owner binds them again. See [When a binding lapses](agents.md#bind-agent_id-slotconnection).
 
 ## At run time
 
 - The toolkit connects when a run starts and closes when the run ends. Listing or getting agents never connects.
-- Before connecting, the instance checks the URL again and reads the owner's header values once for the run.
-- The run goes on without the toolkit, and the instance logs a warning, when the URL check fails, the owner's header values cannot be read, the server cannot be reached, or the include or exclude list names a tool the server does not offer.
-- A toolkit that was removed, whose owner is disabled, or that the applier can no longer use (it was unshared, or the applier stopped being an admin), is left out of the agent. The agent still runs.
+- Before connecting, the instance checks the URL again and reads the toolkit's header values once for the run.
+- The run goes on without the toolkit, and the instance logs a warning, when the URL check fails, the header values cannot be read, the server cannot be reached, or the include or exclude list names a tool the server does not offer.
+- A removed toolkit is left out of the agent. A personal toolkit attaches only while the agent's current version was applied by its owner and the owner is enabled; otherwise it is left out. The agent still runs.
 
 ---
 
@@ -272,11 +292,11 @@ Adding or removing a toolkit, or changing its lists in the manifest, is a `surfa
 | `invalid_toolkit` | 422 | A name, transport, tool list, prefix, timeout, or header is not acceptable |
 | `toolkit_url_refused` | 400 | The URL breaks the [URL rule](#which-urls-a-toolkit-can-use). The message gives the reason |
 | `toolkit_headers_required` | 400 | A new URL needs every header value again. The message names the missing headers |
-| `toolkit_not_found` | 404 | No toolkit has that name |
-| `not_toolkit_owner` | 403 | Only the owner or an admin can change or remove it. For `test`: the toolkit is not yours and not shared |
-| `admin_required` | 403 | Only an admin can share a toolkit |
-| `member_toolkits_disabled` | 403 | Only admins add toolkits on this instance (`IXORA_MEMBER_TOOLKITS` is off) |
-| `toolkit_name_taken` | 409 | Another toolkit has that name. The message names its owner |
+| `toolkit_not_found` | 404 | No toolkit of that name in the scopes you can read. Another person's personal toolkit is `404` to a member |
+| `not_toolkit_owner` | 403 | An admin updated or tested another person's personal toolkit; only its owner does that. The message names the scope |
+| `admin_required` | 403 | A member wrote to the instance scope, or passed `--owner` or `--all` |
+| `member_toolkits_disabled` | 403 | Members cannot add personal toolkits on this instance (`IXORA_MEMBER_TOOLKITS` is off) |
+| `toolkit_name_taken` | 409 | The scope already has a toolkit of that name |
 | `toolkit_name_reserved` | 409 | `web` is the built-in toolkit's name |
 | `toolkit_builtin` | 409 | `web` cannot be changed or removed |
 | `toolkit_in_use` | 409 | An agent's current version uses the toolkit. The message names the agents |

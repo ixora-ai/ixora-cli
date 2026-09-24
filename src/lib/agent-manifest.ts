@@ -21,8 +21,16 @@ export const API_VERSION = "ixora/v2";
 /** The manifest a folder argument stands for. */
 export const MANIFEST_FILE = "agent.yaml";
 
+/**
+ * Where a skill or toolkit lives. A bare name resolves for the applier, most
+ * specific first: `personal` (theirs) → `instance` → `builtin`.
+ */
+export type Scope = "personal" | "instance" | "builtin";
+
 export interface SkillRef {
   name?: string;
+  /** Resolve the name in this scope only. */
+  scope?: Scope;
   version?: number;
   path?: string;
 }
@@ -30,6 +38,8 @@ export interface SkillRef {
 /** A stored toolkit by name, narrowed for this agent (options only narrow). */
 export interface ToolkitRef {
   name: string;
+  /** Resolve the name in this scope only. */
+  scope?: Scope;
   include_tools?: string[] | null;
   exclude_tools?: string[];
   confirm?: string[];
@@ -134,16 +144,26 @@ export interface ApplyResponse {
   /** What each checked slot's tools use, in `requires` form. */
   suggested_requires: Record<string, RequiresSpec>;
   references: ReferenceRow[];
+  /** The skills the definition that runs (diff: would run) pins, as resolved for the applier. */
+  skills: ApplySkill[];
   /** The toolkits the definition that runs (diff: would run) names; runs send data to each `host`. */
   toolkits: ApplyToolkit[];
 }
 
-/** A toolkit an agent calls: `owner` is null for a built-in. */
+/** A skill an agent pins: `owner` is the person for a personal skill, else null. */
+export interface ApplySkill {
+  name: string;
+  version: number;
+  scope: Scope;
+  owner: string | null;
+}
+
+/** A toolkit an agent calls: `owner` is the person for a personal toolkit, else null. */
 export interface ApplyToolkit {
   name: string;
+  scope: Scope;
   owner: string | null;
   host: string;
-  builtin: boolean;
 }
 
 /** A `skills: [{path}]` folder: pushed by apply, named (never pushed) by diff. */
@@ -412,8 +432,9 @@ export function loadManifest(pathArg: string): LoadedManifest {
 }
 
 /**
- * The manifest `diff` sends: each `{path}` skill becomes `{name}`, so the
- * server compares against the latest version the store already holds.
+ * The manifest `diff` sends: each `{path}` skill becomes `{name, scope:
+ * personal}`, so the server compares against the latest version in the
+ * applier's personal scope, where `apply` pushes it.
  */
 export function withSkillNames(loaded: LoadedManifest): AgentManifest {
   if (loaded.skills.length === 0) return loaded.manifest;
@@ -421,7 +442,7 @@ export function withSkillNames(loaded: LoadedManifest): AgentManifest {
   return {
     ...loaded.manifest,
     skills: loaded.manifest.skills?.map((ref) =>
-      typeof ref !== "string" && ref.path ? { name: names.get(ref.path) } : ref,
+      typeof ref !== "string" && ref.path ? { name: names.get(ref.path), scope: "personal" as const } : ref,
     ),
   };
 }

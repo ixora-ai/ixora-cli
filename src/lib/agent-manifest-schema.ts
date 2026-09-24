@@ -198,6 +198,24 @@ export const AGENT_MANIFEST_SCHEMA = {
           "description": "Skill name in the store.",
           "title": "Name"
         },
+        "scope": {
+          "anyOf": [
+            {
+              "enum": [
+                "personal",
+                "instance",
+                "builtin"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only this scope. Default: the applier's personal skill, else the instance one, else the builtin one.",
+          "title": "Scope"
+        },
         "version": {
           "anyOf": [
             {
@@ -260,6 +278,24 @@ export const AGENT_MANIFEST_SCHEMA = {
           "description": "Toolkit name (see `ixora toolkits list`).",
           "title": "Name",
           "type": "string"
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "enum": [
+                "personal",
+                "instance",
+                "builtin"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only this scope. Default: the applier's personal toolkit, else the instance one, else the builtin one.",
+          "title": "Scope"
         },
         "include_tools": {
           "anyOf": [
@@ -381,7 +417,7 @@ export const AGENT_MANIFEST_SCHEMA = {
       "$ref": "#/$defs/ManifestTools"
     },
     "skills": {
-      "description": "Platform skills: a name (its latest version), {name, version} to pin, or {path} for the CLI to push.",
+      "description": "Platform skills: a name (its latest version), {name, version} to pin, {name, scope} to pick a scope, or {path} for the CLI to push.",
       "items": {
         "anyOf": [
           {
