@@ -63,19 +63,6 @@ describe("models lib", () => {
       expect(detectCurrentProvider()).toBe("openai");
     });
 
-    it("returns openai-compatible when sentinel is set", async () => {
-      writeFileSync(
-        ENV_FILE,
-        SAMPLE_ENV +
-          "IXORA_MODEL_PROVIDER='openai-compatible'\n" +
-          "IXORA_OPENAI_BASE_URL='http://localhost:8000/v1'\n",
-      );
-      const { detectCurrentProvider } = await import(
-        "../../src/lib/models.js"
-      );
-      expect(detectCurrentProvider()).toBe("openai-compatible");
-    });
-
     it("returns ollama for ollama model", async () => {
       writeFileSync(
         ENV_FILE,
@@ -137,27 +124,6 @@ describe("models lib", () => {
       expect(content).not.toContain("OLLAMA_HOST");
     });
 
-    it("clears openai-compatible keys when switching away", async () => {
-      writeFileSync(
-        ENV_FILE,
-        SAMPLE_ENV +
-          "IXORA_OPENAI_BASE_URL='http://localhost:8000/v1'\n" +
-          "IXORA_MODEL_PROVIDER='openai-compatible'\n",
-      );
-      const { applyModelConfig } = await import("../../src/lib/models.js");
-
-      applyModelConfig({
-        provider: "google",
-        agentModel: "google:gemini-2.5-pro",
-        apiKeyVar: "GOOGLE_API_KEY",
-        apiKeyValue: "test-key",
-      });
-
-      const content = readFileSync(ENV_FILE, "utf-8");
-      expect(content).not.toContain("IXORA_OPENAI_BASE_URL");
-      expect(content).not.toContain("IXORA_MODEL_PROVIDER");
-    });
-
     it("preserves existing env keys not related to models", async () => {
       writeFileSync(ENV_FILE, SAMPLE_ENV);
       const { applyModelConfig } = await import("../../src/lib/models.js");
@@ -173,6 +139,31 @@ describe("models lib", () => {
       // Original non-model keys preserved
       expect(content).toContain("IXORA_PROFILE='full'");
       expect(content).toContain("IXORA_VERSION='latest'");
+    });
+
+    it("saves an OpenAI-compatible server as a named endpoint with its key", async () => {
+      writeFileSync(ENV_FILE, SAMPLE_ENV);
+      const { applyModelConfig } = await import("../../src/lib/models.js");
+
+      applyModelConfig({
+        provider: "openai-compatible",
+        agentModel: "vllm-lab:llama3.1",
+        apiKeyVar: "IXORA_EP_VLLM_LAB_API_KEY",
+        apiKeyValue: "sk-lab-test",
+        endpoint: { name: "vllm-lab", baseUrl: "http://host.docker.internal:8000/v1" },
+      });
+
+      const content = readFileSync(ENV_FILE, "utf-8");
+      expect(content).toContain("IXORA_AGENT_MODEL='vllm-lab:llama3.1'");
+      expect(content).toContain("IXORA_EP_VLLM_LAB_API_KEY='sk-lab-test'");
+      expect(content).toContain(
+        `IXORA_ENDPOINTS='${JSON.stringify({
+          "vllm-lab": {
+            base_url: "http://host.docker.internal:8000/v1",
+            api_key_var: "IXORA_EP_VLLM_LAB_API_KEY",
+          },
+        })}'`,
+      );
     });
   });
 });

@@ -54,14 +54,11 @@ describe("models commands", () => {
       expect(output).toContain("Ollama");
     });
 
-    it("shows openai-compatible details when configured", async () => {
+    it("shows a named OpenAI-compatible endpoint when configured", async () => {
       writeFileSync(
         ENV_FILE,
-        `IXORA_AGENT_MODEL='openai:my-model'
-IXORA_TEAM_MODEL='openai:my-model'
-IXORA_MODEL_PROVIDER='openai-compatible'
-IXORA_OPENAI_BASE_URL='http://localhost:8000/v1'
-OPENAI_API_KEY='sk-test'
+        `IXORA_AGENT_MODEL='local:my-model'
+IXORA_ENDPOINTS='{"local":{"base_url":"http://localhost:8000/v1"}}'
 IXORA_PROFILE='full'
 IXORA_VERSION='latest'
 `,
@@ -70,7 +67,7 @@ IXORA_VERSION='latest'
       cmdModelsShow();
 
       const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
-      expect(output).toContain("openai-compatible");
+      expect(output).toContain("local:my-model");
       expect(output).toContain("http://localhost:8000/v1");
     });
 
@@ -415,6 +412,10 @@ IXORA_VERSION='latest'
       expect(env).toContain("IXORA_MODELS='openai:gpt-4o'");
       // Active models untouched
       expect(env).toContain("IXORA_AGENT_MODEL='anthropic:claude-sonnet-4-6'");
+      const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
+      expect(output).toContain(
+        "Registered after the next restart. To add it to the running instance now: ixora models add openai:gpt-4o",
+      );
     });
 
     it("warns about a missing API key without blocking the add", async () => {

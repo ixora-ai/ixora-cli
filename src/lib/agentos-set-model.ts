@@ -1,4 +1,5 @@
 import { select } from "@inquirer/prompts";
+import type { AgentOSClient } from "@worksofadam/agentos-sdk";
 import { parseModelId } from "./models.js";
 import { writeError } from "./agentos-output.js";
 
@@ -24,12 +25,18 @@ export function modelRuleLabel(rule: ModelRule): string {
   return "instance default";
 }
 
-interface ModelListClient {
-  models: {
-    list(): Promise<
-      { id?: string | null; provider?: string | null }[]
-    >;
-  };
+/** A `GET /models` entry: one model of the instance's catalog. */
+export interface CatalogModel {
+  /** `provider:model-id`, the value `--model`, `set-model` and `models add|remove` take. */
+  model: string;
+  provider: string;
+  id: string;
+  /** `environment`: the instance defaults and IXORA_MODELS; `api`: added with `ixora models add`. */
+  source: "environment" | "api";
+  /** Where the prefix's provider comes from; null when the instance has none. */
+  provider_source: "api" | "environment" | "agno" | null;
+  added_by: string | null;
+  added_at: string | null;
 }
 
 /**
@@ -39,7 +46,7 @@ interface ModelListClient {
  * written and exitCode set) when resolution fails.
  */
 export async function resolveModelChoice(
-  client: ModelListClient,
+  client: AgentOSClient,
   modelArg: string | undefined,
 ): Promise<string | null> {
   const arg = modelArg?.trim();
@@ -62,9 +69,7 @@ export async function resolveModelChoice(
     return null;
   }
 
-  const models = (await client.models.list()).filter(
-    (m): m is { id: string; provider: string } => !!m.id && !!m.provider,
-  );
+  const models = await client.request<CatalogModel[]>("GET", "/models");
   if (!models.length) {
     writeError(
       "No models reported by this instance. Pass a model explicitly (provider:model-id).",
@@ -73,11 +78,8 @@ export async function resolveModelChoice(
     return null;
   }
 
-  // GET /models reports the display provider (e.g. "Anthropic"); Agno's model
-  // factory expects the lowercase prefix ("anthropic:...").
-  const choices = models.map((m) => `${m.provider.toLowerCase()}:${m.id}`);
   return await select<string>({
     message: "Select a model",
-    choices: choices.map((value) => ({ name: value, value })),
+    choices: models.map((m) => ({ name: m.model, value: m.model })),
   });
 }

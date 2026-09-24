@@ -3,8 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // `ixora secrets` drives the instance vault's /secrets routes through
 // client.request. Asserts the write-only PUT (value from --value-stdin with
-// one trailing newline dropped, or a masked prompt), name validation and the
-// no-terminal failure before any request, and the list/remove routes.
+// one trailing newline dropped, or a masked prompt), name validation, the
+// model provider settings refused, and the no-terminal failure before any
+// request, and the list/remove routes.
 
 const requestFn = vi.fn();
 const passwordFn = vi.fn();
@@ -119,22 +120,22 @@ describe("secrets commands", () => {
 
   describe("set", () => {
     it.each([
-      ["sk-ant-123\n", "sk-ant-123"],
-      ["sk-ant-123\r\n", "sk-ant-123"],
+      ["prl-123\n", "prl-123"],
+      ["prl-123\r\n", "prl-123"],
       ["line1\nline2\n\n", "line1\nline2\n"],
     ])("PUTs the value from --value-stdin (%j)", async (piped, value) => {
       pipeStdin(piped);
       requestFn.mockResolvedValueOnce(undefined);
 
-      await run(["secrets", "set", "ANTHROPIC_API_KEY", "--value-stdin", "-o", "table"]);
+      await run(["secrets", "set", "PARALLEL_API_KEY", "--value-stdin", "-o", "table"]);
 
       expect(requestFn).toHaveBeenCalledWith(
         "PUT",
-        "/secrets/ANTHROPIC_API_KEY",
+        "/secrets/PARALLEL_API_KEY",
         expect.objectContaining({ body: { value } }),
       );
-      expect(stderr()).toContain("Stored ANTHROPIC_API_KEY on test. Restart the instance");
-      expect(stderr()).not.toContain("sk-ant");
+      expect(stderr()).toContain("Stored PARALLEL_API_KEY on test. Restart the instance");
+      expect(stderr()).not.toContain("prl-");
     });
 
     it("prompts for the value (masked) on a terminal", async () => {
@@ -142,22 +143,22 @@ describe("secrets commands", () => {
       passwordFn.mockResolvedValueOnce("typed");
       requestFn.mockResolvedValueOnce(undefined);
 
-      await run(["secrets", "set", "OPENAI_API_KEY"]);
+      await run(["secrets", "set", "SLACK_TOKEN"]);
 
       expect(passwordFn).toHaveBeenCalledWith(
-        expect.objectContaining({ message: "Value for OPENAI_API_KEY:", mask: "*" }),
+        expect.objectContaining({ message: "Value for SLACK_TOKEN:", mask: "*" }),
         { output: process.stderr },
       );
       expect(requestFn).toHaveBeenCalledWith(
         "PUT",
-        "/secrets/OPENAI_API_KEY",
+        "/secrets/SLACK_TOKEN",
         expect.objectContaining({ body: { value: "typed" } }),
       );
-      expect(JSON.parse(stdout())).toEqual({ name: "OPENAI_API_KEY", action: "set" });
+      expect(JSON.parse(stdout())).toEqual({ name: "SLACK_TOKEN", action: "set" });
     });
 
     it("fails before any request without a terminal or --value-stdin", async () => {
-      await run(["secrets", "set", "OPENAI_API_KEY"]);
+      await run(["secrets", "set", "SLACK_TOKEN"]);
 
       expect(requestFn).not.toHaveBeenCalled();
       expect(stderr()).toContain("Pipe it with --value-stdin");
@@ -167,7 +168,7 @@ describe("secrets commands", () => {
     it("refuses --value-stdin when stdin is a terminal", async () => {
       setStdinTTY(true);
 
-      await run(["secrets", "set", "OPENAI_API_KEY", "--value-stdin"]);
+      await run(["secrets", "set", "SLACK_TOKEN", "--value-stdin"]);
 
       expect(requestFn).not.toHaveBeenCalled();
       expect(stderr()).toContain("--value-stdin reads the value from stdin");
@@ -177,10 +178,27 @@ describe("secrets commands", () => {
     it("refuses an empty value on stdin", async () => {
       pipeStdin("\n");
 
-      await run(["secrets", "set", "OPENAI_API_KEY", "--value-stdin"]);
+      await run(["secrets", "set", "SLACK_TOKEN", "--value-stdin"]);
 
       expect(requestFn).not.toHaveBeenCalled();
       expect(stderr()).toContain("nothing was piped on stdin");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it.each([
+      ["ANTHROPIC_API_KEY", "anthropic"],
+      ["OPENAI_BASE_URL", "openai"],
+      ["GEMINI_API_KEY", "google"],
+    ])("refuses the model provider setting %s before the prompt", async (name, provider) => {
+      setStdinTTY(true);
+
+      await run(["secrets", "set", name]);
+
+      expect(passwordFn).not.toHaveBeenCalled();
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain(
+        `${name} is a model provider setting and cannot be an instance secret. Add the provider with: ixora models providers add ${provider}`,
+      );
       expect(process.exitCode).toBe(1);
     });
 

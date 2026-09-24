@@ -1,0 +1,274 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// `ixora models` drives the instance's model catalog (/models) through
+// client.request. Asserts:
+//   * list: MODEL / SOURCE / PROVIDER / ADDED BY, `missing` for a null
+//     provider_source, and the catalog page with its paging meta as JSON
+//   * add: posts {model}; the created and unchanged lines; the missing-provider
+//     hint; the server's response as JSON; the shape checked before any request
+//   * remove: the model is one path segment; {removed} as JSON; a refusal
+//     prints the server's detail, and model_in_use the `--clear` commands
+
+const requestFn = vi.fn();
+
+vi.mock("@worksofadam/agentos-sdk", () => {
+  class AgentOSClient {
+    request = requestFn;
+  }
+  // The real SDK's signature: (status, message, requestId, headers, {errorId}).
+  class APIError extends Error {
+    status: number;
+    errorId?: string;
+    constructor(
+      status: number,
+      message = "",
+      _requestId?: string,
+      _headers?: Record<string, string>,
+      options?: { errorId?: string },
+    ) {
+      super(message);
+      this.status = status;
+      this.errorId = options?.errorId;
+    }
+  }
+  class NotFoundError extends APIError {
+    constructor(message = "", _r?: string, _h?: Record<string, string>, options?: { errorId?: string }) {
+      super(404, message, undefined, undefined, options);
+    }
+  }
+  class StubError extends Error {}
+  return {
+    AgentOSClient,
+    APIError,
+    NotFoundError,
+    AuthenticationError: StubError,
+    BadRequestError: StubError,
+    ConflictError: StubError,
+    InternalServerError: StubError,
+    RateLimitError: StubError,
+    RemoteServerUnavailableError: StubError,
+    UnprocessableEntityError: StubError,
+  };
+});
+
+const { APIError, NotFoundError } = await import("@worksofadam/agentos-sdk");
+const refusal = (status: number, message: string, errorId: string) =>
+  new APIError(status, message, undefined, undefined, { errorId });
+const { createProgram } = await import("../../src/cli.js");
+const { resetClient } = await import("../../src/lib/agentos-client.js");
+const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js");
+
+const BASE = ["--url", "http://test"];
+const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
+
+const SONNET = {
+  model: "anthropic:claude-sonnet-4-6",
+  provider: "anthropic",
+  id: "claude-sonnet-4-6",
+  source: "environment",
+  provider_source: "environment",
+  added_by: null,
+  added_at: null,
+};
+const LLAMA = {
+  model: "vllm-lab:meta-llama/Llama-3.1-8B",
+  provider: "vllm-lab",
+  id: "meta-llama/Llama-3.1-8B",
+  source: "api",
+  provider_source: "api",
+  added_by: "admin",
+  added_at: "2026-09-24T18:02:11Z",
+};
+const GPT = {
+  model: "openai:gpt-4.1",
+  provider: "openai",
+  id: "gpt-4.1",
+  source: "api",
+  provider_source: null,
+  added_by: "admin",
+  added_at: "2026-09-24T18:05:00Z",
+};
+
+async function run(args: string[]): Promise<void> {
+  const program = createProgram();
+  program.exitOverride();
+  try {
+    await program.parseAsync(["node", "ixora", "models", ...args, ...BASE]);
+  } catch (err) {
+    if (!(err instanceof Error && err.message === "__exit__")) throw err;
+  }
+}
+
+describe("models commands", () => {
+  let outSpy: ReturnType<typeof vi.spyOn>;
+  let errSpy: ReturnType<typeof vi.spyOn>;
+
+  const stdout = () => strip(outSpy.mock.calls.map((c) => String(c[0])).join(""));
+  const stderr = () => strip(errSpy.mock.calls.map((c) => String(c[0])).join(""));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetClient();
+    clearAgentOSContext();
+    process.exitCode = 0;
+    outSpy = vi.spyOn(process.stdout, "write").mockImplementation((() => true) as never);
+    errSpy = vi.spyOn(process.stderr, "write").mockImplementation((() => true) as never);
+    vi.spyOn(process, "exit").mockImplementation((() => {
+      throw new Error("__exit__");
+    }) as never);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    process.exitCode = 0;
+  });
+
+  describe("list", () => {
+    it("shows MODEL, SOURCE, PROVIDER and ADDED BY, with `missing` for no provider", async () => {
+      requestFn.mockResolvedValueOnce([SONNET, LLAMA, GPT]);
+
+      await run(["list", "-o", "table"]);
+
+      expect(requestFn).toHaveBeenCalledWith("GET", "/models");
+      const lines = stdout().split("\n");
+      expect(lines[0]).toMatch(/MODEL\s+SOURCE\s+PROVIDER\s+ADDED BY/);
+      expect(lines.find((l) => l.includes("anthropic:claude-sonnet-4-6"))).toMatch(
+        /environment\s+environment/,
+      );
+      expect(lines.find((l) => l.includes("vllm-lab:"))).toMatch(/api\s+api\s+admin/);
+      expect(lines.find((l) => l.includes("openai:gpt-4.1"))).toMatch(/api\s+missing\s+admin/);
+    });
+
+    it("emits the catalog page with its paging meta as JSON", async () => {
+      requestFn.mockResolvedValueOnce([SONNET, LLAMA, GPT]);
+
+      await run(["list", "--limit", "2", "--page", "2"]);
+
+      expect(JSON.parse(stdout())).toEqual({
+        data: [GPT],
+        meta: { page: 2, limit: 2, total_pages: 2, total_count: 3 },
+      });
+    });
+  });
+
+  describe("add", () => {
+    it("posts {model} and says agents can use it now", async () => {
+      requestFn.mockResolvedValueOnce({ ...LLAMA, action: "created" });
+
+      await run(["add", "vllm-lab:meta-llama/Llama-3.1-8B", "-o", "table"]);
+
+      expect(requestFn).toHaveBeenCalledWith(
+        "POST",
+        "/models",
+        expect.objectContaining({ body: { model: "vllm-lab:meta-llama/Llama-3.1-8B" } }),
+      );
+      expect(stdout()).toBe(
+        "✓ Added vllm-lab:meta-llama/Llama-3.1-8B to the catalog on test. Agents can use it now.\n",
+      );
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("names the source of a model already in the catalog", async () => {
+      requestFn.mockResolvedValueOnce({ ...SONNET, action: "unchanged" });
+
+      await run(["add", "anthropic:claude-sonnet-4-6", "-o", "table"]);
+
+      expect(stdout()).toBe(
+        "anthropic:claude-sonnet-4-6 is already in the catalog on test (environment).\n",
+      );
+    });
+
+    it("points at `models providers add` when the prefix has no provider", async () => {
+      requestFn.mockResolvedValueOnce({ ...GPT, action: "created" });
+
+      await run(["add", "openai:gpt-4.1", "-o", "table"]);
+
+      expect(stdout()).toContain("✓ Added openai:gpt-4.1 to the catalog on test.");
+      expect(stdout()).toContain(
+        "No 'openai' provider on test yet. Add it: ixora models providers add openai\n",
+      );
+    });
+
+    it("prints the server's response as JSON", async () => {
+      const created = { ...LLAMA, action: "created" };
+      requestFn.mockResolvedValueOnce(created);
+
+      await run(["add", LLAMA.model]);
+
+      expect(JSON.parse(stdout())).toEqual(created);
+    });
+
+    it("checks the provider:model-id shape before any request", async () => {
+      await run(["add", "not-a-model"]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("Expected provider:model-id");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("prints a model_unavailable refusal as the server words it", async () => {
+      const detail = "No model provider 'mygw' on this instance. An admin adds one: ixora models providers add mygw --base-url <url>";
+      requestFn.mockRejectedValueOnce(refusal(400, detail, "model_unavailable"));
+
+      await run(["add", "mygw:x", "-o", "table"]);
+
+      expect(stderr()).toBe(`Error: ${detail}\n`);
+      expect(process.exitCode).toBe(1);
+    });
+  });
+
+  describe("remove", () => {
+    it("sends the model as one encoded path segment", async () => {
+      requestFn.mockResolvedValueOnce(undefined);
+
+      await run(["remove", "vllm-lab:meta-llama/Llama-3.1-8B", "-o", "table"]);
+
+      expect(requestFn).toHaveBeenCalledWith(
+        "DELETE",
+        "/models/vllm-lab%3Ameta-llama%2FLlama-3.1-8B",
+      );
+      expect(stdout()).toBe(
+        "✓ Removed vllm-lab:meta-llama/Llama-3.1-8B from the catalog on test\n",
+      );
+    });
+
+    it("emits {removed} as JSON", async () => {
+      requestFn.mockResolvedValueOnce(undefined);
+
+      await run(["remove", "openai:gpt-4.1"]);
+
+      expect(JSON.parse(stdout())).toEqual({ removed: "openai:gpt-4.1" });
+    });
+
+    it("prints model_in_use with the --clear command for each agent", async () => {
+      const detail =
+        "Model 'openai:gpt-4.1' is set on agents ibmi-agent, sql-helper with 'ixora agents set-model'. Change or clear those first (--clear).";
+      requestFn.mockRejectedValueOnce(refusal(409, detail, "model_in_use"));
+
+      await run(["remove", "openai:gpt-4.1", "-o", "table"]);
+
+      expect(stderr()).toBe(
+        `Error: ${detail}\n` +
+          "  ixora agents set-model ibmi-agent --clear\n" +
+          "  ixora agents set-model sql-helper --clear\n",
+      );
+      expect(process.exitCode).toBe(1);
+    });
+
+    it.each([
+      [409, "model_from_environment", "Model 'anthropic:claude-sonnet-4-6' comes from IXORA_AGENT_MODEL: change it there and restart the instance."],
+      [404, "model_not_found", "Model 'openai:gpt-9' is not in the catalog."],
+    ])("prints a %i %s refusal as the server words it", async (status, errorId, detail) => {
+      requestFn.mockRejectedValueOnce(
+        status === 404
+          ? new NotFoundError(detail, undefined, undefined, { errorId })
+          : refusal(status, detail, errorId),
+      );
+
+      await run(["remove", "anthropic:claude-sonnet-4-6", "-o", "table"]);
+
+      expect(stderr()).toBe(`Error: ${detail}\n`);
+      expect(process.exitCode).toBe(1);
+    });
+  });
+});

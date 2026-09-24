@@ -83,9 +83,7 @@ export function cmdModelsShow(): void {
   const leaderModel = getActiveLeaderModel();
   const teamOverridden = !!envGet("IXORA_TEAM_MODEL");
   const leaderOverridden = !!envGet("IXORA_LEADER_MODEL");
-  const providerKind = envGet("IXORA_MODEL_PROVIDER");
   const ollamaHost = envGet("OLLAMA_HOST");
-  const openaiBaseUrl = envGet("IXORA_OPENAI_BASE_URL");
 
   // Resolve which API key to show based on detected provider
   const providerDef = PROVIDERS[provider];
@@ -106,12 +104,6 @@ export function cmdModelsShow(): void {
   );
   if (apiKeyVar && apiKeyValue) {
     console.log(`  ${apiKeyVar.padEnd(20)} ${maskValue(apiKeyValue)}`);
-  }
-  if (providerKind) {
-    console.log(`  ${"Provider kind".padEnd(20)} ${providerKind}`);
-  }
-  if (openaiBaseUrl) {
-    console.log(`  ${"Base URL".padEnd(20)} ${openaiBaseUrl}`);
   }
   if (ollamaHost) {
     console.log(`  ${"Ollama host".padEnd(20)} ${ollamaHost}`);
@@ -426,7 +418,7 @@ export async function cmdModelsAdd(
 
   success(`Added ${modelId} to the model registry`);
   console.log(
-    `  ${dim("Registered with AgentOS (GET /models) after the next restart.")}`,
+    `  ${dim(`Registered after the next restart. To add it to the running instance now: ixora models add ${modelId}`)}`,
   );
   console.log(
     `  ${dim(`Make it the active model:  ixora stack models set ${modelId}`)}`,

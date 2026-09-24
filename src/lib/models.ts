@@ -1,6 +1,12 @@
 import { input, password, select } from "@inquirer/prompts";
 import { envGet, updateEnvKey, removeEnvKey } from "./env.js";
 import { PROVIDERS, type ProviderName } from "./constants.js";
+import {
+  endpointKeyVar,
+  getEndpoints,
+  saveEndpoint,
+  validateEndpointName,
+} from "./endpoints.js";
 import { info, success, warn, dim } from "./ui.js";
 
 export interface ConfiguredModel {
@@ -111,13 +117,12 @@ export interface ModelProviderResult {
   apiKeyVar: string;
   apiKeyValue: string;
   ollamaHost?: string;
-  openaiBaseUrl?: string;
+  /** OpenAI-compatible: the named endpoint saved to IXORA_ENDPOINTS. */
+  endpoint?: { name: string; baseUrl: string };
 }
 
 export function detectCurrentProvider(): ProviderName {
   const curAgentModel = envGet("IXORA_AGENT_MODEL");
-  if (envGet("IXORA_MODEL_PROVIDER") === "openai-compatible")
-    return "openai-compatible";
   if (curAgentModel.startsWith("openai:")) return "openai";
   if (curAgentModel.startsWith("google:")) return "google";
   if (curAgentModel.startsWith("ollama:")) return "ollama";
@@ -130,12 +135,9 @@ export async function promptModelProvider(
 ): Promise<ModelProviderResult> {
   const curAgentModel = envGet("IXORA_AGENT_MODEL");
 
-  // Detect current provider. The sentinel takes precedence over prefix
-  // detection because openai-compatible also uses an `openai:` model prefix.
+  // Detect current provider from the model prefix.
   let defaultProvider: ProviderName = "anthropic";
-  if (envGet("IXORA_MODEL_PROVIDER") === "openai-compatible") {
-    defaultProvider = "openai-compatible";
-  } else if (curAgentModel.startsWith("openai:")) defaultProvider = "openai";
+  if (curAgentModel.startsWith("openai:")) defaultProvider = "openai";
   else if (curAgentModel.startsWith("google:")) defaultProvider = "google";
   else if (curAgentModel.startsWith("ollama:")) defaultProvider = "ollama";
 
@@ -178,7 +180,7 @@ export async function promptModelProvider(
   let apiKeyVar = providerDef.apiKeyVar;
   let apiKeyValue = "";
   let ollamaHost: string | undefined;
-  let openaiBaseUrl: string | undefined;
+  let endpoint: ModelProviderResult["endpoint"];
 
   if (provider === "openai-compatible") {
     console.log();
@@ -192,15 +194,23 @@ export async function promptModelProvider(
     );
     console.log();
 
-    const curBaseUrl = envGet("IXORA_OPENAI_BASE_URL");
+    // The endpoint name is the model prefix (`<name>:<model>`).
+    const name = (
+      await input({
+        message: "Endpoint name",
+        default: "local",
+        validate: (v) => validateEndpointName(v.trim()) ?? true,
+      })
+    ).trim();
+
     const baseUrl = await input({
       message: "Endpoint base URL",
-      default: curBaseUrl || "http://host.docker.internal:8000/v1",
+      default: getEndpoints()[name]?.base_url || "http://host.docker.internal:8000/v1",
       validate: (v) => (v.trim() ? true : "Base URL is required"),
     });
 
-    const curModel = curAgentModel.startsWith("openai:")
-      ? curAgentModel.slice(7)
+    const curModel = curAgentModel.startsWith(`${name}:`)
+      ? curAgentModel.slice(name.length + 1)
       : "";
     const modelName = await input({
       message: "Model name",
@@ -208,13 +218,13 @@ export async function promptModelProvider(
       validate: (v) => (v.trim() ? true : "Model name is required"),
     });
 
-    agentModel = `openai:${modelName.trim()}`;
-    apiKeyVar = "OPENAI_API_KEY";
-    openaiBaseUrl = baseUrl.trim();
+    agentModel = `${name}:${modelName.trim()}`;
+    apiKeyVar = endpointKeyVar(name);
+    endpoint = { name, baseUrl: baseUrl.trim() };
 
     // Non-blocking reachability probe
     try {
-      let testUrl = openaiBaseUrl;
+      let testUrl = endpoint.baseUrl;
       if (testUrl.includes("host.docker.internal")) {
         testUrl = testUrl.replace("host.docker.internal", "localhost");
       }
@@ -231,7 +241,7 @@ export async function promptModelProvider(
         );
       }
     } catch {
-      warn(`Could not reach ${openaiBaseUrl}`);
+      warn(`Could not reach ${endpoint.baseUrl}`);
       console.log(
         "  Install will continue; verify the URL if agents fail at runtime.",
       );
@@ -330,14 +340,13 @@ export async function promptModelProvider(
     apiKeyVar,
     apiKeyValue,
     ollamaHost,
-    openaiBaseUrl,
+    endpoint,
   };
 }
 
 /** Provider-specific env keys that should be cleared when switching away. */
 const PROVIDER_SPECIFIC_KEYS: Record<string, string[]> = {
   ollama: ["OLLAMA_HOST"],
-  "openai-compatible": ["IXORA_OPENAI_BASE_URL", "IXORA_MODEL_PROVIDER"],
 };
 
 export function applyModelConfig(result: ModelProviderResult): void {
@@ -357,9 +366,11 @@ export function applyModelConfig(result: ModelProviderResult): void {
     updateEnvKey("OLLAMA_HOST", result.ollamaHost);
   }
 
-  if (result.openaiBaseUrl) {
-    updateEnvKey("IXORA_OPENAI_BASE_URL", result.openaiBaseUrl);
-    updateEnvKey("IXORA_MODEL_PROVIDER", "openai-compatible");
+  if (result.endpoint) {
+    saveEndpoint(result.endpoint.name, {
+      base_url: result.endpoint.baseUrl,
+      ...(result.apiKeyValue ? { api_key_var: result.apiKeyVar } : {}),
+    });
   }
 
   // Clear stale keys from other providers

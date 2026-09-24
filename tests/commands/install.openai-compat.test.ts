@@ -84,8 +84,8 @@ vi.mock("../../src/lib/manifest.js", async () => {
 
 // Prompt chain for openai-compatible flow:
 //   select:   provider ("openai-compatible") -> image version
-//   input:    baseUrl -> modelName -> displayName
-//   password: api key ("" — exercises optional carve-out)
+//   input:    endpoint name -> baseUrl -> modelName -> displayName
+//   password: the endpoint's API key
 vi.mock("@inquirer/prompts", () => ({
   select: vi
     .fn()
@@ -93,12 +93,11 @@ vi.mock("@inquirer/prompts", () => ({
     .mockResolvedValueOnce("v0.0.11"),
   input: vi
     .fn()
+    .mockResolvedValueOnce("vllm-lab")
     .mockResolvedValueOnce("http://host.docker.internal:8000/v1")
     .mockResolvedValueOnce("llama3.1")
     .mockResolvedValueOnce("My laptop"),
-  password: vi
-    .fn()
-    .mockResolvedValueOnce(""), // empty API key — optional for openai-compat
+  password: vi.fn().mockResolvedValueOnce("sk-lab-test"),
   confirm: vi.fn().mockResolvedValue(true),
 }));
 
@@ -119,7 +118,7 @@ describe("install command: openai-compatible provider", () => {
     fetchSpy.mockRestore();
   });
 
-  it("writes scoped endpoint vars and probes host.docker.internal via localhost", async () => {
+  it("writes a named endpoint, its key and the model; probes host.docker.internal via localhost", async () => {
     const { cmdInstall } = await import("../../src/commands/install.js");
     await cmdInstall({ runtime: undefined, packs: "all" });
 
@@ -127,15 +126,22 @@ describe("install command: openai-compatible provider", () => {
     expect(existsSync(envPath)).toBe(true);
 
     const envContent = readFileSync(envPath, "utf-8");
-    expect(envContent).toContain("IXORA_AGENT_MODEL='openai:llama3.1'");
+    expect(envContent).toContain("IXORA_AGENT_MODEL='vllm-lab:llama3.1'");
     // One configured model flows to everything — no separate team model.
     expect(envContent).not.toContain("IXORA_TEAM_MODEL");
     expect(envContent).toContain(
-      "IXORA_OPENAI_BASE_URL='http://host.docker.internal:8000/v1'",
+      `IXORA_ENDPOINTS='${JSON.stringify({
+        "vllm-lab": {
+          base_url: "http://host.docker.internal:8000/v1",
+          api_key_var: "IXORA_EP_VLLM_LAB_API_KEY",
+        },
+      })}'`,
     );
-    expect(envContent).toContain("IXORA_MODEL_PROVIDER='openai-compatible'");
-    // Empty API key should not be written
-    expect(envContent).not.toContain("OPENAI_API_KEY=");
+    expect(envContent).toContain("IXORA_EP_VLLM_LAB_API_KEY='sk-lab-test'");
+    // The retired single-endpoint settings are never written.
+    expect(envContent).not.toContain("IXORA_OPENAI_BASE_URL");
+    expect(envContent).not.toContain("IXORA_MODEL_PROVIDER");
+    expect(envContent).not.toContain("OPENAI_API_KEY");
 
     // Probe should rewrite host.docker.internal -> localhost so the CLI
     // (running on the host) can actually reach the endpoint.

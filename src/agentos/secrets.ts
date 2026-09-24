@@ -8,6 +8,7 @@ import {
 } from "../lib/agentos-admin.js";
 import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { ConfigError, handleError } from "../lib/agentos-errors.js";
+import { PROVIDER_SETTING_NAMES } from "../lib/constants.js";
 import {
   getOutputFormat,
   outputList,
@@ -15,10 +16,11 @@ import {
 } from "../lib/agentos-output.js";
 
 // `ixora secrets` (admin) — instance secrets in the instance's vault
-// (`/secrets`): provider API keys and similar, exported to the instance's
-// environment at startup when that variable is not already set. Values are
-// write-only; nothing reads them back. Not to be confused with
-// `ixora stack secrets`, which manages the local OS keyring.
+// (`/secrets`), exported to the instance's environment at startup when that
+// variable is not already set. Values are write-only; nothing reads them back.
+// Model provider keys are not secrets: they go to `ixora models providers`.
+// Not to be confused with `ixora stack secrets`, which manages the local OS
+// keyring.
 
 const SECRET_NAME = /^[A-Z][A-Z0-9_]{1,63}$/;
 
@@ -34,23 +36,29 @@ interface SecretInfo {
 function parseSecretName(value: string): string {
   if (!SECRET_NAME.test(value)) {
     throw new InvalidArgumentError(
-      "Use an environment variable name: upper-case letters, digits, and underscores, starting with a letter (e.g. ANTHROPIC_API_KEY).",
+      "Use an environment variable name: upper-case letters, digits, and underscores, starting with a letter (e.g. PARALLEL_API_KEY).",
     );
   }
   return value;
 }
 
 export const secretsCommand = new Command("secrets").description(
-  "Manage instance secrets such as provider API keys (admin)",
+  "Manage instance secrets such as integration API keys (admin)",
 );
 
 secretsCommand
   .command("set")
-  .argument("<name>", "Environment variable name, e.g. ANTHROPIC_API_KEY", parseSecretName)
+  .argument("<name>", "Environment variable name, e.g. PARALLEL_API_KEY", parseSecretName)
   .description("Store a secret in the instance vault (value prompted, or --value-stdin)")
   .option("--value-stdin", "Read the value from stdin instead of prompting")
   .action(async (name: string, _options, cmd: Command) => {
     try {
+      const provider = PROVIDER_SETTING_NAMES[name];
+      if (provider) {
+        throw new ConfigError(
+          `${name} is a model provider setting and cannot be an instance secret. Add the provider with: ixora models providers add ${provider}`,
+        );
+      }
       const fromStdin = Boolean(cmd.optsWithGlobals().valueStdin);
       if (!fromStdin && !process.stdin.isTTY) {
         throw new ConfigError(

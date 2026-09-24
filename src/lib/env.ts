@@ -46,8 +46,6 @@ export interface EnvConfig {
   apiKeyVar?: string;
   apiKeyValue?: string;
   ollamaHost?: string;
-  openaiBaseUrl?: string;
-  modelProviderKind?: string;
   profile: string;
   version: string;
 }
@@ -58,8 +56,6 @@ export interface EnvConfig {
 // overrides, anything set with `ixora stack config set`.
 const CONFIG_KEYS = [
   "IXORA_AGENT_MODEL",
-  "IXORA_OPENAI_BASE_URL",
-  "IXORA_MODEL_PROVIDER",
   "IXORA_PROFILE",
   "IXORA_VERSION",
   "IXORA_PREVIOUS_VERSION",
@@ -107,14 +103,6 @@ IXORA_AGENT_MODEL='${sqEscape(config.agentModel)}'
 
   if (config.ollamaHost) {
     content += `OLLAMA_HOST='${sqEscape(config.ollamaHost)}'\n`;
-  }
-
-  if (config.openaiBaseUrl) {
-    content += `IXORA_OPENAI_BASE_URL='${sqEscape(config.openaiBaseUrl)}'\n`;
-  }
-
-  if (config.modelProviderKind) {
-    content += `IXORA_MODEL_PROVIDER='${sqEscape(config.modelProviderKind)}'\n`;
   }
 
   content += `

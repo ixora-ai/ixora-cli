@@ -8,7 +8,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 //   * 404 maps to an actionable error (exit 1)
 
 const requestFn = vi.fn();
-const modelsListFn = vi.fn();
 const selectFn = vi.fn();
 
 vi.mock("@inquirer/prompts", async () => {
@@ -22,7 +21,6 @@ vi.mock("@inquirer/prompts", async () => {
 vi.mock("@worksofadam/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
-    models = { list: modelsListFn };
   }
   class StubError extends Error {}
   // The real SDK's signature: (status, message, requestId, headers, {errorId}).
@@ -314,38 +312,46 @@ describe("set-model commands", () => {
       });
     });
 
-    it("offers lowercase provider:id choices from GET /models", async () => {
-      modelsListFn.mockResolvedValueOnce([
-        { id: "claude-opus-4-6", provider: "Anthropic" },
-        { id: "gpt-4o", provider: "OpenAI" },
+    it("offers each catalog entry's model from GET /models", async () => {
+      const entry = (model: string) => {
+        const [provider = "", id = ""] = model.split(/:(.*)/s);
+        return { model, provider, id, source: "api", provider_source: "api", added_by: "admin", added_at: null };
+      };
+      requestFn.mockResolvedValueOnce([
+        entry("anthropic:claude-opus-4-6"),
+        entry("vllm-lab:meta-llama/Llama-3.1-8B"),
       ]);
-      selectFn.mockResolvedValueOnce("openai:gpt-4o");
+      selectFn.mockResolvedValueOnce("vllm-lab:meta-llama/Llama-3.1-8B");
       requestFn.mockResolvedValueOnce(RESULT);
 
       await run(["agents", "set-model", "ibmi-agent"]);
 
+      expect(requestFn).toHaveBeenNthCalledWith(1, "GET", "/models");
       expect(selectFn).toHaveBeenCalledWith(
         expect.objectContaining({
           choices: [
             { name: "anthropic:claude-opus-4-6", value: "anthropic:claude-opus-4-6" },
-            { name: "openai:gpt-4o", value: "openai:gpt-4o" },
+            {
+              name: "vllm-lab:meta-llama/Llama-3.1-8B",
+              value: "vllm-lab:meta-llama/Llama-3.1-8B",
+            },
           ],
         }),
       );
       expect(requestFn).toHaveBeenCalledWith(
         "PUT",
         "/agents/ibmi-agent/model",
-        expect.objectContaining({ body: { model: "openai:gpt-4o" } }),
+        expect.objectContaining({ body: { model: "vllm-lab:meta-llama/Llama-3.1-8B" } }),
       );
     });
 
     it("errors when the instance reports no models", async () => {
-      modelsListFn.mockResolvedValueOnce([]);
+      requestFn.mockResolvedValueOnce([]);
 
       await run(["agents", "set-model", "ibmi-agent"]);
 
       expect(selectFn).not.toHaveBeenCalled();
-      expect(requestFn).not.toHaveBeenCalled();
+      expect(requestFn).toHaveBeenCalledTimes(1);
       expect(process.exitCode).toBe(1);
       const stderr = errSpy.mock.calls.map((c) => String(c[0])).join("");
       expect(stderr).toContain("No models reported");

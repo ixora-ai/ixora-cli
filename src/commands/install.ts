@@ -40,6 +40,7 @@ import {
   RegistryAuthError,
 } from "../lib/registry.js";
 import { promptModelProvider } from "../lib/models.js";
+import { saveEndpoint } from "../lib/endpoints.js";
 import { ensureManifest, manifestPackIds } from "../lib/manifest.js";
 import { promptPackPicker } from "../lib/picker.js";
 import { applyPackSelection, parsePacksFlag } from "../lib/profiles.js";
@@ -133,7 +134,7 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
     apiKeyVar,
     apiKeyValue,
     ollamaHost,
-    openaiBaseUrl,
+    endpoint,
   } = await promptModelProvider();
   console.log();
 
@@ -196,13 +197,19 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
     apiKeyVar: apiKeyVar || undefined,
     apiKeyValue: apiKeyValue || undefined,
     ollamaHost,
-    openaiBaseUrl,
-    modelProviderKind: openaiBaseUrl ? "openai-compatible" : undefined,
     profile: "full",
     version,
   };
 
   writeEnvFile(envConfig);
+  // An OpenAI-compatible server is a named endpoint: the model is
+  // `<name>:<model>` and its key (written above) is IXORA_EP_<NAME>_API_KEY.
+  if (endpoint) {
+    saveEndpoint(endpoint.name, {
+      base_url: endpoint.baseUrl,
+      ...(apiKeyValue ? { api_key_var: apiKeyVar } : {}),
+    });
+  }
   persistRuntime(composeCmd);
   // Postgres is published on the host: a new database gets its own password
   // instead of the image default. An existing volume keeps the one it has.

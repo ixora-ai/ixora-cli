@@ -47,12 +47,10 @@ export function cmdConfigShow(): void {
   // Team-member and team-leader models inherit the base unless set explicitly.
   const teamModel = envGet("IXORA_TEAM_MODEL");
   const leaderModel = envGet("IXORA_LEADER_MODEL");
-  const providerKind = envGet("IXORA_MODEL_PROVIDER");
   const anthKey = envGet("ANTHROPIC_API_KEY");
   const oaiKey = envGet("OPENAI_API_KEY");
   const googKey = envGet("GOOGLE_API_KEY");
   const ollamaHost = envGet("OLLAMA_HOST");
-  const openaiBaseUrl = envGet("IXORA_OPENAI_BASE_URL");
 
   console.log(`  ${cyan("IXORA_AGENT_MODEL")}      ${agentModel}`);
   console.log(
@@ -61,10 +59,6 @@ export function cmdConfigShow(): void {
   console.log(
     `  ${cyan("IXORA_LEADER_MODEL")}     ${leaderModel || dim("(inherits IXORA_AGENT_MODEL)")}`,
   );
-  if (providerKind)
-    console.log(`  ${cyan("IXORA_MODEL_PROVIDER")}   ${providerKind}`);
-  if (openaiBaseUrl)
-    console.log(`  ${cyan("IXORA_OPENAI_BASE_URL")}  ${openaiBaseUrl}`);
   if (anthKey)
     console.log(`  ${cyan("ANTHROPIC_API_KEY")}      ${displaySecret(anthKey)}`);
   if (oaiKey)
@@ -132,8 +126,6 @@ export function cmdConfigShow(): void {
     "OPENAI_API_KEY",
     "GOOGLE_API_KEY",
     "OLLAMA_HOST",
-    "IXORA_OPENAI_BASE_URL",
-    "IXORA_MODEL_PROVIDER",
     "IXORA_PROFILE",
     "IXORA_VERSION",
     "IXORA_PREVIOUS_VERSION",

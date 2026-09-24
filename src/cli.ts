@@ -91,7 +91,6 @@ import {
   cmdModelsEndpointList,
   cmdModelsEndpointRemove,
   cmdModelsEndpointShow,
-  cmdModelsMigrate,
 } from "./commands/models-endpoints.js";
 import { buildWorkspaceCommand } from "./commands/workspace/index.js";
 import { skillsCommand } from "./commands/skills.js";
@@ -819,17 +818,6 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     .description("List the models an OpenAI-compatible endpoint serves")
     .action(async (endpoint: string | undefined, options: { json?: boolean }) => {
       await cmdModelsDiscover(endpoint, options);
-    });
-
-  modelsCmd
-    .command("migrate")
-    .option("--name <name>", "Endpoint name for the migrated config", "compat")
-    .option("--yes", "Apply without the interactive confirmation")
-    .description(
-      "Migrate the legacy IXORA_OPENAI_BASE_URL config to a named endpoint",
-    )
-    .action(async (options: { name?: string; yes?: boolean }) => {
-      await cmdModelsMigrate(options);
     });
 
   // Named OpenAI-compatible endpoints (IXORA_ENDPOINTS)

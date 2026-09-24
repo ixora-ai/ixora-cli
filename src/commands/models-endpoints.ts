@@ -5,11 +5,9 @@ import { ENV_FILE } from "../lib/constants.js";
 import { bold, die, dim, info, success, warn } from "../lib/ui.js";
 import {
   deleteEndpoint,
-  detectLegacyEndpoint,
   endpointKeyVar,
   endpointReferences,
   getEndpoints,
-  migrateLegacyEndpoint,
   probeEndpoint,
   saveEndpoint,
   shadowsAgnoProvider,
@@ -355,98 +353,4 @@ export async function cmdModelsDiscover(
   console.log();
   console.log(`  ${dim(`Add one:  ixora stack models add ${target}:<model-id>`)}`);
   console.log();
-}
-
-/** First platform image release that understands IXORA_ENDPOINTS. Migration
- * under an older image would rewrite the default to a prefix the API can't
- * resolve. Bump alongside the ixora release that ships the resolver. */
-export const MIN_ENDPOINTS_IMAGE_VERSION = "0.0.37";
-
-function imageSupportsEndpoints(): boolean {
-  const version = envGet("IXORA_VERSION").replace(/^v/, "");
-  if (!version) return false;
-  const parse = (v: string): number[] => v.split(".").map((n) => Number(n) || 0);
-  const [a, b, c] = parse(version);
-  const [x, y, z] = parse(MIN_ENDPOINTS_IMAGE_VERSION);
-  if (a !== x) return a > x;
-  if (b !== y) return b > y;
-  return c >= z;
-}
-
-export async function cmdModelsMigrate(
-  options: { name?: string; yes?: boolean } = {},
-): Promise<void> {
-  requireInstalled();
-  const legacy = detectLegacyEndpoint();
-  if (!legacy) {
-    info("No legacy OpenAI-compatible config (IXORA_OPENAI_BASE_URL) found.");
-    return;
-  }
-
-  if (!imageSupportsEndpoints()) {
-    die(
-      `The installed image (${envGet("IXORA_VERSION") || "unknown"}) predates named endpoints (needs >= v${MIN_ENDPOINTS_IMAGE_VERSION}).\n` +
-        `  Upgrade first: ixora stack upgrade\n` +
-        `  The legacy config keeps working until you migrate.`,
-    );
-  }
-
-  const name = options.name?.trim() || "compat";
-  const nameError = validateEndpointName(name);
-  if (nameError) die(nameError);
-  const existing = getEndpoints()[name];
-  if (existing && existing.base_url !== legacy.baseUrl) {
-    die(
-      `Endpoint "${name}" already exists with a different URL (${existing.base_url}).\n` +
-        `  Pick another name: ixora stack models migrate --name <name>`,
-    );
-  }
-
-  console.log();
-  info(`Migrate legacy endpoint config to named endpoint "${name}"`);
-  console.log(`  ${dim(`Base URL: ${legacy.baseUrl}`)}`);
-  console.log(
-    `  ${dim("Every openai:* model reference becomes")} ${name}:* ${dim("(behavior-preserving)")}`,
-  );
-  console.log();
-
-  if (!options.yes) {
-    if (!process.stdin.isTTY) {
-      die(
-        "Migration changes ~/.ixora/.env. Re-run with --yes to apply in non-interactive mode.",
-      );
-    }
-    const go = await confirm({ message: "Apply the migration?", default: true });
-    if (!go) {
-      info("Migration skipped. The legacy config keeps working for now.");
-      return;
-    }
-  }
-
-  const summary = migrateLegacyEndpoint(name);
-  if (!summary) {
-    info("Nothing to migrate.");
-    return;
-  }
-
-  success(`Created endpoint "${summary.endpoint}" (${summary.baseUrl})`);
-  if (summary.keyMoved) {
-    console.log(
-      `  ${dim(`OPENAI_API_KEY moved to ${endpointKeyVar(summary.endpoint)}`)}`,
-    );
-  }
-  for (const rewrite of summary.rewrites) {
-    console.log(`  ${rewrite.key}: ${dim(rewrite.from)} -> ${rewrite.to}`);
-  }
-  console.log();
-  warn(
-    "DB-backed agents (created via the components API) still referencing openai:* models are stored in Postgres and were not rewritten.",
-  );
-  console.log(
-    `  ${dim(`Fix each with:  ixora agents set-model <agent-id> ${summary.endpoint}:<model-id>`)}`,
-  );
-  console.log(
-    `  ${dim("agent_models.yaml overrides (baked into the image) keep working via the legacy shim.")}`,
-  );
-  await promptOrHintRestart();
 }

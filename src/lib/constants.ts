@@ -233,6 +233,26 @@ export const RESERVED_ENDPOINT_NAMES = [
   "openai-compatible",
 ];
 
+/** The built-in model providers an instance stores with `ixora models providers add`. */
+export const BUILT_IN_MODEL_PROVIDERS = ["anthropic", "openai", "google"];
+
+/** Model provider settings `ixora secrets set` refuses, and the provider each
+ * belongs to. The instance refuses them too; it is authoritative for every
+ * other name. */
+export const PROVIDER_SETTING_NAMES: Record<string, string> = {
+  ANTHROPIC_API_KEY: "anthropic",
+  ANTHROPIC_AUTH_TOKEN: "anthropic",
+  ANTHROPIC_BASE_URL: "anthropic",
+  OPENAI_API_KEY: "openai",
+  OPENAI_BASE_URL: "openai",
+  OPENAI_ORG_ID: "openai",
+  OPENAI_PROJECT_ID: "openai",
+  GOOGLE_API_KEY: "google",
+  GEMINI_API_KEY: "google",
+  GOOGLE_GENAI_USE_VERTEXAI: "google",
+  GOOGLE_GEMINI_BASE_URL: "google",
+};
+
 /** agno's model-factory prefixes (vendored from agno.models.utils). Shadowing
  * one with an endpoint is ALLOWED — the platform resolver gives endpoints
  * precedence, and unbundled providers can't run in the image anyway — but the
