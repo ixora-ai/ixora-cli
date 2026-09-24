@@ -31,11 +31,11 @@ This skill does not edit Ixora's built-in agents (they are Python source in the 
 
 A manifest names no host, user profile, or password, and neither `.env` nor `DB2i_*` variables supply one: credentials live only in connections (`ixora connections add`). The manifest declares agent profiles, each with optional `requires` (the IBM i authority its tools need). An agent profile runs on:
 
-1. the connection **bound** to it with `ixora agents bind` (the binder's own connection), for every user and every schedule; else
+1. the connection **bound** to it with `ixora agents bind` (the binder's own connection), for every user and every schedule. A binding made with `--allow-override` runs each person on their own default connection instead, when they have one; else
 2. the caller's **default connection**, when the agent is theirs or built in; else
 3. nothing: the run is refused (`409 profile_unbound`) with the fix named.
 
-Working alone, you need no binding. Bind before other users or a schedule run the agent, or when an agent profile must run as a user profile made for this agent. `ixora agents get <agent-id>` shows the connection each agent profile runs on for you, and `Schedulable: yes` once every one is bound: schedules never use a default connection, and creating one is refused before that. `requires` never blocks anything: diff, apply, and bind report what the user profile lacks, with the grant that fixes it.
+Working alone, you need no binding. Bind before other users or a schedule run the agent, or when an agent profile must run as a user profile made for this agent. Allow override for an agent that works on any system (curated toolsets, `QSYS2` services), so each person runs it with their own authority; bind without it when the tools read one system's data (a named library, application tables). `ixora agents get <agent-id>` shows the connection each agent profile runs on for you, and `Schedulable: yes` once every one is bound: schedules never use a default connection, and creating one is refused before that. `requires` never blocks anything: diff, apply, and bind report what the user profile lacks, with the grant that fixes it.
 
 Read [references/manifest.md](references/manifest.md#versions-and-bindings) when a run is refused although you applied or bound the agent, or when someone else applied to your agent.
 
@@ -124,7 +124,7 @@ ixora agents bind <agent-id> <conn> -o table                           # an agen
 ixora agents bind <agent-id> inspect=<conn> release=<conn> -o table    # several agent profiles
 ```
 
-Diff and apply check authority on an agent's first apply and for agent profiles that are new or whose `requires` changed; bind checks the bound user profiles every time, with the same lines. Bind's JSON is one object: `bindings[]` (`{slot, connection, effective: {connection, via}}`), `findings[]` (as apply's; `unknown` is the table's `could not check`), `notes[]` (the `*ALLOBJ` note), and `bind_command`.
+Diff and apply check authority on an agent's first apply and for agent profiles that are new or whose `requires` changed; bind checks the bound user profiles every time, with the same lines. Bind's JSON is one object: `bindings[]` (`{slot, connection, allow_override, effective: {connection, via}}`), `findings[]` (as apply's; `unknown` is the table's `could not check`), `notes[]` (the `*ALLOBJ` note), and `bind_command`.
 
 **When `<conn>` is not your default connection.** An unbound agent profile runs on your default connection, and diff and apply check authority through it, so the agent would run as a user profile you did not test. Say so before you apply and let the user choose:
 

@@ -28,7 +28,7 @@ ixora schedules trigger <id>
    ixora stack restart
    ```
 
-2. **Bind the target's profile slots.** A scheduled run uses bindings only, never anyone's default connection. See [Bindings](#bindings).
+2. **Bind the target's profile slots.** A scheduled run uses bindings only, never anyone's default connection, even when a binding allows override. See [Bindings](#bindings).
 
 ---
 

@@ -4,7 +4,7 @@ A connection is an IBM i sign-on stored on the instance: one system, one user pr
 
 Each profile slot an agent declares runs on the first of these that applies:
 
-1. The connection **bound** to the slot with [`ixora agents bind`](agents.md#bind-agent_id-slotconnection). A binding applies to every user and to schedules.
+1. The connection **bound** to the slot with [`ixora agents bind`](agents.md#bind-agent_id-slotconnection). A binding applies to every user and to schedules. When it allows [override](agents.md#override), you run on your default connection instead, if you have one.
 2. Your **default connection** ([`default`](#default-name----clear)), when you run a built-in agent or an agent you applied.
 3. Nothing. The run is refused with a message that names the fix.
 
@@ -237,7 +237,7 @@ Success: Removed connection devuser-ro on default
 
 ## `default [<name>] | --clear`
 
-Your default connection runs the unbound profile slots of built-in agents and of agents you applied (the version that runs was applied by you). It never runs another user's agent, an agent built in Studio, or a scheduled run: those need a binding.
+Your default connection runs the unbound profile slots of built-in agents and of agents you applied (the version that runs was applied by you), and any agent's slot whose binding allows [override](agents.md#override). It never runs a scheduled run, and it runs another user's agent or an agent built in Studio only through such a binding.
 
 ```bash
 ixora connections default                     # show it

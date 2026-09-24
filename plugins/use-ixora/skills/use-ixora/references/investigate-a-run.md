@@ -45,7 +45,7 @@ jq -r '[.tree[] | recurse(.spans[]?)] | .[] | [.type, .name, .duration, .status]
 jq -r '[.tree[] | recurse(.spans[]?)] | .[] | select(.type == "TOOL" and ((.output // "") | test("\"ok\": ?false"))) | .output' trace.json
 ```
 
-- Each tool result also names where it ran: `meta.connection`, `meta.ran_as` (`USER@SYSTEM`) and `meta.via` (`binding` or `default`).
+- Each tool result also names where it ran: `meta.connection`, `meta.ran_as` (`USER@SYSTEM`) and `meta.via` (`binding` or `default`; `default` also when the binding allows override).
 
 ## Match the symptom
 

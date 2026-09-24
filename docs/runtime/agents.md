@@ -16,7 +16,7 @@ ixora agents cancel <agent_id> <run_id>
 ixora agents init <dir> [--name <name>]
 ixora agents apply <manifest|dir> [--dry-run] [--expect-version <n>]
 ixora agents diff <manifest|dir>
-ixora agents bind <agent_id> [[<slot>=]<connection> ...]
+ixora agents bind <agent_id> [[<slot>=]<connection> ...] [--allow-override]
 ixora agents versions <agent_id>
 ixora agents rollback <agent_id> <version>
 ixora agents set-model <agent_id> [<provider:model-id>] | --clear
@@ -126,6 +126,11 @@ How to read it:
 - **`(unbound)`.** A slot that runs on nothing for you. The output then ends
   with `Not runnable` and the [`bind`](#bind-agent_id-slotconnection) command
   that fixes it.
+- **`(override allowed)`.** Shown to the agent's owner and admins for a slot
+  whose binding allows [override](#override). Anyone else who has a default
+  connection sees their default there, marked `(your default)`; anyone
+  without one sees the binding. When the version uses a personal toolkit, the
+  output adds `Override ignored: …`: everyone runs on the binding.
 - **`Schedules`.** One per line; `(paused)` marks a paused one.
 - **`Schedulable`.** `yes` only when every slot is bound. A scheduled run never
   uses a default connection.
@@ -133,10 +138,11 @@ How to read it:
 The JSON form is everything `GET /agents/{id}` returns (tools, model config,
 knowledge, …) plus `runtime`, the `GET /agents/{id}/runtime` payload:
 `source`, `version`, `source_ref`, `source_commit`, `dirty`, `profiles`,
-`unbound`, `bind_command`, `runnable`, `schedulable`, `model`, `schedules`.
-Each `profiles` row carries `connection` (the binding) and `effective`: the
-connection the slot runs on for you and `via` (`binding` or `default`), or
-`null`.
+`unbound`, `bind_command`, `runnable`, `schedulable`, `can_bind` (you are
+the owner or an admin), `override_ignored`, `model`, `schedules`. Each
+`profiles` row carries `connection` (the binding), `allow_override`, and
+`effective`: the connection the slot runs on for you and `via` (`binding`, or
+`default` for your default connection, override included), or `null`.
 
 On an instance without `GET /agents/{id}/runtime`, such as a workspace or a
 plain AgentOS, `get` shows the plain agent: `ID`, `Name`, `Description`, and
@@ -468,7 +474,7 @@ skills: [ibmi]                       # a name, {name, scope, version}, or {path:
 | `model` | Preferred `provider:model-id`. Used only when the instance catalog has it; otherwise the instance default runs. |
 | `profiles` | Profile slots, each with a `description` and `requires` (`objects`, `sql_privileges`, `special_authorities`, `function_usage`). |
 | `tools` | `ibmi` (inline SQL tools keyed by name), `ibmi_files` (tool YAML files), `toolsets` (curated IBM i toolset names), `toolkits` (external MCP servers stored on the instance, see [toolkits](#toolkits-in-a-manifest)), `profile` (the default slot for tools). |
-| `skills` | Platform skills: a name (its latest version, resolved as in [Scopes](#scopes)), `{name, scope, version}` to pick a scope or pin a version, or `{path}` for a local folder `apply` pushes to your personal scope first. See [skills](#skills-push-dir--skills-list--skills-get-name--skills-delete-name). |
+| `skills` | Platform skills: a name (its latest version, resolved as in [Scopes](#scopes)), `{name, scope, version}` to pick a scope or pin a version, `owner/name` or `{name, owner}` for another member's personal skill, or `{path}` for a local folder `apply` pushes to your personal scope first. See [skills](#skills-push-dir--skills-list--skills-get-name--skills-delete-name). |
 | `knowledge` | A knowledge base by **display name**, for example `"User Documents"`. List names with [`ixora knowledge bases`](knowledge.md#bases). |
 | `learning` | `true` wires the shared learning machine. |
 | `options` | Raw agno `Agent` fields under agno's names. A key that has its own top-level field is refused. |
@@ -536,7 +542,7 @@ Every skill and toolkit lives in one scope:
 |---|---|---|---|
 | `builtin` | The skills the stack seeds at boot (`ibmi`, `sysadmin`, …), the `web` toolkit, and the `slack` toolkit when the instance has a Slack token | The image | Everyone |
 | `instance` | Shared skills and toolkits | Admins | Everyone |
-| `personal` | One person's skills and toolkits | That person | That person; admins can list and delete them |
+| `personal` | One person's skills and toolkits | That person | Skills: everyone reads them. Toolkits: that person; admins can list and delete them |
 
 - Names are unique within a scope. Your personal `github` and the instance's
   `github` are two toolkits.
@@ -544,10 +550,15 @@ Every skill and toolkit lives in one scope:
   then `instance`, then `builtin`.
 - `apply` resolves every skill and toolkit as the person who applies, and pins
   the result. Another person's personal items never change your agent.
-- A manifest entry's `scope:` picks a scope. On the commands, `--scope` does;
-  an admin reaches another person's personal item with `--owner <user>`, and
-  lists everyone's with `--all`. A member who passes `--owner` or `--all`, or
-  writes to `instance`, gets `403 admin_required`.
+- Skills carry no credentials, so every member lists and reads every skill,
+  personal ones included. A manifest names another member's personal skill as
+  `owner/name`; a bare name never reaches it. Toolkits stay private: a member
+  sees only their own personal toolkits.
+- A manifest entry's `scope:` picks a scope. On the commands, `--scope` does,
+  and `--owner <user>` names a person's personal item (any member for skills;
+  admins only for toolkits, which also take `--all` for everyone's). A member
+  who passes `--owner` or `--all` to a toolkit command, or writes to
+  `instance`, gets `403 admin_required`.
 - `skills push` and `toolkits add` write to your personal scope unless you
   pass `--scope instance`.
 - A service account's personal items belong to the person who owns it.
@@ -745,7 +756,9 @@ default connection when you run a built-in agent or one you applied. Bind when:
 - a slot must run under a specific (service) profile;
 - you [schedule](schedules.md) the agent.
 
-Another user's agent runs for you on the binding its owner or an admin set.
+Another user's agent runs for you on the binding its owner or an admin set,
+or on your own default connection when that binding allows
+[override](#override).
 
 **When a binding lapses.** A binding covers what the agent could run when the
 connection's owner bound it: its tools, their SQL, its toolsets, its toolkits
@@ -759,16 +772,19 @@ owner keeps their binding.
 ixora agents bind order-holds inspect=ohinspect@acmedev release=ohrelease@acmedev
 ixora agents bind jobs-monitor devuser@acmedev              # a single-slot agent takes the connection alone
 ixora agents bind order-holds release=ohrelease@acmedev     # move one slot; the others stay
+ixora agents bind jobs-monitor ops@acmeprod --allow-override  # people run on their own default
 ixora agents bind order-holds                               # in a terminal: prompt per slot
 ```
 
 With no bindings in a terminal, `bind` prompts for each slot (with its
 description) and lists your connections with their system, user, and special
-authorities. The current binding is the default choice. Outside a terminal,
-pass the bindings.
+authorities. The current binding is the default choice. It then asks once
+whether to allow override (unless you passed `--allow-override`), defaulting
+to the current setting. Outside a terminal, pass the bindings.
 
 The output names the instance and lists every slot with the connection it runs
-on for you, as [`get`](#get-agent_id) does. It then prints each authority the
+on for you, as [`get`](#get-agent_id) does; a slot that allows override shows
+as `<connection> (override allowed)`. It then prints each authority the
 bound user profile lacks, with the grant to run, as `apply` does:
 
 ```text
@@ -787,9 +803,33 @@ Bound order-holds on prod
   schedules` line, as `get` does.
 - A refusal prints the instance's reason and exits `1`: an unknown slot, a
   connection that does not exist or is not yours, an agent with no IBM i
-  profile slots, an agent you do not own (`403 not_agent_owner`), or a slot
-  another user's connection fills (`409 profile_bound`).
+  profile slots, an agent you do not own (`403 not_agent_owner`), a slot
+  another user's connection fills (`409 profile_bound`), or override on an
+  agent that uses a personal toolkit (`400 override_personal_toolkit`).
 - `-o json` prints `{bindings, findings, notes, bind_command}`.
+
+### Override
+
+`--allow-override` lets each person who runs the agent use their own default
+connection instead of the binding, so the agent works with that person's own
+IBM i authority. The binding still runs:
+
+- people who have no default connection;
+- service accounts and schedules, always.
+
+Override applies to the slots bound in that command; binding them again
+without the flag turns it off. It is part of the binding: when the binding
+lapses, override lapses with it, and the slot never falls back to anyone's
+default through it. `bind --allow-override` is refused
+(`400 override_personal_toolkit`) while the agent uses a personal toolkit,
+because a caller's IBM i data would then reach a host only that toolkit's
+owner approved. If a later apply adds one, override is ignored and `get` says
+so.
+
+Allow override for an agent that works on any system, such as one built on
+curated toolsets and `QSYS2` services: each person then runs it with their own
+authority. Bind without it when the tools read one system's data (a named
+library or application tables), so everyone runs on that system.
 
 ---
 
@@ -916,7 +956,8 @@ scope; an admin shares a skill with `push --scope instance`. An instance skill
 may take a builtin's name: it then wins for everyone who has no personal skill
 of that name, so an admin can tailor `ibmi` to their shop.
 
-- **Personal:** only you push; you or an admin delete.
+- **Personal:** only you push; you or an admin delete. Every member can read
+  it and use it in a manifest as `owner/name`.
 - **Instance:** admins push and delete.
 - **Builtin:** read-only.
 
@@ -926,9 +967,9 @@ coding-agent skill bundle into your editor.
 | Command | Behavior |
 |---|---|
 | `push <dir>` | Upload the folder as the next version of the skill. `--scope personal` (the default) or `instance` (admin only). Versions count per scope and name. The CLI sends `SKILL.md`, `references/**`, and `scripts/**`; other files in the folder are not sent. At most 64 files and 1 MiB. Reports `Pushed skill '<name>' version N (<scope>)`; an unchanged folder reports `Unchanged … version N`. The server validates the frontmatter and refuses content that looks like a secret such as a private key or an API token (naming each file, line, and kind of secret, never the value); each exits `1`. `--dry-run` lists the files without contacting the server. |
-| `list` | The latest version of each skill you can use: builtin, instance, and your personal ones. Columns: `NAME`, `VERSION`, `SCOPE`, `OWNER` (the person, for a personal skill), `DESCRIPTION`, `SCRIPTS`, `REFERENCES`. `--scope <scope>` shows one scope. `--all` adds everyone's personal skills (admin only). `-o json` prints the records as served. |
-| `get <name>` | One skill, the name resolved for you: `Name`, `Version`, `Versions`, `Scope`, `Owner` (personal only), `Description`, `References`, `Scripts`, `Hash`. `--scope` picks a scope, and `--owner <user>` another person's personal skill (admin only). `--version <n>` picks a version. `--files` prints the record with every file's contents, as JSON. |
-| `delete <name>` | Delete every version of the skill the name resolves to. `--scope` and `--owner` as for `get`. Refused while an agent's current version references the skill (the error names the agents), and for built-in skills (`409 skill_builtin`). `--dry-run` prints the scope and owner of the skill it would delete. `-o json` prints `{"skill": "<name>", "action": "deleted"}`. |
+| `list` | The latest version of every skill: builtin, instance, and everyone's personal ones. Columns: `NAME`, `VERSION`, `SCOPE`, `OWNER` (the person, for a personal skill), `DESCRIPTION`, `SCRIPTS`, `REFERENCES`. `--scope <scope>` shows one scope; `--owner <user>` one person's personal skills. `-o json` prints the records as served. |
+| `get <name>` | One skill, the name resolved for you: `Name`, `Version`, `Versions`, `Scope`, `Owner` (personal only), `Description`, `References`, `Scripts`, `Hash`. `--scope` picks a scope, and `--owner <user>` a person's personal skill. `--version <n>` picks a version. `--files` prints the record with every file's contents, as JSON. |
+| `delete <name>` | Delete every version of the skill the name resolves to. `--scope` and `--owner` as for `get`. Refused for another person's personal skill unless you are an admin (`403 not_skill_owner`), while any agent's current version references the skill (the error names the agents), and for built-in skills (`409 skill_builtin`). `--dry-run` prints the scope and owner of the skill it would delete. `-o json` prints `{"skill": "<name>", "action": "deleted"}`. |
 
 A push never moves the agents that pin the skill. It warns which agents still
 pin an older version, so you know which manifests to apply again. `-o json`
@@ -942,23 +983,27 @@ ixora agents skills push ./skills/ops-runbook
 # Re-apply their manifests to move them to version 2.
 ixora agents skills push ./skills/ibmi --scope instance   # admin: the shop's own ibmi
 ixora agents skills list
+ixora agents skills get ops-runbook --owner bob --files   # bob's personal skill
 ixora agents skills get ops-runbook --version 1 --files
 ixora agents skills delete ops-runbook --owner bob         # admin: bob's personal skill
 ```
 
-Reference a skill from a manifest by name, by scope, by pinned version, or by
-local folder:
+Reference a skill from a manifest by name, by scope, by pinned version, by
+owner, or by local folder:
 
 ```yaml
 skills:
   - ibmi                               # yours, else the instance's, else the built-in; latest version, pinned at apply
   - {name: ibmi, scope: builtin}       # the built-in, even when an instance or personal ibmi exists
   - {name: ops-runbook, version: 3}    # pinned
+  - bob/order-rules                    # bob's personal skill; same as {name: order-rules, owner: bob}
   - {path: ./skills/my-skill}          # pushed to your personal scope by apply first (relative to the manifest)
 ```
 
 A by-name reference pins the latest version when you apply, and stays
-there until you apply again.
+there until you apply again. That holds for another member's skill too: their
+later pushes reach your agent only when you apply again. `owner` implies
+`scope: personal`; `owner` with another scope, or with `path`, is refused.
 
 ---
 

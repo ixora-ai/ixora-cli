@@ -27,9 +27,10 @@ The CLI's flag reference ships with this skill in [docs/](docs/README.md). `ixor
 - **User profile**: the IBM i user a connection signs on as.
 - **Agent profile**: an entry under an agent manifest's `profiles:` key. Each runs on one connection. Most agents have one, `default`. The CLI's JSON calls it `slot`.
 - **Bind**: attach one of your own connections to an agent profile (a **binding**).
-- **Default connection**: your connection that runs your own agents and the built-in agents when nothing is bound.
+- **Override**: a property of a binding (`bind --allow-override`). Each person who runs the agent uses their own default connection instead; people without one, service accounts and schedules use the binding.
+- **Default connection**: your connection that runs your own agents and the built-in agents when nothing is bound, and any agent whose binding allows override.
 - **Toolkit**: an external MCP server stored on the instance, which agents call from their manifest's `tools.toolkits`. Not a **toolset**, a curated IBM i SQL bundle that runs on the system.
-- **Scope**: where a platform skill or toolkit lives: `personal` (one person's; the default for `skills push` and `toolkits add`), `instance` (shared; admins write it), or `builtin` (ships with the image). A bare name resolves for the caller: personal, then instance, then builtin. Names are unique within a scope, not across the instance.
+- **Scope**: where a platform skill or toolkit lives: `personal` (one person's; the default for `skills push` and `toolkits add`), `instance` (shared; admins write it), or `builtin` (ships with the image). A bare name resolves for the caller: personal, then instance, then builtin. Names are unique within a scope, not across the instance. `owner/name` names another member's personal skill.
 - Two stack settings are neither: the stack's `--profile` (full or headless) picks which containers run, and **pack selection** (`ixora stack packs`, kept in `~/.ixora/profiles/<id>.yaml`) picks which packs (bundles of agents, teams and knowledge bases) an instance loads.
 
 ## Getting oriented
@@ -57,9 +58,9 @@ Connections, default connections, bindings and sign-ins are per instance. When t
 
 - A local stack signs the CLI in as `admin` at install. No `login` is needed.
 - A remote instance: `ixora instances add` registers it and offers to sign in; `ixora login -i <id>` signs in later. Both prompt for a password or a one-time invite code.
-- Roles are `admin` and `member`. A member sees only their own sessions, traces, memories and schedules, and the instance ignores a member's `--user-id`. Admin only: `users`, `secrets`, knowledge upload and delete, changes to learnings, `evals`, `metrics`, `databases`, `agents delete`, `teams set-model`, writing instance-scope skills and toolkits, reading other people's personal ones (`--owner`, `--all`), and binding or setting the model of a built-in agent.
+- Roles are `admin` and `member`. A member sees only their own sessions, traces, memories and schedules, and the instance ignores a member's `--user-id`. Admin only: `users`, `secrets`, knowledge upload and delete, changes to learnings, `evals`, `metrics`, `databases`, `agents delete`, `teams set-model`, writing instance-scope skills and toolkits, reading other people's personal toolkits (`--owner`, `--all`), and binding or setting the model of a built-in agent.
 - A custom agent belongs to the person who first applied it. Only its owner or an admin applies new versions, binds it, rolls it back or sets its model (`403 not_agent_owner`). Anyone signed in can run any agent.
-- Platform skills (`ixora agents skills`) and toolkits live in a scope. Your personal ones are yours to push, change and delete (an admin can also delete them); a member never sees another person's. Instance ones are everyone's to use and admins' to change. Refusals name the scope.
+- Platform skills (`ixora agents skills`) and toolkits live in a scope. Your personal ones are yours to push, change and delete (an admin can also delete them). Every member reads every skill and may use another member's in a manifest as `owner/name`; personal toolkits stay private to their owner and admins. Instance ones are everyone's to use and admins' to change. Refusals name the scope.
 - Products, CI jobs and scripts use a service account: `ixora sa create <name> --scope <scope>` mints an `agno_pat_…` token that runs as `sa:<name>` on its owner's connections.
 
 A 401 means the credential is missing, expired or revoked: sign in again, or replace the service-account token. A 403 names the scope the caller lacks. Details: [docs/runtime/access.md](docs/runtime/access.md).
@@ -74,7 +75,7 @@ ixora connections list
 ixora connections default devuser@acmedev
 ```
 
-Each agent profile runs on its binding (`ixora agents bind`), else on your default connection. Your default connection runs only your own agents and the built-in agents: another user's agent, and every scheduled run, needs a binding. A connection you add while you have no default connection becomes it. `ixora agents get <id>` shows which connection each agent profile runs on for you, and prints the `bind` command when one has none. Read [references/team-setup.md](references/team-setup.md#connections-and-bindings) when a binding stopped working after someone else changed the agent, or a default connection stopped running an agent its owner applied.
+Each agent profile runs on its binding (`ixora agents bind`), else on your default connection. Your default connection runs only your own agents and the built-in agents: another user's agent, and every scheduled run, needs a binding. A binding that allows override runs you on your default connection instead, when you have one. A connection you add while you have no default connection becomes it. `ixora agents get <id>` shows which connection each agent profile runs on for you, and prints the `bind` command when one has none. Read [references/team-setup.md](references/team-setup.md#connections-and-bindings) when a binding stopped working after someone else changed the agent, or a default connection stopped running an agent its owner applied.
 
 `ixora explore -c <connection> <command>` reads a system through the instance as one of your own connections, read-only whatever its SQL access level. Use it to see what an agent on that connection sees: schemas, tables, columns, a SELECT, DDL. Put `--` before a statement.
 

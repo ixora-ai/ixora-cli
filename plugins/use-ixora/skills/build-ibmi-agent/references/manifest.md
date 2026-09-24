@@ -145,12 +145,13 @@ The manifest has no channel setting. Name the channel in the agent's instruction
 
 ## Skills
 
-A skill's name is `name` in its SKILL.md frontmatter, else the folder name. Each skill lives in a scope: `builtin` (seeded at boot: `ibmi`, `sysadmin`, …), `instance` (shared; admins push with `--scope instance`), or `personal` (yours; the default for `ixora agents skills push`). Names are unique within a scope. `ixora agents skills list -o table` shows the skills you can use, with SCOPE and OWNER.
+A skill's name is `name` in its SKILL.md frontmatter, else the folder name. Each skill lives in a scope: `builtin` (seeded at boot: `ibmi`, `sysadmin`, …), `instance` (shared; admins push with `--scope instance`), or `personal` (yours; the default for `ixora agents skills push`). Names are unique within a scope. `ixora agents skills list -o table` shows every skill, other members' personal ones included, with SCOPE and OWNER.
 
 A name resolves as the person who applies: their personal skill, then the instance's, then the builtin. An instance skill with a builtin's name (an `ibmi` tailored to the shop) therefore replaces the builtin for everyone without a personal one.
 
 - A name pins the latest version of the skill it resolves to when you apply.
 - `{name, scope}` resolves in that scope only; `{name, version}` pins that version.
+- `owner/name` (or `{name, owner}`) pins another member's personal skill; a bare name never reaches it. Their later pushes reach the agent only when you apply again.
 - `{path}` pushes the folder to your personal scope first, then pins what it pushed.
 
 A push is refused when a line looks like a secret, such as a private key, an API key, or a token; the error names each file and line, never the value.
@@ -170,6 +171,7 @@ Read this when a run is refused although you applied or bound the agent, a verif
 - **Your default connection runs the version you applied.** Precisely, it runs an agent's unbound agent profiles when the agent is built in or when you applied the version that runs. When an admin applies a new version of your agent, your default connection stops running it. Applying the same definition again yourself does not help: it is `unchanged`, keeps the admin as the version's author, and warns `the running version was applied by <name>, so your default connection does not run its unbound profiles`. Bind the agent instead.
 - **A binding holds for the tools it was made for**: the tools, statements, parameters, toolsets, toolkits, and the agent profile each runs under. Toolkits count because through one the agent can send what it read on the bound connection to another host. Your own applies and rollbacks carry your bindings forward. An apply or rollback by anyone else that changes those (a tool added, removed, or moved to another agent profile, a statement or parameter edited, a toolset changed, a toolkit added, removed, or refiltered) leaves that agent profile unbound until the connection's owner binds it again, even when diff calls the change `content`. Apply warns `profile '<profile>': <owner>'s connection <connection> was bound to other tools; <owner> must bind it again`.
 - **A binding on a disabled user's connection** refuses each tool call (`connection_owner_disabled`) until the agent profile is bound to another connection.
+- **A binding that allows override** (`bind --allow-override`) runs each person on their own default connection (`via default`); people without one, service accounts, and schedules run on the binding. It lapses with the binding, and bind refuses it while the agent uses a personal toolkit.
 
 ## `options`
 
