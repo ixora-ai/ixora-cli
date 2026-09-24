@@ -2,7 +2,7 @@
 
 `ixora agents apply <file|dir>` and `ixora agents diff <file|dir>` read one manifest: a file, or a folder holding `agent.yaml`. The CLI checks the top-level keys, then sends the manifest, the files it references (`instructions: {file}`, `tools.ibmi_files`), and its git source (tag or branch, commit, dirty) to the instance, which validates, compiles, and versions it. `ixora agents init <dir>` writes a starter folder.
 
-Contents: [Every key](#every-key) · [Profiles, slots, and `requires`](#profiles-slots-and-requires) · [Versions](#versions) · [`options`](#options) · [Errors and their fixes](#errors-and-their-fixes)
+Contents: [Every key](#every-key) · [Agent profiles and `requires`](#agent-profiles-and-requires) · [Versions](#versions) · [Versions and bindings](#versions-and-bindings) · [`options`](#options) · [Errors and their fixes](#errors-and-their-fixes)
 
 ## Every key
 
@@ -15,7 +15,7 @@ name: Order Holds                    # required
 description: Reports orders stuck on hold and releases credit holds that qualify
 model: anthropic:claude-sonnet-4-6   # a preference: used only if the instance catalog has it
 instructions: { file: instructions.md }   # or an inline string; paths are relative to the manifest
-profiles:                            # optional; none means one implicit slot, `default`
+profiles:                            # agent profiles, optional; none means one, `default`
   inspect:
     description: Read orders and holds
     requires:                        # guidance: reported with fixes, never enforced
@@ -28,7 +28,7 @@ profiles:                            # optional; none means one implicit slot, `
       sql_privileges:
         - { privilege: EXECUTE, on: PROCEDURE ORDLIB.RELEASE_HOLD }
 tools:
-  profile: inspect                   # slot for the built-in IBM i tools, the toolsets, and tools without `profile:`
+  profile: inspect                   # agent profile for the built-in IBM i tools, the toolsets, and tools without `profile:`
   toolsets: [daily_health]           # curated bundles: ixora agents toolsets list
   ibmi:                              # custom SQL tools, a mapping keyed by tool name (tool-yaml.md)
     held_orders:
@@ -51,15 +51,15 @@ The valid top-level keys are `apiVersion, kind, id, name, description, instructi
 
 Any instance serves the manifest's JSON Schema at `GET /manifests/schema`, and the `$schema` line gives editors completion. Read it with a YAML 1.2 parser: YAML 1.1 reads the `on:` key of `sql_privileges` as boolean `true`.
 
-## Profiles, slots, and `requires`
+## Agent profiles and `requires`
 
-Each tool runs under one slot: its own `profile:`, else `tools.profile`, else the only slot. The manifest never names a connection; the instance supplies one (SKILL.md, "How an agent reaches the IBM i").
+Each tool runs under one agent profile: its own `profile:`, else `tools.profile`, else the only agent profile. The manifest never names a connection; the instance supplies one (SKILL.md, "How an agent reaches a system").
 
-- **No `profiles:`**: one slot, `default`. Tools need no `profile:`.
-- **One declared slot**: every tool uses it, and `ixora agents bind <id> <connection>` binds it without a slot name. Declare one slot to give a single-slot agent `requires`.
-- **Several slots**: each tool needs a `profile:` naming a declared slot, or `tools.profile`. Without `tools.profile` the agent has no built-in IBM i tools, and `tools.toolsets` is refused.
+- **No `profiles:`**: one agent profile, `default`. Tools need no `profile:`.
+- **One declared agent profile**: every tool uses it, and `ixora agents bind <id> <connection>` binds it without naming it. Declare one to give the agent `requires`.
+- **Several agent profiles**: each tool needs a `profile:` naming a declared agent profile, or `tools.profile`. Without `tools.profile` the agent has no built-in IBM i tools, and `tools.toolsets` is refused.
 
-`requires` lists what the slot's user profile needs:
+`requires` lists what the user profile behind the agent profile needs:
 
 | Key | Form | Fix the report prints |
 |---|---|---|
@@ -68,15 +68,23 @@ Each tool runs under one slot: its own `profile:`, else `tools.profile`, else th
 | `special_authorities` | `["*JOBCTL"]` | `CHGUSRPRF` |
 | `function_usage` | `[QIBM_DB_SQLADM]` | `CHGFCNUSG` |
 
-Diff, apply, and bind check it against the slot's user profile (the bound connection's, or the applier's default for an unbound slot). When a slot declares `requires`, diff also warns about objects and IBM service authorities its tools use that it does not declare. Diff's `suggested_requires` lists what each slot's tools use either way; [profiles.md](profiles.md) turns it into `requires`.
+Diff, apply, and bind check it against that user profile: the bound connection's, or your default connection's for an unbound agent profile. When an agent profile declares `requires`, diff also warns about objects and IBM service authorities its tools use that it does not declare. Diff's `suggested_requires` lists what each agent profile's tools use either way; [profiles.md](profiles.md) turns it into `requires`.
 
 ## Versions
 
 Apply compares the new definition with the current version. When nothing differs it reports `unchanged`; otherwise it writes a version labelled `<tag or branch>@<commit>` (`, dirty` when bundle files have uncommitted changes) and classifies each change:
 
 - `content`: instructions, statements, skills, knowledge, options.
-- `surface`: tools added, removed, or moved between slots; parameters; toolsets.
-- `authority`: profiles or `requires`.
+- `surface`: tools added, removed, or moved between agent profiles; parameters; toolsets.
+- `authority`: agent profiles added or removed; `requires`.
+
+## Versions and bindings
+
+Read this when a run is refused although you applied or bound the agent, a verify run shows `via default` where you expected `binding`, or someone else applies to or rolls back your agent.
+
+- **Your default connection runs the version you applied.** Precisely, it runs an agent's unbound agent profiles when the agent is built in or when you applied the version that runs. When an admin applies a new version of your agent, your default connection stops running it. Applying the same definition again yourself does not help: it is `unchanged`, keeps the admin as the version's author, and warns `the running version was applied by <name>, so your default connection does not run its unbound profiles`. Bind the agent instead.
+- **A binding holds for the tools it was made for**: the tools, statements, parameters, toolsets, and the agent profile each runs under. Your own applies and rollbacks carry your bindings forward. An apply or rollback by anyone else that changes those (a tool added, removed, or moved to another agent profile, a statement or parameter edited, a toolset changed) leaves that agent profile unbound until the connection's owner binds it again, even when diff calls the change `content`. Apply warns `profile '<profile>': <owner>'s connection <connection> was bound to other tools; <owner> must bind it again`.
+- **A binding on a disabled user's connection** refuses each tool call (`connection_owner_disabled`) until the agent profile is bound to another connection.
 
 ## `options`
 
@@ -97,7 +105,7 @@ Apply compares the new definition with the current version. When nothing differs
 |---|---|
 | Missing `kind`, `id`, or `name`, or an unknown key | Refused by the CLI before anything is sent. Fix the key. |
 | A reference that leaves the manifest's folder (`..`, an absolute path) | Refused by the CLI. Move the file into the folder. |
-| A tool `profile:` that names no declared slot, or a multi-slot tool with neither `profile:` nor `tools.profile` | Declare the slot, or set `tools.profile`. |
+| A tool `profile:` that names no declared agent profile, or a tool with neither `profile:` nor `tools.profile` on an agent with several | Declare the agent profile, or set `tools.profile`. |
 | `tools.toolsets: unknown toolsets … Available: …` | Use a name from `ixora agents toolsets list`. |
 | `skills: unknown skill …` | Push it with `ixora agents skills push <dir>`, or reference it as `{path}`. |
 | `knowledge: unknown knowledge base …` | Use a display name from `ixora knowledge bases`. |

@@ -26,8 +26,8 @@ The invite prints a one-time code (72 hours) and the command alice runs to regis
 
 Decide whose IBM i authority each agent should act with:
 
-- **The person's own.** Each person adds their own connection; it becomes their default, and built-in agents run on it when they use them. Authority follows the person, and no binding is needed. This is the default for built-in agents.
-- **A fixed service profile.** For a shared custom agent, a schedule, or a product, the agent's owner binds each slot to a connection for a user profile with only the authority the agent needs. Everyone who runs the agent then acts as that profile. A custom agent that others run always needs this: a default connection covers only agents whose current version its owner applied.
+- **The person's own.** Each person adds their own connection; it becomes their default connection, and built-in agents run on it when they use them. Authority follows the person, and no binding is needed. This is the usual choice for built-in agents.
+- **A user profile for the agent.** For a shared custom agent, a schedule, or a product, the agent's owner binds each agent profile to a connection whose user profile has only the authority the agent needs. Everyone who runs the agent then acts as that user profile. A custom agent that others run always needs this: a default connection runs only its owner's own agents and the built-in agents.
 
 ```bash
 ixora connections add -i prod --host acmedev.example.com --user ORDSVC --name ordsvc@acmedev   # the owner types the password
@@ -35,8 +35,9 @@ ixora agents bind order-holds ordsvc@acmedev -i prod -o table
 ```
 
 - A binding lets others run on your connection, so the binder must own the connection, and own the agent or be an admin.
-- `bind` prints each authority the bound profile lacks, with the grant that fixes it.
-- A binding covers the tools and statements the agent had when it was bound. When someone else applies or rolls back to a version that changes them, the slot reads as unbound until the connection's owner binds it again.
+- `bind` prints each authority the bound user profile lacks, with the grant that fixes it.
+- A binding holds for the tools and statements the agent had when it was bound. When someone else applies or rolls back to a version that changes them, the agent profile reads as unbound until the connection's owner binds it again.
+- Precisely, a default connection runs an agent's unbound agent profiles when the agent is built in or when the connection's owner applied the version that runs. When an admin applies a new version of alice's agent, alice's default connection stops running it until the agent is bound; alice re-applying the same definition is `unchanged` and does not restore it.
 
 ## Products and CI
 

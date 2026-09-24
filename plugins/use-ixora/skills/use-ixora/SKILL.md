@@ -18,6 +18,17 @@ Ixora runs IBM i agents on AgentOS. The `ixora` CLI manages a local Docker or Po
 
 The CLI's flag reference ships with this skill in [docs/](docs/README.md). `ixora <group> <command> --help` works without an instance, and `ixora help --json` prints the whole command tree.
 
+## Terms
+
+- **Instance**: an Ixora deployment, local or remote, picked with `--instance`. A **stack** is only a local instance run with `ixora stack`.
+- **System**: an IBM i. Never an Ixora instance.
+- **Connection**: what the instance signs on to a system with, stored there: host, user profile, password (in the instance's vault), and JDBC options. Its **SQL access level** is the `access` option: `read only`, `read call` (the default), or `all`.
+- **User profile**: the IBM i user a connection signs on as.
+- **Agent profile**: an entry under an agent manifest's `profiles:` key. Each runs on one connection. Most agents have one, `default`. The CLI's JSON calls it `slot`.
+- **Bind**: attach one of your own connections to an agent profile (a **binding**).
+- **Default connection**: your connection that runs your own agents and the built-in agents when nothing is bound.
+- Two stack settings are neither: the stack's `--profile` (full or headless) picks which containers run, and **pack selection** (`ixora stack packs`, kept in `~/.ixora/profiles/<id>.yaml`) picks which packs (bundles of agents, teams and knowledge bases) an instance loads.
+
 ## Getting oriented
 
 When you do not yet know the user's setup, these answer most first questions:
@@ -29,7 +40,7 @@ ixora whoami               # user, role, scopes and default connection on the ta
 ixora stack status         # the local stack's containers, when there is one
 ```
 
-No instances: the user installs a local stack with `ixora stack install` ([docs/getting-started.md](docs/getting-started.md)) or registers a remote one with `ixora instances add`.
+No instances: the user installs a local stack with `ixora stack install` ([docs/getting-started.md](docs/getting-started.md)) or registers a remote instance with `ixora instances add`.
 
 ## Targeting an instance
 
@@ -37,7 +48,7 @@ A runtime command picks its instance in this order: `--url <url>`, then `-i, --i
 
 `ixora stack` commands act on the local machine and ignore `-i`; the ones that need an instance take its id as an argument (`ixora stack start prod`).
 
-Connections, defaults, bindings and sign-ins are per instance. When the user has more than one, pass the same `-i` to every command in a sequence.
+Connections, default connections, bindings and sign-ins are per instance. When the user has more than one instance, pass the same `-i` to every command in a sequence.
 
 ## Signing in and roles
 
@@ -51,7 +62,7 @@ A 401 means the credential is missing, expired or revoked: sign in again, or rep
 
 ## IBM i connections
 
-Agents reach the IBM i through **connections**: sign-ons stored on the instance, with the password in the instance's vault. Nothing in `~/.ixora/.env` reaches the IBM i.
+Agents reach a system only through connections stored on the instance. Nothing in `~/.ixora/.env` reaches the system.
 
 ```bash
 ixora connections add --host acmedev.example.com --user DEVUSER   # confirms the certificate, prompts for the password
@@ -59,9 +70,9 @@ ixora connections list
 ixora connections default devuser@acmedev
 ```
 
-Each profile slot of an agent runs on its binding (`ixora agents bind`), else on the caller's default connection. The default covers only built-in agents and agents whose current version the caller applied: other users' agents and every scheduled run need a binding. A connection added while the user has no default becomes their default. `ixora agents get <id>` shows which connection each slot runs on for you, and prints the `bind` command when a slot has none.
+Each agent profile runs on its binding (`ixora agents bind`), else on your default connection. Your default connection runs only your own agents and the built-in agents: another user's agent, and every scheduled run, needs a binding. A connection you add while you have no default connection becomes it. `ixora agents get <id>` shows which connection each agent profile runs on for you, and prints the `bind` command when one has none. Read [references/team-setup.md](references/team-setup.md#connections-and-bindings) when a binding stopped working after someone else changed the agent, or a default connection stopped running an agent its owner applied.
 
-`ixora explore -c <connection> <command>` reads the IBM i through the instance as one of your own connections, read-only whatever its `access`. Use it to see what an agent on that connection sees: schemas, tables, columns, a SELECT, DDL. Put `--` before a statement.
+`ixora explore -c <connection> <command>` reads a system through the instance as one of your own connections, read-only whatever its SQL access level. Use it to see what an agent on that connection sees: schemas, tables, columns, a SELECT, DDL. Put `--` before a statement.
 
 Details: [docs/runtime/connections.md](docs/runtime/connections.md), [docs/runtime/explore.md](docs/runtime/explore.md).
 
@@ -70,13 +81,13 @@ Details: [docs/runtime/connections.md](docs/runtime/connections.md), [docs/runti
 | Task | Commands | Flag reference |
 |---|---|---|
 | Install, start, stop, upgrade the local stack | `stack install`, `start`, `stop`, `restart`, `status`, `logs`, `upgrade`, `uninstall` | [install](docs/stack/install.md), [lifecycle](docs/stack/lifecycle.md) |
-| Stack settings, packs, models; files under `~/.ixora`, ports, service names | `stack config`, `stack packs`, `stack models` | [config](docs/stack/config.md), [profiles](docs/stack/profiles.md), [models](docs/stack/models.md), [configuration](docs/configuration.md) |
-| Add or remove instances | `instances`, `stack add`, `stack remove` | [systems](docs/stack/systems.md) |
+| Stack settings, pack selection, models, the stack's `--profile`; files under `~/.ixora`, ports, service names | `stack config`, `stack packs`, `stack models` | [config](docs/stack/config.md), [pack selection](docs/stack/profiles.md), [models](docs/stack/models.md), [configuration](docs/configuration.md) |
+| Add or remove instances | `instances`, `stack add`, `stack remove` | [instances](docs/stack/systems.md) |
 | Sign in, users, service accounts, web UI | `login`, `logout`, `whoami`, `users`, `sa`, `ui` | [access](docs/runtime/access.md) |
-| IBM i sign-ons, read the IBM i | `connections`, `explore` | [connections](docs/runtime/connections.md), [explore](docs/runtime/explore.md) |
+| IBM i connections, read a system | `connections`, `explore` | [connections](docs/runtime/connections.md), [explore](docs/runtime/explore.md) |
 | Provider API keys on the instance | `secrets` | [secrets](docs/runtime/secrets.md) |
 | Run agents and teams, answer pauses | `agents run`, `runs`, `pending`, `continue`, `resume`, `cancel`; `teams …` | [agents](docs/runtime/agents.md), [teams](docs/runtime/teams.md) |
-| Build, version or wire an agent | `agents init`, `diff`, `apply`, `bind`, `versions`, `rollback`, `set-model`, `delete` | build-ibmi-agent skill; [agents](docs/runtime/agents.md) |
+| Build, version or bind an agent | `agents init`, `diff`, `apply`, `bind`, `versions`, `rollback`, `set-model`, `delete` | build-ibmi-agent skill; [agents](docs/runtime/agents.md) |
 | Look into past runs | `traces`, `sessions`, `stack logs` | [traces](docs/runtime/traces.md), [sessions](docs/runtime/sessions.md) |
 | Knowledge bases | `knowledge bases`, `upload`, `search`, `list` | [knowledge](docs/runtime/knowledge.md) |
 | What agents learned | `learnings`, `memories` | [learnings](docs/runtime/learnings.md), [memories](docs/runtime/memories.md) |
@@ -101,7 +112,7 @@ Output formats in detail: [docs/output-formats.md](docs/output-formats.md). For 
 - Read [references/run-agents.md](references/run-agents.md) when choosing which agent or team should answer a request, running one from a script or in the background, or handling a run that pauses for approval.
 - Read [references/investigate-a-run.md](references/investigate-a-run.md) when a run failed, was refused, is slow, hangs or gave a wrong answer, or when the user wants an agent to stop repeating a mistake.
 - Read [references/schedules.md](references/schedules.md) when setting up a recurring run, or when a schedule did not fire or its runs fail.
-- Read [references/team-setup.md](references/team-setup.md) when preparing an instance for several people or for a product: invites, shared agents, service accounts, provider keys.
+- Read [references/team-setup.md](references/team-setup.md) when preparing an instance for several people or for a product (invites, shared agents, service accounts, provider keys), or when someone leaves.
 
 ## Credentials and destructive actions
 
@@ -119,15 +130,10 @@ These are the fragile parts; follow them as written.
 - `workflows`, `evals`, `approvals`, `schedules` and `workspace` are hidden from `--help` and refuse to run until enabled. Prefix one command with `IXORA_FEATURE_<NAME>=1`; `ixora features enable <name>` turns a group on for good, so ask first. The built-in pack ships no workflows.
 - Built-in agent and team ids on a stack end with the instance id: `ibmi-agent--default`, not `ibmi-agent`. Copy ids from `ixora agents list`.
 - `chat`, `sessions browse` and `traces browse` need a terminal on stdin and stdout. Suggest them to the user; they fail from your shell.
-- Settings apply at restart: after `stack config set`, `secrets set` or `remove`, and `stack packs select`, run `ixora stack restart` (a remote instance's operator restarts it). `stack models set` switches running teams at once, but agents pick up a new base model only after `ixora stack restart`.
-- On a local stack, a provider key in `~/.ixora/.env` (set at install or with `stack config set`) wins over an instance secret with the same name.
-- "Profile" means four things: the stack profile (`--profile full|headless`, which containers run), a pack subset (`~/.ixora/profiles/<id>.yaml`), an IBM i user profile, and an agent's profile slot, which a connection fills. Ask when the request is ambiguous.
-- A run id is not a trace id. Find a run's trace with `ixora traces list --run-id <run_id>`.
-- `traces list --status` takes `OK` or `ERROR`, case-sensitive; `error` matches nothing. `traces search --filter` takes an `op` expression, such as `'{"op":"EQ","key":"agent_id","value":"ibmi-agent--default"}'`, never a bare `{"agent_id": …}`.
+- Settings apply at restart: after `stack config set`, `secrets set` or `remove`, and `stack packs select`, run `ixora stack restart` (a remote instance's operator restarts it). `stack models set` switches running teams at once, but agents pick up a new base model only after `ixora stack restart`. On a local stack, a provider key in `~/.ixora/.env` (set at install or with `stack config set`) wins over an instance secret with the same name.
+- A run id is not a trace id: find a run's trace with `ixora traces list --run-id <run_id>`. `traces list --status` takes `OK` or `ERROR`, case-sensitive; `error` matches nothing. `traces search --filter` takes an `op` expression, such as `'{"op":"EQ","key":"agent_id","value":"ibmi-agent--default"}'`, never a bare `{"agent_id": …}`.
 - A long foreground run can hit the 60-second request timeout (`Request timed out after 60000ms`). Raise it with `--timeout <seconds>`, or run with `--background`.
-- What built-in agents remember lives in `ixora learnings` (`user_memory`, `user_profile`, `entity_memory`, …). They do not use `ixora memories`. A learning you create needs `--namespace ibmi`, and a `learned_knowledge` record created from the CLI never reaches an agent: use `entity_memory` for a fact about the system.
-- Knowledge uploads, knowledge search and agent learning embed with OpenAI. Without an `OPENAI_API_KEY` on the instance they fail, even when agents run on another provider.
-- A stack has three knowledge bases, so knowledge commands need `--knowledge-id`. Get ids with `ixora knowledge bases -o json`; documents for agents go to `User Documents`.
-- `--url` is the global endpoint override. `knowledge upload` from the web takes `--from-url`; `--url` there sends the whole request to that host.
+- What built-in agents remember lives in `ixora learnings` (`user_memory`, `user_profile`, `entity_memory`, …). They do not use `ixora memories`. A learning you create needs `--namespace ibmi`, and a `learned_knowledge` record created from the CLI never reaches an agent: use `entity_memory` for a fact about a system.
+- Knowledge: uploads, search and agent learning embed with OpenAI, so without an `OPENAI_API_KEY` on the instance they fail, even when agents run on another provider. A stack has three knowledge bases, so knowledge commands need `--knowledge-id` (ids from `ixora knowledge bases -o json`; documents for agents go to `User Documents`). `knowledge upload` from the web takes `--from-url`; `--url` there is the global endpoint override and sends the whole request to that host.
 - `ixora stack logs api-<id>` is the API log for instance `<id>`. IBM i (Mapepire) errors, boot failures and migration errors land there, including ones that never produce a trace.
 - A raw HTTP call to the API takes a service-account token or a 15-minute access token as its bearer, never the `ixp_…` sign-in key the CLI stores. `ixora docs show <operation>` prints a curl for it.

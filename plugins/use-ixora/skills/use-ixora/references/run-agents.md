@@ -4,7 +4,7 @@ Choosing the agent, running it from a script, and handling approval pauses. Flag
 
 ## Choose the agent
 
-List what the instance offers; the descriptions say what each covers:
+List what the instance offers; the descriptions say what each is for:
 
 ```bash
 ixora agents list -o table
@@ -17,19 +17,19 @@ An instance with the built-in pack has these (ids end with the instance id on a 
 |---|---|
 | `ibmi-agent--<id>` | General Db2 for i SQL, CL, IBM documentation and web questions. The default choice. |
 | `ibmi-sysadmin-agent--<id>` | Jobs, job logs, performance, PTFs, CVEs, system configuration |
-| `ibmi-security-agent--<id>` | Security posture: profiles, authorities, exposure |
+| `ibmi-security-agent--<id>` | Security posture: user profiles, authorities, exposure |
 | `ibmi-knowledge-agent--<id>` | Answers from uploaded documents and the web |
 | `ibmi-team--<id>` | A request that spans several specialists. Slower: a leader delegates and summarizes. |
 
 Prefer a custom agent built for the user's application when one fits: its named tools were written for that task, and the read-only ones do not pause for approval. Use the team only when one question needs more than one specialist.
 
-A run with a profile slot that has no connection for you is refused with `409 profile_unbound` and the command that fixes it. To check before a scripted or scheduled run:
+A run with an agent profile that has no connection for you is refused with `409 profile_unbound` and the command that fixes it. To check before a scripted or scheduled run:
 
 ```bash
 ixora agents get <agent_id> -o json | jq '.runtime | {runnable, unbound, bind_command, model}'
 ```
 
-`runnable: false` means a profile slot has no connection for you. Set a default connection, or ask the agent's owner (an admin for a built-in agent) to run `bind_command`.
+`runnable: false` means an agent profile has no connection for you. Set a default connection (it runs only your own agents and the built-in agents), or ask the agent's owner (an admin for a built-in agent) to run `bind_command`.
 
 ## Run it
 

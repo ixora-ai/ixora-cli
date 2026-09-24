@@ -1,8 +1,8 @@
 # SQL tool YAML
 
-The instance validates every custom tool on each `ixora agents diff` and `apply`, against the platform's `sql-tools-config` schema (a snapshot is in [`../assets/sql-tools-config.schema.json`](../assets/sql-tools-config.schema.json)). The validator is the source of truth: write a draft, diff it, and fix what the instance reports.
+The instance validates every custom tool on each `ixora agents diff` and `apply`, against the platform's `sql-tools-config` schema (a snapshot is in [`../assets/sql-tools-config.schema.json`](../assets/sql-tools-config.schema.json)). The validator is the source of truth: write the tool, diff it, and fix what the instance reports.
 
-A custom tool is a named, parameterized statement the agent calls by name. Read-only tools run through `run_tool` without a confirmation pause. The built-in IBM i tools on the `tools.profile` slot (`validate_and_run_sql`, `run_cl`, `list_schemas`, and others) cover free-form work, so custom tools are for the domain queries the agent should get right every time.
+A custom tool is a named, parameterized statement the agent calls by name. Read-only tools run through `run_tool` without a confirmation pause. The built-in IBM i tools on the `tools.profile` agent profile (`validate_and_run_sql`, `run_cl`, `list_schemas`, and others) handle free-form work, so custom tools are for the domain queries the agent should get right every time.
 
 ## Two places to put a tool
 
@@ -13,7 +13,7 @@ Inline, `tools.ibmi` in the manifest is a mapping keyed by tool name:
 tools:
   ibmi:
     active_jobs:
-      profile: inspect               # the slot it runs under; omit on a single-slot agent
+      profile: inspect               # the agent profile it runs under; omit when the agent has one
       description: "What it returns and when to use it (the model reads this to pick the tool)"
       statement: |
         SELECT JOB_NAME, SUBSYSTEM, CPU_TIME
@@ -45,11 +45,11 @@ A tool names no host or credentials: there is no `sources:` block and no `source
 
 - Both forms are a mapping keyed by tool name, not a list of `- name: my_tool` items.
 - The SQL field is `statement`, not `sql`. Every tool needs a `description`, and a tool without a `statement` fails with `tools: '<name>' has no statement.`
-- `profile:` must name a declared slot. On a multi-slot agent, a tool without `profile:` uses `tools.profile`; with neither it is refused.
+- `profile:` must name a declared agent profile. On an agent with several, a tool without `profile:` uses `tools.profile`; with neither it is refused.
 - `parameters` is a list of objects, each with at least `name` and `type`.
 - `type` is lowercase: `string`, `boolean`, `integer`, `float`, or `array`. `number` is invalid.
 - Numeric bounds are `min` and `max`, not `minimum` and `maximum`. String and array bounds are `minLength` and `maxLength`.
-- Qualify every object (`QSYS2.ACTIVE_JOB_INFO`, `ORDLIB.ORDHDR`). Diff warns about unqualified names, and on a slot with `requires`, objects it does not declare.
+- Qualify every object (`QSYS2.ACTIVE_JOB_INFO`, `ORDLIB.ORDHDR`). Diff warns about unqualified names, and on an agent profile with `requires`, objects it does not declare.
 
 An error names its source: `tools.ibmi_files[tools/jobs.yaml]: …` for a file, `tools.ibmi.<name>…` for an inline tool.
 
@@ -63,4 +63,4 @@ Diff checks the tool's shape, not how values bind, so `explore tool` is what fin
 
 ## Writes
 
-A tool that changes data sets `security: { readOnly: false }` (SKILL.md, Gotchas, says how it runs and what `access` it needs). Prefer a stored procedure on a slot of its own, with `EXECUTE` on it in that slot's `requires`; [profiles.md](profiles.md) covers procedures that adopt their owner's authority. `explore tool` refuses write tools, so a write is tested in the verify run (SKILL.md, Verify).
+A tool that changes data sets `security: { readOnly: false }` (SKILL.md, Gotchas, says how it runs and what SQL access level it needs). Prefer a stored procedure on an agent profile of its own, with `EXECUTE` on it in that agent profile's `requires`; [profiles.md](profiles.md) explains procedures that adopt their owner's authority. `explore tool` refuses write tools, so a write is tested in the verify run (SKILL.md, Verify).

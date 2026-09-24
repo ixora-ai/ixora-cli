@@ -51,11 +51,11 @@ jq -r '[.tree[] | recurse(.spans[]?)] | .[] | select(.type == "TOOL" and ((.outp
 
 | Symptom | Look at | Usual cause |
 |---|---|---|
-| `error.code` `PREFLIGHT_*` in a tool output | the tool parameters | The agent's call was refused before it reached the IBM i: a write under a read-only connection, a tool outside the agent's scope, bad input |
+| `error.code` `PREFLIGHT_*` in a tool output | the tool parameters | The agent's call was refused before it reached the system: a write above the connection's SQL access level, a tool outside the agent's scope, bad input |
 | `SQL_ERROR` with `details.sql_state` `42704` | the statement | Object not found: wrong library, or the connection's library list lacks it |
 | `SQL_ERROR` with `sql_state` `42501` | `meta.ran_as` | The user profile lacks authority to the object |
 | `RUNTIME_MAPEPIRE_UNREACHABLE`, `_TIMEOUT`, `_AUTH_FAILED` | `ixora connections check <name>` | The IBM i, its Mapepire daemon, or the stored password |
-| `RUNTIME_PROFILE_UNBOUND`, `RUNTIME_CONNECTION_UNAVAILABLE` | `ixora agents get <id>` | A slot with no connection, or a connection removed or unreadable |
+| `RUNTIME_PROFILE_UNBOUND`, `RUNTIME_CONNECTION_UNAVAILABLE` | `ixora agents get <id>` | An agent profile with no connection for the caller (never bound, or the binding lapsed: see [team-setup.md](team-setup.md#connections-and-bindings)), or a connection removed or unreadable |
 | Slow run | span durations | See below |
 | Answer is wrong or thin, no errors | TOOL outputs | See below |
 | Run never finishes | `status` in `ixora sessions runs <session_id>` | `PAUSED`: waiting for approval (see [run-agents.md](run-agents.md)). A dropped stream: `ixora agents resume`. Stuck: `ixora agents cancel` |
@@ -63,7 +63,7 @@ jq -r '[.tree[] | recurse(.spans[]?)] | .[] | select(.type == "TOOL" and ((.outp
 
 **Slow runs.** Add up where the time went. Many LLM spans means the agent looped: often a tool kept failing and the model retried, so read those outputs first. One slow LLM span points at the model or provider; compare once with `ixora agents run <id> '<same message>' --model <provider:model-id>`. A slow TOOL span points at the statement: reproduce it with `ixora explore` (below), whose JSON result carries the time in `ixora.elapsed_ms`. Find slow runs across the instance with `ixora traces search --filter '{"op":"GT","key":"duration_ms","value":30000}' -o table`.
 
-**Wrong or thin answers.** Compare what the tools returned with what the agent said. Few rows or null columns without an error often mean missing authority: IBM i catalog views return only the objects the profile can see. Check which connection ran (`meta.connection`) and whether that profile should see more.
+**Wrong or thin answers.** Compare what the tools returned with what the agent said. Few rows or null columns without an error often mean missing authority: IBM i catalog views return only the objects the user profile can see. Check which connection ran (`meta.connection`) and whether that user profile should see more.
 
 ## Reproduce the IBM i side
 
@@ -83,7 +83,7 @@ A statement with a string literal or `$` in a name goes through a file: `ixora e
 | lacks a fact about this system (a table's meaning, a column quirk) | `ixora learnings create --namespace ibmi --type entity_memory …` ([learnings.md](../docs/runtime/learnings.md)) | admin |
 | lacks reference material (runbooks, manuals) | `ixora knowledge upload <file> --knowledge-id <User Documents id>`; the knowledge agent and manifests that list `User Documents` read it | admin |
 | learned something wrong | `ixora learnings list --namespace ibmi -o table`, then `ixora learnings delete <learning_id>` | admin |
-| runs on a profile without the right authority or library list | fix the authority on the IBM i, or `ixora connections update <name> --option libraries=…`; then `ixora connections check <name>` | connection owner |
+| runs as a user profile without the right authority or library list | fix the authority on the IBM i, or `ixora connections update <name> --option libraries=…`; then `ixora connections check <name>` | connection owner |
 | has wrong instructions or tools (custom agent) | change the manifest and re-apply: build-ibmi-agent skill | agent owner or admin |
 | does better on another model | `ixora agents set-model <id> <provider:model-id>` | agent owner, or admin for a built-in |
 

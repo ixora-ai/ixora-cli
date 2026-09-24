@@ -8,7 +8,7 @@ Each step depends on the one before it:
 
 - [ ] **Enable the command group.** `schedules` is gated. Prefix each command with `IXORA_FEATURE_SCHEDULES=1`, or ask the user before running `ixora features enable schedules`.
 - [ ] **Check the instance's scheduler is on.** A local stack runs it (`IXORA_SCHEDULER` defaults to `true` there). On a remote instance it is off unless its operator sets `IXORA_SCHEDULER=true`. Without it, schedules are stored but never fire.
-- [ ] **Bind every profile slot of the target.** Scheduled runs use bindings only, never a default connection, so `create` is refused until `ixora agents get <agent_id>` shows `SCHEDULABLE yes`. Only the agent's owner, or an admin for a built-in agent, can bind. Bind to a connection whose user profile has only the authority the task needs.
+- [ ] **Bind every agent profile of the target.** Scheduled runs use bindings only, never a default connection, so `create` is refused until `ixora agents get <agent_id>` shows `SCHEDULABLE yes`. Only the agent's owner, or an admin for a built-in agent, can bind. Bind to a connection whose user profile has only the authority the task needs.
 - [ ] **Create it.** `--endpoint` is the run path, not a URL; the payload's `message` is the prompt.
 
   ```bash
@@ -32,7 +32,7 @@ Each step depends on the one before it:
 
 - A scheduled run runs as the schedule's owner, the person or service account that created it. If the owner is disabled or the service account revoked, each fire is refused.
 - A member can schedule only the run endpoint of an agent, team or workflow they can run. Other endpoints are admin only.
-- Nothing approves a scheduled run. A run that calls `validate_and_run_sql`, `run_cl` or `run_write_tool` stops as `paused`. Built-in agents write ad-hoc SQL whenever their curated tools do not cover a question, so a scheduled run of one can pause. For a dependable schedule, target an agent whose task is covered by named read-only tools (build-ibmi-agent builds one).
+- Nothing approves a scheduled run. A run that calls `validate_and_run_sql`, `run_cl` or `run_write_tool` stops as `paused`. Built-in agents write ad-hoc SQL whenever their curated tools do not answer a question, so a scheduled run of one can pause. For a dependable schedule, target an agent whose named read-only tools handle the whole task (build-ibmi-agent builds one).
 - `--timezone` defaults to `UTC`. `Next Run At` in `get` is a Unix timestamp.
 - A scheduled run always runs the agent's current version.
 
@@ -43,5 +43,5 @@ Each step depends on the one before it:
 | `ixora schedules get <id>`: disabled, with a `disabled_reason` | `target_archived:…`: the agent was deleted. `endpoint_drift:…`: the endpoint no longer matches its target. `resume` refuses both; see [schedules.md](../docs/runtime/schedules.md) to restore the agent or re-point the schedule |
 | Disabled, no reason | Someone paused it: `ixora schedules resume <id>` |
 | `trigger` fails with `Scheduler is not running` | `IXORA_SCHEDULER` is off on the instance |
-| `schedules runs` shows `failed` | `ixora schedules get-run <id> <run_id>`, field `Error`: `bindings_required` (a slot lost its binding), `schedule_owner_inactive` (the owner was disabled), or the agent's own error |
+| `schedules runs` shows `failed` | `ixora schedules get-run <id> <run_id>`, field `Error`: `bindings_required` (an agent profile lost its binding), `schedule_owner_inactive` (the owner was disabled), or the agent's own error |
 | `schedules runs` shows `paused` | The run reached an approval tool (see design notes) |
