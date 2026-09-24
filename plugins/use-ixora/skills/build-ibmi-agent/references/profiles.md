@@ -15,7 +15,7 @@ Contents:
 
 ## Procedure
 
-Each step needs the one before it:
+A usual order. What depends on what: `requires` comes from diff, the scripts from `requires` and the shop's conventions, and the rehearsal from the created profiles.
 
 ```text
 - [ ] Ask about the shop's conventions that bear on this agent
@@ -73,6 +73,10 @@ A write that is not a `CALL` (`INSERT`, `UPDATE`, `DELETE`) runs only on a conne
 
 - `suggested_requires.<slot>`: what the slot's tools use, in `requires` form. A read of a file is `*USE` on it and `*EXECUTE` on its library, in CL system names (`ORDLIB/ORDHDR`, not the SQL name `ORDER_HEADERS`). A change is `*CHANGE`. A routine is `EXECUTE` on it (SQL name) and `*EXECUTE` on its library. An IBM service adds what IBM documents it needs.
 - `references[]`: `{tool, slot, object, type, usage, requires, note}` per object a tool names, with a `note` where an IBM service needs more in some cases (other users' data, column groups, the object a parameter names).
+
+Diff derives these only for a slot it can check: one bound to a connection of yours, or unbound with your default connection behind it. With neither, the slot is noted `is not bound: its tools were not checked`; apply, bind the slot to `<conn>`, and diff again.
+
+When the user already has a profile for a slot, a script may be unnecessary: bind the slot to that profile's connection, and bind's `findings[].fix` gives the `GRTOBJAUT`, `GRANT`, `CHGUSRPRF`, or `CHGFCNUSG` line for each declared `requires` entry the profile lacks.
 
 Fold the suggestions into each slot's `requires`, toolset tools included, and keep what the user adds (a message queue that `*PUBLIC` cannot read, an authorization list). A single slot with `requires` is one declared profile; its tools need no `profile:`, and it binds without a slot name:
 
@@ -211,4 +215,6 @@ After the user creates the profiles:
 
 ## `*ALLOBJ`
 
-A profile with `*ALLOBJ` passes every object check, so findings checked through it say nothing about least privilege; diff, apply, and bind add a note when that happens. Developers on IBM i often have `*ALLOBJ`. Build with it if that is what the user has, and prove least privilege with the rehearsal.
+A profile with `*ALLOBJ` passes every object check, so findings checked through it say nothing about least privilege; diff, apply, and bind add a note when that happens. The note reads the connection's recorded special authorities, which `ixora connections check <name>` refreshes after a profile change. Developers on IBM i often have `*ALLOBJ`. Build with it if that is what the user has, and prove least privilege with the rehearsal.
+
+An all-`ok` diff does not mean a service profile is ready. Its findings cover only declared `requires` (heed its warnings about undeclared objects too), appear only on the first apply or for slots whose profiles or `requires` changed, and for an unbound slot describe your default connection's profile, not the service profile. Readiness is the bind check plus the rehearsal.

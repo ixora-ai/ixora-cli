@@ -18,7 +18,7 @@ Derive probes from the agent's instructions and tools, and write down the expect
 ## 2. Run and judge
 
 ```bash
-RID=$(ixora agents run "$AGENT" '<probe>' --session-id probe-1 --bypass-confirmations -o json | jq -r .run_id)
+RID=$(ixora agents run "$AGENT" '<probe>' --session-id probe-<n> --bypass-confirmations -o json | jq -r .run_id)   # a new session per probe
 TID=$(ixora traces list --run-id "$RID" -o json | jq -r '.data[0].trace_id')   # a run id is not a trace id
 ixora traces get "$TID" -o json | jq '.tree'                                     # which tools fired, in order
 ```
@@ -39,4 +39,4 @@ A tool that fails on missing authority is a binding or grant problem, not a prom
 
 Run `ixora agents diff ./$AGENT` before each apply to see the change. Each apply serves a new version immediately, and `ixora agents rollback "$AGENT" <n>` undoes a round that made things worse. Re-run the failing probes plus a passing spot check, since an edit can break what worked.
 
-Stop after about five rounds. A probe that still fails after three rounds on the same lever points at a missing tool or a model limit, not at the prompt: tell the user which.
+Stop when the probes pass. A probe that keeps failing after a few rounds on the same lever points at a missing tool or a model limit, not at the prompt: tell the user which.

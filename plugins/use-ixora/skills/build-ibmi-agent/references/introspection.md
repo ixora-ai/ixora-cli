@@ -1,6 +1,6 @@
 # Exploring with `ixora explore`
 
-`ixora explore -c <conn>` runs on the instance as your stored connection: the same user profile, JDBC options (naming, library list), and pinned certificate the agent uses, with the password left in the vault. It is read-only whatever the connection's `access` says: one `SELECT`, `WITH`, or `VALUES` statement per call, no `CALL`, and no routine that acts outside the query. That guard catches mistakes; the profile's authority is the real limit. A toolset-only agent needs no exploration.
+`ixora explore -c <conn>` runs on the instance as your stored connection: the same user profile, JDBC options (naming, library list), and pinned certificate the agent uses, with the password left in the vault. It is read-only whatever the connection's `access` says: one `SELECT`, `WITH`, or `VALUES` statement per call, no `CALL`, and no routine that acts outside the query. That guard catches mistakes; the profile's authority is the real limit. `-c` takes only your own connections, admins included. A toolset-only agent needs no exploration.
 
 ## Commands
 
@@ -28,7 +28,7 @@ ixora explore -c <conn> tool <tool> ./<agent-id> --param <name>=<value> --limit 
    - `--param <name>=<value>` sets one declared parameter (repeatable; an undeclared name is refused with `unknown parameter(s)`). The declared `type` converts the value; an `array` takes a JSON list: `--param ids='["A","B"]'`.
    - `--limit <n>` caps the rows returned. A tool's own `limit` parameter is `--param limit=<n>`.
    - It ignores the tool's `profile:` and runs as `-c`.
-   - It refuses a write tool (`readOnly: false`) and any statement that starts with `CALL`, even in a read-only tool.
+   - It refuses a write tool (`readOnly: false`), any statement that starts with `CALL` (even in a read-only tool), and a tool with `enabled: false`, which the agent cannot call either.
 3. **`ixora agents diff`** validates the manifest and every tool on the instance, checks each slot's statements against `requires` through the slot's connection (its binding, else your default), and returns `suggested_requires` and `references`.
 4. **The verify run** (SKILL.md, Verify) is the only proof that the model picks the right tool and that the slot's connection runs it, and the only test of a write tool or a `CALL`. Call an agent done only after a clean verify run.
 

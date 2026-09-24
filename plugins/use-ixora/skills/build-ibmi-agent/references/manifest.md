@@ -44,7 +44,7 @@ learning: true                       # optional: wires the shared learning machi
 options:                             # optional: raw agno Agent fields, under agno's names
   num_history_runs: 3
   add_history_to_context: true
-metadata: { owner: ops-team }        # optional, free-form
+metadata: { owner: ops-team }        # optional, free-form except the reserved key `ixora`
 ```
 
 The valid top-level keys are `apiVersion, kind, id, name, description, instructions, model, profiles, tools, skills, knowledge, learning, options, metadata`. Keys are snake_case. `tools` groups `profile`, `toolsets`, `ibmi`, and `ibmi_files`. Any other key is rejected with the list of valid ones.
@@ -89,7 +89,7 @@ Apply compares the new definition with the current version. When nothing differs
 | Memory (legacy) | `enable_agentic_memory` or `update_memory_on_run`, not both, and neither with top-level `learning` |
 | Output | `markdown`, `cache_session` |
 
-`options` refuses `tools`, `dependencies`, and `db` (the compiler sets them), and every key that has a top-level field of its own (`name`, `description`, `model`, `instructions`, `knowledge`, `learning`, `metadata`). It is an error, not a silent strip.
+`options` refuses `tools`, `dependencies`, and `db` (the compiler sets them), every key that has a top-level field of its own (`name`, `description`, `model`, `instructions`, `knowledge`, `learning`, `metadata`), and `learning_name` and `enable_learning` (use top-level `learning`). It is an error that names the key, not a silent strip. In `metadata`, the key `ixora` is reserved: the instance stamps each version there.
 
 ## Errors and their fixes
 

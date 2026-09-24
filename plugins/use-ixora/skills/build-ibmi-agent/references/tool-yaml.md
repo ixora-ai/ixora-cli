@@ -47,13 +47,19 @@ A tool names no host or credentials: there is no `sources:` block and no `source
 - The SQL field is `statement`, not `sql`. Every tool needs a `description`, and a tool without a `statement` fails with `tools: '<name>' has no statement.`
 - `profile:` must name a declared slot. On a multi-slot agent, a tool without `profile:` uses `tools.profile`; with neither it is refused.
 - `parameters` is a list of objects, each with at least `name` and `type`.
-- `type` is lowercase: `string`, `boolean`, `integer`, `float`, or `array`. `number` is invalid. `array` needs `itemType`.
+- `type` is lowercase: `string`, `boolean`, `integer`, `float`, or `array`. `number` is invalid.
 - Numeric bounds are `min` and `max`, not `minimum` and `maximum`. String and array bounds are `minLength` and `maxLength`.
-- `default` must match the declared type: `50`, not `"50"`.
-- Each `:name` placeholder in the statement must match a declared parameter.
-- Qualify every object (`QSYS2.ACTIVE_JOB_INFO`, `ORDLIB.ORDHDR`). Diff reports unqualified names, and on a slot with `requires`, objects it does not declare.
+- Qualify every object (`QSYS2.ACTIVE_JOB_INFO`, `ORDLIB.ORDHDR`). Diff warns about unqualified names, and on a slot with `requires`, objects it does not declare.
 
 An error names its source: `tools.ibmi_files[tools/jobs.yaml]: …` for a file, `tools.ibmi.<name>…` for an inline tool.
+
+## What only a run catches
+
+Diff checks the tool's shape, not how values bind, so `explore tool` is what finds these:
+
+- A `:name` placeholder with no declared parameter fails when the tool runs: `no value for parameter ':name'`.
+- A `default` is converted to the declared type when the tool runs, so one that cannot convert (`"all"` on an `integer`) fails then. Write it in the declared type: `50`, not `"50"`.
+- An `array` parameter's items bind as strings unless it sets `itemType`.
 
 ## Writes
 

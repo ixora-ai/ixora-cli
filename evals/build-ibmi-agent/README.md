@@ -90,16 +90,17 @@ Run these steps from `evals/build-ibmi-agent/`.
 
 ## Results
 
-No run has been recorded against the current skill. The skill was rewritten for manifest v2: it builds agents with `ixora agents diff` and `apply`, wires them with `ixora agents bind` and `ixora connections`, and explores the IBM i with `ixora explore -c <connection>`. The rubrics were rewritten to match. Take a new baseline before reading any delta.
+Runs 3 and 4 use the rubrics as re-checked against the v1 code (commit e573d49). Those rubrics hold more detail than the earlier ones and no longer reward a skill that scripts the agent's choices, so scores sit lower than in runs 1 and 2 and the two sets are not comparable.
 
-Earlier runs graded the skill before that rewrite and are not comparable:
+| Iteration | Baseline | Candidate | Baseline score | Candidate score | Passed (candidate) |
+|---|---|---|---|---|---|
+| 3 | skill before the v1 skills sweep | skill after the sweep | 75.4% | 73.9% | 21/23 |
+| 4 | skill after the sweep | sweep plus folded gaps | 73.9% | 84.1% | 23/23 |
 
-| Iteration | Judge | Baseline | Candidate | Notes |
-|---|---|---|---|---|
-| 1 | could read files (flawed) | 91.7% | 93.8% | Two scores were judge errors: it read the wrong skill. |
-| 2 | rubric and answer only | 95.8% | 95.8% | All 16 questions passed in both versions; no invented answers; every out-of-scope question recognized. |
+- **Run 3:** the sweep cut the skill by about 30% and loosened its rules at no measurable cost (−1.5 points is within noise). `param-bounds` and `amb-system-id` failed.
+- **Run 4:** the fold corrected the validator-versus-run-time list in `tool-yaml.md`, the explore checklist item, one session per probe in `hardening.md`, instance selection with `ixora instances default`, `ran_as` and `via` in the verify step, and the readiness of an all-ok diff. Seven questions gained a point, none lost one, and no answer was flagged as invented.
 
-They show that the harness and the judge work, nothing about the current skill.
+Runs 1 and 2 graded the skill before its manifest v2 rewrite, with the old rubrics (91.7% → 93.8%, then 95.8% for both). They show that the harness and the rubric-only judge work.
 
 ## Limits
 
