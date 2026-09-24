@@ -24,7 +24,7 @@ The server URL is the second argument of `add` and `--server-url` on `update`. T
 
 ## Who can do what
 
-Each toolkit lives in a [scope](agents.md#scopes): `personal`, `instance`, or `builtin` (`web` only).
+Each toolkit lives in a [scope](agents.md#scopes): `personal`, `instance`, or `builtin` (`web`, and `slack` when the instance has a Slack token).
 
 | | Personal | Instance |
 |---|---|---|
@@ -35,7 +35,7 @@ Each toolkit lives in a [scope](agents.md#scopes): `personal`, `instance`, or `b
 | Agents that can use it | Agents its owner applied | Every agent |
 | Header values sent | The owner's | The instance's |
 
-- A bare name resolves for you: your personal toolkit, then the instance's, then `web`. `--scope` picks one. An admin reaches another person's personal toolkit with `--owner <user>`, and `list --all` shows everyone's.
+- A bare name resolves for you: your personal toolkit, then the instance's, then the built-in one. `--scope` picks one. An admin reaches another person's personal toolkit with `--owner <user>`, and `list --all` shows everyone's.
 - A member who adds, updates, or removes an instance toolkit, or passes `--owner` or `--all`, gets `403 admin_required`. An admin who updates or tests another person's personal toolkit gets `403 not_toolkit_owner`.
 - Another person's personal toolkit is `404 toolkit_not_found` to a member: its existence does not leak.
 - Names are unique within a scope. `add` with a name the scope already holds fails with `409 toolkit_name_taken`.
@@ -97,6 +97,20 @@ The instance does not run stdio MCP servers, because that would mean starting a 
 
 `web` is built in. `list` shows it with the scope `builtin`. Every manifest can name it, and it takes no options. It gives the agent one tool, `query_web`, which searches the web through `search.parallel.ai` and answers with citations. It works without a key. The instance uses `PARALLEL_API_KEY` when it is set (see [`secrets`](secrets.md)). `web` cannot be updated or removed (`409 toolkit_builtin`). `test web` lists `query_web` without connecting to anything.
 
+## The built-in `slack` toolkit
+
+`slack` is built in when the instance has a Slack bot token. An admin stores the token, then restarts the instance (`ixora stack restart` on a local stack):
+
+```bash
+ixora secrets set SLACK_TOKEN     # prompts for the xoxb-… token
+```
+
+- **One credential for the instance.** Every agent that names `slack` reads and posts as the instance's Slack bot, whoever applied or runs the agent. The bot reads and posts only where Slack lets it: invite it to the channels your agents use.
+- Its tools: `send_message`, `send_message_thread`, `list_channels`, `get_channel_history`, `upload_file`, `download_file`. A manifest entry narrows them with `include_tools`, `exclude_tools`, and `confirm`. `apply` refuses a name `slack` does not offer.
+- Name the channel in the agent's instructions, for example `Post the summary to #ops`. The tools take a channel name like `#ops` or an ID; `list_channels` finds IDs.
+- Without the token, `list` does not show `slack`, `get slack` and `test slack` fail with `409 toolkit_not_configured`, and `apply` refuses a manifest that names it. Each message names the fix.
+- `test slack` lists its tools without calling Slack. `slack` cannot be updated or removed (`409 toolkit_builtin`).
+
 ---
 
 ## `add <name> <url>`
@@ -148,11 +162,12 @@ A tool listed under `--confirm` pauses the run, as some built-in IBM i tools do.
 ```text
 NAME    SCOPE     OWNER    URL                                   TRANSPORT        HEADERS
 web     builtin            https://search.parallel.ai/mcp        streamable-http  -
+slack   builtin            https://slack.com/api                                  -
 jira    instance           https://jira.acmedev.example.com/mcp  streamable-http  Authorization
 github  personal  devuser  https://api.githubcopilot.com/mcp/    streamable-http  Authorization
 ```
 
-- Lists `web`, the instance toolkits, and your personal ones. `OWNER` is filled for personal toolkits only.
+- Lists the built-in toolkits (`web`, and `slack` when the instance has a Slack token), the instance toolkits, and your personal ones. `OWNER` is filled for personal toolkits only. `slack` has no `TRANSPORT`: it is not an MCP server.
 - `--scope <scope>` lists one scope. `--all` adds everyone's personal toolkits (admin only).
 - The list is not paged. JSON output is `{data: [...]}`, with each toolkit as the instance serves it.
 
@@ -240,7 +255,7 @@ github_create_issue   yes      Create an issue.
   ```
 
   An unknown name in the include or exclude list means every run goes on without the toolkit. An unknown name in the confirm list has no effect.
-- You can test the toolkits your agents can use: your personal ones, the instance's, and `web`. A personal toolkit whose owner is disabled fails with `409 toolkit_owner_disabled`.
+- You can test the toolkits your agents can use: your personal ones, the instance's, and the built-in ones. A personal toolkit whose owner is disabled fails with `409 toolkit_owner_disabled`.
 - An unreachable server fails with `400 toolkit_unreachable`. The message names the host and the error type, and the command exits `1`. The instance connects once and reads the header values once.
 - `-o json` prints `{name, host, tools: [{name, agent_name, description, confirm}], missing}`.
 
@@ -256,15 +271,18 @@ tools:
     - name: github              # `- github` alone gives the agent all of the toolkit's tools
       include_tools: [search_issues, get_issue]
     - {name: jira, scope: instance}
+    - name: slack               # built in when the instance has a Slack token
+      include_tools: [send_message, list_channels]
+      confirm: [send_message]
 ```
 
-An entry is a toolkit name or `{name, scope, include_tools, exclude_tools, confirm}`. The name resolves as the person who applies: their personal toolkit, then the instance's, then `web`. `scope` (`personal`, `instance`, or `builtin`) picks one. An agent can use the applier's personal toolkits, instance toolkits, and `web`. The options can only narrow the stored toolkit:
+An entry is a toolkit name or `{name, scope, include_tools, exclude_tools, confirm}`. The name resolves as the person who applies: their personal toolkit, then the instance's, then the built-in one. `scope` (`personal`, `instance`, or `builtin`) picks one. An agent can use the applier's personal toolkits, instance toolkits, and the built-in ones. The options can only narrow the stored toolkit:
 
 - `include_tools` must be tools the toolkit offers. The agent gets the tools on both lists.
 - `exclude_tools` and `confirm` add to the toolkit's own lists.
 - No entry changes the URL or the header values.
 
-`apply` and `diff` refuse, with exit `1`: an unknown toolkit (another person's personal toolkit is unknown to you), a toolkit listed twice, options on `web`, and an `include_tools` name the toolkit does not offer.
+`apply` and `diff` refuse, with exit `1`: an unknown toolkit (another person's personal toolkit is unknown to you), a toolkit listed twice, options on `web`, an `include_tools` name the toolkit does not offer, `slack` on an instance without a Slack token, and a `slack` option that names a tool `slack` does not offer.
 
 The report of `agents diff` and `agents apply` prints one line for each toolkit the agent calls, after the changes, with the scope its name resolved to. It prints them on every apply and diff, even when nothing changed:
 
@@ -272,6 +290,7 @@ The report of `agents diff` and `agents apply` prints one line for each toolkit 
   toolkit    github (personal: devuser) sends data to api.githubcopilot.com, outside this instance
   toolkit    jira (instance) sends data to jira.acmedev.example.com, outside this instance
   toolkit    web (builtin) sends data to search.parallel.ai, outside this instance
+  toolkit    slack (builtin) sends data to slack.com, outside this instance
 ```
 
 Adding or removing a toolkit, switching which toolkit a name resolves to (another scope, or another person's personal one), or changing its lists in the manifest, is a `surface` change: the agent can now send what it reads on the IBM i somewhere else. When anyone but a bound connection's owner makes that change, the slots bound to that connection read as unbound until its owner binds them again. See [When a binding lapses](agents.md#bind-agent_id-slotconnection).
@@ -281,7 +300,7 @@ Adding or removing a toolkit, switching which toolkit a name resolves to (anothe
 - The toolkit connects when a run starts and closes when the run ends. Listing or getting agents never connects.
 - Before connecting, the instance checks the URL again and reads the toolkit's header values once for the run.
 - The run goes on without the toolkit, and the instance logs a warning, when the URL check fails, the header values cannot be read, the server cannot be reached, or the include or exclude list names a tool the server does not offer.
-- A removed toolkit is left out of the agent. A personal toolkit attaches only while the agent's current version was applied by its owner and the owner is enabled; otherwise it is left out. The agent still runs.
+- A removed toolkit is left out of the agent. A personal toolkit attaches only while the agent's current version was applied by its owner and the owner is enabled; otherwise it is left out. `slack` is left out when the instance restarted without its token. The agent still runs.
 
 ---
 
@@ -297,8 +316,9 @@ Adding or removing a toolkit, switching which toolkit a name resolves to (anothe
 | `admin_required` | 403 | A member wrote to the instance scope, or passed `--owner` or `--all` |
 | `member_toolkits_disabled` | 403 | Members cannot add personal toolkits on this instance (`IXORA_MEMBER_TOOLKITS` is off) |
 | `toolkit_name_taken` | 409 | The scope already has a toolkit of that name |
-| `toolkit_name_reserved` | 409 | `web` is the built-in toolkit's name |
-| `toolkit_builtin` | 409 | `web` cannot be changed or removed |
+| `toolkit_name_reserved` | 409 | `web` and `slack` are the built-in toolkits' names |
+| `toolkit_builtin` | 409 | `web` and `slack` cannot be changed or removed |
+| `toolkit_not_configured` | 409 | `get` or `test` of `slack` on an instance without a Slack token. The message names the fix |
 | `toolkit_in_use` | 409 | An agent's current version uses the toolkit. The message names the agents |
 | `credential_unreadable` | 409 | A stored header value no longer decrypts. Set it again with `update --header` |
 | `toolkit_owner_disabled` | 409 | `test`: the toolkit's owner is disabled, so the toolkit does not run |

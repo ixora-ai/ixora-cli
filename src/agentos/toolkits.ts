@@ -34,11 +34,12 @@ import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 // `ixora toolkits` — external MCP servers stored on the instance
 // (`/toolkits`), which manifest agents name under `tools.toolkits`. Each lives
 // in a scope: personal (added by anyone, seen and used only by its owner),
-// instance (admins manage it, everyone uses it), or builtin (`web`). A bare
-// name resolves for the caller: personal → instance → builtin. Header values
-// (API keys, tokens) go from a masked prompt or stdin to the instance's vault:
-// never on argv, never in output, and the API never returns them. Every run
-// through a toolkit sends data to its host.
+// instance (admins manage it, everyone uses it), or builtin (`web`, and `slack`
+// while the instance has SLACK_TOKEN). A bare name resolves for the caller:
+// personal → instance → builtin. Header values (API keys, tokens) go from a
+// masked prompt or stdin to the instance's vault: never on argv, never in
+// output, and the API never returns them. Every run through a toolkit sends
+// data to its host.
 //
 // The server URL is `add`'s second argument and `update --server-url`, and the
 // call timeout is `--call-timeout`: the root program owns `--url` (the AgentOS
@@ -62,7 +63,8 @@ export interface Toolkit {
   added_by?: string | null;
   url: string;
   host: string;
-  transport: "streamable-http" | "sse";
+  /** null for the built-in `slack`, which is not an MCP server. */
+  transport: "streamable-http" | "sse" | null;
   /** null: every tool the server offers. */
   include_tools: string[] | null;
   exclude_tools: string[];

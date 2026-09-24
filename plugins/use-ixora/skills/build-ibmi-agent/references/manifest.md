@@ -82,7 +82,7 @@ Diff, apply, and bind check it against that user profile: the bound connection's
 | `tools.toolsets` | Curated IBM i SQL bundles that ship with the platform (`ixora agents toolsets list`) | On the system, through the agent profile's connection |
 | `tools.toolkits` | External MCP servers stored on the instance (`ixora toolkits list`) | On the toolkit's host, outside the instance |
 
-Use a toolkit when the agent needs a service outside the system: the built-in `web` (web search that answers with citations), or a server a user added, such as a ticket tracker. Keep IBM i work in toolsets and custom SQL tools. Toolkit tools use no connection, so they need no agent profile and no binding.
+Use a toolkit when the agent needs a service outside the system: the built-in `web` (web search that answers with citations), the built-in `slack` (see [Slack](#slack)), or a server a user added, such as a ticket tracker. Keep IBM i work in toolsets and custom SQL tools. Toolkit tools use no connection, so they need no agent profile and no binding.
 
 An entry is a toolkit's name, or a mapping that narrows it:
 
@@ -101,9 +101,9 @@ A manifest can narrow a toolkit, never widen it, and never change its URL or hea
 
 Which toolkit a name means, and which ones an agent may use (`ixora toolkits list -o table` shows each toolkit's SCOPE and OWNER):
 
-- Each toolkit lives in a scope: `personal` (one person's), `instance` (shared; admins add it), or `builtin` (`web`). Names are unique within a scope, so you and the instance can each have a `tracker`.
-- A name resolves as the person who applies: their personal toolkit, then the instance's, then `web`. `scope:` in an entry picks one. Apply pins the result, so nobody else's personal toolkits change the agent.
-- An agent may use its applier's personal toolkits, instance toolkits, and `web`. Another person's personal toolkit is unknown to the apply.
+- Each toolkit lives in a scope: `personal` (one person's), `instance` (shared; admins add it), or `builtin` (`web`, and `slack` when the instance has a Slack token). Names are unique within a scope, so you and the instance can each have a `tracker`.
+- A name resolves as the person who applies: their personal toolkit, then the instance's, then the built-in one. `scope:` in an entry picks one. Apply pins the result, so nobody else's personal toolkits change the agent.
+- An agent may use its applier's personal toolkits, instance toolkits, and the built-in ones. Another person's personal toolkit is unknown to the apply.
 - `ixora toolkits add` makes a personal toolkit; an admin adds one every agent may use with `--scope instance`. An admin can stop members adding personal toolkits (`IXORA_MEMBER_TOOLKITS=false`).
 - **Every run sends the toolkit's header values (API keys, tokens), whoever runs the agent**: a personal toolkit's owner's, an instance toolkit's own. Other users and schedules that run the agent use that credential, as they use a connection bound to the agent. Tell the user whose credential the agent will use.
 - A member's personal toolkit may use only an `https` URL whose host resolves to public addresses. A server on a private network, or on the stack's own network, needs an admin's personal toolkit or an instance toolkit.
@@ -128,6 +128,20 @@ Diff and apply print one line per skill and per toolkit, with the scope each nam
 ```
 
 At run time the instance checks the URL again. It leaves a toolkit out of the run, with a warning in the API log, when it cannot connect, when an `include_tools` or `exclude_tools` name (the toolkit's or the manifest's) is a tool the server does not offer, or when it is a personal toolkit whose owner did not apply the running version or is disabled. The agent still runs, without those tools. In the verify run, check that the toolkit's tools ran: `ixora sessions runs <session-id> -o json | jq -r '.data[].tools[]?.tool_name'` lists every call.
+
+### Slack
+
+`slack` exists only when the instance has a Slack token; `ixora toolkits list` shows it then. It reads and posts as the instance's Slack bot for every agent that uses it, so the agent's messages come from that bot whoever runs it. Its tools are `send_message`, `send_message_thread`, `list_channels`, `get_channel_history`, `upload_file`, and `download_file`; an entry may narrow them, and apply refuses a name outside that list.
+
+```yaml
+tools:
+  toolkits:
+    - name: slack
+      include_tools: [send_message, list_channels]
+      confirm: [send_message]        # each post waits for approval
+```
+
+The manifest has no channel setting. Name the channel in the agent's instructions, for example "Post the summary to #ops". The `channel` argument accepts a name like `#ops` or an ID, and the model can find IDs with `list_channels`. The bot reads and posts only in channels Slack lets it reach, usually the ones it was invited to.
 
 ## Skills
 
@@ -184,6 +198,8 @@ Read this when a run is refused although you applied or bound the agent, a verif
 | `toolkits: unknown toolkit …` | Use a name from `ixora toolkits list` (another person's personal toolkit is not yours to use), or have the user add it with `ixora toolkits add`. |
 | `toolkits: '<name>' does not offer '<tool>' (include_tools may only narrow)` | Name only tools the toolkit allows: `ixora toolkits get <name>` shows its Include and Exclude lists. |
 | `toolkits: 'web' is built in and takes no options.` | List `web` by name alone. |
+| `toolkits: Toolkit 'slack' is not configured on this instance: …` | The instance has no Slack token. An admin stores one with `ixora secrets set SLACK_TOKEN` and restarts the instance; until then, leave `slack` out. |
+| `toolkits: 'slack' does not offer '<tool>'; it offers …` | Use tool names from that list. |
 | `knowledge: unknown knowledge base …` | Use a display name from `ixora knowledge bases`. |
 | An id held by an archived, built-in, or Studio-built agent | Pick another id, or ask an admin to restore it with `ixora components restore <id>`. |
 | `not_agent_owner` | Only the agent's owner or an admin can apply to it. |

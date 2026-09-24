@@ -523,8 +523,8 @@ tools:
 - An entry is a name, or `{name, scope, include_tools, exclude_tools,
   confirm}`. The options only narrow the stored toolkit. They never change its
   URL or credentials.
-- An agent can use your personal toolkits, instance toolkits, and `web`.
-  Another person's personal toolkit is unknown to your apply (exit `1`).
+- An agent can use your personal toolkits, instance toolkits, and the built-in
+  ones. Another person's personal toolkit is unknown to your apply (exit `1`).
 - A toolkit change is a `surface` change, so it can make a binding lapse
   ([`bind`](#bind-agent_id-slotconnection)).
 
@@ -534,7 +534,7 @@ Every skill and toolkit lives in one scope:
 
 | Scope | Holds | Who writes it | Who sees and uses it |
 |---|---|---|---|
-| `builtin` | The skills the stack seeds at boot (`ibmi`, `sysadmin`, …) and the `web` toolkit | The image | Everyone |
+| `builtin` | The skills the stack seeds at boot (`ibmi`, `sysadmin`, …), the `web` toolkit, and the `slack` toolkit when the instance has a Slack token | The image | Everyone |
 | `instance` | Shared skills and toolkits | Admins | Everyone |
 | `personal` | One person's skills and toolkits | That person | That person; admins can list and delete them |
 

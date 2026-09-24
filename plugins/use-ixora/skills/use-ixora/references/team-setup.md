@@ -47,6 +47,7 @@ Toolkits are the external MCP servers agents call ([toolkits.md](../docs/runtime
 - A toolkit the whole team's agents use belongs at instance scope: an admin adds it with `ixora toolkits add <name> <url> --scope instance`. Its header values belong to the instance, so give it a credential that may serve every agent, such as a read-only service token.
 - To stop members adding personal toolkits, set `IXORA_MEMBER_TOOLKITS=false` on the instance and restart it (the operator of a remote instance does this). Instance toolkits stay usable, and members' existing toolkits keep working.
 - Every run through a toolkit sends its header values, whoever runs the agent: a personal toolkit's owner's, an instance toolkit's own.
+- For Slack, an admin stores the bot token as an instance secret, `ixora secrets set SLACK_TOKEN -i prod`, and the operator restarts the instance. The built-in `slack` toolkit then appears, and every agent that lists it posts as that one bot. Invite the bot to the channels the agents use.
 
 Platform skills work the same way: `ixora agents skills push <dir>` keeps a skill personal, and an admin shares one with `--scope instance`. An instance skill with a builtin's name (an `ibmi` tailored to the shop) replaces the builtin for everyone without a personal skill of that name.
 

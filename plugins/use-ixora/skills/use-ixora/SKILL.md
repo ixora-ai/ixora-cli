@@ -85,11 +85,11 @@ Details: [docs/runtime/connections.md](docs/runtime/connections.md), [docs/runti
 A toolkit is an external MCP server stored on the instance: a URL, tool filters, and the names of the HTTP headers (API keys, tokens) sent with every request. Agents use it only when their manifest lists it under `tools.toolkits` (build-ibmi-agent covers that side). Every call through a toolkit sends the agent's data to its host, outside the instance.
 
 - `add` makes a personal toolkit: only its owner changes it (an admin can remove it), and only agents its owner applied can call it. An admin adds one that every agent may use with `--scope instance`. To stop members adding personal toolkits, set the instance setting `IXORA_MEMBER_TOOLKITS=false` (on a stack: `ixora stack config set IXORA_MEMBER_TOOLKITS false`, then `ixora stack restart`). Existing ones keep working.
-- Everyone sees instance toolkits and `web`; a personal toolkit, URL included, only its owner and admins. No command returns a header value.
+- Everyone sees instance toolkits and the built-in ones; a personal toolkit, URL included, only its owner and admins. No command returns a header value.
 - **Every run sends the toolkit's header values, whoever runs the agent**: a personal toolkit's owner's, or an instance toolkit's own. A disabled owner's personal toolkit does not run; an instance toolkit does not depend on the admin who added it.
 - A member's personal toolkit may use only an `https` URL whose host resolves to public addresses: no loopback, private, link-local (including the cloud metadata address) or CGNAT address, and none of the stack's own services. An admin's personal toolkit or an instance toolkit may use any `http` or `https` URL. The instance checks the URL again at test time and every time a run connects.
 - Stdio MCP servers are not supported. Run one as a sidecar that serves it over HTTP, and add the sidecar's URL (an admin does, when the sidecar is on a private address).
-- `web` is built in (scope `builtin`): the Parallel web search that every manifest may list. Its name is reserved.
+- `web` is built in (scope `builtin`): the Parallel web search that every manifest may list. So is `slack`, agno's Slack tools, but only while the instance has `SLACK_TOKEN`; it posts as the instance's Slack bot for every agent that uses it. Both names are reserved.
 
 ```bash
 ixora toolkits add tracker https://tracker.example.com/mcp --header Authorization   # prompts for the value
