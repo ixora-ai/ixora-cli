@@ -136,6 +136,10 @@ Each `profiles` row carries `connection` (the binding) and `effective`: the
 connection the slot runs on for you and `via` (`binding` or `default`), or
 `null`.
 
+On an instance without `GET /agents/{id}/runtime`, such as a workspace or a
+plain AgentOS, `get` shows the plain agent: `ID`, `Name`, `Description`, and
+`Model`. Its JSON is the agent payload with no `runtime` key.
+
 ---
 
 ## `run <agent_id> '<message>'`
@@ -184,7 +188,7 @@ An agent with a slot that runs on nothing for you is refused with
 |---|---|
 | `0` | The run completed, including after an inline approval. |
 | `1` | A request error, for example `profile_unbound` or an unknown agent. |
-| `2` | The stream emitted a `RunError` event, or the server failed. |
+| `2` | The run ended in `ERROR` (a `RunError` event with `--stream`), in any output format, or the server failed. |
 | `4` | The run paused for tool confirmation and is still paused. The pending tool calls are cached at `~/.ixora/agentos-paused-runs/<run_id>.json`. |
 
 ### When the agent pauses for approval

@@ -14,15 +14,23 @@ Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) or [Po
 
 Start Docker Desktop, or the Podman machine (`podman machine start`). The CLI runs `docker info` or `podman info` before it does anything else.
 
-### `Registry denied access` or `This Ixora release is a private preview.`
+### `Registry denied access` or `The Ixora images are private; a registry token is required.`
 
-The images on `ghcr.io` need a registered access token during the private preview, and yours is missing, expired or revoked. Get a current token, then:
+The images on `ghcr.io` are private and need a registered token, and yours is missing, expired or revoked. Get a current token, then:
 
 ```bash
 ixora stack register
 ```
 
 A failed pull during `install`, `start` or `upgrade` points at the same fix. See [Register](stack/register.md).
+
+### `Image version <tag> cannot run under CLI <version>, which runs <N>.x images only.`
+
+The stack is pinned to an image of another major, such as a preview install under a 1.x CLI, or `--image-version` names one. `install`, `start`, `restart` and `upgrade` refuse before they change anything. Follow the cutover guide the message links to.
+
+### `No image version to install.`
+
+Install has no tag to offer (the tag list could not be fetched, or holds no tag in the CLI's major) and no concrete tag is pinned. Name one: `ixora stack install --image-version <tag>`.
 
 ### `API container failed to start` or `Services did not become healthy within 30s`
 
@@ -47,7 +55,7 @@ The stack publishes these host ports:
 
 - `13000`: web UI (fixed in the generated compose file)
 - `18000`: the first stack instance's API; later instances use `18001`, `18002`, …
-- `15432`: Postgres
+- `15432`: Postgres, on `127.0.0.1` only
 
 Stop the program that holds the port, or move the API and database ports:
 
@@ -74,7 +82,7 @@ Check that Ollama is running (`ollama serve`).
 ixora stack install
 ```
 
-On an existing install it asks `Reconfigure` or `Cancel`. `Reconfigure` runs the setup prompts again and overwrites the current configuration.
+On an existing install it asks `Reconfigure` or `Cancel`. `Reconfigure` runs the setup prompts again and rewrites the model settings and the image version. Other settings are kept; see [Reconfigure or start over](stack/install.md#reconfigure-or-start-over).
 
 ---
 
@@ -140,6 +148,12 @@ Or pass a service-account token for one command with `--key agno_pat_…`.
 ### `Your sign-in on <instance> was revoked.` or `Your sign-in on <instance> is no longer valid.`
 
 You signed out, an admin disabled your user, or your sign-in key expired (CLI sign-in keys last 90 days). Sign in again with `ixora login -i <instance>`.
+
+### `<instance> runs a pre-v1 image, which this CLI cannot sign in to.`
+
+The instance has no `POST /auth/token`: it runs a preview image. Move it to v1 with the cutover guide the message links to, or use a CLI of the instance's major.
+
+A runtime command that reaches an instance of another major but can still run prints one line first: `Warning: <instance> runs Ixora <version>; CLI <version> is built for <N>.x.`
 
 ### `Invalid or expired service account token (401)`
 
@@ -313,7 +327,7 @@ An older image may not read a database that a newer image migrated. Read [Databa
 
 ```bash
 ixora stack uninstall            # stop the containers and remove the images; keeps ~/.ixora and the data
-ixora stack uninstall --purge    # also delete the data volume and ~/.ixora
+ixora stack uninstall --purge    # also delete the data volume, ~/.ixora, and its keyring entries
 ```
 
-`--purge` deletes every instance's sessions, memories, knowledge, stored connections, and the vault key files. To keep a copy, back up the data volume first. See [Database migration](stack/lifecycle.md#database-migration) for the backup command.
+`--purge` deletes every instance's sessions, memories, knowledge, stored connections, the vault key files, and the keyring entries `.env` refers to. To keep a copy, back up the data volume first. See [Database migration](stack/lifecycle.md#database-migration) for the backup command.

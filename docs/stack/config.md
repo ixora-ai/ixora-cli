@@ -47,7 +47,7 @@ $ ixora stack config show
 
   ── Deployment ───────────────────────────────────────
   IXORA_PROFILE        full  # stack shape (full|headless)
-  IXORA_VERSION        latest
+  IXORA_VERSION        v1.2.0
   IXORA_API_PORT       18000
   IXORA_DB_ISOLATION   per-system  # each instance gets its own Postgres database
 
@@ -152,7 +152,7 @@ ixora stack packs select prod --packs all         # every pack; removes the prof
 | `IXORA_PROFILE` | Stack shape, `full` or `headless`. Set by `--profile` ([`profiles.md`](profiles.md)). |
 | `IXORA_VERSION` | Image tag. Set by `ixora stack upgrade <version>`. |
 | `IXORA_DB_ISOLATION` | `shared` puts every instance in one database. Unset means one database per instance. |
-| `IXORA_API_PORT`, `DB_PORT` | Host ports for the first instance's API (default `18000`) and Postgres (default `15432`). |
+| `IXORA_API_PORT`, `DB_PORT` | Host ports for the first instance's API (default `18000`) and Postgres (default `15432`, on `127.0.0.1` only). |
 
 `ixora stack models`, `ixora instances`, and `ixora login` write their own keys; you do not set those by hand. [`../configuration.md`](../configuration.md) lists every key.
 

@@ -30,7 +30,7 @@ Error: Invalid request: db_id or knowledge_id query parameter is required when u
 The examples on this page target the User Documents base through `$KB`:
 
 ```bash
-KB=$(ixora knowledge bases -o json | jq -r '.[] | select(.name=="User Documents") | .id')
+KB=$(ixora knowledge bases -o json | jq -r '.data[] | select(.name=="User Documents") | .id')
 ```
 
 ## Who can do what
@@ -69,7 +69,7 @@ ixora knowledge bases -o wide
 
 Use `-o wide` or `-o json` to copy an ID: on a narrow terminal the default table shortens IDs. `ID` is the value for `--knowledge-id`. `NAME` is the value for the `knowledge` key in an [agent manifest](agents.md).
 
-`bases` takes no targeting flags. `-o json` prints the raw `knowledge_instances` array; `--json <fields>` does not project it.
+`bases` takes no targeting flags. `-o json` prints the list envelope, `{"data": [...]}`, with the `knowledge_instances` records; `--json <fields>` projects them.
 
 ---
 
@@ -130,7 +130,7 @@ ixora knowledge get <content_id> --knowledge-id "$KB"
 ixora knowledge get <content_id> --knowledge-id "$KB" -o json
 ```
 
-Fields: `ID`, `Name`, `Status`, `Type`, `Content`. `-o json` adds the description, size, metadata, status message, and timestamps. `Content` is always empty: the record holds no document text. To read the indexed text, use `search -o json`.
+Fields: `ID`, `Name`, `Status`, `Type`. `-o json` adds the description, size, metadata, status message, and timestamps. The record holds no document text. To read the indexed text, use `search -o json`.
 
 An unknown content ID exits 1 and names the `knowledge list` command that shows the valid IDs.
 
@@ -164,7 +164,7 @@ Check the processing status of an upload.
 ixora knowledge status <content_id> --knowledge-id "$KB"
 ```
 
-Fields: `Content ID`, `Status`, `Progress` (always empty), `Error`. `Status` is one of:
+Fields: `Content ID`, `Status`, `Error` (the server's `status_message`). `Status` is one of:
 
 | Status | Meaning |
 |---|---|
@@ -173,7 +173,7 @@ Fields: `Content ID`, `Status`, `Progress` (always empty), `Error`. `Status` is 
 | `partial` | Some chunks failed. The content is searchable but incomplete. |
 | `failed` | Nothing was indexed. `Error` says why. |
 
-The command exits 1 when the status is `failed` or the content ID does not exist. An unknown ID prints `Error: Knowledge base not found.`, even when the base exists. `-o json` prints the server's `{id, status, status_message}`.
+The command exits 1 when the status is `failed` or the content ID does not exist. An unknown ID prints ``Knowledge content '<id>' not found. Run `ixora knowledge list …` to see available IDs.`` `-o json` prints the server's `{id, status, status_message}`.
 
 ---
 
@@ -212,7 +212,7 @@ Fields: `Readers`, `Chunkers`, `Vector DBs`. The table prints each as one JSON s
 ## Upload a directory and wait for each file
 
 ```bash
-KB=$(ixora knowledge bases -o json | jq -r '.[] | select(.name=="User Documents") | .id')
+KB=$(ixora knowledge bases -o json | jq -r '.data[] | select(.name=="User Documents") | .id')
 for f in ./docs/*.md; do
   id=$(ixora knowledge upload "$f" --knowledge-id "$KB" -o json | jq -r '.id')
   while [ "$(ixora knowledge status "$id" --knowledge-id "$KB" -o json | jq -r '.status')" = processing ]; do

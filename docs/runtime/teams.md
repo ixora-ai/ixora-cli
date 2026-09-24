@@ -24,7 +24,7 @@ Each IBM i tool call runs on a connection chosen for the agent that makes the ca
 1. The connection bound to that agent with `ixora agents bind`.
 2. Otherwise, your default connection (`ixora connections default`). It covers built-in agents and agents you applied.
 
-A team leader with IBM i tools has its own slot. An admin binds it like a built-in agent: `ixora agents bind ibmi-team--default <connection>`. A member is bound under its member id (`members[].id` in `teams get` JSON), not the id `ixora agents list` shows. When neither rule gives a connection, the tool call is refused and the error names the command that fixes it.
+A team leader with IBM i tools has its own slot. An admin binds it like a built-in agent: `ixora agents bind ibmi-team--default <connection>`. A member is bound under its member id (the `Members` row of `teams get`), not the id `ixora agents list` shows. When neither rule gives a connection, the tool call is refused and the error names the command that fixes it.
 
 Scheduled team runs use bindings only. See [`schedules`](schedules.md). For connections and bindings, see [`connections`](connections.md).
 
@@ -49,7 +49,7 @@ ixora teams get ibmi-team--default
 ixora teams get ibmi-team--default --json members
 ```
 
-The table shows `ID`, `Name`, `Mode`, `Description`, and `Model`. JSON output returns the whole team, including `members[]` and `tools[]`.
+The table shows `ID`, `Name`, `Mode`, `Description`, `Model`, and `Members`: the member IDs, nested teams' members included. JSON output returns the whole team, including `members[]` and `tools[]`.
 
 ---
 
@@ -59,12 +59,12 @@ Switch a running team's leader model, or one member's model with `--member`. The
 
 ```bash
 ixora teams set-model ibmi-team--default anthropic:claude-opus-4-6
-ixora teams get ibmi-team--default --json members | jq -r '.members[].id'
+ixora teams get ibmi-team--default     # the Members row lists member IDs
 ixora teams set-model ibmi-team--default anthropic:claude-opus-4-6 --member <member_id>
 ```
 
 - `<model>` is `provider:model-id`. Omit it in a terminal to pick from the instance's catalog (`ixora models list`). Outside a terminal it is required.
-- `--member <member_id>` targets a member, nested members included. Member ids come from `members[].id` in `teams get` JSON. They are not the ids `ixora agents list` shows. An empty value is rejected.
+- `--member <member_id>` targets a member, nested members included. Run `ixora teams get <team>` to see member IDs. They are not the ids `ixora agents list` shows. An empty value is rejected, and an unknown member fails with ``Team '<team>' or member '<member>' not found. Run `ixora teams get <team>` to see member IDs.``
 - A model the instance cannot build is refused with `Invalid request: Cannot resolve model '<model>'` (exit `1`).
 - To change the default for every team leader or every team member on a local stack, use `ixora stack models set --team-leader` or `--team-member`. See [`stack/models.md`](../stack/models.md).
 
@@ -93,10 +93,10 @@ Pass the message in single quotes. A trailing double quote can be lost on shell-
 
 Exit codes:
 
-- `0`: the run finished. A run without `--stream` that ended in `ERROR` also exits `0`; read `status` in the `-o json` output.
+- `0`: the run finished.
 - `1`: the request was refused, for example an unknown team or a missing scope.
-- `2`: a `--stream` run in table output reported `TeamRunError`, or the server or network failed.
-- `4`: the run paused for a tool confirmation. With `--stream`, the pending tools and the `teams continue --requirements` hint print on stderr. Without it, take `requirements[]` from the `-o json` output.
+- `2`: the run ended in `ERROR` (a `TeamRunError` event with `--stream`), in any output format, or the server or network failed.
+- `4`: the run paused for a tool confirmation. The pending tools and the `teams continue --requirements` hint print on stderr, with or without `--stream`. Take `requirements[]` from the `-o json` output.
 
 The run's session belongs to you. Members see only their own sessions; admins see all.
 

@@ -43,7 +43,7 @@ Two backends:
 
 ### What the CLI stores in the keyring
 
-- The private-preview registry token from `ixora stack register` ([`register.md`](register.md)), when a keyring is available.
+- The registry token from `ixora stack register` ([`register.md`](register.md)), when a keyring is available.
 - Any key you set with `ixora stack config set <KEY> <value> --secret`.
 
 Everything else stays in `.env` as plaintext, including provider API keys and each instance's sign-in key (`SYSTEM_<ID>_AGENTOS_KEY`). `.env` has mode `0600`.

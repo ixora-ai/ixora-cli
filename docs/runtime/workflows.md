@@ -60,7 +60,12 @@ ixora workflows run nightly-audit 'audit production' --background --bypass-confi
 | `--user-id <id>` | Ignored when the instance requires sign-in (`IXORA_AUTH=token`, the default): the run belongs to the signed-in user. |
 | `--dry-run` | Check that the workflow exists and print the request as JSON without running it. |
 
-A run that pauses exits `4`. With `--stream`, the paused step and the `workflows continue` hint print on stderr. Without it, read `step_requirements[]` from the `-o json` output.
+Exit codes:
+
+- `0`: the run finished, or you streamed it and it was cancelled.
+- `1`: the request was refused, for example an unknown workflow or a missing scope.
+- `2`: the run ended in `ERROR`, in any output format. With `--stream`, the CLI prints the `WorkflowError` message.
+- `4`: the run paused. The paused step and the `workflows continue` hint print on stderr, with or without `--stream`. Read `step_requirements[]` from the `-o json` output.
 
 ---
 

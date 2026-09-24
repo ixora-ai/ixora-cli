@@ -6,7 +6,7 @@ Memories are short facts about a user that last across sessions, stored in agno'
 ixora memories list [--user-id <id>] [--search <text>] [--topics <csv>]
 ixora memories get <memory_id>
 ixora memories create --memory <text> [--topics <csv>] [--user-id <id>]
-ixora memories update <memory_id> --memory <text> [--topics <csv>]
+ixora memories update <memory_id> [--memory <text>] [--topics <csv>] [--user-id <id>]
 ixora memories delete <memory_id> [--dry-run]
 ixora memories delete-all --ids <csv>
 ixora memories topics
@@ -89,12 +89,11 @@ ixora memories update 03b35952-a725-4c7e-b1f5-9564444ca47b \
 
 | Flag | Purpose |
 |---|---|
-| `--memory <text>` | New text. The instance requires it |
-| `--topics <csv>` | New topics |
+| `--memory <text>` | New text |
+| `--topics <csv>` | New topics. They replace the current ones |
+| `--user-id <id>` | Owner. Default: the memory's current owner |
 
-`update` replaces the whole memory: topics you leave out are cleared.
-
-`update` works for a member on their own memories. An admin, and any caller on an instance with `IXORA_AUTH=none`, gets `User ID is required`, because `update` has no `--user-id` flag. Delete the memory and create it again instead.
+Pass `--memory`, `--topics`, or both. With neither, `update` prints `Nothing to update: pass --memory and/or --topics.` and exits `1`. A field you leave out keeps its stored value. An unknown memory ID is a `404`.
 
 ---
 
@@ -133,7 +132,7 @@ ixora memories stats
 ixora memories stats --user-id devuser
 ```
 
-Flags: `--user-id <id>`, `--limit <n>`, `--page <n>`. The output is always the instance's JSON, even in a terminal: `{"data": [...], "meta": {...}}`, with `user_id`, `total_memories`, and `last_memory_updated_at` for each user.
+Flags: `--user-id <id>`, `--limit <n>`, `--page <n>`. Columns: `USER_ID`, `TOTAL_MEMORIES`, `LAST_UPDATED` (from `last_memory_updated_at`). `-o json` prints `{"data": [...], "meta": {...}}`, with `user_id`, `total_memories`, and `last_memory_updated_at` for each user; `--json <fields>` projects them.
 
 ---
 
@@ -149,10 +148,8 @@ ixora memories optimize --user-id devuser --model anthropic:claude-sonnet-4-6 --
 |---|---|---|
 | `--user-id <id>` | yes | The user. For a member, always the member's own |
 | `--model <model>` | no | Model in `provider:model_id` form. List IDs with `ixora models list` |
-| `--apply` | no | Save the result |
+| `--apply` | no | Save the result. Without it, the command only previews |
 | `--db-id <id>` | no | Database ID |
-
-> **Warning.** The instance saves the result even without `--apply`: it applies by default, and the CLI sends nothing when the flag is absent. The CLI still prints `Memory optimization previewed.` There is no working preview.
 
 Without `--model`, the instance uses agno's default optimizer model, an OpenAI model. Pass `--model` on an instance without OpenAI credentials.
 

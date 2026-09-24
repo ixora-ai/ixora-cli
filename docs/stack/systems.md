@@ -20,7 +20,7 @@ ixora instances default [id] [--clear]
 
 # Stack instances only
 ixora stack add
-ixora stack remove <id>                  # same as `instances remove <id>`
+ixora stack remove <id>                  # a stack instance; same as `instances remove <id>`
 ixora stack list
 ixora stack start|stop|restart <id>
 ```
@@ -39,7 +39,7 @@ $ ixora instances
   ID        URL                             KIND        USER               NOTE        DEFAULT
  ──────────────────────────────────────────────────────────────────────────────────────────────
   default   http://localhost:18000          stack       admin · admin      all packs   *
-  prod      http://localhost:18001          stack       devuser · member   1 packs
+  prod      http://localhost:18001          stack       devuser · member   1 pack
   ci        https://ixora-api.example.com   external    sa token           -
   myagent   (stopped)                       workspace   not signed in      myagent
 
@@ -54,7 +54,7 @@ $ ixora instances
 - `URL`: the local port for a stack instance, the registered URL for an external one, and the live port or `(stopped)` for a workspace.
 - `USER`: `<user> · <role>` for a sign-in key, `sa token` for a service-account token, `signed in` when the CLI has not cached an access token for the key yet, or `not signed in`. The CLI reads it from its cached access token without a request. See [Who am I signed in as](../runtime/access.md#who-am-i-signed-in-as).
 - `NOTE`: `all packs` or `N packs` for a stack instance, `-` for an external one, and the folder name for a workspace.
-- `DEFAULT`: `*` marks the default instance. With no default set, the table marks the instance named `default`, but targeting still has no default.
+- `DEFAULT`: `*` marks the default instance set with `ixora instances default`. With none set, no row is marked.
 
 Piped output, or `--json`, prints a flat array. `--json id,kind,url` keeps only those fields.
 
@@ -111,7 +111,7 @@ Invited as bob (member) on prod.
 
 ## `ixora instances remove <id>`
 
-Removes an instance of any kind and deletes its `SYSTEM_<ID>_AGENTOS_KEY` from `.env` (and from the OS keyring, if the value is a keyring reference). `ixora stack remove <id>` does the same.
+Removes an instance of any kind and deletes its `SYSTEM_<ID>_AGENTOS_KEY` from `.env` (and from the OS keyring, if the value is a keyring reference). `ixora stack remove <id>` does the same for a stack instance. It refuses an external or workspace instance with `Remove it with: ixora instances remove <id>`.
 
 ```bash
 ixora instances remove ci
@@ -181,12 +181,14 @@ $ ixora stack list
 
      ID            URL                                     PACKS
   *  default       http://localhost:18000                  all
-     prod          http://localhost:18001                  1 packs
+     prod          http://localhost:18001                  1 pack
 
   Stack instances run on incremental ports (18000, 18001, ...)
   Add: ixora stack add  |  Remove: ixora stack remove <id>
   See all instances (external/workspace too): ixora instances
 ```
+
+`*` marks the default set with `ixora instances default`. With none set, no row is marked.
 
 Ports start at `IXORA_API_PORT` (default `18000`) and go up by one per stack instance, in the order of `ixora-systems.yaml`.
 
@@ -213,7 +215,7 @@ Start it via its own tooling, then:
   ixora --instance ci agents list
 ```
 
-Start a workspace with `ixora workspace up`, inside the workspace.
+A workspace instance ID fails with `'<id>' is a workspace instance, not a local stack.`, the workspace path, and a hint to run `ixora workspace up|down` from that directory.
 
 ---
 

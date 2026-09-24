@@ -40,7 +40,7 @@ ixora sa rotate <name>
 
 The CLI sends the `--key` value when you pass one. Otherwise it uses the instance's `SYSTEM_<ID>_AGENTOS_KEY` in `~/.ixora/.env`.
 
-- **Sign-in key (`ixp_…`).** The CLI never sends it to an agent route. It exchanges the key at `POST /auth/token` for a 15-minute access token, caches the token in `~/.ixora/cache/jwt/` (mode `0600`), and reuses it until 60 seconds before it expires. If a request with the cached token gets a 401, the CLI exchanges the key once more and retries once. If the exchange itself gets a 401, the key is revoked or expired, or its user is disabled, and the CLI prints `Your sign-in on <instance> is no longer valid. Sign in again: ixora login -i <instance>`.
+- **Sign-in key (`ixp_…`).** The CLI never sends it to an agent route. It exchanges the key at `POST /auth/token` for a 15-minute access token, caches the token in `~/.ixora/cache/jwt/` (mode `0600`), and reuses it until 60 seconds before it expires. If a request with the cached token gets a 401, the CLI exchanges the key once more and retries once. If the exchange itself gets a 401, the key is revoked or expired, or its user is disabled, and the CLI prints `Your sign-in on <instance> is no longer valid. Sign in again: ixora login -i <instance>`. A 404 means the instance runs a pre-v1 image, which has no `POST /auth/token`; the CLI prints `<instance> runs a pre-v1 image, which this CLI cannot sign in to. See <guide>`.
 - **Any other value**, such as a service-account token, is sent as the bearer token unchanged.
 
 On a local stack, `ixora stack install` generates a bootstrap sign-in key for the `admin` user, so the laptop needs no sign-in. The API receives only the key's SHA-256.
@@ -421,6 +421,7 @@ The product's runs use your connections: the agent's bindings, or your default c
 |---|---|---|
 | ``Your sign-in on <instance> was revoked. Sign in again with `ixora login -i <instance>`.`` | `401 session_revoked` | You signed out, an admin disabled you, or your key expired. Sign in again |
 | `Your sign-in on <instance> is no longer valid. Sign in again: ixora login -i <instance>` | 401 from the key exchange | Same as above |
+| `<instance> runs a pre-v1 image, which this CLI cannot sign in to. See <guide>` | 404 from the key exchange | Move the instance to v1 with the linked cutover guide |
 | ``Authorization header missing. Sign in with `ixora login -i <instance>`, or pass a service-account token with --key.`` | `401` | The CLI has no credential for the instance. Sign in, or pass a token |
 | `Insufficient permissions. Required scope(s): …` | `403` | Your role or the token's scopes lack that scope |
 | `Invalid or expired service account token` | `401` | The token was revoked or expired, or its owner was disabled |

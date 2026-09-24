@@ -10,26 +10,28 @@ ixora stack install
 
 - Docker or Podman is installed and running. Check with `docker info` or `podman info`.
 - You have an API key for your model provider. Ollama needs none.
-- If the images on `ghcr.io` need an access token, have it ready. Install asks for it when it is missing; see [register.md](register.md).
+- If the images on `ghcr.io` need a registry token, have it ready. Install asks for it when it is missing; see [register.md](register.md).
 
 ## Options
 
 | Option | Effect |
 |---|---|
 | `--packs <ids>` | Skip the pack picker: comma-separated pack ids, or `all`. An unknown id stops the install. |
-| `--image-version <tag>` | Skip the version prompt and use this tag (`v` prefix optional). |
+| `--image-version <tag>` | Skip the version prompt and use this tag (`v` prefix optional). It must be in the CLI's major. |
 | `--runtime <docker\|podman>` | Use this container engine instead of detecting one. |
 | `--no-pull` | Skip the registry check and `compose pull`. |
 
 The model provider, its API key and the display name are always prompted; install has no unattended mode. `--profile` is accepted but ignored: install always builds the `full` profile. Switch later with `ixora stack start --profile headless`.
 
+A CLI runs images of its own major only: a 1.x CLI installs 1.x images. Before any prompt, install refuses when `--image-version` or the `IXORA_VERSION` already pinned in `~/.ixora/.env` is outside the CLI's major, and prints a link to the cutover guide. A 0.x CLI does not check.
+
 ## What it asks
 
 1. **Reconfigure or Cancel**, only when `~/.ixora/docker-compose.yml` exists. A `~/.ixora/` created by `ixora stack register` alone does not count.
-2. **Registry access token**, only when the images need one and none is stored. Skipped with `--no-pull`.
+2. **Registry token**, only when the images need one and none is stored. Skipped with `--no-pull`.
 3. **Model provider** and its settings (below).
 4. **Display name** of the instance, shown in the UI and in `ixora instances`. Default: `default`, or the current name when reconfiguring.
-5. **Image version**, chosen from the release tags of `ghcr.io/ibmi-agi/ixora-api`, newest first. The current tag is marked `(current)`. When the tag list cannot be fetched, install warns and uses the current `IXORA_VERSION`, or `latest`. When the registry denies access, install stops and tells you to run `ixora stack register`, unless `--no-pull` is set.
+5. **Image version**, chosen from the release tags of `ghcr.io/ibmi-agi/ixora-api` in the CLI's major, newest first. The newest is selected; the current tag is marked `(current)`. When the tag list cannot be fetched (install warns) or holds no tag in the CLI's major, install keeps the current `IXORA_VERSION` when it is a concrete tag. Otherwise it stops with `No image version to install. Pass one: ixora stack install --image-version <tag>`. When the registry denies access, install stops and tells you to run `ixora stack register`, unless `--no-pull` is set.
 6. **Packs** (below).
 
 The container engine is detected, not asked. The order is: `--runtime`, then `IXORA_RUNTIME` in `~/.ixora/.env`, then `docker compose`, `podman compose`, and legacy `docker-compose`. The choice is saved as `IXORA_RUNTIME`, and every later command uses it. This matters on a machine with both engines installed.
@@ -66,7 +68,7 @@ Pack selection chooses what the API *loads*. The stack profile (`--profile full|
 ```text
 ~/.ixora/
   .env                        model settings, IXORA_PROFILE, IXORA_VERSION, IXORA_RUNTIME,
-                              and the bootstrap sign-in key (mode 0600)
+                              DB_PASS, and the bootstrap sign-in key (mode 0600)
   ixora-systems.yaml          the `default` stack instance
   docker-compose.yml          generated from the settings above
   api.env                     generated from .env
@@ -94,20 +96,21 @@ Every stack instance runs with token auth (`IXORA_AUTH=token`). The generated co
 
 ## What it does, in order
 
-1. Detect the container engine and check that it is running.
-2. If `~/.ixora/docker-compose.yml` exists, offer Reconfigure or Cancel.
-3. Check registry access, unless `--no-pull`.
-4. Ask for the model provider, display name and image version.
-5. Write `~/.ixora/.env` (mode `0600`) and save `IXORA_RUNTIME`.
-6. Read the pack list from the image, run the pack picker, and write `profiles/default.yaml` for a subset.
-7. Write the `default` instance to `ixora-systems.yaml`.
-8. Create the vault key and bootstrap sign-in key if missing, then write `docker-compose.yml` and `api.env`.
-9. Pull the images, unless `--no-pull`.
-10. Start the `full` profile with `compose up -d --remove-orphans`.
-11. Wait up to 30 seconds for `api-default` to report healthy.
-12. Print the running banner and the next step.
+1. Refuse an image version outside the CLI's major (above).
+2. Detect the container engine and check that it is running.
+3. If `~/.ixora/docker-compose.yml` exists, offer Reconfigure or Cancel.
+4. Check registry access, unless `--no-pull`.
+5. Ask for the model provider, display name and image version.
+6. Write `~/.ixora/.env` (mode `0600`) and save `IXORA_RUNTIME`. A new install (no `DB_PASS` in `.env` and no `ixora_pgdata` volume) also gets a random `DB_PASS`, the Postgres password. An existing volume keeps the password it was created with.
+7. Read the pack list from the image, run the pack picker, and write `profiles/default.yaml` for a subset.
+8. Write the `default` instance to `ixora-systems.yaml`.
+9. Create the vault key and bootstrap sign-in key if missing, then write `docker-compose.yml` and `api.env`.
+10. Pull the images, unless `--no-pull`.
+11. Start the `full` profile with `compose up -d --remove-orphans`.
+12. Wait up to 30 seconds for `api-default` to report healthy.
+13. Print the running banner and the next step.
 
-If the API does not become healthy, install prints the cause and `Error: ixora is not running — the API container did not become healthy`, then exits `2`. The files from steps 5 to 8 stay in place. Fix the cause (`ixora stack logs api-default` shows it), then run `ixora stack start`.
+If the API does not become healthy, install prints the cause and `Error: ixora is not running — the API container did not become healthy`, then exits `2`. The files from steps 6 to 9 stay in place. Fix the cause (`ixora stack logs api-default` shows it), then run `ixora stack start`.
 
 Output on success:
 
@@ -152,9 +155,8 @@ Output on success:
 
 Run `ixora stack install` again and pick **Reconfigure**. The prompts default to the current provider, display name and URLs. Press Enter at the API key prompt to keep the current key.
 
-- Kept: the bootstrap sign-in key, the vault key, the stored connections, and `.env` keys that install does not manage.
-- Rewritten: the model settings and `IXORA_VERSION`. `IXORA_PROFILE` goes back to `full`.
-- Removed: `IXORA_TEAM_MODEL`, `IXORA_LEADER_MODEL`, `IXORA_CONTEXT_PROVIDER_MODEL`, `IXORA_API_PORT`, and the API keys of the built-in providers you did not choose (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY`). Set them again with `ixora stack config set` after the reconfigure.
+- Kept: the bootstrap sign-in key, the vault key, the stored connections, the API keys of providers you did not choose, `IXORA_API_PORT`, the `IXORA_TEAM_MODEL`, `IXORA_LEADER_MODEL` and `IXORA_CONTEXT_PROVIDER_MODEL` overrides, and every other `.env` key that install does not manage.
+- Rewritten: the base model, the chosen provider's key and URL, and `IXORA_VERSION`. `IXORA_PROFILE` goes back to `full`.
 
 To start over, delete everything, then install again:
 
@@ -163,7 +165,7 @@ ixora stack uninstall --purge
 ixora stack install
 ```
 
-`--purge` deletes the containers, images, volumes and `~/.ixora`, including the vault keys and the bootstrap key.
+`--purge` deletes the containers, images, volumes and `~/.ixora`, including the vault keys and the bootstrap key, and the keyring entries `.env` refers to.
 
 ## See also
 

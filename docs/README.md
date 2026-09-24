@@ -18,7 +18,7 @@
 
 - [Stack overview](stack/README.md): `ixora stack` and its pages.
   - [Install](stack/install.md): `stack install`, what it asks and writes, the bootstrap sign-in key and the vault key.
-  - [Register](stack/register.md): `stack register`, the private-preview access token for `ghcr.io`.
+  - [Register](stack/register.md): `stack register`, the registry token for the private images on `ghcr.io`.
   - [Lifecycle](stack/lifecycle.md): `start`, `stop`, `restart`, `status`, `logs`, `upgrade`, `uninstall`, `version`.
   - [Instances](stack/systems.md): instances of every kind; `ixora instances` (`list`, `add`, `remove`, `default`) and `stack add`, `remove`, `list`.
   - [Profiles](stack/profiles.md): `--profile full|headless`, packs, database isolation.

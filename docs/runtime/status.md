@@ -40,7 +40,7 @@ AGENTS (4)
   ibmi-agent             IBM i Agent             agentos-db   Generalist IBM i agent. Talks to Db…
   ibmi-security-agent    IBM i Security Agent    agentos-db   Investigates IBM i security posture…
   ibmi-sysadmin-agent    IBM i Sys Admin Agent   agentos-db   Reference sys admin agent for IBM i…
-  ibmi-knowledge-agent   IBM i Knowledge Agent   agentos-db   You are an IBM i Knowledge Assistan…
+  ibmi-knowledge-agent   IBM i Knowledge Agent   agentos-db   Answers questions about IBM i (AS/4…
 
 TEAMS (1)
   ID          NAME         MODE         DB           DESCRIPTION
@@ -69,7 +69,7 @@ A section with no entries is left out: an Ixora instance has no workflows or int
 
 - **Agents you apply from a manifest do not appear here.** `status` lists what the image defines. [`ixora agents list`](agents.md) lists every agent, applied ones included.
 - **`MODELS` is not a catalog.** It lists the models in use. [`ixora models list`](models.md) lists the ones you can pick.
-- **Tables fit the terminal.** Long IDs and descriptions are shortened; `-o wide` shows every column in full. Descriptions stop at 80 characters in any table.
+- **Tables fit the terminal.** Long IDs and descriptions are shortened, and descriptions stop at 80 characters. `-o wide` shows every column, descriptions included, in full.
 
 `-o json` prints the raw `/config` payload, unchanged. Use it in scripts:
 

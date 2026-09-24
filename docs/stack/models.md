@@ -124,10 +124,11 @@ ixora stack models set local                                    # pick from endp
 
 ```text
 ==> Set base model to anthropic:claude-opus-4-6
-==> Applied live to 1 team leader, 4 team members — no restart needed.
+==> Applied live to 1 team leader, 4 team members.
+==> Agents pick up the new model on restart.
 ```
 
-Agents read the base model at startup. Run `ixora stack restart` for agents to use a new base model; the `no restart needed` message covers teams only. When no stack instance can be picked (the stack is stopped, the only target is external, or two or more run with no default), or no team changed, the command offers the restart instead.
+Agents read the base model at startup, so a base change still offers `ixora stack restart`. A `--team-member` or `--team-leader` change touches teams only and ends with `no restart needed`. When no stack instance can be picked (the stack is stopped, the only target is external, or two or more run with no default), or no team changed, the command offers the restart instead.
 
 ### Switch provider
 

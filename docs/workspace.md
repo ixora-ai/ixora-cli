@@ -95,7 +95,7 @@ ixora workspace up -t container        # containers only
 ixora workspace down -g web            # the "web" group only
 ```
 
-The flags are `-e, --env`, `--infra`, `-g, --group`, `-n, --name` and `-t, --type`. Write `--infra` in full: the short form `-i`, listed in `--help`, is read as the global `--instance` and does not filter.
+The flags are `-e, --env`, `--infra`, `-g, --group`, `-n, --name` and `-t, --type`. `--infra` has no short form: `-i` is the global `--instance`.
 
 ## Options
 

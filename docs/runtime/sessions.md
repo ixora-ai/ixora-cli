@@ -87,7 +87,7 @@ ixora sessions get 9539952f-3adb-4046-8dbc-4f1c9bc0bc88
 ixora sessions get 9539952f-3adb-4046-8dbc-4f1c9bc0bc88 -o json
 ```
 
-The table shows `Session ID`, `Name`, `Type`, `State`, `Created At`, and `Updated At`. `Type` is always blank in the table (a CLI bug); read `session_type` from `-o json`. `-o json` returns the full session: messages, metrics, summary, and metadata.
+The table shows `Session ID`, `Name`, `Type`, `State`, `Created At`, and `Updated At`. `Type` is `agent`, `team`, or `workflow`. `-o json` returns the full session: messages, metrics, summary, and metadata.
 
 ---
 

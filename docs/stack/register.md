@@ -1,6 +1,6 @@
 # `ixora stack register`
 
-When the Ixora images on `ghcr.io` are private, you pull them with an **access token** from your Ixora contact. Register the token once per machine; every later image pull uses it.
+The Ixora images on `ghcr.io` are private. You pull them with a **registry token** from your Ixora contact. Register the token once per machine; every later image pull uses it.
 
 ```bash
 ixora stack register                       # prompts for the token (masked)
@@ -16,7 +16,7 @@ You rarely need to run this yourself. `ixora stack install` and `ixora stack upg
 1. **Verifies** the token against `ghcr.io`. Nothing is stored if the registry rejects it.
 2. **Stores** the token in the OS keyring when one is available; `.env` then holds only the reference `ref+keyring://GHCR_TOKEN`. Without a keyring, the token is stored in plain text in `~/.ixora/.env` (mode `0600`). The token is never passed to a container.
 3. **Logs the container engine in** to `ghcr.io`, so `compose pull` and every implicit pull work. The token goes to the engine on stdin, never as an argument.
-4. **Prints** where the token is stored and, when GitHub reports it, the expiry date. `ixora stack status` warns from 14 days before the expiry.
+4. **Prints** `Registered the registry token`, then where the token is stored and, when GitHub reports it, the expiry date. `ixora stack status` warns from 14 days before the expiry.
 
 If `ghcr.io` already has a login that `register` did not create, `register` warns that it will replace it and, in a terminal, asks first.
 
@@ -32,16 +32,16 @@ If a pull under Podman still fails with `denied` or `unauthorized` after registe
 | Message | Meaning | Fix |
 |---|---|---|
 | `ghcr.io rejected the token (HTTP <status>)` | The token is mistyped, expired or revoked | Get the current token and run `ixora stack register` again |
-| `Registry denied access — the preview token may have expired or been revoked` (install or upgrade) | The stored token expired or was replaced | Same as above |
-| `ghcr.io login failed — the stored preview token may have expired or been revoked` | The engine rejected the stored token | Same as above |
-| `pulling images requires a registered access token` | No terminal to prompt in | Pipe the token: `ixora stack register --with-token < token.txt` |
+| `Registry denied access — the registry token may have expired or been revoked` (install or upgrade) | The stored token expired or was replaced | Same as above |
+| `ghcr.io login failed — the stored registry token may have expired or been revoked` | The engine rejected the stored token | Same as above |
+| `The Ixora images are private; a registry token is required to pull them.` | No terminal to prompt in | Pipe the token: `ixora stack register --with-token < token.txt` |
 | `Could not reach ghcr.io` | Network problem; nothing was stored (exit `2`) | Check the network and run `ixora stack register` again |
 | `docker login ghcr.io failed` or `podman login ghcr.io failed` | The token is stored, but the engine login failed (exit `2`) | Run `ixora stack register` again |
 | Pull works with Docker but not with `podman compose` | The compose provider reads another auth store | Run `docker login ghcr.io` once, or `ixora stack register` again |
 
 ## Removing the token
 
-`ixora stack uninstall --purge` removes the stored token. It leaves the engine's `ghcr.io` login in place; remove that with `docker logout ghcr.io` or `podman logout ghcr.io`.
+`ixora stack uninstall --purge` removes the stored token, with every other keyring entry `.env` refers to. It leaves the engine's `ghcr.io` login in place; remove that with `docker logout ghcr.io` or `podman logout ghcr.io`.
 
 ## See also
 

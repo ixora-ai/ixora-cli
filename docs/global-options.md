@@ -57,6 +57,10 @@ You do not edit `SYSTEM_<ID>_AGENTOS_KEY` by hand. `ixora stack install` and `ix
 
 IBM i sign-ons are not credentials in `.env`. They are stored on the instance with [`ixora connections add`](runtime/connections.md).
 
+### Version check
+
+Before each command that talks to an instance, a 1.x CLI reads the target's `GET /info`. When the instance's `os_version` is in another major, the command still runs, after one line on stderr: `Warning: <instance> runs Ixora <version>; CLI <version> is built for 1.x.` A workspace is not checked, and a 0.x CLI checks nothing. A pre-v1 instance also refuses the sign-in; see [Credentials](runtime/access.md#credentials).
+
 ### Where the output names the instance
 
 - Commands that change the instance say which one in their human output, for example `Bound order-holds on prod` or `Stored ANTHROPIC_API_KEY on prod`. The name is the instance id, or the `host:port` of `--url`. This applies to `agents apply`, `bind`, `rollback` and `set-model`; `connections add`, `update`, `remove` and `default`; `secrets set` and `remove`; `users invite`; `login` and `logout`. JSON output does not change.
@@ -83,15 +87,20 @@ ixora --url http://localhost:8081 --timeout 120 --json id,name agents list
 
 ## Stack flags
 
-These flags belong to `ixora stack` and go after `stack`, for example `ixora stack start --profile headless`.
+`--profile` and `--runtime` belong to `ixora stack` and go after `stack`, for example `ixora stack start --profile headless`.
 
 | Flag | Used by | Purpose |
 |---|---|---|
 | `--profile <name>` | `start`, `restart`, `upgrade` | Stack shape: `full` (database, API, UI) or `headless` (database and API, no UI). A profile you pass is saved as `IXORA_PROFILE` in `.env`; without the flag, commands use the saved value, else `full`. `install` always deploys `full`. The old names `mcp`, `api` and `cli` map to `headless` with a warning. See [Profiles](stack/profiles.md). |
-| `--image-version <tag>` | `install`, `upgrade` | Pin an image version, such as `v0.1.2`. The `upgrade [version]` argument takes precedence. |
-| `--no-pull` | `install`, `upgrade` | Skip pulling images and the registry sign-in check. |
-| `--purge` | `uninstall` | Also delete the data volumes and `~/.ixora`. |
 | `--runtime <name>` | every `stack` command | Force `docker` or `podman`. `install`, `start`, `restart` and `upgrade` save it as `IXORA_RUNTIME` in `.env`; later commands, runtime commands included, use the saved value instead of detecting again. |
+
+These flags belong to one or two commands and go after the command name, for example `ixora stack install --no-pull`. On any other command, or before the command name, they fail with `unknown option`.
+
+| Flag | Command | Purpose |
+|---|---|---|
+| `--image-version <tag>` | `install`, `upgrade` | Pin an image version in the CLI's major, such as `v1.2.0`. The `upgrade [version]` argument takes precedence. |
+| `--no-pull` | `install`, `upgrade` | Skip pulling images and the registry sign-in check. |
+| `--purge` | `uninstall` | Also delete the data volumes, `~/.ixora`, and the keyring entries `.env` refers to. |
 
 Packs are chosen with `ixora stack install --packs <ids>` and `ixora stack packs select`. See [Install](stack/install.md) and [Configuration commands](stack/config.md).
 
@@ -119,8 +128,8 @@ Everything else, including `IXORA_DEFAULT_INSTANCE` and the per-instance credent
 | Code | Meaning |
 |---|---|
 | `0` | Success. |
-| `1` | A problem with the request: bad input, not found, refused (401, 403, 409), a cancelled run, or no instance could be chosen. |
+| `1` | A problem with the request: bad input, not found, refused (401, 403, 409), a cancelled run polled with `runs`, or no instance could be chosen. |
 | `2` | A server, network or stack problem: cannot connect, rate limited, a 5xx, a stack that failed to start, or a run that ended in `ERROR` or `FAILED` (see below). |
 | `4` | A run paused for tool confirmation. Continue it with `agents continue --confirm` or `--reject`. |
 
-A run that ends in `ERROR` exits `2` only when it streams as a table (`--stream`) or when `runs` reports it. A run without `--stream`, or streamed with `-o json` or `-o compact`, exits `0`: read `status` in the output.
+A run that ends in `ERROR` exits `2`, with or without `--stream`, in every output format. A workflow run cancelled while you stream it exits `0`.

@@ -2,7 +2,7 @@
 
 > **Internal backlog, not user documentation.** For error messages and their fixes, see [Troubleshooting](troubleshooting.md).
 >
-> Status on 2026-09-23, checked against the code: B1, B2, B6, B8, H1–H4, H6 and V1 have shipped. B3 (a non-streamed run that ends in `ERROR` still exits 0) and S13 (the stack-hint shims still print `Hint:`) are open. The other items were not re-checked.
+> Status on 2026-09-23, checked against the code: B1, B2, B3, B6, B7, B8, H1–H4, H6 and V1 have shipped. S13 (the stack-hint shims still print `Hint:`) is open. The other items were not re-checked.
 
 Four parallel pressure-test agents probed the live dev instance on 2026-05-18.
 Findings are grouped by **leverage** — how many commands a single code change

@@ -78,8 +78,9 @@ ixora components get order-holds --json
 | `--include-deleted` | Also return an archived component (otherwise it is a `404`). Adds a `Deleted` row. |
 
 Fields: `ID`, `Name`, `Type`, `Description`, `Created`, and `Deleted` for an
-archived component. `--json` prints the full record, including `metadata` and
-`current_version`.
+archived component. `Created` and `Deleted` are UTC times, such as
+`2025-09-04T15:33:20Z`. `--json` prints the full record, including `metadata`
+and `current_version`.
 
 ---
 
@@ -125,9 +126,9 @@ ixora components update night-ops-team --description 'Runs the 02:00 checks'
 | `--type <type>` | New component type. |
 | `--description <desc>` | New description. |
 
-Only the flags you pass change. To change the configuration, create a new
-version with [`config create`](#config-create-component_id). The command also
-accepts `--config` and `--stage`, but they are not sent to the server.
+Only the flags you pass change. `update` has no `--config` or `--stage`
+(`unknown option`): to change the configuration, create a new version with
+[`config create`](#config-create-component_id).
 
 ---
 
@@ -183,8 +184,9 @@ ixora components config list order-holds
 ixora components config list order-holds --json
 ```
 
-Columns: `VERSION`, `STATUS`, `CREATED_AT`. `--json` prints each version with
-its `stage`, `config`, `notes`, and `created_at`. A version written by
+Columns: `VERSION`, `STAGE`, `CREATED_AT` (a relative time; UTC with
+`-o wide`). `--json` prints each version with its `stage`, `config`, `notes`,
+and `created_at`. A version written by
 `agents apply` keeps its git commit in `notes`.
 
 ### `config create <component_id>`

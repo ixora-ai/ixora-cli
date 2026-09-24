@@ -44,11 +44,11 @@ Manage the local stack. These commands do not take `--instance`; they target an 
 | Command | Description |
 |---|---|
 | `stack install` | First-time setup (interactive) |
-| `stack register` | Store the private-preview access token and log in to ghcr.io |
+| `stack register` | Store the registry token for the private images and log in to ghcr.io |
 | `stack start\|stop\|restart [target]` | Start, stop, or restart all services, one instance by id, or one service |
 | `stack status` | Show the stack profile, image version, and container status |
 | `stack upgrade [version]` | Pull images and restart |
-| `stack uninstall` | Stop services and remove images (`--purge` also removes volumes and `~/.ixora`) |
+| `stack uninstall` | Stop services and remove images (`--purge` also removes volumes, `~/.ixora`, and its keyring entries) |
 | `stack logs [service]` | Tail service logs |
 | `stack version` | Show CLI and image versions |
 | `stack config show\|set\|edit` | View and edit `~/.ixora/.env` |
@@ -57,17 +57,21 @@ Manage the local stack. These commands do not take `--instance`; they target an 
 | `stack add` / `stack remove <id>` / `stack list` | Add, remove, or list local stack instances |
 | `stack models list\|show\|add\|set\|discover\|migrate\|endpoint` | Manage the model catalog, the base model, team-member and team-leader overrides, and OpenAI-compatible endpoints |
 
-Options on `ixora stack` (for example `ixora stack uninstall --purge` or `ixora stack install --runtime podman`):
+Options on `ixora stack` (for example `ixora stack start --profile headless` or `ixora stack install --runtime podman`):
 
 | Option | Purpose |
 |---|---|
 | `--profile <name>` | `full` (default) or `headless`; see [Stack profiles](#stack-profiles) |
-| `--image-version <tag>` | Pin the image version |
-| `--no-pull` | Skip pulling images |
-| `--purge` | With `uninstall`: also remove volumes and `~/.ixora` |
 | `--runtime <name>` | Force `docker` or `podman` |
 
-`stack install` also takes `--packs <ids>` (comma-separated pack ids, or `all`) to skip the pack picker.
+These options belong to the commands listed and go after the command name (`ixora stack install --no-pull`):
+
+| Option | Command | Purpose |
+|---|---|---|
+| `--packs <ids>` | `install` | Comma-separated pack ids, or `all`; skips the pack picker |
+| `--image-version <tag>` | `install`, `upgrade` | Pin the image version; it must be in the CLI's major |
+| `--no-pull` | `install`, `upgrade` | Skip pulling images |
+| `--purge` | `uninstall` | Also remove volumes, `~/.ixora`, and the keyring entries `.env` refers to |
 
 ### Management
 

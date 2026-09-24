@@ -214,6 +214,7 @@ With no flags, `update` prompts for a new stored password. Run it after the pass
 
 - The instance signs on with the new settings before it stores them. A failed sign-on changes nothing.
 - A change takes effect on the next IBM i job. Agents pick it up without a restart.
+- When `--option` and `--unset-option` leave the options as they were, `update` prints `The JDBC options are unchanged: <name> already has them.` and no `Updated connection` line. With other changes in the same call, the success line leaves out `JDBC options`.
 
 ---
 

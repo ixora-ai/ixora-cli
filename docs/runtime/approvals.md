@@ -42,9 +42,10 @@ ixora approvals list --agent-id <agent_id> -o json
 | `--limit <n>` | `20` | Results per page. |
 | `--page <n>` | `1` | Page number. |
 
-Columns: `ID`, `STATUS`, `TYPE`, `CREATED_AT`. Use `-o json` for the full
-record: `run_id`, `session_id`, `agent_id`, `tool_name`, `tool_args`,
-`requirements`, `context`, and the resolution fields.
+Columns: `ID`, `STATUS`, `TYPE` (the approval type), `SOURCE` (the source
+kind and the agent, team, or workflow id), `TOOL`, `CREATED_AT`. `-o json`
+prints the same fields: `id`, `status`, `approval_type`, `source`,
+`tool_name`, `created_at`. For the full record, use `get <id> -o json`.
 
 ---
 
@@ -55,8 +56,10 @@ ixora approvals get <id>
 ixora approvals get <id> -o json
 ```
 
-Fields: `ID`, `Status`, `Type`, `Agent ID`, `Details`, `Created`. `-o json`
-prints the full record.
+Fields: `ID`, `Status`, `Type`, `Source`, `Run ID`, `Tool`, `Tool Args`,
+`Context`, `Created`. `-o json` prints the full record: `run_id`,
+`session_id`, `agent_id`, `tool_name`, `tool_args`, `requirements`, `context`,
+and the resolution fields.
 
 ---
 

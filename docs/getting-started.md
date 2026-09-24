@@ -32,10 +32,10 @@ ixora stack install
 
 The installer detects Docker or Podman, then asks for:
 
-1. The private-preview access token, only if the images need one and this machine has not registered one ([`stack/register.md`](stack/register.md)).
+1. The registry token, only if the images need one and this machine has not registered one ([`stack/register.md`](stack/register.md)).
 2. A model provider and its API key.
 3. A display name for the instance (default `default`).
-4. An image version (default: the newest release).
+4. An image version (default: the newest release in the CLI's major).
 5. The packs to enable (default: all).
 
 It writes `~/.ixora/`, pulls the images, starts the stack, and waits up to 30 seconds for the API to report healthy:
