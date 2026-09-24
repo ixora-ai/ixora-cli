@@ -12,10 +12,11 @@ ixora stack packs select [instance] [--packs <ids>] [--image <ref>]
 
 Changes take effect on the next `ixora stack restart`.
 
-Two things are not in `.env`:
+Three things are not in `.env`:
 
 - **IBM i sign-ons.** Each is a connection stored on the instance: `ixora connections add` ([`../runtime/connections.md`](../runtime/connections.md)).
-- **Instance secrets.** `ixora secrets` stores values such as provider API keys in the instance's vault ([`../runtime/secrets.md`](../runtime/secrets.md)).
+- **Instance secrets.** `ixora secrets` stores values such as integration API keys in the instance's vault ([`../runtime/secrets.md`](../runtime/secrets.md)).
+- **Model providers stored on the instance.** `ixora models providers add` stores a provider's key in the instance's vault and applies it with no restart ([`../runtime/models.md`](../runtime/models.md#model-providers)). A provider key in `.env` wins over a stored one.
 
 ---
 

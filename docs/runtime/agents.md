@@ -173,7 +173,7 @@ ixora agents run ibmi-agent--default '...' --model anthropic:claude-opus-4-6
 | `--bypass-confirmations` | Approve every tool call that needs confirmation, so the run never stalls. A foreground run is driven to completion in place. A `--background` run records the choice, and `runs --watch` honors it. |
 | `--session-id <id>` | Continue an existing session and its conversation. |
 | `--user-id <id>` | Tag the run with a user id. When you are signed in, the server tags the run with your user and ignores this flag. |
-| `--model <provider:model-id>` | Run once with this model from the instance catalog (`ixora models list`). The agent's default does not change. A model outside the catalog is refused with `model_not_in_catalog`; one that cannot be built (for example, no API key) with `model_unavailable`. |
+| `--model <provider:model-id>` | Run once with this model from the instance catalog (`ixora models list`). The agent's default does not change. A model outside the catalog is refused with `model_not_in_catalog` (an admin adds one with `ixora models add`); one that cannot be built (for example, the image lacks its provider's package) with `model_unavailable`. |
 | `--dry-run` | Check the agent exists and print the request as JSON. Nothing runs. |
 
 For a conversation with streaming, tool rendering, and per-tool confirmations,
@@ -897,8 +897,9 @@ ixora agents set-model order-holds --clear     # back to the manifest preference
 
 - Only the agent's owner or an admin may change it (`403 not_agent_owner`). A
   built-in agent's model is admin-only.
-- A model outside the catalog is refused with `model_not_in_catalog`, and one
-  that cannot be built with `model_unavailable`. Both exit `1`.
+- A model outside the catalog is refused with `model_not_in_catalog` (an admin
+  adds one with `ixora models add`), and one that cannot be built with
+  `model_unavailable`. Both exit `1`.
 - The output names the model, the rule, and the instance:
   `Success: Agent 'order-holds' model set to anthropic:claude-opus-4-6 (override) on prod.`
 - `-o json` prints `{agent_id, model, rule}`. `rule` is `override`,

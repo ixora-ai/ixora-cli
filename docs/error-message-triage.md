@@ -3,6 +3,8 @@
 > **Internal backlog, not user documentation.** For error messages and their fixes, see [Troubleshooting](troubleshooting.md).
 >
 > Status on 2026-09-23, checked against the code: B1, B2, B3, B6, B7, B8, H1–H4, H6 and V1 have shipped. S13 (the stack-hint shims still print `Hint:`) is open. The other items were not re-checked.
+>
+> 2026-09-24: `ixora models add|remove` and `ixora models providers` print these refusals as the server words them, exit `1`: `model_unavailable`, `model_not_found`, `model_from_environment`, `model_in_use` (plus `ixora agents set-model <id> --clear` per agent), `invalid_provider`, `provider_not_found`, `provider_name_reserved`, `provider_name_taken`, `provider_from_environment`, `provider_in_use` (plus `ixora models remove <model>` per catalog entry added through the API), `provider_url_refused`, `provider_key_required`, `provider_auth_failed`, `provider_unreachable` and `credential_unreadable`. `vault_unavailable` (503) exits `2`. `ixora secrets set` refuses model provider settings before it prompts. See [`runtime/models.md`](runtime/models.md#errors).
 
 Four parallel pressure-test agents probed the live dev instance on 2026-05-18.
 Findings are grouped by **leverage** — how many commands a single code change

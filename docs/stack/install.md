@@ -44,13 +44,14 @@ Install sets one **base model** (`IXORA_AGENT_MODEL`). Every agent, team member 
 |---|---|---|
 | Anthropic (recommended) | `anthropic:claude-sonnet-4-6` | `ANTHROPIC_API_KEY` |
 | OpenAI | `openai:gpt-4o` | `OPENAI_API_KEY` |
-| OpenAI-compatible | `openai:<model name you enter>` | Base URL, model name, `OPENAI_API_KEY` (optional) |
+| OpenAI-compatible | `<endpoint name>:<model name you enter>` | Endpoint name (default `local`), base URL, model name, `IXORA_EP_<NAME>_API_KEY` (optional) |
 | Google | `google:gemini-2.5-pro` | `GOOGLE_API_KEY` |
 | Ollama | `ollama:llama3.1` | Ollama URL, model name. No key. |
 | Custom | the `provider:model` you enter | Name of the API key variable, then its value |
 
 - **Ollama**: the URL defaults to `http://host.docker.internal:11434`. On Linux, use the host's IP address, for example `http://172.17.0.1:11434`.
-- **OpenAI-compatible**: the base URL defaults to `http://host.docker.internal:8000/v1`. This choice writes the older single-endpoint settings (`IXORA_OPENAI_BASE_URL`). For a vLLM or LiteLLM server, you can instead add a named endpoint after install with `ixora stack models endpoint add`.
+- **OpenAI-compatible**: the base URL defaults to `http://host.docker.internal:8000/v1`. Install saves the server as a [named endpoint](models.md#named-endpoints) in `IXORA_ENDPOINTS`, with its key in `IXORA_EP_<NAME>_API_KEY`. Manage it later with `ixora stack models endpoint`.
+- The provider key goes into `~/.ixora/.env`, so the instance treats it as an [environment provider](../runtime/models.md#environment-providers): a new key applies after `ixora stack restart`.
 - Install checks that an Ollama or OpenAI-compatible URL answers. A failed check prints a warning; the install continues.
 
 ### Packs

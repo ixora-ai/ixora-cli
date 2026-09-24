@@ -55,7 +55,7 @@ Manage the local stack. These commands do not take `--instance`; they target an 
 | `stack secrets status` | Show OS keyring availability and which keys are keyring references |
 | `stack packs list\|select [instance]` | List packs and choose which are enabled on an instance |
 | `stack add` / `stack remove <id>` / `stack list` | Add, remove, or list local stack instances |
-| `stack models list\|show\|add\|set\|discover\|migrate\|endpoint` | Manage the model catalog, the base model, team-member and team-leader overrides, and OpenAI-compatible endpoints |
+| `stack models list\|show\|add\|set\|discover\|endpoint` | Manage the local stack's model catalog, the base model, team-member and team-leader overrides, and OpenAI-compatible endpoints (applied after a restart) |
 
 Options on `ixora stack` (for example `ixora stack start --profile headless` or `ixora stack install --runtime podman`):
 
@@ -85,7 +85,7 @@ These options belong to the commands listed and go after the command name (`ixor
 | `service-accounts` (`sa`) `scopes\|create\|list\|revoke\|rotate` | Manage service accounts: scoped `agno_pat_` tokens for scripts, CI, and products |
 | `connections add\|list\|get\|check\|update\|remove\|default` | Stored IBM i sign-ons that agents run under; the TLS certificate is pinned and the password kept in the instance vault |
 | `toolkits add\|list\|get\|update\|remove\|test` | External MCP servers agents call (data leaves the instance), in personal or instance scope; header values kept in the instance vault |
-| `secrets set\|list\|remove` | Instance secrets such as provider API keys, stored in the vault (admin; applied at restart) |
+| `secrets set\|list\|remove` | Instance secrets such as integration API keys, stored in the vault (admin; applied at restart) |
 | `features list\|enable\|disable` | Turn gated command groups on or off |
 
 ### Development
@@ -118,7 +118,8 @@ These options belong to the commands listed and go after the command name (`ixor
 | `databases migrate` | Re-run schema migrations on every database (`--all`) or one |
 | `registries list` | List registry items |
 | `components list\|get\|create\|update\|delete\|restore\|config` | Manage components (`delete` archives; `restore` undoes it) |
-| `models list` | List the models the instance offers |
+| `models list\|add\|remove` | List the instance's model catalog; add and remove models with no restart (`add`, `remove`: admin) |
+| `models providers list\|add\|update\|check\|remove` | Manage the model providers (API keys, OpenAI-compatible servers) models run on, with no restart (admin) |
 | `status` | Show the AgentOS server status and resources |
 | `health` | Ping `/health` and report status, uptime, and latency |
 | `docs` | Inspect the raw HTTP API through `/openapi.json` |

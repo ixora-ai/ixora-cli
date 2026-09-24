@@ -7,12 +7,13 @@ ixora stack secrets            # same as `stack secrets status`
 ixora stack secrets status
 ```
 
-Three different places hold secrets:
+Four different places hold secrets:
 
 | What | Where it lives | Command |
 |---|---|---|
 | `.env` values on the machine running the CLI | OS keyring, referenced from `.env` | `ixora stack config set <KEY> <value> --secret` (this page) |
-| Instance secrets, such as provider API keys | The instance's vault, encrypted | `ixora secrets set` ([`../runtime/secrets.md`](../runtime/secrets.md)) |
+| Instance secrets, such as integration API keys | The instance's vault, encrypted | `ixora secrets set` ([`../runtime/secrets.md`](../runtime/secrets.md)) |
+| Model provider keys stored on the instance | The instance's vault, with the provider | `ixora models providers add` ([`../runtime/models.md`](../runtime/models.md#model-providers)) |
 | IBM i passwords | The instance's vault, with the connection | `ixora connections add` ([`../runtime/connections.md`](../runtime/connections.md)) |
 
 ---

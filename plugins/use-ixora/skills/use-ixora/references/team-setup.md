@@ -1,17 +1,22 @@
 # Set up an instance for several people
 
-Preparing one instance for a team or a product: provider keys, people, their IBM i connections, shared agents, toolkits, and service accounts. Flags: [access.md](../docs/runtime/access.md), [connections.md](../docs/runtime/connections.md), [secrets.md](../docs/runtime/secrets.md).
+Preparing one instance for a team or a product: provider keys, people, their IBM i connections, shared agents, toolkits, and service accounts. Flags: [models.md](../docs/runtime/models.md), [access.md](../docs/runtime/access.md), [connections.md](../docs/runtime/connections.md), [secrets.md](../docs/runtime/secrets.md).
 
 Most steps need the admin role; check with `ixora whoami -i <id>`. Do only the steps the request needs. Invite codes and tokens are credentials: have the user run the commands that print them, so the value lands in their terminal and not in your context.
 
 ## Provider keys
 
-A remote instance gets its model provider key, and `OPENAI_API_KEY` for embeddings, as instance secrets. The user types each value at the prompt; the instance's operator then restarts it:
+An admin stores each model provider on the instance. The instance tests the key before it stores it, and agents use it on their next model call, with no restart. The user types each key at the prompt. Knowledge search and learned knowledge need the `openai` provider for embeddings.
 
 ```bash
-ixora secrets set ANTHROPIC_API_KEY -i prod
-ixora secrets list -i prod
+ixora models providers add anthropic -i prod
+ixora models providers add openai -i prod
+ixora models providers add vllm-lab --base-url https://vllm.lab.example.com/v1 -i prod   # an OpenAI-compatible server
+ixora models providers list -i prod -o table
+ixora models add vllm-lab:meta-llama/Llama-3.1-8B -i prod                              # a model beyond the defaults
 ```
+
+A provider the operator set in the instance environment is listed with source `environment` and changes only there, with a restart. Provider keys cannot be instance secrets.
 
 ## People
 

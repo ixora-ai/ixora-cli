@@ -234,6 +234,19 @@ The message names the exact `agents bind` command.
 
 Scheduled runs use bindings only, never a default connection. The server refuses the schedule (or the scheduled run: `Scheduled run refused: …`) with `409 bindings_required` until every slot is bound. Run the `agents bind` command the message names.
 
+### `Model provider '<name>' is not configured on this instance.`
+
+The run's model is `<name>:<model-id>`, and the instance has no provider of that name: it was never added, or an admin removed it. `ixora models list` shows such a model with `PROVIDER` `missing`. An admin adds the provider, and the next run uses it with no restart:
+
+```bash
+ixora models providers add openai                                        # a built-in provider: anthropic, openai, google
+ixora models providers add vllm-lab --base-url https://vllm.lab.example.com/v1   # an OpenAI-compatible server
+```
+
+Or run another model: `--model <provider:model-id>`, or `ixora agents set-model`. See [Model providers](runtime/models.md#model-providers).
+
+`Model provider '<name>': its stored key cannot be read (…)` means the instance's vault key changed since the key was stored. An admin stores it again with `ixora models providers update <name> --new-key`.
+
 ### `No cached paused state for run <run_id>.`
 
 `agents continue --confirm` and `--reject` rebuild the tool call from a local cache that expires after 24 hours.

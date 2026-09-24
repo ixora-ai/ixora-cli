@@ -9,11 +9,10 @@ ixora stack models show
 ixora stack models add [model] [--force]
 ixora stack models set [model | endpoint | provider] [--team-member | --team-leader] [--force]
 ixora stack models discover [endpoint] [--json]
-ixora stack models migrate [--name <name>] [--yes]
 ixora stack models endpoint add|list|show|remove
 ```
 
-`ixora models list` is a different command: it asks a running instance which models it reports. See [`../runtime/models.md`](../runtime/models.md).
+Everything here edits `~/.ixora/.env` and applies after a restart. [`ixora models`](../runtime/models.md) changes a running instance instead, with no restart: `ixora models add` adds a model to its catalog, and `ixora models providers add` stores a provider key.
 
 ---
 
@@ -30,13 +29,13 @@ ixora stack models endpoint add|list|show|remove
 | `IXORA_ENDPOINTS` | JSON map of named OpenAI-compatible endpoints. |
 | `IXORA_EP_<NAME>_API_KEY` | The API key for endpoint `<name>`. |
 
-The instance **catalog** is the base, team-member, and team-leader models plus `IXORA_MODELS`. The instance reads it at startup, so a change applies after `ixora stack restart`.
+The instance **catalog** is the base, team-member, and team-leader models plus `IXORA_MODELS`, which the instance reads at startup (a change applies after `ixora stack restart`), plus the models an admin adds to the running instance with `ixora models add`.
 
 The catalog limits what people can choose at run time:
 
 - `ixora agents set-model <agent> <model>` sets an agent's default model. It persists across applies and restarts; `--clear` removes it. Only the agent's owner or an admin can set it.
 - `ixora agents run <agent> '<message>' --model <model>` uses another model for one run.
-- Both refuse a model that is not in the catalog. Add it with `ixora stack models add` and restart.
+- Both refuse a model that is not in the catalog. Add it to the running instance with `ixora models add`, or here with `ixora stack models add` and a restart.
 
 An agent's model is, in order: its `set-model` override, then its manifest's `model` preference (when the catalog holds it), then the base model.
 
@@ -96,9 +95,10 @@ ixora stack models add local:qwen2.5-coder-32b      # a model on endpoint "local
 
 - The picker offers Anthropic, OpenAI, Google, Ollama, an OpenAI-compatible endpoint (an existing one or a new one), and Custom.
 - The prefix must be a bundled provider (`anthropic`, `openai`, `google`, `ollama`) or a configured endpoint. Anything else, such as `groq:*`, fails because the image cannot run it. `--force` skips the check.
+- A provider stored with `ixora models providers add` lives on the instance, not in `.env`, so this check does not see it: add its models with `ixora models add` instead.
 - If the provider's API key is missing, a terminal prompts for it. Without a terminal, the model is still added and the CLI prints the `ixora stack config set <PROVIDER>_API_KEY <value>` command to run.
 
-Restart to add the model to the running catalog. In a terminal, the command offers to restart for you.
+The model is registered after the next restart; in a terminal, the command offers to restart for you. To add it to the running instance now: `ixora models add <model>`.
 
 ---
 
@@ -140,9 +140,10 @@ A bare provider name replaces the base model with that provider's default and cl
 | `openai` | `openai:gpt-4o` | `OPENAI_API_KEY`, if not set |
 | `google` | `google:gemini-2.5-pro` | `GOOGLE_API_KEY`, if not set |
 | `ollama` | `ollama:llama3.1` | Ollama URL and model; checks the URL. No key. |
+| `openai-compatible` | `<name>:<model>` | Endpoint name (default `local`), URL, model, and an optional key. Saves a [named endpoint](#named-endpoints). |
 | `custom` | you choose | Model strings and the API key variable |
 
-`ollama` and `custom` need a terminal. `--team-member` and `--team-leader` do not apply to a provider switch.
+`ollama`, `openai-compatible` and `custom` need a terminal. `--team-member` and `--team-leader` do not apply to a provider switch.
 
 ---
 
@@ -216,21 +217,6 @@ $ ixora stack models discover local
   local:mistralai/Mistral-7B-Instruct-v0.3
 ```
 
-### `models migrate`
-
-Converts the deprecated single-endpoint setup (`IXORA_OPENAI_BASE_URL` with `IXORA_MODEL_PROVIDER=openai-compatible`) into a named endpoint.
-
-```bash
-ixora stack models migrate                       # asks to confirm
-ixora stack models migrate --name local --yes    # no prompt
-```
-
-- It creates endpoint `compat` (or `--name`), moves `OPENAI_API_KEY` to the endpoint's key, and rewrites every `openai:*` reference to `<name>:*`.
-- It fails if the image predates named endpoints. Run `ixora stack upgrade` first.
-- Agents whose model is stored in the database are not rewritten. The command prints the `ixora agents set-model` commands to fix them.
-
-`ixora stack models set openai-compatible` is deprecated and starts `models endpoint add`.
-
 ---
 
 ## Set the keys directly
@@ -245,7 +231,7 @@ ixora stack restart
 
 Use `models endpoint add` for endpoints: it writes the `IXORA_ENDPOINTS` JSON and the key variable together.
 
-A provider key in `.env` reaches the container's environment, so it takes precedence over an instance secret of the same name set with `ixora secrets set` ([`../runtime/secrets.md`](../runtime/secrets.md)).
+A provider key in `.env` reaches the container's environment, which makes that provider an [environment provider](../runtime/models.md#environment-providers): it wins over a provider stored with `ixora models providers add`, and a new key applies after a restart.
 
 ---
 
@@ -253,5 +239,5 @@ A provider key in `.env` reaches the container's environment, so it takes preced
 
 - [`../runtime/agents.md`](../runtime/agents.md): `agents set-model` and `agents run --model`
 - [`../runtime/teams.md`](../runtime/teams.md): `teams set-model`, a live switch that lasts until restart
-- [`../runtime/models.md`](../runtime/models.md): the models a running instance reports
+- [`../runtime/models.md`](../runtime/models.md): a running instance's catalog and model providers, changed with no restart
 - [`../configuration.md`](../configuration.md): every `.env` key

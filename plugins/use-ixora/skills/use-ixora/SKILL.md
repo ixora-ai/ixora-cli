@@ -5,8 +5,8 @@ description: >
   and sign in to instances, store IBM i connections, run agents and teams and
   handle their approval pauses, investigate runs through traces and sessions,
   manage knowledge bases, learnings, schedules and toolkits (external MCP
-  servers agents call), and administer users, service accounts and instance
-  secrets. Use it whenever the user mentions Ixora, the ixora CLI, AgentOS, the
+  servers agents call), and administer users, service accounts, the model
+  catalog and model providers, and instance secrets. Use it whenever the user mentions Ixora, the ixora CLI, AgentOS, the
   Ixora stack, or an Ixora agent, team, run, trace, session, connection,
   binding, toolkit, schedule or knowledge base, even in passing. Building or
   changing an agent manifest belongs to build-ibmi-agent.
@@ -58,7 +58,7 @@ Connections, default connections, bindings and sign-ins are per instance. When t
 
 - A local stack signs the CLI in as `admin` at install. No `login` is needed.
 - A remote instance: `ixora instances add` registers it and offers to sign in; `ixora login -i <id>` signs in later. Both prompt for a password or a one-time invite code.
-- Roles are `admin` and `member`. A member sees only their own sessions, traces, memories and schedules, and the instance ignores a member's `--user-id`. Admin only: `users`, `secrets`, knowledge upload and delete, changes to learnings, `evals`, `metrics`, `databases`, `agents delete`, `teams set-model`, writing instance-scope skills and toolkits, reading other people's personal toolkits (`--owner`, `--all`), and binding or setting the model of a built-in agent.
+- Roles are `admin` and `member`. A member sees only their own sessions, traces, memories and schedules, and the instance ignores a member's `--user-id`. Admin only: `users`, `secrets`, `models add` and `remove`, `models providers`, knowledge upload and delete, changes to learnings, `evals`, `metrics`, `databases`, `agents delete`, `teams set-model`, writing instance-scope skills and toolkits, reading other people's personal toolkits (`--owner`, `--all`), and binding or setting the model of a built-in agent.
 - A custom agent belongs to the person who first applied it. Only its owner or an admin applies new versions, binds it, rolls it back or sets its model (`403 not_agent_owner`). Anyone signed in can run any agent.
 - Platform skills (`ixora agents skills`) and toolkits live in a scope. Your personal ones are yours to push, change and delete (an admin can also delete them). Every member reads every skill and may use another member's in a manifest as `owner/name`; personal toolkits stay private to their owner and admins. Instance ones are everyone's to use and admins' to change. Refusals name the scope.
 - Products, CI jobs and scripts use a service account: `ixora sa create <name> --scope <scope>` mints an `agno_pat_…` token that runs as `sa:<name>` on its owner's connections.
@@ -110,14 +110,15 @@ The server URL is `add`'s second argument (`--server-url` on `update`), and the 
 | Sign in, users, service accounts, web UI | `login`, `logout`, `whoami`, `users`, `sa`, `ui` | [access](docs/runtime/access.md) |
 | IBM i connections, read a system | `connections`, `explore` | [connections](docs/runtime/connections.md), [explore](docs/runtime/explore.md) |
 | External MCP servers agents call | `toolkits add`, `list`, `get`, `update`, `remove`, `test` | [toolkits](docs/runtime/toolkits.md) |
-| Provider API keys on the instance | `secrets` | [secrets](docs/runtime/secrets.md) |
+| The model catalog and model provider keys on the instance (no restart) | `models list`, `add`, `remove`; `models providers add`, `update`, `check`, `remove` | [models](docs/runtime/models.md) |
+| Other instance secrets (integration keys) | `secrets` | [secrets](docs/runtime/secrets.md) |
 | Run agents and teams, answer pauses | `agents run`, `runs`, `pending`, `continue`, `resume`, `cancel`; `teams …` | [agents](docs/runtime/agents.md), [teams](docs/runtime/teams.md) |
 | Build, version or bind an agent; platform skills | `agents init`, `diff`, `apply`, `bind`, `versions`, `rollback`, `set-model`, `delete`; `agents skills` | build-ibmi-agent skill; [agents](docs/runtime/agents.md) |
 | Look into past runs | `traces`, `sessions`, `stack logs` | [traces](docs/runtime/traces.md), [sessions](docs/runtime/sessions.md) |
 | Knowledge bases | `knowledge bases`, `upload`, `search`, `list` | [knowledge](docs/runtime/knowledge.md) |
 | What agents learned | `learnings`, `memories` | [learnings](docs/runtime/learnings.md), [memories](docs/runtime/memories.md) |
 | Recurring runs | `schedules` | [schedules](docs/runtime/schedules.md) |
-| Instance overview | `status`, `health`, `models`, `metrics`, `components` | [status](docs/runtime/status.md), [health](docs/runtime/health.md) |
+| Instance overview | `status`, `health`, `models list`, `metrics`, `components` | [status](docs/runtime/status.md), [health](docs/runtime/health.md) |
 | Raw HTTP API | `docs list`, `show`, `spec` | [docs](docs/runtime/docs.md) |
 
 `workflows`, `evals`, `approvals`, `schedules` and `workspace` are gated: see the first gotcha.
@@ -143,7 +144,7 @@ Output formats in detail: [docs/output-formats.md](docs/output-formats.md). For 
 
 These are the fragile parts; follow them as written.
 
-- The user types every password, invite code and secret value, toolkit header values included. `stack install` (which has no unattended mode), `login`, `instances add`, `connections add` and `update`, `secrets set`, and `toolkits add` and `update` with `--header` prompt for them: give the user the command to run in their own terminal. Never put a credential on a command line or in a file, and do not pipe one to a `--*-stdin` option yourself; those options are for the user's own scripts.
+- The user types every password, invite code and secret value, toolkit header values included. `stack install` (which has no unattended mode), `login`, `instances add`, `connections add` and `update`, `secrets set`, `models providers add` and `update`, and `toolkits add` and `update` with `--header` prompt for them: give the user the command to run in their own terminal. Never put a credential on a command line or in a file, and do not pipe one to a `--*-stdin` option yourself; those options are for the user's own scripts.
 - Do not read `~/.ixora/.env`. `ixora stack config show` prints its settings with secrets masked.
 - Before a command that deletes, revokes or overwrites, say what it will change and wait for the user's go-ahead. Where the command takes `--dry-run`, run that first and show the plan.
 - `ixora stack uninstall --purge` deletes the data volumes and all of `~/.ixora`, including the vault keys that decrypt stored IBM i passwords and secrets, and the keyring entries `.env` refers to. Plain `uninstall` keeps them.
@@ -155,7 +156,7 @@ These are the fragile parts; follow them as written.
 - `workflows`, `evals`, `approvals`, `schedules` and `workspace` are hidden from `--help` and refuse to run until enabled. Prefix one command with `IXORA_FEATURE_<NAME>=1`; `ixora features enable <name>` turns a group on for good, so ask first. The built-in pack ships no workflows.
 - Built-in agent and team ids on a stack end with the instance id: `ibmi-agent--default`, not `ibmi-agent`. Copy ids from `ixora agents list`.
 - `chat`, `sessions browse` and `traces browse` need a terminal on stdin and stdout. Suggest them to the user; they fail from your shell.
-- Settings apply at restart: after `stack config set`, `secrets set` or `remove`, and `stack packs select`, run `ixora stack restart` (a remote instance's operator restarts it). `stack models set` switches running teams at once, but agents pick up a new base model only after `ixora stack restart`. On a local stack, a provider key in `~/.ixora/.env` (set at install or with `stack config set`) wins over an instance secret with the same name.
+- Settings apply at restart: after `stack config set`, `stack models add`, `secrets set` or `remove`, and `stack packs select`, run `ixora stack restart` (a remote instance's operator restarts it). `stack models set` switches running teams at once, but agents pick up a new base model only after `ixora stack restart`. `models add` and `remove` and every `models providers` change apply at once, with no restart. On a local stack, a provider key in `~/.ixora/.env` (set at install or with `stack config set`) wins over a provider stored with `models providers add`, and changes only with a restart.
 - A run id is not a trace id: find a run's trace with `ixora traces list --run-id <run_id>`. `traces list --status` takes `OK` or `ERROR`, case-sensitive; `error` matches nothing. `traces search --filter` takes an `op` expression, such as `'{"op":"EQ","key":"agent_id","value":"ibmi-agent--default"}'`, never a bare `{"agent_id": …}`.
 - A long foreground run can hit the 60-second request timeout (`Request timed out after 60000ms`). Raise it with `--timeout <seconds>`, or run with `--background`.
 - What built-in agents remember lives in `ixora learnings` (`user_memory`, `user_profile`, `entity_memory`, …). They do not use `ixora memories`. A learning you create needs `--namespace ibmi`, and a `learned_knowledge` record created from the CLI never reaches an agent: use `entity_memory` for a fact about a system.

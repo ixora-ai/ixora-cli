@@ -35,7 +35,7 @@ Groups marked *gated* are hidden until you run `ixora features enable <group>`. 
 - [`toolkits`](toolkits.md): the external MCP servers agents call, and the header values they send.
 - [`explore`](explore.md): read the IBM i as one of your connections, read-only.
 - [Access](access.md): `login`, `logout`, `whoami`, `ui`; `users` (admin); `service-accounts` (`sa`).
-- [`secrets`](secrets.md): instance secrets such as model provider API keys (admin; applied at restart).
+- [`secrets`](secrets.md): instance secrets such as integration API keys (admin; applied at restart). Model provider keys go to `models providers`.
 
 ### Observe
 
@@ -60,7 +60,7 @@ Groups marked *gated* are hidden until you run `ixora features enable <group>`. 
 ### Platform
 
 - [`components`](components.md): agents, teams, and workflows stored as data; archive and restore.
-- [`models`](models.md): the models the instance can run.
+- [`models`](models.md): the model catalog, and the model providers its models run on (`add`, `remove` and `providers`: admin; applied with no restart).
 - [`databases`](databases.md): re-run schema migrations.
 - [`registries`](registries.md): registry items.
 - [`docs`](docs.md): the server's raw HTTP API from `/openapi.json`.

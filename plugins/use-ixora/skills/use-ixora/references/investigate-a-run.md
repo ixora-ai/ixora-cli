@@ -61,6 +61,7 @@ jq -r '[.tree[] | recurse(.spans[]?)] | .[] | select(.type == "TOOL" and ((.outp
 | Answer is wrong or thin, no errors | TOOL outputs | See below |
 | Run never finishes | `status` in `ixora sessions runs <session_id>` | `PAUSED`: waiting for approval (see [run-agents.md](run-agents.md)). A dropped stream: `ixora agents resume`. Stuck: `ixora agents cancel` |
 | Exit `2`, a 5xx, no trace | `ixora stack logs api-<id>` | The API itself: boot, migration, model provider key, container |
+| `Model provider '<name>' is not configured on this instance` | `ixora models list -o table` (`PROVIDER` `missing`), `ixora models providers list` | The model's provider was never added or was removed. An admin adds it with `ixora models providers add <name>`, or run another model |
 
 **Slow runs.** Add up where the time went. Many LLM spans means the agent looped: often a tool kept failing and the model retried, so read those outputs first. One slow LLM span points at the model or provider; compare once with `ixora agents run <id> '<same message>' --model <provider:model-id>`. A slow TOOL span points at the statement: reproduce it with `ixora explore` (below), whose JSON result carries the time in `ixora.elapsed_ms`. Find slow runs across the instance with `ixora traces search --filter '{"op":"GT","key":"duration_ms","value":30000}' -o table`.
 

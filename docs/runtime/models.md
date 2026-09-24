@@ -1,18 +1,30 @@
 # `ixora models`
 
-List the models the targeted instance can run: every model its agents and
-teams use (team members included), plus the configured catalog.
+Manage the model catalog of the targeted instance and the model providers its models use. Changes made here apply without a restart.
 
-The **catalog** is the instance's default models plus the models added with
-[`ixora stack models add`](../stack/models.md) (`IXORA_MODELS`). `agents run
---model` and `agents set-model` accept only catalog models.
+- **Catalog.** The models `agents run --model`, `agents set-model` and a manifest's `model:` accept. It has two sources:
+  - `environment`: the instance defaults (`IXORA_AGENT_MODEL`, `IXORA_TEAM_MODEL`, `IXORA_LEADER_MODEL`) and `IXORA_MODELS`. Only a restart changes them. On a local stack, [`ixora stack models`](../stack/models.md) edits them.
+  - `api`: models an admin adds with `ixora models add`. They apply on the next request.
+- **Provider.** A named sign-on to a model API. Its name is the model-ID prefix: `vllm-lab:meta-llama/Llama-3.1-8B` runs on the provider `vllm-lab`.
+  - `anthropic`, `openai` and `google` are built in: fixed URL, key required.
+  - Any other name is an OpenAI-compatible server (vLLM, LiteLLM, LocalAI, …): a base URL, and a key only when the server needs one.
+  - The instance tests the key before it stores it, and keeps it encrypted in its vault. Agents use a new or changed provider on their next model call.
+- **Who.** `models list` is open to every signed-in user. `models add`, `models remove` and every `models providers` command need the admin role (`config:write`); a member gets `403`.
 
-`ixora stack models` is different: it changes the local stack's model
-configuration. This page covers the running instance's view.
+`ixora stack models` is different: it edits the local stack's environment, which applies after a restart.
 
 ```bash
-ixora models list
+ixora models list [--limit <n>] [--page <n>]
+ixora models add <provider:model-id>
+ixora models remove <provider:model-id>
+ixora models providers list
+ixora models providers add <name> [--base-url <url>] [--key-stdin | --no-key] [--discover]
+ixora models providers update <name> [--base-url <url>] [--new-key | --key-stdin]
+ixora models providers check <name>
+ixora models providers remove <name>
 ```
+
+`update` prompts for a key with `--new-key`: `--key` is the [global option](../global-options.md) that passes a credential for the request.
 
 ---
 
@@ -30,23 +42,192 @@ ixora models list -o json
 | `--page <n>` | `1` | Page number. |
 
 ```text
-  ID                  PROVIDER
- ───────────────────────────────
-  claude-sonnet-4-6   Anthropic
-  claude-opus-4-6     Anthropic
+  MODEL                              SOURCE        PROVIDER      ADDED BY
+ ─────────────────────────────────────────────────────────────────────────
+  anthropic:claude-sonnet-4-6        environment   environment
+  vllm-lab:meta-llama/Llama-3.1-8B   api           api           admin
+  openai:gpt-4.1                     api           missing       admin
 ```
 
-- `ID` is the bare model id, with no provider prefix.
-- `PROVIDER` is the provider's display name. A model served by a named
-  OpenAI-compatible endpoint shows the endpoint name, for example `local`.
-- `-o json` prints `{data: [{id, provider}], meta}`. Pagination happens in the
-  CLI.
+- `MODEL` is the `provider:model-id` value the other commands take.
+- `SOURCE` is `environment` or `api` (see above). A model in both is listed once, as `environment`.
+- `PROVIDER` says where the prefix's provider comes from: `api` (stored with `models providers add`), `environment` (set in the instance environment), `agno` (a provider agno builds from its own environment variables, such as `ollama`), or `missing`. A run on a model whose provider is `missing` fails until an admin adds the provider.
+- `-o json` prints `{data: [CatalogModel], meta}`. Pagination happens in the CLI.
+
+---
+
+## `add <provider:model-id>`
+
+Adds a model to the catalog. Admin only.
+
+```bash
+ixora models add vllm-lab:meta-llama/Llama-3.1-8B -i prod
+```
+
+```text
+✓ Added vllm-lab:meta-llama/Llama-3.1-8B to the catalog on prod. Agents can use it now.
+```
+
+- A model already in the catalog is left as is: `openai:gpt-4.1 is already in the catalog on prod (api).`
+- The instance builds the model first. A prefix that is not a built-in provider, an environment provider, an agno provider or a stored provider fails with `400 model_unavailable`, which names the `models providers add` command to run.
+- A built-in prefix with no provider yet is accepted. The CLI then prints `No 'openai' provider on prod yet. Add it: ixora models providers add openai`.
+- `-o json` prints the server's response: the `CatalogModel` plus `"action": "created"` or `"unchanged"`.
+
+---
+
+## `remove <provider:model-id>`
+
+Removes a model added with `models add`. Admin only.
+
+```bash
+ixora models remove vllm-lab:meta-llama/Llama-3.1-8B -i prod
+```
+
+```text
+✓ Removed vllm-lab:meta-llama/Llama-3.1-8B from the catalog on prod
+```
+
+- A model from the instance environment cannot be removed here (`409 model_from_environment`): change the variable and restart.
+- A model that agents have as their `set-model` override is refused (`409 model_in_use`). The CLI prints `ixora agents set-model <id> --clear` for each agent.
+- Manifest agents that prefer a removed model run the instance default on their next load.
+- `-o json` prints `{"removed": "<model>"}`.
+
+---
+
+## Model providers
+
+### Names
+
+- `anthropic`, `openai` and `google` are the built-in providers. They take no `--base-url` and need a key.
+- Any other name is an OpenAI-compatible provider: a lower-case letter, then up to 31 lower-case letters, digits, `_` or `-`. It needs `--base-url`, including the `/v1` path.
+- Reserved names are refused (`409 provider_name_reserved`): `custom`, `openai-compatible`, and every agno provider name other than the three built-ins, such as `ollama`, `vllm`, `lmstudio`, `litellm`, `openrouter`, `azure` and `ibm`. Models with those prefixes use agno's own class and environment variables. To reach such a server through the API, add it under another name at its `/v1` URL, for example `vllm-lab`.
+- A provider cannot be renamed.
+- Knowledge search and learned knowledge need the `openai` provider for embeddings.
+
+### URLs
+
+An OpenAI-compatible provider's URL:
+
+- is `http` or `https`, with a host and no user info, query string or fragment. One trailing `/` is dropped;
+- must resolve. Link-local addresses are refused (`169.254.0.0/16`, `fe80::/10`, and AWS's `fd00:ec2::254`), even when a hostname resolves to one;
+- may be loopback or private, such as `http://10.0.0.5:8000/v1`.
+
+A refusal is `400 provider_url_refused`, with the reason.
+
+### Environment providers
+
+An operator can set a provider in the instance environment instead: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_BASE_URL` for `anthropic`; `OPENAI_API_KEY` or `OPENAI_BASE_URL` for `openai`; `GOOGLE_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_GENAI_USE_VERTEXAI` or `GOOGLE_GEMINI_BASE_URL` for `google`; and each named endpoint in `IXORA_ENDPOINTS` (on a local stack, [`ixora stack models endpoint`](../stack/models.md#named-endpoints)).
+
+- The environment wins. `providers list` shows such a provider with `SOURCE` `environment`.
+- `add`, `update` and `check` of its name are refused (`409 provider_from_environment`): change the variable and restart the instance.
+- A provider stored before the operator set the variable is listed as `api (shadowed)` and is not used. `remove` deletes it.
+- These variables cannot be instance secrets: [`ixora secrets set`](secrets.md) refuses them.
+
+### `providers list`
+
+```text
+$ ixora models providers list -i prod
+  NAME        KIND                SOURCE        BASE URL                          KEY    VERSION   CHECKED
+ ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+  anthropic   anthropic           environment   -                                 set    -         -
+  openai      openai              api           -                                 set    2         2026-09-24T19:00:00Z
+  vllm-lab    openai-compatible   api           https://vllm.lab.example.com/v1   none   1         -
+```
+
+- The environment providers come first, then the stored ones by name.
+- `KEY` is `set` or `none`; the key itself is never shown. `VERSION` goes up on every `update`. `CHECKED` is the last `check`.
+- `-o json` prints `{data: [ModelProvider]}`.
+
+### `providers add <name>`
+
+The instance tests the key against the provider, then stores it. Nothing is stored when the test fails.
+
+```bash
+ixora models providers add openai -i prod                               # masked prompt
+printf '%s' "$KEY" | ixora models providers add anthropic --key-stdin -i prod
+ixora models providers add vllm-lab --base-url https://vllm.lab.example.com/v1 --no-key -i prod
+ixora models providers add vllm-lab --base-url https://vllm.lab.example.com/v1 --discover -i prod
+```
+
+| Flag | Purpose |
+|---|---|
+| `--base-url <url>` | The OpenAI-compatible server's URL, including `/v1`. Required for any name but `anthropic`, `openai` and `google`, which refuse it. |
+| `--key-stdin` | Read the key from stdin. One trailing newline is dropped. |
+| `--no-key` | An OpenAI-compatible server without auth. Built-in providers refuse it. |
+| `--discover` | Add every model the server serves to the catalog. OpenAI-compatible only. |
+
+- Without `--key-stdin` or `--no-key`, a terminal prompts for the key, masked. For an OpenAI-compatible server the prompt is optional: Enter sends no key. Without a terminal, the CLI stops before any request.
+- No flag takes the key on the command line, where it would end up in shell history.
+- The test for a built-in provider lists its models with the key. For an OpenAI-compatible server it reads `GET <base_url>/models`; a server that answers `404` or `405` is stored with a warning that the key was not checked.
+
+```text
+✓ Added provider openai on prod (key accepted)
+✓ Added provider vllm-lab on prod: 12 models served
+```
+
+After an OpenAI-compatible server lists its models:
+
+- with `--discover`, the CLI adds each to the catalog;
+- on a terminal, a checkbox lists them, none checked, and the CLI adds the ones you choose;
+- otherwise, it prints `Add models with: ixora models add vllm-lab:<id>` and the first 20 IDs.
+
+It then prints `✓ Added <k> of <n> models to the catalog`, and `✗ <model>: <reason>` for each model the catalog refused. Any refusal exits `1`.
+
+`-o json` prints the `ProviderResult`. With `--discover` it adds `catalog_added` (the models added) and `catalog_failed` (`[{model, error}]`). JSON output never prompts for a selection.
+
+### `providers update <name>`
+
+Changes a stored provider's key or URL. Agents use the change on their next model call; a run in progress finishes its current model call on the old key.
+
+```bash
+ixora models providers update openai --new-key -i prod                  # masked prompt
+printf '%s' "$KEY" | ixora models providers update openai --key-stdin -i prod
+ixora models providers update vllm-lab --base-url https://vllm2.lab.example.com/v1 -i prod
+```
+
+| Flag | Purpose |
+|---|---|
+| `--base-url <url>` | A new URL for an OpenAI-compatible server. |
+| `--new-key` | Prompt for a new key, masked. |
+| `--key-stdin` | Read the new key from stdin. |
+
+- The key is bound to the URL. With `--base-url` and no key flag, the CLI reads the provider first; if it has a key, a terminal prompts for it again, and without a terminal the CLI asks for `--key-stdin`. The instance refuses a new URL without the key (`400 provider_key_required`).
+- The instance tests the new key or URL before it stores anything.
+
+```text
+✓ Updated provider openai on prod (credential version 2). Agents use it on their next model call.
+```
+
+`-o json` prints the `ProviderResult`.
+
+### `providers check <name>`
+
+Tests a stored provider's key and URL again, and records when.
+
+```text
+✓ Provider openai on prod: key accepted
+✓ Provider vllm-lab on prod: 12 models served
+```
+
+An OpenAI-compatible server's served IDs follow, the first 20. `-o json` prints the `ProviderResult`.
+
+### `providers remove <name>`
+
+Removes a stored provider and its key.
+
+```text
+✓ Removed provider vllm-lab on prod
+```
+
+- It is refused (`409 provider_in_use`) while a catalog model, an instance default, the learning or web-context model, or a per-agent model set in the image names the provider. The CLI prints the reason, then `ixora models remove <model>` for each model added through the API. Models from the instance environment change there, with a restart.
+- A run on a model whose provider was removed fails with `Model provider '<name>' is not configured on this instance. An admin adds it with: ixora models providers add <name>`.
+- `-o json` prints `{"removed": "<name>"}`.
+
+---
 
 ## Using a model id
 
-Commands that take a model want `provider:model-id`: the provider in lowercase,
-a colon, then the id. For example, `anthropic:claude-opus-4-6`, or
-`local:meta-llama/Llama-3.1-8B-Instruct` for an endpoint model.
+Commands that take a model want `provider:model-id`: the provider name, a colon, then the id. For example `anthropic:claude-opus-4-6`, or `vllm-lab:meta-llama/Llama-3.1-8B` for an OpenAI-compatible provider.
 
 | Where | What it does |
 |---|---|
@@ -54,16 +235,71 @@ a colon, then the id. For example, `anthropic:claude-opus-4-6`, or
 | `ixora agents set-model <agent_id> <provider:model-id>` | The agent's default model. Persists. Owner or admin. |
 | `model:` in an agent manifest | A preference, used when the catalog has it. |
 | `ixora teams set-model <team_id> <provider:model-id>` | A team's (or member's) model until the instance restarts. |
-| `ixora stack models set <provider:model-id>` | The stack default (`IXORA_AGENT_MODEL`; `--team-member` sets `IXORA_TEAM_MODEL`, `--team-leader` sets `IXORA_LEADER_MODEL`). |
+| `ixora stack models set <provider:model-id>` | The local stack default (`IXORA_AGENT_MODEL`; `--team-member` sets `IXORA_TEAM_MODEL`, `--team-leader` sets `IXORA_LEADER_MODEL`). Applies after a restart. |
 
-`agents set-model` and the model picker read this list. See
-[`agents.md`](agents.md#set-model-agent_id-model----clear) for how an agent's
-model is resolved.
+`run --model` and `set-model` refuse a model outside the catalog (`400 model_not_in_catalog`). The `set-model` picker lists the catalog. See [`agents.md`](agents.md#set-model-agent_id-model----clear) for how an agent's model is resolved.
+
+---
+
+## JSON shapes
+
+`CatalogModel` (`models list`, and `models add` with `action`):
+
+```json
+{"model": "vllm-lab:meta-llama/Llama-3.1-8B", "provider": "vllm-lab", "id": "meta-llama/Llama-3.1-8B",
+ "source": "api", "provider_source": "api", "added_by": "admin", "added_at": "2026-09-24T18:02:11Z"}
+```
+
+`provider_source` is `api`, `environment`, `agno` or `null`. `added_by` and `added_at` are null for `environment` entries.
+
+`ModelProvider` (`providers list`):
+
+```json
+{"id": "7c1e0f7a-…", "name": "vllm-lab", "kind": "openai-compatible", "source": "api", "active": true,
+ "base_url": "https://vllm.lab.example.com/v1", "has_key": true, "credential_version": 2,
+ "added_by": "admin", "created_at": "2026-09-24T18:02:11Z", "updated_at": "2026-09-24T18:40:00Z",
+ "last_checked_at": null}
+```
+
+- `kind` is `anthropic`, `openai`, `google` or `openai-compatible`; `source` is `api` or `environment`.
+- `active` is false only for a stored provider an environment provider shadows.
+- An environment provider has `id`, `credential_version`, `added_by` and the timestamps null.
+
+`ProviderResult` (`providers add`, `update` and `check`) is a `ModelProvider` plus:
+
+- `served_models`: the model IDs an OpenAI-compatible server lists, sorted; null for a built-in provider, or when the server does not list them;
+- `warning`: a string or null.
+
+---
+
+## Errors
+
+Refusals print the instance's message and exit `1`.
+
+| Error id | Status | Meaning |
+|---|---|---|
+| `model_unavailable` | 400 | `add`: the model does not build. Its prefix names no provider on the instance, or the image lacks the provider's package |
+| `model_not_found` | 404 | `remove`: the model was not added with `models add` |
+| `model_from_environment` | 409 | `remove`: the model comes from the instance environment. The message names the variable |
+| `model_in_use` | 409 | `remove`: agents have the model as their `set-model` override. The message names them |
+| `invalid_provider` | 422 | A bad name; `--base-url` on a built-in provider; no URL for an OpenAI-compatible one; no key for a built-in one |
+| `provider_not_found` | 404 | `update`, `check` or `remove` of a name that is not stored |
+| `provider_name_reserved` | 409 | See [Names](#names) |
+| `provider_name_taken` | 409 | `add` of a name already stored. Use `update` |
+| `provider_from_environment` | 409 | The instance environment sets this provider. Change it there and restart |
+| `provider_in_use` | 409 | `remove` while models name the provider |
+| `provider_url_refused` | 400 | The URL breaks the [URL rules](#urls). The message gives the reason |
+| `provider_key_required` | 400 | `update --base-url` of a provider with a key, without the key |
+| `provider_auth_failed` | 400 | The provider refused the key (HTTP 401 or 403). The message names the provider's error code when it gives one |
+| `provider_unreachable` | 400 | The test could not reach the provider, or it answered another error. The message names the status or the connection error |
+| `credential_unreadable` | 409 | `check`: the stored key no longer decrypts. Set it again with `update --new-key` |
+| `vault_unavailable` | 503 | The instance has no usable vault key file |
 
 ---
 
 ## See also
 
-- [`../stack/models.md`](../stack/models.md): add models to the catalog and set the stack defaults
+- [`../stack/models.md`](../stack/models.md): the local stack's models, defaults and named endpoints (applied after a restart)
+- [`secrets.md`](secrets.md): instance secrets; provider settings are refused there
 - [`agents.md`](agents.md): `run --model` and `set-model`
 - [`teams.md`](teams.md): `teams set-model`

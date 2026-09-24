@@ -46,9 +46,8 @@ SYSTEM_DEFAULT_AGENTOS_KEY='ixp_…'
 | `IXORA_AGENT_MODEL` | Base model (`provider:model-id`) for every agent, team member, and team leader | `stack install`, `stack models set` |
 | `IXORA_TEAM_MODEL`, `IXORA_LEADER_MODEL` | Optional overrides for team members and team leaders; unset means the base | `stack models set --team-member`, `--team-leader` |
 | `IXORA_MODELS` | Extra catalog entries, comma-separated | `stack models add` |
-| `IXORA_ENDPOINTS`, `IXORA_EP_<NAME>_API_KEY` | Named OpenAI-compatible endpoints (JSON) and each one's key | `stack models endpoint add` |
+| `IXORA_ENDPOINTS`, `IXORA_EP_<NAME>_API_KEY` | Named OpenAI-compatible endpoints (JSON) and each one's key | `stack install` (OpenAI-compatible), `stack models endpoint add` |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY`, `OLLAMA_HOST` | Provider credentials and the Ollama URL | `stack install`, `stack models` |
-| `IXORA_OPENAI_BASE_URL`, `IXORA_MODEL_PROVIDER` | Deprecated single-endpoint setup; convert with `stack models migrate` | older installs |
 | `IXORA_PROFILE` | Stack shape: `full` or `headless` | `--profile` |
 | `IXORA_VERSION`, `IXORA_PREVIOUS_VERSION` | Image tag, and the tag before the last upgrade | `stack install`, `stack upgrade` |
 | `IXORA_RUNTIME` | The container engine: `docker` or `podman` | `stack install`, `start`, `restart`, `upgrade` |
