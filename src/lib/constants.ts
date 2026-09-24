@@ -47,6 +47,10 @@ function readCliVersion(): string {
 }
 
 export const SCRIPT_VERSION = readCliVersion();
+// Where a CLI that meets an image or server of another major points the user:
+// the preview-to-v1 cutover guide.
+export const UPGRADE_GUIDE_URL =
+  "https://github.com/ibmi-agi/ixora/blob/main/docs/release-notes/v1.md";
 export const HEALTH_TIMEOUT = 30;
 // The last ixora image built on agno 2.x; every release after it runs agno
 // 3.0, whose first boot rewrites a 2.x database schema in place. `stack

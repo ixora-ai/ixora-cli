@@ -1,6 +1,13 @@
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { input, select } from "@inquirer/prompts";
-import { envGet, writeEnvFile, type EnvConfig } from "../lib/env.js";
+import { execa } from "execa";
+import {
+  envGet,
+  updateEnvKey,
+  writeEnvFile,
+  type EnvConfig,
+} from "../lib/env.js";
 import { writeComposeFile, runCompose } from "../lib/compose.js";
 import {
   addSystem,
@@ -11,11 +18,14 @@ import {
   detectComposeCmd,
   verifyRuntimeRunning,
   detectPlatform,
+  getRuntimeBin,
   persistRuntime,
+  type ComposeCmd,
 } from "../lib/platform.js";
 import { waitForHealthy, dieUnhealthy } from "../lib/health.js";
 import {
   SCRIPT_VERSION,
+  COMPOSE_PROJECT,
   IXORA_DIR,
   COMPOSE_FILE,
   ENV_FILE,
@@ -33,6 +43,7 @@ import { promptModelProvider } from "../lib/models.js";
 import { ensureManifest, manifestPackIds } from "../lib/manifest.js";
 import { promptPackPicker } from "../lib/picker.js";
 import { applyPackSelection, parsePacksFlag } from "../lib/profiles.js";
+import { imageVersionRefusal, tagsForCli } from "../lib/version-gate.js";
 
 interface InstallOptions {
   runtime?: string;
@@ -41,6 +52,19 @@ interface InstallOptions {
   /** `--packs a,b` / `--packs all` — non-interactive pack selection. */
   packs?: string;
   pull?: boolean;
+}
+
+/**
+ * Postgres sets its password only when it initialises an empty volume, so a
+ * generated DB_PASS is only safe while no data volume exists yet.
+ */
+async function pgdataVolumeExists(composeCmd: ComposeCmd): Promise<boolean> {
+  const result = await execa(
+    getRuntimeBin(composeCmd),
+    ["volume", "inspect", `${COMPOSE_PROJECT}_pgdata`],
+    { reject: false, stdio: "pipe" },
+  );
+  return result.exitCode === 0;
 }
 
 export async function cmdInstall(opts: InstallOptions): Promise<void> {
@@ -54,6 +78,14 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
     `${isReconfigure ? "Reconfiguring" : "Installing"} ixora (CLI v${SCRIPT_VERSION})`,
   );
   console.log();
+
+  // Only images of this CLI's major, checked before any prompt. A reconfigure
+  // of an install pinned to another major (the preview) is not an upgrade
+  // path: that install is removed first, then this one installed.
+  for (const tag of [envGet("IXORA_VERSION"), opts.imageVersion]) {
+    const refusal = tag ? imageVersionRefusal(tag) : null;
+    if (refusal) die(refusal);
+  }
 
   let composeCmd;
   try {
@@ -87,7 +119,7 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
     console.log();
   }
 
-  // Private-preview gate: the ghcr.io images may require a registered access
+  // Registry gate: the ghcr.io images may require a registered access
   // token. Resolved before the setup prompts so a user who can't pull isn't
   // asked to configure a stack first. `--no-pull` skips this preflight
   // (version listing and the manifest refresh may still touch the registry).
@@ -127,24 +159,32 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
       if (err instanceof RegistryAuthError && opts.pull !== false) {
         die(
           ghcrToken
-            ? `Registry denied access — the preview token may have expired or been revoked. Get a current token, then run: ${bold("ixora stack register")}`
-            : `This Ixora release is a private preview. Register your access token first: ${bold("ixora stack register")}`,
+            ? `Registry denied access — the registry token may have expired or been revoked. Get a current token, then run: ${bold("ixora stack register")}`
+            : `The Ixora images are private; a registry token is required. Register it first: ${bold("ixora stack register")}`,
         );
       }
       warn("Could not fetch available versions from registry");
     }
 
+    // Only this CLI's major, newest first.
+    tags = tagsForCli(tags);
+    const curVersion = envGet("IXORA_VERSION");
     if (tags.length > 0) {
-      const curVersion = envGet("IXORA_VERSION") || undefined;
       version = await select<string>({
         message: "Select image version",
         choices: tags.map((t) => ({
           value: t,
           name: t === curVersion ? `${t} (current)` : t,
         })),
+        default: tags[0],
       });
+    } else if (curVersion && curVersion !== "latest") {
+      version = curVersion;
     } else {
-      version = envGet("IXORA_VERSION") || "latest";
+      // Always a concrete tag: `latest` need not be this CLI's major.
+      die(
+        `No image version to install. Pass one: ${bold("ixora stack install --image-version <tag>")}`,
+      );
     }
   }
   console.log();
@@ -164,6 +204,11 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
 
   writeEnvFile(envConfig);
   persistRuntime(composeCmd);
+  // Postgres is published on the host: a new database gets its own password
+  // instead of the image default. An existing volume keeps the one it has.
+  if (!envGet("DB_PASS") && !(await pgdataVolumeExists(composeCmd))) {
+    updateEnvKey("DB_PASS", randomBytes(24).toString("hex"));
+  }
   success("Wrote .env");
 
   // Pack selection: fetch the manifest from the resolved image, then honour

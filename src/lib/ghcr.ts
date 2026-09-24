@@ -11,10 +11,10 @@ import { fetchImageTags, RegistryAuthError } from "./registry.js";
 import { bold, die, error, info, success, warn } from "./ui.js";
 
 /**
- * Private-preview registry access.
+ * Private registry access.
  *
- * The ghcr.io/ibmi-agi/* images are private during the preview; participants
- * receive a shared access token. Two independent auth surfaces need it:
+ * The ghcr.io/ibmi-agi/* images are private; users receive a registry
+ * token. Two independent auth surfaces need it:
  * the container engine (compose pull / implicit pull on up / manifest reads)
  * and the CLI's own HTTPS tag listing (registry.ts). This module owns both:
  * the token's storage (OS keyring via a ref in ~/.ixora/.env, CLI-only — it
@@ -45,7 +45,7 @@ function dockerConfigFile(): string {
 }
 
 /**
- * The stored preview token, resolved from the keyring when sealed.
+ * The stored registry token, resolved from the keyring when sealed.
  * "" when never registered; throws (with envGetResolved's actionable
  * message) when the stored ref cannot be resolved.
  */
@@ -165,7 +165,7 @@ export async function performRegistration(
   } catch (err) {
     if (err instanceof RegistryAuthError) {
       die(
-        `ghcr.io rejected the token (HTTP ${err.status}). Check with your preview contact that the token is current, then re-run: ${bold("ixora stack register")}`,
+        `ghcr.io rejected the token (HTTP ${err.status}). Check that the token is current, then re-run: ${bold("ixora stack register")}`,
       );
     }
     error(
@@ -191,7 +191,7 @@ export async function performRegistration(
     process.exit(2);
   }
 
-  success("Registered for the Ixora private preview");
+  success("Registered the registry token");
   console.log(`  ${bold("Registry:")} ${GHCR_REGISTRY} (${runtime})`);
   console.log(
     `  ${bold("Token:")}    ${
@@ -213,9 +213,8 @@ export async function performRegistration(
  *
  * With a stored token: re-login the engine idempotently — this covers a
  * rebooted podman box, a copied ~/.ixora, and a --runtime switch. Without
- * one: an anonymous probe decides whether the images are even private yet,
- * so installs stay frictionless until the preview flip (and afterwards the
- * prompt activates by itself).
+ * one: an anonymous probe decides whether the images are private, so once
+ * they are public installs need no token and no CLI change.
  */
 export async function ensureRegistryAuth(
   composeCmd: ComposeCmd,
@@ -240,7 +239,7 @@ export async function ensureRegistryAuth(
         return token;
       }
       die(
-        `ghcr.io login failed — the stored preview token may have expired or been revoked.\n  Get a current token from your preview contact, then run: ${bold("ixora stack register")}`,
+        `ghcr.io login failed — the stored registry token may have expired or been revoked.\n  Get a current token, then run: ${bold("ixora stack register")}`,
       );
     }
     return token;
@@ -248,7 +247,7 @@ export async function ensureRegistryAuth(
 
   try {
     await fetchImageTags(PREVIEW_PROBE_IMAGE);
-    return ""; // images are public — nothing to register (pre-flip)
+    return ""; // images are public — nothing to register
   } catch (err) {
     // Network problems are not an auth gate: fall through to the pull,
     // which reports reality (and works offline with cached images).
@@ -257,12 +256,12 @@ export async function ensureRegistryAuth(
 
   if (!process.stdin.isTTY) {
     die(
-      `This Ixora release is a private preview — pulling images requires a registered access token.\n  Run: ${bold("ixora stack register")}`,
+      `The Ixora images are private; a registry token is required to pull them.\n  Run: ${bold("ixora stack register")}`,
     );
   }
 
   info(
-    "Ixora is in private preview — a registry access token is required to pull images.",
+    "The Ixora images are private; a registry token is required to pull them.",
   );
   // Same guard as `stack register`: a ghcr.io login we didn't create may be
   // a personal push-capable credential — don't replace it without asking.
@@ -273,12 +272,12 @@ export async function ensureRegistryAuth(
     const proceed = await confirm({ message: "Replace it?", default: true });
     if (!proceed) {
       die(
-        `The preview images can't be pulled without registering. Run ${bold("ixora stack register")} when ready.`,
+        `The images can't be pulled without registering. Run ${bold("ixora stack register")} when ready.`,
       );
     }
   }
   const entered = await password({
-    message: "Preview access token:",
+    message: "Registry token:",
     mask: "*",
     validate: (v) => (v.trim() ? true : "Token is required"),
   });

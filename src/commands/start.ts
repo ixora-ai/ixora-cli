@@ -22,7 +22,6 @@ import {
 interface StartOptions {
   runtime?: string;
   profile?: string;
-  pull?: boolean;
 }
 
 export async function cmdStart(

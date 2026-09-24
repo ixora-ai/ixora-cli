@@ -9,7 +9,8 @@ import {
   getRuntimeBin,
 } from "../lib/platform.js";
 import { GHCR_TOKEN_KEY, hasGhcrCredential } from "../lib/ghcr.js";
-import { keyringDelete } from "../lib/secrets.js";
+import { readEnvEntries } from "../lib/env.js";
+import { keyringDelete, parseRef, refBackend } from "../lib/secrets.js";
 import { IXORA_DIR, COMPOSE_FILE } from "../lib/constants.js";
 import { info, success, die, bold, dim } from "../lib/ui.js";
 import { homedir } from "node:os";
@@ -81,13 +82,19 @@ export async function cmdUninstall(opts: UninstallOptions): Promise<void> {
   }
 
   if (opts.purge) {
+    // The keyring entries .env refers to (the registry token, IBM i
+    // passwords, `config set --secret` values) go with the file that names
+    // them; nothing else would ever find them again.
+    const keyringAccounts = readEnvEntries()
+      .filter((e) => refBackend(e.value) === "keyring")
+      .map((e) => parseRef(e.value).path);
     info(`Removing ${IXORA_DIR}...`);
     rmSync(IXORA_DIR, { recursive: true, force: true });
-    // The .env reference to the preview token just went away with the dir;
-    // drop the keyring entry it pointed at too. The engine's ghcr.io login
-    // is deliberately left alone (it may be the user's own credential now) —
-    // removing it is suggested, not done.
-    keyringDelete(GHCR_TOKEN_KEY);
+    for (const account of [...keyringAccounts, GHCR_TOKEN_KEY]) {
+      keyringDelete(account);
+    }
+    // The engine's ghcr.io login is deliberately left alone (it may be the
+    // user's own credential now) — removing it is suggested, not done.
     if (hasGhcrCredential()) {
       console.log(
         `  Container-engine login for ghcr.io was left in place. Remove with: ${bold(

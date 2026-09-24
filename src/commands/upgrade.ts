@@ -49,6 +49,7 @@ import {
 } from "../lib/profiles.js";
 import { formatPackChanges } from "../lib/pack-changes.js";
 import { confirmYesNo } from "../infra/console.js";
+import { imageVersionRefusal, tagsForCli } from "../lib/version-gate.js";
 
 interface UpgradeOptions {
   runtime?: string;
@@ -139,6 +140,12 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
     die((e as Error).message);
   }
 
+  // A stack pinned to another major's images (the preview) is not upgraded in
+  // place. Checked before anything changes, so a rollback below only ever
+  // re-pins a tag of this CLI's major.
+  const pinnedRefusal = imageVersionRefusal(envGet("IXORA_VERSION"));
+  if (pinnedRefusal) die(pinnedRefusal);
+
   let composeCmd;
   try {
     composeCmd = await detectComposeCmd(opts.runtime);
@@ -149,7 +156,7 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
   detectPlatform();
   persistRuntime(composeCmd);
 
-  // Private-preview gate — a hard stop here, before anything is torn down,
+  // Registry gate — a hard stop here, before anything is torn down,
   // beats an auth failure halfway through the upgrade.
   let ghcrToken = "";
   if (opts.pull !== false) {
@@ -170,6 +177,8 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
 
   if (explicitVersion) {
     targetVersion = normalizeVersion(explicitVersion);
+    const refusal = imageVersionRefusal(targetVersion);
+    if (refusal) die(refusal);
   } else {
     // Fetch available versions and prompt
     let tags: string[];
@@ -181,14 +190,16 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
       if (err instanceof RegistryAuthError && opts.pull !== false) {
         die(
           ghcrToken
-            ? `Registry denied access — the preview token may have expired or been revoked. Get a current token, then run: ${bold("ixora stack register")}`
-            : `This Ixora release is a private preview. Register your access token first: ${bold("ixora stack register")}`,
+            ? `Registry denied access — the registry token may have expired or been revoked. Get a current token, then run: ${bold("ixora stack register")}`
+            : `The Ixora images are private; a registry token is required. Register it first: ${bold("ixora stack register")}`,
         );
       }
       warn("Could not fetch available versions from registry");
       die("Specify a version: ixora stack upgrade <version>");
     }
 
+    // Only this CLI's major, newest first.
+    tags = tagsForCli(tags);
     if (tags.length === 0) {
       die("No release versions found in registry");
     }
@@ -199,6 +210,7 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
         value: t,
         name: t === previousVersion ? `${t} (current)` : t,
       })),
+      default: tags[0],
     });
   }
 
@@ -218,7 +230,7 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
   writeComposeFile();
   info("Wrote docker-compose.yml");
 
-  // Pull BEFORE stopping anything: a pull failure (network, expired preview
+  // Pull BEFORE stopping anything: a pull failure (network, expired registry
   // token) must leave the running stack untouched instead of down.
   if (opts.pull !== false) {
     try {

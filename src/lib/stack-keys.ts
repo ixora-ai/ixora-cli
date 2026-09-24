@@ -80,12 +80,24 @@ export function vaultKeyFile(name: string): string {
  * Generate the instance's bootstrap sign-in key into .env unless it already
  * holds one the API accepts. Any other value (an older install's key, a hand-set one)
  * could never authenticate, so it is replaced.
+ *
+ * Under IXORA_DB_ISOLATION=shared the instances share one database, where each
+ * boot registers its key and revokes the admin's other bootstrap keys; so a
+ * new instance takes the key a `peers` instance already holds.
  */
-export function ensureAdminToken(id: string, envFile: string = ENV_FILE): void {
+export function ensureAdminToken(
+  id: string,
+  envFile: string = ENV_FILE,
+  peers: string[] = [],
+): void {
   const key = adminTokenKey(id);
-  if (!isWellFormedToken(envGetResolved(key, envFile))) {
-    updateEnvKey(key, generateAdminToken(), envFile);
-  }
+  if (isWellFormedToken(envGetResolved(key, envFile))) return;
+  const shared = isSharedDb(envFile)
+    ? peers
+        .map((peer) => envGetResolved(adminTokenKey(peer), envFile))
+        .find(isWellFormedToken)
+    : undefined;
+  updateEnvKey(key, shared ?? generateAdminToken(), envFile);
 }
 
 /**

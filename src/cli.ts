@@ -46,6 +46,7 @@ import {
   resolveAgentOSTargetOrExit,
 } from "./lib/agentos-resolver.js";
 import { SCRIPT_VERSION } from "./lib/constants.js";
+import { warnOnServerVersionSkew } from "./lib/version-gate.js";
 import { cmdVersion } from "./commands/version.js";
 import { cmdStatus } from "./commands/status.js";
 import { cmdStart } from "./commands/start.js";
@@ -71,7 +72,7 @@ import {
   cmdSystemStop,
   cmdSystemRestart,
 } from "./commands/system.js";
-import { systemIdExists } from "./lib/systems.js";
+import { readSystems, systemIdExists } from "./lib/systems.js";
 import {
   cmdInstancesAdd,
   cmdInstancesList,
@@ -321,7 +322,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     )
     .option(
       "-o, --output <format>",
-      "Output format: json, table, wide, or compact (wide: tables with every column, untruncated; compact applies to `agents run`/`agents continue`; auto-detects from TTY otherwise)",
+      "Output format: json, table, wide, or compact (wide: tables with every column, untruncated; compact applies to run, continue, resume and runs of agents, teams and workflows; auto-detects from TTY otherwise)",
     );
 
   // Disable the built-in help command so we can register our own with
@@ -412,6 +413,11 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     };
     const ctx = await resolveAgentOSTargetOrExit(flags);
     setAgentOSContext(ctx);
+    // One `GET /info` for the target: a server of another major gets a
+    // one-line warning. A workspace runs its own AgentOS, not Ixora.
+    if (ctx.kind !== "workspace") {
+      await warnOnServerVersionSkew(ctx.baseUrl, ctx.instanceId ?? ctx.baseUrl);
+    }
 
     // One dim stderr line naming the instance and who you are on it, for a
     // person at a terminal, under the command's output. Written on exit, so a
@@ -449,7 +455,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
 
   instancesCmd
     .command("list", { isDefault: true })
-    .description("List every configured instance with a live running indicator")
+    .description("List every configured instance (stopped workspaces are marked)")
     .action(async (_opts: unknown, command: Command) => {
       await cmdInstancesList(command);
     });
@@ -526,9 +532,6 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       "--profile <name>",
       "Stack shape: full (DB + API + UI) or headless (DB + API, no UI) [default: full]",
     )
-    .option("--image-version <tag>", "Pin image version (e.g., v1.2.0)")
-    .option("--no-pull", "Skip pulling images")
-    .option("--purge", "Remove volumes too (with uninstall)")
     .option("--runtime <name>", "Force container runtime (docker or podman)");
 
   stackCmd
@@ -537,16 +540,20 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       "--packs <ids>",
       "Non-interactive pack selection: comma-separated pack ids, or 'all'. Omit for the picker.",
     )
+    .option("--image-version <tag>", "Pin image version (e.g., v1.2.0)")
+    .option("--no-pull", "Skip pulling images")
     .description("First-time setup (interactive)")
-    .action(async (opts: { packs?: string }) => {
-      await cmdInstall({ ...stackCmd.opts(), ...opts });
-    });
+    .action(
+      async (opts: { packs?: string; imageVersion?: string; pull?: boolean }) => {
+        await cmdInstall({ ...stackCmd.opts(), ...opts });
+      },
+    );
 
   stackCmd
     .command("register")
     .option("--with-token", "Read the token from stdin instead of prompting")
     .description(
-      "Register the private-preview access token and log in to ghcr.io",
+      "Register the registry token for the private images and log in to ghcr.io",
     )
     .action(async (opts: { withToken?: boolean }) => {
       await cmdRegister({ ...stackCmd.opts(), ...opts });
@@ -593,16 +600,24 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   stackCmd
     .command("upgrade")
     .description("Pull latest images and restart")
-    .argument("[version]", "Target version (e.g., 0.0.11 or v0.0.11)")
-    .action(async (version?: string) => {
-      await cmdUpgrade({ ...stackCmd.opts(), version });
-    });
+    .argument("[version]", "Target version (e.g., 1.2.0 or v1.2.0)")
+    .option("--image-version <tag>", "Target version (same as the argument)")
+    .option("--no-pull", "Skip pulling images")
+    .action(
+      async (
+        version: string | undefined,
+        opts: { imageVersion?: string; pull?: boolean },
+      ) => {
+        await cmdUpgrade({ ...stackCmd.opts(), ...opts, version });
+      },
+    );
 
   stackCmd
     .command("uninstall")
     .description("Stop services and remove images")
-    .action(async () => {
-      await cmdUninstall(stackCmd.opts());
+    .option("--purge", "Also remove volumes, ~/.ixora and its keyring entries")
+    .action(async (opts: { purge?: boolean }) => {
+      await cmdUninstall({ ...stackCmd.opts(), ...opts });
     });
 
   stackCmd
@@ -719,6 +734,12 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     .argument("<id>", "Instance ID to remove")
     .description("Remove a local stack instance by ID")
     .action((id: string) => {
+      const sys = readSystems().find((s) => s.id === id);
+      if (sys && sys.kind !== "stack") {
+        die(
+          `'${id}' is ${sys.kind === "external" ? "an external" : "a workspace"} instance, not a stack instance. Remove it with: ixora instances remove ${id}`,
+        );
+      }
       cmdSystemRemove(id);
     });
 

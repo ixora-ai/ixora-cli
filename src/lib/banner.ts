@@ -87,7 +87,7 @@ export function printRunningBanner(opts: BannerOptions = {}): void {
 
     if (uiRunning) {
       console.log(
-        `  ${dim(`Note: UI connects to first instance (:${firstSystemPort}) only. Use API ports for other instances.`)}`,
+        `  ${dim("Sign the UI in to any instance with: ixora ui -i <id>")}`,
       );
     }
   } else {

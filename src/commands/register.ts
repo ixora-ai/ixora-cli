@@ -20,10 +20,10 @@ async function readStdinToken(): Promise<string> {
 }
 
 /**
- * Register the private-preview registry token: store it (OS keyring when
+ * Register the registry token: store it (OS keyring when
  * available) and log the container engine in to ghcr.io.
  *
- * The token is never accepted as a positional argument — a shared preview
+ * The token is never accepted as a positional argument — a shared registry
  * token in shell history is one paste away from a public leak, and GitHub
  * secret-scanning would auto-revoke it for every participant at once.
  */
@@ -53,7 +53,7 @@ export async function cmdRegister(opts: RegisterOptions): Promise<void> {
   } else if (process.stdin.isTTY) {
     token = (
       await password({
-        message: "Preview access token:",
+        message: "Registry token:",
         mask: "*",
         validate: (v) => (v.trim() ? true : "Token is required"),
       })

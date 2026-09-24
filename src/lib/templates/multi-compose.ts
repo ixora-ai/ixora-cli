@@ -30,6 +30,7 @@ const API_EXPLICIT_KEYS = new Set([
   "IXORA_AUTH",
   "IXORA_ADMIN_TOKEN_SHA256",
   "IXORA_VAULT_KEY_FILE",
+  "IXORA_SCHEDULER",
 ]);
 
 export function generateMultiCompose(
@@ -70,8 +71,9 @@ services:
   agentos-db:
     image: \${IXORA_DB_IMAGE:-docker.io/agnohq/pgvector:18}
     restart: unless-stopped
+    # Loopback only: a database write would bypass the API's sign-in.
     ports:
-      - "\${DB_PORT:-15432}:5432"
+      - "127.0.0.1:\${DB_PORT:-15432}:5432"
     environment:
       POSTGRES_USER: \${DB_USER:-ai}
       POSTGRES_PASSWORD: \${DB_PASS:-ai}
@@ -124,7 +126,6 @@ ${extensionLines}
   }
 
   let apiPort = getApiPortBase(envFile);
-  const apiPortBase = apiPort;
   let firstApi = "";
 
   // Secret references never enter api.env (their resolved values must not
@@ -202,7 +203,10 @@ ${extensionLines}
       # \`config set\` can't turn it off). IBM i passwords stored with
       # \`ixora connections add\` are encrypted with the mounted vault key.
       IXORA_AUTH: token${adminTokenHashLine}
-      IXORA_VAULT_KEY_FILE: /run/secrets/ixora-vault.key${secretEnvBlock}
+      IXORA_VAULT_KEY_FILE: /run/secrets/ixora-vault.key
+      # Schedules fire on a CLI-installed stack; \`ixora stack config set
+      # IXORA_SCHEDULER false\` turns them off.
+      IXORA_SCHEDULER: \${IXORA_SCHEDULER:-true}${secretEnvBlock}
     volumes:
       - ${apiDataVolume}:/data
       - type: bind
@@ -230,16 +234,15 @@ ${extensionLines}
     apiPort++;
   }
 
-  // UI points to first system. `profiles: ["full"]` gates the UI behind the
-  // `full` stack profile — the `headless` profile skips it.
+  // The UI signs in to any instance (`ixora ui -i <id>`); it waits on the
+  // first api only to start after the stack. `profiles: ["full"]` gates the UI
+  // behind the `full` stack profile — the `headless` profile skips it.
   content += `  ui:
     image: ghcr.io/ibmi-agi/ixora-ui:\${IXORA_VERSION:-latest}
     profiles: ["full"]
     restart: unless-stopped
     ports:
       - "13000:3000"
-    environment:
-      NEXT_PUBLIC_BACKEND_URL: http://localhost:${apiPortBase}
     depends_on:
       ${firstApi}:
         condition: service_healthy

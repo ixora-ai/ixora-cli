@@ -1,7 +1,15 @@
 name: Release and Publish to NPM
 
 on:
+  # Dispatch on a v* tag ref only (`gh workflow run publish.yml --ref
+  # v<version> -f dist-tag=<tag>`), to choose the npm dist-tag.
   workflow_dispatch:
+    inputs:
+      dist-tag:
+        description: "npm dist-tag to publish under"
+        required: true
+        default: latest
+        type: string
   push:
     tags:
       - "v*"
@@ -18,6 +26,12 @@ jobs:
         node-version: [22.x]
 
     steps:
+      - name: Require a v* tag ref
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          echo "::error::Run this workflow on a v* tag ref (gh workflow run publish.yml --ref v<version>), not ${GITHUB_REF}."
+          exit 1
+
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -28,13 +42,28 @@ jobs:
           registry-url: "https://registry.npmjs.org"
 
       - name: Set version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
         run: |
           TAG_VERSION="${GITHUB_REF#refs/tags/v}"
           CURRENT_VERSION=$(node -p "require('./package.json').version")
           if [ "$TAG_VERSION" != "$CURRENT_VERSION" ]; then
             npm version "$TAG_VERSION" --no-git-tag-version
           fi
+
+      # A tag push never moves npm `latest` to a new major or a prerelease:
+      # that release goes out on `next`, and `latest` moves at go-live with
+      # `npm dist-tag add`. A failed lookup of `latest` fails the run.
+      - name: Choose the npm dist-tag
+        env:
+          INPUT_DIST_TAG: ${{ inputs.dist-tag }}
+        run: |
+          DIST_TAG="${INPUT_DIST_TAG:-latest}"
+          VERSION=$(node -p "require('./package.json').version")
+          LATEST=$(npm view @ibm/ixora dist-tags.latest)
+          if [ "$GITHUB_EVENT_NAME" = push ] && { [ "${VERSION%%.*}" -gt "${LATEST%%.*}" ] || [ "$VERSION" != "${VERSION%%-*}" ]; }; then
+            DIST_TAG=next
+          fi
+          echo "Publishing $VERSION under npm dist-tag '$DIST_TAG' (latest is $LATEST)"
+          echo "DIST_TAG=$DIST_TAG" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         # Drop the lockfile then `npm install`. The lockfile may have been
@@ -55,7 +84,7 @@ jobs:
         run: npm run build
 
       - name: Publish to NPM
-        run: npm publish --access public
+        run: npm publish --access public --tag "$DIST_TAG"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -64,7 +93,6 @@ jobs:
       # release create` exits non-zero — that surfaces the conflict
       # rather than silently double-creating.
       - name: Cut GitHub release
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

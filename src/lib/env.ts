@@ -52,21 +52,17 @@ export interface EnvConfig {
   version: string;
 }
 
-const KNOWN_KEYS = [
-  "ANTHROPIC_API_KEY",
-  "OPENAI_API_KEY",
-  "GOOGLE_API_KEY",
-  "OLLAMA_HOST",
+// Rewritten from the config on every write (set, or dropped with the provider
+// choice that implied them). Every other line is kept: API keys of providers
+// not chosen (an OPENAI_API_KEY kept for embeddings), the port and model
+// overrides, anything set with `ixora stack config set`.
+const CONFIG_KEYS = [
+  "IXORA_AGENT_MODEL",
   "IXORA_OPENAI_BASE_URL",
   "IXORA_MODEL_PROVIDER",
   "IXORA_PROFILE",
   "IXORA_VERSION",
   "IXORA_PREVIOUS_VERSION",
-  "IXORA_AGENT_MODEL",
-  "IXORA_TEAM_MODEL",
-  "IXORA_LEADER_MODEL",
-  "IXORA_CONTEXT_PROVIDER_MODEL",
-  "IXORA_API_PORT",
 ];
 
 export function writeEnvFile(
@@ -75,7 +71,11 @@ export function writeEnvFile(
 ): void {
   mkdirSync(dirname(envFile), { recursive: true });
 
-  // Preserve any extra keys the user may have added manually
+  // Keys this write sets; every other existing line is preserved.
+  const rewritten = [...CONFIG_KEYS];
+  if (config.apiKeyVar && config.apiKeyValue) rewritten.push(config.apiKeyVar);
+  if (config.ollamaHost) rewritten.push("OLLAMA_HOST");
+
   let extra = "";
   let prevVersionLine = "";
   if (existsSync(envFile)) {
@@ -85,7 +85,7 @@ export function writeEnvFile(
       const trimmed = line.trim();
       if (!trimmed || trimmed.startsWith("#")) return false;
       const lineKey = trimmed.split("=")[0];
-      return !KNOWN_KEYS.includes(lineKey);
+      return !rewritten.includes(lineKey);
     });
     extra = extraLines.join("\n");
     const pvLine = lines.find((l) =>
@@ -208,10 +208,10 @@ export function removeEnvKey(
   chmodSync(envFile, 0o600);
 }
 
-// Consumed by the CLI at compose-generation time only — kept out of api.env
-// so container envs stay free of stack-management noise. GHCR_TOKEN is the
-// registry pull credential (the private-preview access token): it must never
-// reach a container env in either its plaintext or resolved form.
+// Consumed by the CLI only (compose generation, instance targeting, the
+// container runtime) — kept out of api.env so container envs stay free of
+// stack-management noise. GHCR_TOKEN is the registry pull credential: it must
+// never reach a container env in either its plaintext or resolved form.
 const CLI_ONLY_KEYS = [
   "IXORA_VERSION",
   "IXORA_PREVIOUS_VERSION",
@@ -221,6 +221,9 @@ const CLI_ONLY_KEYS = [
   "IXORA_DB_IMAGE",
   "GHCR_TOKEN",
   "GHCR_TOKEN_EXPIRES",
+  "IXORA_DEFAULT_INSTANCE",
+  "IXORA_DEFAULT_SYSTEM",
+  "IXORA_RUNTIME",
 ];
 
 /** True for keys the CLI consumes itself — excluded from every container env. */

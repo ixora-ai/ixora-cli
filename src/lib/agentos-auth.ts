@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { IXORA_DIR } from "./constants.js";
+import { IXORA_DIR, UPGRADE_GUIDE_URL } from "./constants.js";
 import { ConfigError } from "./agentos-errors.js";
 import { sha256Hex } from "./stack-keys.js";
 
@@ -167,7 +167,8 @@ export function dropCachedJwt(credential: string): void {
  * (`fresh` skips the cache). An instance running without auth answers the
  * exchange with `409 auth_disabled`; the key itself is then sent, which such an
  * instance ignores. A 401 means the key is revoked, expired, or its user is
- * disabled: the fix is to sign in again.
+ * disabled: the fix is to sign in again. A 404 means the route does not exist:
+ * a pre-v1 image.
  */
 export async function bearerForSignInKey(
   key: string,
@@ -188,6 +189,11 @@ export async function bearerForSignInKey(
     if (err instanceof AuthRequestError && err.status === 401) {
       throw new ConfigError(
         `Your sign-in on ${target.label} is no longer valid. Sign in again: ixora login -i ${target.instanceId ?? "<instance>"}`,
+      );
+    }
+    if (err instanceof AuthRequestError && err.status === 404) {
+      throw new ConfigError(
+        `${target.label} runs a pre-v1 image, which this CLI cannot sign in to. See ${UPGRADE_GUIDE_URL}`,
       );
     }
     throw err;

@@ -16,11 +16,17 @@ import {
   detectComposeCmd,
   getComposeParts,
 } from "./platform.js";
-import { isCliOnlyKey, readEnvEntries, writeApiEnvFile } from "./env.js";
+import {
+  envGet,
+  isCliOnlyKey,
+  readEnvEntries,
+  writeApiEnvFile,
+} from "./env.js";
 import { isRef, resolveEnvSecrets } from "./secrets.js";
 import { ensureAdminToken, ensureVaultKeyFile, vaultKeyName } from "./stack-keys.js";
 import { getManagedSystems, readSystems } from "./systems.js";
 import { generateMultiCompose } from "./templates/multi-compose.js";
+import { imageVersionRefusal } from "./version-gate.js";
 import { error, bold, warn } from "./ui.js";
 
 interface RunComposeOptions extends ExecaOptions {
@@ -187,6 +193,11 @@ export async function runComposeCapture(
 }
 
 export function writeComposeFile(envFile: string = ENV_FILE): void {
+  // Every command that (re)starts containers writes the compose file first, so
+  // refusing here keeps this CLI from rewriting (keys included) and running an
+  // install pinned to another major's images.
+  const refusal = imageVersionRefusal(envGet("IXORA_VERSION", envFile));
+  if (refusal) throw new Error(refusal);
   mkdirSync(IXORA_DIR, { recursive: true });
   // The api services bind-mount ~/.ixora/user_tools. We create it eagerly
   // rather than leaning on the compose bind's `create_host_path: true` — that
@@ -197,9 +208,10 @@ export function writeComposeFile(envFile: string = ENV_FILE): void {
   // Each api-<id> mounts its vault key file and gets its admin token's hash.
   // Both are created here when missing (a new instance's first start) and
   // never replaced.
-  for (const sys of getManagedSystems(readSystems())) {
-    ensureVaultKeyFile(vaultKeyName(sys.id, envFile));
-    ensureAdminToken(sys.id, envFile);
+  const stackIds = getManagedSystems(readSystems()).map((sys) => sys.id);
+  for (const id of stackIds) {
+    ensureVaultKeyFile(vaultKeyName(id, envFile));
+    ensureAdminToken(id, envFile, stackIds);
   }
   // api.env must exist before compose parses the file's `env_file:` entries.
   writeApiEnvFile(envFile);
@@ -347,7 +359,7 @@ function serviceFromLabels(
 
 /** One entry from `compose images --format json` (docker compose v2 schema). */
 export interface ComposeImage {
-  Service?: string;
+  ContainerName?: string;
   Repository?: string;
   Tag?: string;
   ID?: string;
