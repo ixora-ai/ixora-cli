@@ -7,7 +7,7 @@ Setting up a schedule end to end, and finding out why one did not fire. Flags: [
 Each step depends on the one before it:
 
 - [ ] **Enable the command group.** `schedules` is gated. Prefix each command with `IXORA_FEATURE_SCHEDULES=1`, or ask the user before running `ixora features enable schedules`.
-- [ ] **Turn on the instance's scheduler.** It is off by default (`IXORA_SCHEDULER`). Without it, schedules are stored but never fire. On a local stack: `ixora stack config set IXORA_SCHEDULER true`, then `ixora stack restart`. On a remote instance, its operator sets it.
+- [ ] **Check the instance's scheduler is on.** A local stack runs it (`IXORA_SCHEDULER` defaults to `true` there). On a remote instance it is off unless its operator sets `IXORA_SCHEDULER=true`. Without it, schedules are stored but never fire.
 - [ ] **Bind every profile slot of the target.** Scheduled runs use bindings only, never a default connection, so `create` is refused until `ixora agents get <agent_id>` shows `SCHEDULABLE yes`. Only the agent's owner, or an admin for a built-in agent, can bind. Bind to a connection whose user profile has only the authority the task needs.
 - [ ] **Create it.** `--endpoint` is the run path, not a URL; the payload's `message` is the prompt.
 

@@ -40,7 +40,7 @@ ixora agents run ibmi-agent--default 'Which jobs are waiting on a message reply?
 ```
 
 - The message is one argument. Single-quote it; write an apostrophe as `'\''`.
-- Read `status`, not only the exit code: with JSON or compact output, a run that ended in `ERROR` still exits `0`.
+- A run that ended in `ERROR` exits `2` in every output format, with `status` `ERROR` in the output.
 - Ask a follow-up in the same conversation with `--session-id <session_id>` from the first result.
 - Compare a model once with `--model <provider:model-id>` from `ixora models list`. The agent's default does not change. `teams run` has no `--model`.
 - `--stream` is for a person watching a terminal. From your shell it only changes the output shape.

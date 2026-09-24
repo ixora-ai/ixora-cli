@@ -92,7 +92,7 @@ Your shell's stdout is not a terminal, so every command prints JSON unless told 
 
 - To use values in the next command, project fields: `ixora agents list --json id,name` prints a flat array of just those fields.
 - To show the user a result, use `-o table`, or `-o wide` for every column in full.
-- Exit codes: `0` success; `1` refused or bad input (401, 403, 409, not found); `2` server, network or stack failure; `4` a run paused for approval. A run that ends in `ERROR` still exits `0` with JSON output, so read its `status`; only `-o table` streams and `runs` polls exit `2` for it.
+- Exit codes: `0` success; `1` refused or bad input (401, 403, 409, not found); `2` server, network or stack failure, or a run that ended in `ERROR` (in every output format); `4` a run paused for approval.
 
 Output formats in detail: [docs/output-formats.md](docs/output-formats.md). For an error message you have not seen, search [docs/troubleshooting.md](docs/troubleshooting.md) for its text.
 
@@ -110,7 +110,7 @@ These are the fragile parts; follow them as written.
 - The user types every password, invite code and secret value. `stack install` (which has no unattended mode), `login`, `instances add`, `connections add` and `update`, and `secrets set` prompt for them: give the user the command to run in their own terminal. Never put a credential on a command line or in a file.
 - Do not read `~/.ixora/.env`. `ixora stack config show` prints its settings with secrets masked.
 - Before a command that deletes, revokes or overwrites, say what it will change and wait for the user's go-ahead. Where the command takes `--dry-run`, run that first and show the plan.
-- `ixora stack uninstall --purge` deletes the data volumes and all of `~/.ixora`, including the vault keys that decrypt stored IBM i passwords and secrets. Plain `uninstall` keeps both.
+- `ixora stack uninstall --purge` deletes the data volumes and all of `~/.ixora`, including the vault keys that decrypt stored IBM i passwords and secrets, and the keyring entries `.env` refers to. Plain `uninstall` keeps them.
 - `ixora stack upgrade` migrates the database in place, and without a terminal it does not stop to offer the backup. Back up first as [docs/stack/lifecycle.md](docs/stack/lifecycle.md) describes, unless the user says the data does not matter.
 - `ixora logout` on a local stack removes the bootstrap `admin` key, and `admin` has no password to sign in with again. `ixora stack restart` issues a new key.
 
