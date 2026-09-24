@@ -9,7 +9,7 @@ description: >
   Ixora, the ixora CLI, AgentOS, the Ixora stack, or an Ixora agent, team, run,
   trace, session, connection, binding, schedule or knowledge base, even in
   passing. Building or changing an agent manifest belongs to build-ibmi-agent.
-allowed-tools: Bash(ixora:*), Bash(jq:*), Bash(which:*), Bash(command:*)
+allowed-tools: Bash(ixora:*), Bash(docker:*), Bash(podman:*), Bash(jq:*), Bash(which:*), Bash(command:*)
 ---
 
 # use-ixora
