@@ -81,17 +81,18 @@ ixora agents get order-holds --json       # the agent payload plus `runtime`
 ```
 
 ```text
-order-holds  version 4 (v1.1.0@3f9c2e1)
+Agent:        order-holds
+Name:         Order Holds
+Description:  Reports orders stuck on hold and releases credit holds that qualify.
+Version:      version 4 (v1.1.0@3f9c2e1)
+Model:        anthropic:claude-sonnet-4-6 (instance default)
+Schedules:    order-holds-daily  0 7 * * 1-5
+Schedulable:  yes
 
-PROFILE  CONNECTION         USER       SPECIAL AUTHORITIES
-inspect  ohinspect@acmedev  OHINSPECT  (none)
-release  ohrelease@acmedev  OHRELEASE  (none)
-
-NAME         Order Holds
-DESCRIPTION  Reports orders stuck on hold and releases credit holds that qualify.
-MODEL        anthropic:claude-sonnet-4-6  (instance default)
-SCHEDULE     order-holds-daily  0 7 * * 1-5
-SCHEDULABLE  yes
+  PROFILE   CONNECTION          USER        SPECIAL AUTHORITIES
+ ─────────────────────────────────────────────────────────────────
+  inspect   ohinspect@acmedev   OHINSPECT   (none)
+  release   ohrelease@acmedev   OHRELEASE   (none)
 ```
 
 A slot with no binding runs on your
@@ -100,32 +101,33 @@ built in, or when you applied the version that runs. It shows as `(your default)
 and the output ends with the `bind` line that other users and schedules need:
 
 ```text
-jobs-monitor  version 1 (main@3f9c2e1)
+Agent:        jobs-monitor
+Name:         Jobs Monitor
+Version:      version 1 (main@3f9c2e1)
+Model:        anthropic:claude-sonnet-4-6 (instance default)
+Schedules:    (none)
+Schedulable:  no
 
-PROFILE  CONNECTION                      USER     SPECIAL AUTHORITIES
-default  devuser@acmedev (your default)  DEVUSER  *ALLOBJ *JOBCTL
-
-NAME         Jobs Monitor
-MODEL        anthropic:claude-sonnet-4-6  (instance default)
-SCHEDULE     (none)
-SCHEDULABLE  no
+  PROFILE   CONNECTION                       USER      SPECIAL AUTHORITIES
+ ──────────────────────────────────────────────────────────────────────────
+  default   devuser@acmedev (your default)   DEVUSER   *ALLOBJ *JOBCTL
 
 For other users and schedules: ixora agents bind jobs-monitor <connection>
 ```
 
 How to read it:
 
-- **First line.** The version and its git source, `<tag or branch>@<commit>`
+- **`Version`.** The version and its git source, `<tag or branch>@<commit>`
   (see [the report](#the-apply-and-diff-report)). A built-in agent shows
   `code-defined`. An agent built in Studio shows `version <n> (built in Studio)`.
-- **`MODEL`.** The resolved model and the rule that picked it: `override`
+- **`Model`.** The resolved model and the rule that picked it: `override`
   ([`set-model`](#set-model-agent_id-model----clear)), `manifest preference`, or
   `instance default`.
 - **`(unbound)`.** A slot that runs on nothing for you. The output then ends
   with `Not runnable` and the [`bind`](#bind-agent_id-slotconnection) command
   that fixes it.
-- **`(paused)`.** Marks a paused schedule.
-- **`SCHEDULABLE`.** `yes` only when every slot is bound. A scheduled run never
+- **`Schedules`.** One per line; `(paused)` marks a paused one.
+- **`Schedulable`.** `yes` only when every slot is bound. A scheduled run never
   uses a default connection.
 
 The JSON form is everything `GET /agents/{id}` returns (tools, model config,
@@ -771,9 +773,11 @@ bound user profile lacks, with the grant to run, as `apply` does:
 
 ```text
 Bound order-holds on prod
-PROFILE  CONNECTION         USER       SPECIAL AUTHORITIES
-inspect  ohinspect@acmedev  OHINSPECT  (none)
-release  ohrelease@acmedev  OHRELEASE  (none)
+
+  PROFILE   CONNECTION          USER        SPECIAL AUTHORITIES
+ ─────────────────────────────────────────────────────────────────
+  inspect   ohinspect@acmedev   OHINSPECT   (none)
+  release   ohrelease@acmedev   OHRELEASE   (none)
 ```
 
 - A `note` line follows when a slot was checked as a profile with `*ALLOBJ`:

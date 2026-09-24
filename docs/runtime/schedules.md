@@ -49,7 +49,7 @@ A schedule that runs an agent (`/agents/<id>/runs`) needs a binding for every pr
 Error: Cannot schedule: ibmi-agent--default has 1 profile unbound (default), and scheduled runs use bindings only, never a default connection. Run: ixora agents bind ibmi-agent--default <connection>
 ```
 
-`ixora agents get <id>` shows `SCHEDULABLE yes` once every slot is bound.
+`ixora agents get <id>` shows `Schedulable: yes` once every slot is bound.
 
 - **Code-defined team or workflow** (`/teams/<id>/runs`, `/workflows/<id>/runs`): checked through every IBM i agent it runs, and a team leader with IBM i tools. The message lists unbound slots as `<agent>/<slot>` and joins the bind lines with `&&`.
 - **Stored team or workflow**: it names its members only when it runs, so `create` does not check it. Each tool call on an unbound slot is refused when the schedule fires.

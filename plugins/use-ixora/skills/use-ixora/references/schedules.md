@@ -8,7 +8,7 @@ Each step depends on the one before it:
 
 - [ ] **Enable the command group.** `schedules` is gated. Prefix each command with `IXORA_FEATURE_SCHEDULES=1`, or ask the user before running `ixora features enable schedules`.
 - [ ] **Check the instance's scheduler is on.** A local stack runs it (`IXORA_SCHEDULER` defaults to `true` there). On a remote instance it is off unless its operator sets `IXORA_SCHEDULER=true`. Without it, schedules are stored but never fire.
-- [ ] **Bind every agent profile of the target.** Scheduled runs use bindings only, never a default connection, so `create` is refused until `ixora agents get <agent_id>` shows `SCHEDULABLE yes`. Only the agent's owner, or an admin for a built-in agent, can bind. Bind to a connection whose user profile has only the authority the task needs.
+- [ ] **Bind every agent profile of the target.** Scheduled runs use bindings only, never a default connection, so `create` is refused until `ixora agents get <agent_id>` shows `Schedulable: yes`. Only the agent's owner, or an admin for a built-in agent, can bind. Bind to a connection whose user profile has only the authority the task needs.
 - [ ] **Create it.** `--endpoint` is the run path, not a URL; the payload's `message` is the prompt.
 
   ```bash

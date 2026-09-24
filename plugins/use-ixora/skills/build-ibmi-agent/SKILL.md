@@ -35,7 +35,7 @@ A manifest names no host, user profile, or password, and neither `.env` nor `DB2
 2. the caller's **default connection**, when the agent is theirs or built in; else
 3. nothing: the run is refused (`409 profile_unbound`) with the fix named.
 
-Working alone, you need no binding. Bind before other users or a schedule run the agent, or when an agent profile must run as a user profile made for this agent. `ixora agents get <agent-id>` shows the connection each agent profile runs on for you, and `SCHEDULABLE yes` once every one is bound: schedules never use a default connection, and creating one is refused before that. `requires` never blocks anything: diff, apply, and bind report what the user profile lacks, with the grant that fixes it.
+Working alone, you need no binding. Bind before other users or a schedule run the agent, or when an agent profile must run as a user profile made for this agent. `ixora agents get <agent-id>` shows the connection each agent profile runs on for you, and `Schedulable: yes` once every one is bound: schedules never use a default connection, and creating one is refused before that. `requires` never blocks anything: diff, apply, and bind report what the user profile lacks, with the grant that fixes it.
 
 Read [references/manifest.md](references/manifest.md#versions-and-bindings) when a run is refused although you applied or bound the agent, or when someone else applied to your agent.
 
