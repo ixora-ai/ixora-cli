@@ -1016,7 +1016,7 @@ skillsSubCommand
 
 skillsSubCommand
   .command("list")
-  .description("List platform skills visible to you (latest version per name)")
+  .description("List platform skills on the instance (latest version per name)")
   .action(async (_options, cmd) => {
     try {
       const client = getClient(cmd);
@@ -1026,7 +1026,7 @@ skillsSubCommand
         skills.map((s) => ({
           name: s.name,
           version: s.version,
-          owner: s.builtin ? "builtin" : (s.user_id ?? "shared"),
+          owner: s.builtin ? "builtin" : s.owner,
           description: s.description,
           scripts: s.scripts.length,
           references: s.references.length,
@@ -1064,7 +1064,7 @@ skillsSubCommand
           name: skill.name,
           version: skill.version,
           versions: skill.versions.join(", "),
-          owner: skill.builtin ? "builtin" : (skill.user_id ?? "shared"),
+          owner: skill.builtin ? "builtin" : skill.owner,
           description: skill.description,
           references: skill.references.join(", ") || "(none)",
           scripts: skill.scripts.join(", ") || "(none)",
@@ -1088,7 +1088,7 @@ skillsSubCommand
 skillsSubCommand
   .command("delete")
   .argument("<name>", "Skill name")
-  .description("Delete every version of a skill you own (refused while an agent references it)")
+  .description("Delete every version of a skill (its owner or an admin)")
   .option("--dry-run", "Check the skill exists and print the plan without deleting")
   .action(async (name: string, _options, cmd) => {
     try {

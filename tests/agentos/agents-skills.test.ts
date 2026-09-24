@@ -16,9 +16,11 @@ vi.mock("@worksofadam/agentos-sdk", () => {
   class StubError extends Error {}
   class APIError extends Error {
     status: number;
-    constructor(status: number, message = "") {
+    errorId?: string;
+    constructor(status: number, message = "", errorId?: string) {
       super(message);
       this.status = status;
+      this.errorId = errorId;
     }
   }
   class NotFoundError extends APIError {
@@ -51,7 +53,7 @@ const RECORD = {
   id: "r1",
   name: "ops-runbook",
   version: 1,
-  user_id: null,
+  owner: "alice",
   builtin: false,
   description: "Ops triage.",
   frontmatter: { name: "ops-runbook", description: "Ops triage." },
@@ -156,6 +158,37 @@ describe("agents skills", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it("push relays a name taken by another owner, naming the owner", async () => {
+    requestFn.mockRejectedValueOnce(
+      new APIError(
+        409,
+        "Skill 'ops-runbook' belongs to alice; only alice or an admin may push it.",
+        "skill_name_taken",
+      ),
+    );
+    await run("skills", "push", skillFolder());
+    expect(stderr()).toContain(
+      "Skill 'ops-runbook' belongs to alice; only alice or an admin may push it.",
+    );
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("push relays a secret refusal with each file and line", async () => {
+    requestFn.mockRejectedValueOnce(
+      new APIError(
+        400,
+        "references/jobs.md:12 (GitHub token); SKILL.md:3 (vault secret)",
+        "skill_secret_detected",
+      ),
+    );
+    const folder = skillFolder();
+    await run("skills", "push", folder);
+    expect(stderr()).toContain(
+      `Skill ${folder} rejected: references/jobs.md:12 (GitHub token); SKILL.md:3 (vault secret)`,
+    );
+    expect(process.exitCode).toBe(1);
+  });
+
   it("push rejects a folder without SKILL.md before any request", async () => {
     mkdirSync(join(tmpDir, "empty"));
     await run("skills", "push", join(tmpDir, "empty"));
@@ -172,20 +205,48 @@ describe("agents skills", () => {
     expect(out.payload.files).toEqual(["SKILL.md", "references/jobs.md"]);
   });
 
-  it("list prints one row per skill with the owner tier", async () => {
-    requestFn.mockResolvedValue([
-      RECORD,
-      { ...RECORD, id: "b1", name: "ibmi", builtin: true },
-      { ...RECORD, id: "a1", name: "mine", user_id: "alice" },
-    ]);
+  const LISTED = [
+    RECORD,
+    { ...RECORD, id: "b1", name: "ibmi", owner: null, builtin: true },
+    { ...RECORD, id: "s1", name: "nightly", owner: "sa:nightly" },
+  ];
+
+  it("list -o json shows each skill's owner, builtin for a builtin", async () => {
+    requestFn.mockResolvedValue(LISTED);
     await run("skills", "list", "-o", "json");
     expect(requestFn.mock.calls[0]?.slice(0, 2)).toEqual(["GET", "/skills"]);
     const out = JSON.parse(stdout());
     expect(out.data.map((r: { name: string; owner: string }) => [r.name, r.owner])).toEqual([
-      ["ops-runbook", "shared"],
+      ["ops-runbook", "alice"],
       ["ibmi", "builtin"],
-      ["mine", "alice"],
+      ["nightly", "sa:nightly"],
     ]);
+  });
+
+  it("list table has an OWNER column", async () => {
+    requestFn.mockResolvedValue(LISTED);
+    await run("skills", "list");
+    const lines = stdout().split("\n");
+    expect(lines[0]).toMatch(/NAME\s+VERSION\s+OWNER\s+DESCRIPTION/);
+    expect(lines.find((l) => l.includes("ops-runbook"))).toContain("alice");
+    expect(lines.find((l) => l.includes("ibmi"))).toContain("builtin");
+    expect(lines.find((l) => l.includes("nightly"))).toContain("sa:nightly");
+  });
+
+  it("get shows the owner in the table and the served record in JSON", async () => {
+    requestFn.mockResolvedValue({ ...RECORD, versions: [1] });
+    await run("skills", "get", "ops-runbook");
+    expect(stdout()).toMatch(/Owner:?\s+alice/);
+
+    stdoutSpy.mockClear();
+    requestFn.mockResolvedValue({ ...RECORD, owner: null, builtin: true, versions: [1] });
+    await run("skills", "get", "ibmi");
+    expect(stdout()).toMatch(/Owner:?\s+builtin/);
+
+    stdoutSpy.mockClear();
+    requestFn.mockResolvedValue({ ...RECORD, versions: [1] });
+    await run("skills", "get", "ops-runbook", "-o", "json");
+    expect(JSON.parse(stdout()).owner).toBe("alice");
   });
 
   it("get passes version/files through the query string", async () => {
@@ -251,6 +312,7 @@ describe("agents skills", () => {
           defaulted: [],
           findings: [],
           checks: [],
+          toolkits: [],
         };
       }
       throw new Error(`unexpected ${method} ${path}`);

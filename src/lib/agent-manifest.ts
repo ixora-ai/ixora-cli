@@ -124,6 +124,16 @@ export interface ApplyResponse {
   /** What each checked slot's tools use, in `requires` form. */
   suggested_requires: Record<string, RequiresSpec>;
   references: ReferenceRow[];
+  /** The toolkits the definition that runs (diff: would run) names; runs send data to each `host`. */
+  toolkits: ApplyToolkit[];
+}
+
+/** A toolkit an agent calls: `owner` is null for a built-in. */
+export interface ApplyToolkit {
+  name: string;
+  owner: string | null;
+  host: string;
+  builtin: boolean;
 }
 
 /** A `skills: [{path}]` folder: pushed by apply, named (never pushed) by diff. */

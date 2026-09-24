@@ -79,6 +79,7 @@ function applied(patch: Record<string, unknown> = {}) {
     checks: [],
     suggested_requires: {},
     references: [],
+    toolkits: [],
     ...patch,
   };
 }
@@ -316,6 +317,27 @@ describe("agents apply/diff (manifest v2)", () => {
       ].join("\n"),
     );
     expect(stderr()).toContain("Warning: model hint 'x:y' is not in this instance's catalog");
+  });
+
+  it("diff lists the toolkits the agent would call and where they send data", async () => {
+    routeRequests({
+      response: applied({
+        unbound: [],
+        bind_command: null,
+        toolkits: [{ name: "github", owner: "alice", host: "api.githubcopilot.com", builtin: false }],
+      }),
+    });
+    write("agent.yaml", MANIFEST);
+    await run("diff", tmpDir);
+    expect(stderr()).toBe("");
+
+    expect(stdout()).toBe(
+      [
+        "order-holds on test:28000: new agent → files outside git",
+        "  toolkit    github (alice) sends data to api.githubcopilot.com, outside this instance",
+        "",
+      ].join("\n"),
+    );
   });
 
   it("-o json prints the server's response verbatim", async () => {

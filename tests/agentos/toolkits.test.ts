@@ -1,0 +1,732 @@
+import { Readable } from "node:stream";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// `ixora toolkits` drives the instance's /toolkits routes through
+// client.request. Asserts:
+//   * add/update: the request body, header values from a masked prompt or
+//     `--header-stdin` (never argv, never printed), the no-terminal refusal,
+//     dry runs that name headers without values, and the refusals printed bare
+//   * the MCP server URL and call timeout do not collide with the root
+//     `--url` / `--timeout` (the instance endpoint and request timeout)
+//   * list/get/test: table rows and JSON as served
+//   * remove: {removed, failed}, the in-use detail, exit 1 on any failure
+
+const requestFn = vi.fn();
+const passwordFn = vi.fn();
+
+vi.mock("@inquirer/prompts", async () => {
+  const actual =
+    await vi.importActual<typeof import("@inquirer/prompts")>("@inquirer/prompts");
+  return { ...actual, password: passwordFn };
+});
+
+vi.mock("@worksofadam/agentos-sdk", () => {
+  class AgentOSClient {
+    request = requestFn;
+  }
+  // The real SDK's signature: (status, message, requestId, headers, {errorId}).
+  class APIError extends Error {
+    status: number;
+    errorId?: string;
+    constructor(
+      status: number,
+      message = "",
+      _requestId?: string,
+      _headers?: Record<string, string>,
+      options?: { errorId?: string },
+    ) {
+      super(message);
+      this.status = status;
+      this.errorId = options?.errorId;
+    }
+  }
+  class NotFoundError extends APIError {
+    constructor(message = "", _r?: string, _h?: Record<string, string>, options?: { errorId?: string }) {
+      super(404, message, undefined, undefined, options);
+    }
+  }
+  class StubError extends Error {}
+  return {
+    AgentOSClient,
+    APIError,
+    NotFoundError,
+    AuthenticationError: StubError,
+    BadRequestError: StubError,
+    ConflictError: StubError,
+    InternalServerError: StubError,
+    RateLimitError: StubError,
+    RemoteServerUnavailableError: StubError,
+    UnprocessableEntityError: StubError,
+  };
+});
+
+const { APIError, NotFoundError } = await import("@worksofadam/agentos-sdk");
+/** A server refusal: `{"detail": message, "error_id": errorId}`. */
+const refusal = (status: number, message: string, errorId: string) =>
+  new APIError(status, message, undefined, undefined, { errorId });
+const { createProgram } = await import("../../src/cli.js");
+const { parseHeaderLines } = await import("../../src/agentos/toolkits.js");
+const { resetClient } = await import("../../src/lib/agentos-client.js");
+const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js");
+
+const BASE = ["--url", "http://test"];
+const SECRET = "ghp_notarealtokenbutlongenoughtolookreal0001";
+
+const WEB = {
+  id: null,
+  name: "web",
+  owner: null,
+  builtin: true,
+  url: "https://search.parallel.ai/mcp",
+  host: "search.parallel.ai",
+  transport: "streamable-http",
+  include_tools: null,
+  exclude_tools: [],
+  confirm: [],
+  tool_name_prefix: null,
+  timeout_seconds: null,
+  shared: true,
+  header_names: [],
+  created_at: null,
+  updated_at: null,
+};
+const GITHUB = {
+  id: "5f0b8a52-6a3e-4a0c-9d5e-2f1c0d9e8a71",
+  name: "github",
+  owner: "alice",
+  builtin: false,
+  url: "https://api.githubcopilot.com/mcp/",
+  host: "api.githubcopilot.com",
+  transport: "streamable-http",
+  include_tools: ["search_issues", "create_issue"],
+  exclude_tools: [],
+  confirm: ["create_issue"],
+  tool_name_prefix: "github",
+  timeout_seconds: 30,
+  shared: false,
+  header_names: ["Authorization", "X-Team"],
+  created_at: "2026-09-24T10:22:05Z",
+  updated_at: "2026-09-24T10:22:05Z",
+};
+
+const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
+const realStdin = process.stdin;
+
+/** Replace stdin with a pipe carrying `text` (not a TTY). */
+function pipeStdin(text: string): void {
+  Object.defineProperty(process, "stdin", { value: Readable.from([text]), configurable: true });
+}
+
+function setStdinTTY(isTTY: boolean): void {
+  Object.defineProperty(process.stdin, "isTTY", {
+    value: isTTY ? true : undefined,
+    configurable: true,
+  });
+}
+
+async function run(args: string[]): Promise<void> {
+  const program = createProgram();
+  program.exitOverride();
+  try {
+    await program.parseAsync(["node", "ixora", "toolkits", ...args, ...BASE]);
+  } catch (err) {
+    // handleError() and Commander's parse errors end in process.exit(),
+    // which the spy turns into a throw.
+    if (!(err instanceof Error && err.message === "__exit__")) throw err;
+  }
+}
+
+describe("parseHeaderLines", () => {
+  it("reads Name: value lines, skipping blanks, CRLF, and spaces around the value", () => {
+    expect(parseHeaderLines(`Authorization: Bearer ${SECRET}\r\n\nX-Team:acme \n`)).toEqual({
+      Authorization: `Bearer ${SECRET}`,
+      "X-Team": "acme",
+    });
+  });
+
+  it("keeps colons inside the value", () => {
+    expect(parseHeaderLines("X-Url: https://a.example:8443/x")).toEqual({
+      "X-Url": "https://a.example:8443/x",
+    });
+  });
+
+  it("names the bad line by number and never echoes it", () => {
+    expect(() => parseHeaderLines(`Authorization: x\n${SECRET}`)).toThrow(
+      "--header-stdin line 2: expected 'Name: value'.",
+    );
+    expect(() => parseHeaderLines(`Bad Name: ${SECRET}`)).toThrow(/line 1/);
+    expect(() => parseHeaderLines("Authorization:  ")).toThrow(/line 1/);
+    expect(() => parseHeaderLines(SECRET)).toThrow(/^--header-stdin line 1: expected 'Name: value'\.$/);
+  });
+
+  it("refuses a header given twice (case-insensitive) and empty input", () => {
+    expect(() => parseHeaderLines("X-Team: a\nx-team: b")).toThrow("header x-team is given twice");
+    expect(() => parseHeaderLines("\n\n")).toThrow("no 'Name: value' lines");
+  });
+});
+
+describe("toolkits commands", () => {
+  let outSpy: ReturnType<typeof vi.spyOn>;
+  let errSpy: ReturnType<typeof vi.spyOn>;
+
+  const stdout = () => strip(outSpy.mock.calls.map((c) => String(c[0])).join(""));
+  const stderr = () => strip(errSpy.mock.calls.map((c) => String(c[0])).join(""));
+  const bodyOf = (call: number) => (requestFn.mock.calls[call]?.[2] as { body: unknown }).body;
+  /** No header value may reach the terminal. */
+  const expectNoSecretPrinted = () => {
+    expect(stdout()).not.toContain(SECRET);
+    expect(stderr()).not.toContain(SECRET);
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetClient();
+    clearAgentOSContext();
+    process.exitCode = 0;
+    outSpy = vi.spyOn(process.stdout, "write").mockImplementation((() => true) as never);
+    errSpy = vi.spyOn(process.stderr, "write").mockImplementation((() => true) as never);
+    vi.spyOn(process, "exit").mockImplementation((() => {
+      throw new Error("__exit__");
+    }) as never);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Object.defineProperty(process, "stdin", { value: realStdin, configurable: true });
+    setStdinTTY(false);
+    process.exitCode = 0;
+  });
+
+  it("mounts toolkits in the Management help group", () => {
+    const cmd = createProgram().commands.find((c) => c.name() === "toolkits");
+    expect(cmd?.helpGroup()).toBe("Management:");
+  });
+
+  describe("add", () => {
+    it("prompts each header value masked and POSTs the definition; the root --url still picks the instance", async () => {
+      setStdinTTY(true);
+      passwordFn.mockResolvedValueOnce(`Bearer ${SECRET}`).mockResolvedValueOnce("acme");
+      requestFn.mockResolvedValueOnce(GITHUB);
+
+      await run([
+        "add",
+        "github",
+        "https://api.githubcopilot.com/mcp/",
+        "--include",
+        "search_issues",
+        "--include",
+        "create_issue",
+        "--confirm",
+        "create_issue",
+        "--call-timeout",
+        "45",
+        "--header",
+        "Authorization",
+        "--header",
+        "X-Team",
+        "-o",
+        "table",
+      ]);
+
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(requestFn).toHaveBeenCalledWith("POST", "/toolkits", expect.anything());
+      expect(bodyOf(0)).toEqual({
+        name: "github",
+        url: "https://api.githubcopilot.com/mcp/",
+        include_tools: ["search_issues", "create_issue"],
+        confirm: ["create_issue"],
+        timeout_seconds: 45,
+        headers: { Authorization: `Bearer ${SECRET}`, "X-Team": "acme" },
+      });
+      // Prompts render on stderr so a piped stdout stays parseable.
+      expect(passwordFn).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+          message: "Value for header Authorization on toolkit github:",
+          mask: "*",
+        }),
+        { output: process.stderr },
+      );
+      expect(stdout()).toBe("Added toolkit github on test\nTest it: ixora toolkits test github\n");
+      expectNoSecretPrinted();
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("sends --transport, --exclude, an empty --prefix, and --shared", async () => {
+      requestFn.mockResolvedValueOnce({ ...GITHUB, shared: true });
+
+      await run([
+        "add",
+        "github",
+        "https://api.githubcopilot.com/mcp/",
+        "--transport",
+        "sse",
+        "--exclude",
+        "delete_repo",
+        "--prefix",
+        "",
+        "--shared",
+      ]);
+
+      expect(bodyOf(0)).toEqual({
+        name: "github",
+        url: "https://api.githubcopilot.com/mcp/",
+        transport: "sse",
+        exclude_tools: ["delete_repo"],
+        tool_name_prefix: "",
+        shared: true,
+      });
+      // Piped stdout: the toolkit as served.
+      expect(JSON.parse(stdout())).toEqual({ ...GITHUB, shared: true });
+    });
+
+    it("reads header values from --header-stdin", async () => {
+      pipeStdin(`Authorization: Bearer ${SECRET}\nX-Team: acme\n`);
+      requestFn.mockResolvedValueOnce(GITHUB);
+
+      await run(["add", "github", "https://api.githubcopilot.com/mcp/", "--header-stdin"]);
+
+      expect(passwordFn).not.toHaveBeenCalled();
+      expect((bodyOf(0) as { headers: unknown }).headers).toEqual({
+        Authorization: `Bearer ${SECRET}`,
+        "X-Team": "acme",
+      });
+      expect(JSON.parse(stdout())).toEqual(GITHUB);
+      expect(stdout()).not.toContain(SECRET);
+    });
+
+    it("without a terminal, --header points to --header-stdin and sends nothing", async () => {
+      await run(["add", "github", "https://api.githubcopilot.com/mcp/", "--header", "Authorization"]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(passwordFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain(
+        "Error: No terminal to prompt for header values. Pipe them as 'Name: value' lines with --header-stdin.",
+      );
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("refuses --header together with --header-stdin", async () => {
+      pipeStdin("X-Team: acme\n");
+      await run([
+        "add",
+        "github",
+        "https://api.githubcopilot.com/mcp/",
+        "--header",
+        "Authorization",
+        "--header-stdin",
+      ]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("Pass --header or --header-stdin, not both.");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("refuses a header name that is not an HTTP token, and a timeout out of range", async () => {
+      // curl's `-H 'Name: value'` form: refused without echoing the value.
+      await run(["add", "github", "https://x.example/mcp", "--header", `Authorization: Bearer ${SECRET}`]);
+      expect(stderr()).toContain("--header takes an HTTP header name");
+      expectNoSecretPrinted();
+
+      errSpy.mockClear();
+      await run(["update", "github", "--remove-header", "Bad Name"]);
+      expect(stderr()).toContain("--remove-header takes an HTTP header name");
+
+      errSpy.mockClear();
+      await run(["add", "github", "https://x.example/mcp", "--header", "X-Team", "--header", "x-team"]);
+      expect(stderr()).toContain("Header x-team is named twice.");
+
+      errSpy.mockClear();
+      await run(["add", "github", "https://x.example/mcp", "--call-timeout", "301"]);
+      expect(stderr()).toContain("Must be 1-300 seconds.");
+      expect(requestFn).not.toHaveBeenCalled();
+    });
+
+    it("--dry-run shows the request with header names only, without prompting or sending", async () => {
+      pipeStdin(`Authorization: Bearer ${SECRET}\n`);
+
+      await run([
+        "add",
+        "github",
+        "https://api.githubcopilot.com/mcp/",
+        "--header-stdin",
+        "--dry-run",
+      ]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(JSON.parse(stdout())).toEqual({
+        dry_run: true,
+        action: "toolkits.add",
+        target: "github",
+        payload: {
+          name: "github",
+          url: "https://api.githubcopilot.com/mcp/",
+          headers: ["Authorization"],
+        },
+      });
+      expectNoSecretPrinted();
+    });
+
+    it("prints a refused URL bare and exits 1", async () => {
+      requestFn.mockRejectedValueOnce(
+        refusal(400, "10.0.0.5 resolves to a private address", "toolkit_url_refused"),
+      );
+
+      await run(["add", "internal", "https://10.0.0.5/mcp"]);
+
+      expect(stderr()).toBe("Error: 10.0.0.5 resolves to a private address\n");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("prints a taken name as the server words it", async () => {
+      requestFn.mockRejectedValueOnce(
+        refusal(409, "Toolkit 'github' belongs to bob.", "toolkit_name_taken"),
+      );
+
+      await run(["add", "github", "https://api.githubcopilot.com/mcp/"]);
+
+      expect(stderr()).toBe("Error: Toolkit 'github' belongs to bob.\n");
+      expect(process.exitCode).toBe(1);
+    });
+  });
+
+  describe("list", () => {
+    it("shows web as built-in and each toolkit's owner, sharing and header names", async () => {
+      requestFn.mockResolvedValueOnce([WEB, GITHUB]);
+
+      await run(["list", "-o", "table"]);
+
+      expect(requestFn).toHaveBeenCalledWith("GET", "/toolkits");
+      const lines = stdout().split("\n").map((l) => l.trim());
+      expect(lines[0]).toMatch(/^NAME\s+OWNER\s+URL\s+TRANSPORT\s+SHARED\s+HEADERS$/);
+      const row = (name: string) => lines.find((l) => l.startsWith(`${name} `)) ?? "";
+      expect(row("web")).toMatch(
+        /^web\s+builtin\s+https:\/\/search\.parallel\.ai\/mcp\s+streamable-http\s+yes\s+-$/,
+      );
+      expect(row("github")).toMatch(
+        /^github\s+alice\s+https:\/\/api\.githubcopilot\.com\/mcp\/\s+streamable-http\s+no\s+Authorization, X-Team$/,
+      );
+    });
+
+    it("emits the toolkits as served in JSON", async () => {
+      requestFn.mockResolvedValueOnce([WEB, GITHUB]);
+
+      await run(["list"]);
+
+      expect(JSON.parse(stdout())).toEqual({ data: [WEB, GITHUB] });
+    });
+  });
+
+  describe("get", () => {
+    it("shows the definition, filters, header names and the agents that use it", async () => {
+      requestFn.mockResolvedValueOnce({ ...GITHUB, agents: ["order-holds", "triage"] });
+
+      await run(["get", "github", "-o", "table"]);
+
+      expect(requestFn).toHaveBeenCalledWith("GET", "/toolkits/github");
+      expect(stdout().split("\n")).toEqual([
+        "Name:       github",
+        "Owner:      alice",
+        "URL:        https://api.githubcopilot.com/mcp/",
+        "Transport:  streamable-http",
+        "Include:    search_issues, create_issue",
+        "Exclude:    (none)",
+        "Confirm:    create_issue",
+        "Prefix:     github",
+        "Timeout:    30s",
+        "Shared:     no",
+        "Headers:    Authorization, X-Team",
+        "Agents:     order-holds, triage",
+        "",
+      ]);
+    });
+
+    it("shows (all) for no include list, and web's built-in owner", async () => {
+      requestFn.mockResolvedValueOnce({ ...WEB, agents: [] });
+
+      await run(["get", "web", "-o", "table"]);
+
+      expect(stdout()).toContain("Owner:      builtin");
+      expect(stdout()).toContain("Include:    (all)");
+      expect(stdout()).toContain("Prefix:     (none)");
+      expect(stdout()).toContain("Timeout:    -");
+      expect(stdout()).toContain("Agents:     (none)");
+    });
+
+    it("emits the toolkit as served in JSON", async () => {
+      const served = { ...GITHUB, agents: ["order-holds"] };
+      requestFn.mockResolvedValueOnce(served);
+
+      await run(["get", "github"]);
+
+      expect(JSON.parse(stdout())).toEqual(served);
+    });
+
+    it("names the missing toolkit and the list command", async () => {
+      requestFn.mockRejectedValueOnce(
+        new NotFoundError("No toolkit 'ghost'", undefined, undefined, { errorId: "toolkit_not_found" }),
+      );
+
+      await run(["get", "ghost"]);
+
+      expect(stderr()).toContain(
+        "Error: Toolkit 'ghost' not found. Run `ixora toolkits list` to see available IDs.",
+      );
+      expect(process.exitCode).toBe(1);
+    });
+  });
+
+  describe("update", () => {
+    it("with no flags says there is nothing to update", async () => {
+      await run(["update", "github"]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("Error: Nothing to update.");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("PATCHes only the fields given: --all-tools clears include, --no-shared, --remove-header", async () => {
+      requestFn.mockResolvedValueOnce(GITHUB);
+
+      await run([
+        "update",
+        "github",
+        "--all-tools",
+        "--no-shared",
+        "--remove-header",
+        "X-Team",
+        "--exclude",
+        "delete_repo",
+        "-o",
+        "table",
+      ]);
+
+      expect(requestFn).toHaveBeenCalledWith("PATCH", "/toolkits/github", expect.anything());
+      expect(bodyOf(0)).toEqual({
+        include_tools: null,
+        exclude_tools: ["delete_repo"],
+        shared: false,
+        remove_headers: ["X-Team"],
+      });
+      expect(stderr()).toContain("Success: Updated toolkit github on test");
+    });
+
+    it("sends shared: true with --shared, and nothing about sharing without either flag", async () => {
+      requestFn.mockResolvedValue(GITHUB);
+
+      await run(["update", "github", "--shared"]);
+      expect(bodyOf(0)).toEqual({ shared: true });
+
+      await run(["update", "github", "--prefix", "gh"]);
+      expect(bodyOf(1)).toEqual({ tool_name_prefix: "gh" });
+    });
+
+    it("refuses --include with --all-tools", async () => {
+      await run(["update", "github", "--include", "a", "--all-tools"]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("Pass --include or --all-tools, not both.");
+    });
+
+    it("prompts one header value with --header", async () => {
+      setStdinTTY(true);
+      passwordFn.mockResolvedValueOnce(`Bearer ${SECRET}`);
+      requestFn.mockResolvedValueOnce(GITHUB);
+
+      await run(["update", "github", "--header", "Authorization", "-o", "table"]);
+
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(bodyOf(0)).toEqual({ headers: { Authorization: `Bearer ${SECRET}` } });
+      expectNoSecretPrinted();
+    });
+
+    it("--server-url prompts for every stored header not removed or already given", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce(GITHUB).mockResolvedValueOnce(GITHUB);
+      passwordFn.mockResolvedValueOnce(`Bearer ${SECRET}`);
+
+      await run([
+        "update",
+        "github",
+        "--server-url",
+        "https://mcp.example.com/",
+        "--remove-header",
+        "x-team",
+      ]);
+
+      expect(requestFn).toHaveBeenNthCalledWith(1, "GET", "/toolkits/github");
+      expect(passwordFn).toHaveBeenCalledTimes(1);
+      expect(passwordFn).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "Value for header Authorization on toolkit github:" }),
+        { output: process.stderr },
+      );
+      expect(requestFn).toHaveBeenNthCalledWith(2, "PATCH", "/toolkits/github", expect.anything());
+      expect(bodyOf(1)).toEqual({
+        url: "https://mcp.example.com/",
+        remove_headers: ["x-team"],
+        headers: { Authorization: `Bearer ${SECRET}` },
+      });
+    });
+
+    it("--server-url with --header-stdin needs every stored header piped", async () => {
+      pipeStdin(`Authorization: Bearer ${SECRET}\n`);
+      requestFn.mockResolvedValueOnce(GITHUB);
+
+      await run(["update", "github", "--server-url", "https://mcp.example.com/", "--header-stdin"]);
+
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(stderr()).toContain(
+        "--server-url changes where the header values are sent: pipe a value for every header (missing: X-Team).",
+      );
+      expect(process.exitCode).toBe(1);
+      expectNoSecretPrinted();
+    });
+
+    it("--server-url without a terminal points to --header-stdin", async () => {
+      requestFn.mockResolvedValueOnce(GITHUB);
+
+      await run(["update", "github", "--server-url", "https://mcp.example.com/"]);
+
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(stderr()).toContain("with --header-stdin");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("--dry-run checks the toolkit exists and names the headers it would prompt for", async () => {
+      requestFn.mockResolvedValueOnce(GITHUB);
+
+      await run(["update", "github", "--server-url", "https://mcp.example.com/", "--dry-run"]);
+
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(passwordFn).not.toHaveBeenCalled();
+      expect(JSON.parse(stdout())).toEqual({
+        dry_run: true,
+        action: "toolkits.update",
+        target: "github",
+        payload: { url: "https://mcp.example.com/", headers: ["Authorization", "X-Team"] },
+      });
+    });
+
+    it("prints the server's headers-required and owner refusals bare", async () => {
+      requestFn.mockRejectedValueOnce(
+        refusal(400, "Changing the url needs a new value for: Authorization", "toolkit_headers_required"),
+      );
+      await run(["update", "github", "--transport", "sse"]);
+      expect(stderr()).toBe("Error: Changing the url needs a new value for: Authorization\n");
+
+      errSpy.mockClear();
+      requestFn.mockRejectedValueOnce(
+        refusal(403, "Toolkit 'github' belongs to alice.", "not_toolkit_owner"),
+      );
+      await run(["update", "github", "--transport", "sse"]);
+      expect(stderr()).toBe("Error: Toolkit 'github' belongs to alice.\n");
+      expect(process.exitCode).toBe(1);
+    });
+  });
+
+  describe("remove", () => {
+    it("removes each named toolkit", async () => {
+      requestFn.mockResolvedValue(undefined);
+
+      await run(["remove", "github", "jira", "-o", "table"]);
+
+      expect(requestFn).toHaveBeenCalledWith("DELETE", "/toolkits/github");
+      expect(requestFn).toHaveBeenCalledWith("DELETE", "/toolkits/jira");
+      expect(stderr()).toContain("Removed toolkit github on test");
+      expect(stderr()).toContain("Removed toolkit jira on test");
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("keeps going past failures, prints each reason, and exits 1", async () => {
+      requestFn.mockImplementation(async (_method: string, path: string) => {
+        if (path === "/toolkits/github") {
+          throw refusal(409, "used by the current config of: order-holds, triage", "toolkit_in_use");
+        }
+        if (path === "/toolkits/ghost") {
+          throw new NotFoundError("No toolkit 'ghost'", undefined, undefined, {
+            errorId: "toolkit_not_found",
+          });
+        }
+        if (path === "/toolkits/web") throw refusal(409, "web is built in", "toolkit_builtin");
+        return undefined;
+      });
+
+      await run(["remove", "github", "ghost", "web", "jira"]);
+
+      expect(JSON.parse(stdout())).toEqual({
+        removed: ["jira"],
+        failed: [
+          { name: "github", error: "used by the current config of: order-holds, triage" },
+          { name: "ghost", error: expect.stringContaining("Toolkit 'ghost' not found") },
+          { name: "web", error: "web is built in" },
+        ],
+      });
+      expect(stderr()).toContain("Error: used by the current config of: order-holds, triage");
+      expect(stderr()).toContain("Error: Toolkit 'ghost' not found");
+      expect(process.exitCode).toBe(1);
+    });
+  });
+
+  describe("test", () => {
+    const RESULT = {
+      name: "github",
+      host: "api.githubcopilot.com",
+      tools: [
+        {
+          name: "search_issues",
+          agent_name: "github_search_issues",
+          description: "Search issues.\nMore detail.",
+          confirm: false,
+        },
+        {
+          name: "create_issue",
+          agent_name: "github_create_issue",
+          description: "Create an issue.",
+          confirm: true,
+        },
+      ],
+      missing: ["delete_repo"],
+    };
+
+    it("prints the host, the tools agents get, and a warning per missing filter name", async () => {
+      requestFn.mockResolvedValueOnce(RESULT);
+
+      await run(["test", "github", "-o", "table"]);
+
+      expect(requestFn).toHaveBeenCalledWith("POST", "/toolkits/github/test");
+      const lines = stdout().split("\n").map((l) => l.trim());
+      expect(lines[0]).toBe("github (api.githubcopilot.com): 2 tools");
+      expect(lines[1]).toMatch(/^TOOL\s+CONFIRM\s+DESCRIPTION$/);
+      expect(lines.find((l) => l.startsWith("github_search_issues"))).toMatch(
+        /^github_search_issues\s+Search issues\.$/,
+      );
+      expect(lines.find((l) => l.startsWith("github_create_issue"))).toMatch(
+        /^github_create_issue\s+yes\s+Create an issue\.$/,
+      );
+      expect(stderr()).toContain(
+        "Warning: github's filters name 'delete_repo', which the server does not offer",
+      );
+    });
+
+    it("emits the TestResult in JSON", async () => {
+      requestFn.mockResolvedValueOnce(RESULT);
+
+      await run(["test", "github"]);
+
+      expect(JSON.parse(stdout())).toEqual(RESULT);
+    });
+
+    it("prints an unreachable server bare and exits 1", async () => {
+      requestFn.mockRejectedValueOnce(
+        refusal(502, "could not list tools from api.githubcopilot.com: ConnectError", "toolkit_unreachable"),
+      );
+
+      await run(["test", "github"]);
+
+      expect(stderr()).toBe(
+        "Error: could not list tools from api.githubcopilot.com: ConnectError\n",
+      );
+      expect(process.exitCode).toBe(1);
+    });
+  });
+});

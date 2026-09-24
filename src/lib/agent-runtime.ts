@@ -3,7 +3,12 @@
  * versions — and the plain-text reports `ixora agents apply|diff|bind|get`
  * print (spec journeys J1, J4, J5).
  */
-import { sourceLabel, type ApplyResponse, type ManifestSource } from "./agent-manifest.js";
+import {
+  sourceLabel,
+  type ApplyResponse,
+  type ApplyToolkit,
+  type ManifestSource,
+} from "./agent-manifest.js";
 import { modelRuleLabel, type ModelWiring } from "./agentos-set-model.js";
 
 /** One authority check of a bound connection against its slot's `requires` (warn only). */
@@ -262,6 +267,7 @@ function formatApplyUnbound(result: ApplyResponse): string[] {
  *
  *   Applied order-holds version 4 (v1.1.0@3f9c2e1) on prod
  *     authority  + ORDLIB/ORDDTL *USE for inspect
+ *     toolkit    github (alice) sends data to api.githubcopilot.com, outside this instance
  *     ohinspect@acmeprod lacks ORDLIB/ORDDTL *USE. Run:
  *       GRTOBJAUT OBJ(ORDLIB/ORDDTL) OBJTYPE(*FILE) USER(OHINSPECT) AUT(*USE)
  *     runs as you  release → your default devuser@acmeprod
@@ -299,12 +305,19 @@ export function formatManifestReport(
   for (const change of result.changes) {
     lines.push(`  ${change.class.padEnd(9)}  ${change.summary}`);
   }
+  lines.push(...result.toolkits.map(toolkitLine));
   lines.push(...formatFindings(result.findings, ctx.connections));
   for (const check of result.checks) {
     lines.push(`  ${check.level.padEnd(9)}  ${check.tool ? `${check.tool}: ` : ""}${check.message}`);
   }
   lines.push(...formatApplyUnbound(result));
   return lines;
+}
+
+/** Where a toolkit the agent calls sends its data, printed on every apply and diff. */
+function toolkitLine(toolkit: ApplyToolkit): string {
+  const owner = toolkit.builtin ? "built-in" : toolkit.owner;
+  return `  ${"toolkit".padEnd(9)}  ${toolkit.name} (${owner}) sends data to ${toolkit.host}, outside this instance`;
 }
 
 /** `version 4 (v1.1.0@3f9c2e1)`, `version 2 (main@3f9c2e1, dirty)`, `version 3 (built in Studio)`, or `code-defined`. */

@@ -26,7 +26,8 @@ export interface SkillRecord {
   id: string;
   name: string;
   version: number;
-  user_id: string | null;
+  /** The pusher who claimed the name (`sa:<name>` for a service account); null = builtin. */
+  owner: string | null;
   builtin: boolean;
   description: string;
   frontmatter: Record<string, unknown>;
