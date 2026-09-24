@@ -109,6 +109,45 @@ describe("uninstall command", () => {
     expect(keyringDeleteMock).toHaveBeenCalledWith("GHCR_TOKEN");
   });
 
+  it("--purge deletes every keyring entry .env refers to, and only those", async () => {
+    writeFileSync(join(tmpDir, "docker-compose.yml"), "services: {}");
+    writeFileSync(
+      join(tmpDir, ".env"),
+      [
+        "GHCR_TOKEN='ref+keyring://GHCR_TOKEN'",
+        "SYSTEM_DEFAULT_PASS='ref+keyring://SYSTEM_DEFAULT_PASS'",
+        "OPENAI_API_KEY='ref+keyring://OPENAI_API_KEY'",
+        "VAULT_TOKEN='ref+cmd://op read op://vault/item'",
+        "ANTHROPIC_API_KEY='sk-ant-plain'",
+        "",
+      ].join("\n"),
+    );
+
+    const { cmdUninstall } = await import("../../src/commands/uninstall.js");
+    await cmdUninstall({ runtime: undefined, purge: true });
+
+    const deleted = keyringDeleteMock.mock.calls.map((c) => c[0]);
+    expect(deleted).toEqual(
+      expect.arrayContaining(["GHCR_TOKEN", "SYSTEM_DEFAULT_PASS", "OPENAI_API_KEY"]),
+    );
+    expect(deleted).not.toContain("VAULT_TOKEN");
+    expect(deleted).not.toContain("ANTHROPIC_API_KEY");
+    expect(existsSync(tmpDir)).toBe(false);
+  });
+
+  it("without --purge, leaves the keyring alone", async () => {
+    writeFileSync(join(tmpDir, "docker-compose.yml"), "services: {}");
+    writeFileSync(
+      join(tmpDir, ".env"),
+      "SYSTEM_DEFAULT_PASS='ref+keyring://SYSTEM_DEFAULT_PASS'\n",
+    );
+
+    const { cmdUninstall } = await import("../../src/commands/uninstall.js");
+    await cmdUninstall({ runtime: undefined });
+
+    expect(keyringDeleteMock).not.toHaveBeenCalled();
+  });
+
   it("--purge prints the engine-login hint when a ghcr.io credential remains", async () => {
     hasGhcrCredentialMock.mockReturnValue(true);
     writeFileSync(join(tmpDir, "docker-compose.yml"), "services: {}");

@@ -115,7 +115,7 @@ export async function cmdStatus(opts: StatusOptions): Promise<void> {
 }
 
 /**
- * Surface the private-preview token's expiry (recorded at register time)
+ * Surface the registry token's expiry (recorded at register time)
  * when it is near or past — pulls stop working the day it lapses.
  */
 function warnOnTokenExpiry(): void {
@@ -128,11 +128,11 @@ function warnOnTokenExpiry(): void {
   const daysLeft = Math.floor((expires.getTime() - Date.now()) / 86_400_000);
   if (daysLeft < 0) {
     warn(
-      `Preview registry token expired on ${day} — image pulls will fail. Get a current token, then run: ixora stack register`,
+      `Registry token expired on ${day} — image pulls will fail. Get a current token, then run: ixora stack register`,
     );
   } else if (daysLeft <= 14) {
     warn(
-      `Preview registry token expires in ${daysLeft} day(s) (${day}). Request a renewal, then run: ixora stack register`,
+      `Registry token expires in ${daysLeft} day(s) (${day}). Request a renewal, then run: ixora stack register`,
     );
   }
 }

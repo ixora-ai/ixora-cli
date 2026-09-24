@@ -474,6 +474,11 @@ describe("compose", () => {
       expect(readdirSync(secrets)).toEqual(["shared.vault.key"]);
       const compose = readFileSync(COMPOSE_FILE, "utf-8");
       expect(compose.match(/secrets\/shared\.vault\.key/g)).toHaveLength(2);
+      // One bootstrap admin key too: each boot revokes the admin's other
+      // bootstrap keys on the shared database.
+      const hashes = compose.match(/IXORA_ADMIN_TOKEN_SHA256: \w+/g);
+      expect(hashes).toHaveLength(2);
+      expect(hashes![0]).toBe(hashes![1]);
     });
   });
 

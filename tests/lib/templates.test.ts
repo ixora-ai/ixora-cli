@@ -238,18 +238,18 @@ describe("templates", () => {
       expect(content).not.toContain('"18001:8000"');
     });
 
-    it("uses NEXT_PUBLIC_BACKEND_URL pointing at the API base port (default 18000)", () => {
+    it("gives the UI no backend URL (it signs in to any instance at runtime)", () => {
       writeFileSync(envFile, SAMPLE_ENV);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML_SINGLE);
 
       const content = generateMultiCompose(envFile, configFile);
-      expect(content).toContain(
-        "NEXT_PUBLIC_BACKEND_URL: http://localhost:18000",
-      );
+      expect(content).not.toContain("NEXT_PUBLIC_BACKEND_URL");
       expect(content).not.toContain("NEXT_PUBLIC_API_URL");
+      const ui = content.slice(content.indexOf("  ui:"), content.indexOf("volumes:\n  pgdata"));
+      expect(ui).not.toContain("environment:");
     });
 
-    it("respects IXORA_API_PORT for host port mapping and UI backend URL", () => {
+    it("respects IXORA_API_PORT for host port mapping", () => {
       writeFileSync(
         envFile,
         SAMPLE_ENV + "IXORA_API_PORT='9000'\n",
@@ -259,9 +259,6 @@ describe("templates", () => {
       const content = generateMultiCompose(envFile, configFile);
       expect(content).toContain('"9000:8000"');
       expect(content).not.toContain('"18000:8000"');
-      expect(content).toContain(
-        "NEXT_PUBLIC_BACKEND_URL: http://localhost:9000",
-      );
     });
 
     it("preserves per-system stride above the configured base", () => {
@@ -282,10 +279,34 @@ describe("templates", () => {
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML_SINGLE);
 
       const content = generateMultiCompose(envFile, configFile);
-      // DB host port stays compose-overridable via DB_PORT; default is 15432
-      expect(content).toContain('"${DB_PORT:-15432}:5432"');
+      // DB host port stays compose-overridable via DB_PORT; default is 15432.
+      // Published on loopback only: a database write bypasses sign-in.
+      expect(content).toContain('"127.0.0.1:${DB_PORT:-15432}:5432"');
       // UI host port is fixed in the template
       expect(content).toContain('"13000:3000"');
+    });
+  });
+
+  describe("generateMultiCompose (scheduler)", () => {
+    it("turns the scheduler on, overridable from .env", () => {
+      writeFileSync(envFile, SAMPLE_ENV);
+      writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
+
+      const content = generateMultiCompose(envFile, configFile);
+      // Compose interpolates ${IXORA_SCHEDULER} from .env, so
+      // `ixora stack config set IXORA_SCHEDULER false` wins over the default.
+      expect(content.match(/IXORA_SCHEDULER: \$\{IXORA_SCHEDULER:-true\}/g)).toHaveLength(3);
+    });
+
+    it("does not duplicate IXORA_SCHEDULER when .env holds it as a secret reference", () => {
+      writeFileSync(
+        envFile,
+        SAMPLE_ENV + "IXORA_SCHEDULER='ref+cmd://echo false'\n",
+      );
+      writeFileSync(configFile, SAMPLE_SYSTEMS_YAML_SINGLE);
+
+      const content = generateMultiCompose(envFile, configFile);
+      expect(content.match(/^ +IXORA_SCHEDULER:/gm)).toHaveLength(1);
     });
   });
 

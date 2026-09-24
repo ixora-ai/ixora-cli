@@ -380,7 +380,7 @@ describe("upgrade command", () => {
       exitSpy.mockRestore();
     });
 
-    it("dies with the private-preview message when no token is stored", async () => {
+    it("dies with the registry-token message when no token is stored", async () => {
       const { fetchImageTags, RegistryAuthError } = await import(
         "../../src/lib/registry.js"
       );
@@ -396,8 +396,8 @@ describe("upgrade command", () => {
       const errOutput = consoleErrorSpy.mock.calls
         .map((c) => String(c[0]))
         .join("\n");
-      expect(errOutput).toContain("private preview");
-      expect(errOutput).toContain("Register your access token first");
+      expect(errOutput).toContain("The Ixora images are private");
+      expect(errOutput).toContain("Register it first");
     });
 
     it("dies with the registry-denied message when a stored token is rejected", async () => {
@@ -418,7 +418,7 @@ describe("upgrade command", () => {
         .map((c) => String(c[0]))
         .join("\n");
       expect(errOutput).toContain("Registry denied access");
-      expect(errOutput).toContain("preview token may have expired");
+      expect(errOutput).toContain("registry token may have expired");
     });
 
     it("with --no-pull, skips the registry messages and dies asking for an explicit version", async () => {
@@ -440,7 +440,7 @@ describe("upgrade command", () => {
       const errOutput = consoleErrorSpy.mock.calls
         .map((c) => String(c[0]))
         .join("\n");
-      expect(errOutput).not.toContain("private preview");
+      expect(errOutput).not.toContain("images are private");
       expect(errOutput).not.toContain("Registry denied access");
       expect(errOutput).toContain("Specify a version: ixora stack upgrade");
 

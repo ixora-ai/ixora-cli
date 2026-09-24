@@ -187,5 +187,8 @@ describe("start command", () => {
     const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
     expect(output).toContain("ixora is running");
     expect(output).toContain("Instances:");
+    // The UI signs in to any instance, not only the first.
+    expect(output).toContain("ixora ui -i <id>");
+    expect(output).not.toContain("first instance");
   });
 });

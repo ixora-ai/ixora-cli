@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   mkdtempSync,
+  mkdirSync,
   existsSync,
   readFileSync,
   statSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -226,7 +228,7 @@ describe("install command - registry auth error classification", () => {
     exitSpy.mockRestore();
   });
 
-  it("dies with the private-preview message when no token is stored", async () => {
+  it("dies with the registry-token message when no token is stored", async () => {
     const { fetchImageTags, RegistryAuthError } = await import(
       "../../src/lib/registry.js"
     );
@@ -241,8 +243,8 @@ describe("install command - registry auth error classification", () => {
     const errOutput = consoleErrorSpy.mock.calls
       .map((c) => String(c[0]))
       .join("\n");
-    expect(errOutput).toContain("private preview");
-    expect(errOutput).toContain("Register your access token first");
+    expect(errOutput).toContain("The Ixora images are private");
+    expect(errOutput).toContain("Register it first");
     expect(errOutput).toContain("ixora stack register");
   });
 
@@ -263,10 +265,12 @@ describe("install command - registry auth error classification", () => {
       .map((c) => String(c[0]))
       .join("\n");
     expect(errOutput).toContain("Registry denied access");
-    expect(errOutput).toContain("preview token may have expired");
+    expect(errOutput).toContain("registry token may have expired");
   });
 
-  it("falls back with a warning instead of dying when --no-pull is set", async () => {
+  it("with --no-pull, warns and keeps the pinned version instead of dying", async () => {
+    mkdirSync(tmpDir, { recursive: true });
+    writeFileSync(join(tmpDir, ".env"), "IXORA_VERSION='v0.0.10'\n");
     const { fetchImageTags, RegistryAuthError } = await import(
       "../../src/lib/registry.js"
     );
@@ -282,6 +286,28 @@ describe("install command - registry auth error classification", () => {
 
     const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
     expect(output).toContain("Could not fetch available versions");
+    expect(readFileSync(join(tmpDir, ".env"), "utf-8")).toContain(
+      "IXORA_VERSION='v0.0.10'",
+    );
+  });
+
+  it("never writes `latest`: with no version listed or pinned it asks for one", async () => {
+    mkdirSync(tmpDir, { recursive: true });
+    writeFileSync(join(tmpDir, ".env"), "IXORA_VERSION='latest'\n");
+    const { fetchImageTags } = await import("../../src/lib/registry.js");
+    vi.mocked(fetchImageTags).mockRejectedValueOnce(new Error("offline"));
+    await queuePromptsThroughVersionSelect();
+
+    const { cmdInstall } = await import("../../src/commands/install.js");
+    await expect(
+      cmdInstall({ runtime: undefined, packs: "all", pull: false }),
+    ).rejects.toThrow("process.exit(1)");
+
+    const errOutput = consoleErrorSpy.mock.calls
+      .map((c) => String(c[0]))
+      .join("\n");
+    expect(errOutput).toContain("ixora stack install --image-version <tag>");
+    expect(existsSync(join(tmpDir, "docker-compose.yml"))).toBe(false);
   });
 });
 
@@ -331,5 +357,75 @@ describe("install command - health wait", () => {
     // cause and runs `ixora stack start`, not the installer again.
     expect(existsSync(join(tmpDir, ".env"))).toBe(true);
     expect(existsSync(join(tmpDir, "docker-compose.yml"))).toBe(true);
+  });
+});
+
+describe("install command - database password", () => {
+  let consoleSpy: ReturnType<typeof vi.spyOn>;
+  let volumeExit = 1;
+
+  beforeEach(async () => {
+    if (existsSync(tmpDir)) rmSync(tmpDir, { recursive: true, force: true });
+    consoleSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const { execa } = await import("execa");
+    // `volume inspect` answers whether the data volume exists; every other
+    // call (compose) succeeds.
+    vi.mocked(execa).mockImplementation((async (_bin: string, args: string[]) => ({
+      stdout: "",
+      stderr: "",
+      exitCode: args[0] === "volume" ? volumeExit : 0,
+    })) as never);
+  });
+
+  afterEach(async () => {
+    consoleSpy.mockRestore();
+    const { execa } = await import("execa");
+    vi.mocked(execa).mockReset().mockResolvedValue({
+      stdout: "",
+      stderr: "",
+      exitCode: 0,
+    } as never);
+  });
+
+  const dbPass = () =>
+    /^DB_PASS='([0-9a-f]+)'$/m.exec(readFileSync(join(tmpDir, ".env"), "utf-8"))?.[1];
+
+  it("generates DB_PASS for a new database", async () => {
+    volumeExit = 1;
+    await queuePromptsThroughVersionSelect();
+    const { select } = await import("@inquirer/prompts");
+    vi.mocked(select).mockResolvedValueOnce("v0.0.11");
+    const { cmdInstall } = await import("../../src/commands/install.js");
+    await cmdInstall({ runtime: undefined, packs: "all" });
+
+    expect(dbPass()).toMatch(/^[0-9a-f]{48}$/);
+    const { execa } = await import("execa");
+    expect(vi.mocked(execa).mock.calls.some(
+      (c) => (c[1] as string[]).join(" ") === "volume inspect ixora_pgdata",
+    )).toBe(true);
+  });
+
+  it("keeps the image default when the data volume already exists", async () => {
+    volumeExit = 0;
+    await queuePromptsThroughVersionSelect();
+    const { select } = await import("@inquirer/prompts");
+    vi.mocked(select).mockResolvedValueOnce("v0.0.11");
+    const { cmdInstall } = await import("../../src/commands/install.js");
+    await cmdInstall({ runtime: undefined, packs: "all" });
+
+    expect(dbPass()).toBeUndefined();
+  });
+
+  it("keeps a DB_PASS already in .env", async () => {
+    volumeExit = 1;
+    mkdirSync(tmpDir, { recursive: true });
+    writeFileSync(join(tmpDir, ".env"), "DB_PASS='abc123'\n");
+    await queuePromptsThroughVersionSelect();
+    const { select } = await import("@inquirer/prompts");
+    vi.mocked(select).mockResolvedValueOnce("v0.0.11");
+    const { cmdInstall } = await import("../../src/commands/install.js");
+    await cmdInstall({ runtime: undefined, packs: "all" });
+
+    expect(dbPass()).toBe("abc123");
   });
 });

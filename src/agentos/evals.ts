@@ -161,14 +161,7 @@ evalsCommand
 
       await outputList(
         cmd,
-        data.map((e) => ({
-          id: (e as Record<string, unknown>).id ?? "",
-          name: (e as Record<string, unknown>).name ?? "",
-          eval_type: (e as Record<string, unknown>).eval_type ?? "",
-          agent_id: (e as Record<string, unknown>).agent_id ?? "",
-          user_id: (e as Record<string, unknown>).user_id ?? "",
-          created_at: (e as Record<string, unknown>).created_at ?? "",
-        })),
+        data,
         {
           columns: [
             "ID",

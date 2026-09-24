@@ -103,7 +103,7 @@ describe("warnOnTokenExpiry (via cmdStatus)", () => {
     await cmdStatus({ runtime: undefined });
 
     const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
-    expect(output).not.toContain("Preview registry token");
+    expect(output).not.toContain("Registry token");
   });
 
   it("prints no warning and does not crash on an unparseable date", async () => {
@@ -113,7 +113,7 @@ describe("warnOnTokenExpiry (via cmdStatus)", () => {
     await expect(cmdStatus({ runtime: undefined })).resolves.not.toThrow();
 
     const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
-    expect(output).not.toContain("Preview registry token");
+    expect(output).not.toContain("Registry token");
   });
 
   it("warns that the token expired when the expiry is in the past", async () => {
@@ -123,7 +123,7 @@ describe("warnOnTokenExpiry (via cmdStatus)", () => {
     await cmdStatus({ runtime: undefined });
 
     const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
-    expect(output).toContain("Preview registry token expired on");
+    expect(output).toContain("Registry token expired on");
     expect(output).toContain("image pulls will fail");
   });
 
@@ -139,7 +139,7 @@ describe("warnOnTokenExpiry (via cmdStatus)", () => {
     await cmdStatus({ runtime: undefined });
 
     const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
-    expect(output).toContain("Preview registry token expires in 5 day(s)");
+    expect(output).toContain("Registry token expires in 5 day(s)");
   });
 
   it("prints no warning when expiry is 60 days out", async () => {
@@ -149,6 +149,6 @@ describe("warnOnTokenExpiry (via cmdStatus)", () => {
     await cmdStatus({ runtime: undefined });
 
     const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
-    expect(output).not.toContain("Preview registry token");
+    expect(output).not.toContain("Registry token");
   });
 });

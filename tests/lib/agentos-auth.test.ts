@@ -175,6 +175,16 @@ describe("credential exchange", () => {
     );
   });
 
+  it("a 404 on the exchange names a pre-v1 image", async () => {
+    stubFetch(() => reply(404, { detail: "Not Found" }));
+    target(KEY);
+
+    await expect(getClient().request("GET", "/agents")).rejects.toThrow(
+      /^prod runs a pre-v1 image, which this CLI cannot sign in to\. See https:\/\//,
+    );
+    expect(calls).toHaveLength(1);
+  });
+
   it("sends the key itself to an instance without auth (409 auth_disabled)", async () => {
     stubFetch((url) =>
       url.endsWith("/auth/token")

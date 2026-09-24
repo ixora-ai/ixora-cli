@@ -11,7 +11,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 //
 // v0.4.14 wrongly projected default JSON rows to the table columns; this
 // suite exists so that regression cannot ship again. Commands that pre-map
-// rows for display (evals, approvals, schedules, registries, knowledge
+// rows for display (approvals, schedules, registries, knowledge
 // search) are intentionally not asserted here — their mapping is per-command
 // display logic, not the outputList chokepoint contract.
 
@@ -51,6 +51,9 @@ vi.mock("@worksofadam/agentos-sdk", () => {
     knowledge = {
       list: vi.fn().mockResolvedValue(ARRAY_PAYLOAD),
     };
+    evals = {
+      list: vi.fn().mockResolvedValue(ARRAY_PAYLOAD),
+    };
     traces = {
       list: vi.fn().mockResolvedValue(ARRAY_PAYLOAD),
       getStats: vi.fn().mockResolvedValue(ARRAY_PAYLOAD),
@@ -77,6 +80,7 @@ const CASES: ReadonlyArray<readonly [string, readonly string[]]> = [
   ["sessions runs", ["sessions", "runs", "sess-1"]],
   ["memories list", ["memories", "list"]],
   ["knowledge list", ["knowledge", "list"]],
+  ["evals list", ["evals", "list"]],
   ["traces list", ["traces", "list"]],
   ["traces stats", ["traces", "stats"]],
   ["traces search", ["traces", "search"]],

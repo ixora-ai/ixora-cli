@@ -83,7 +83,7 @@ export async function fetchManifest(
     const stderr = typeof e.stderr === "string" ? e.stderr : "";
     if (/denied|unauthorized|authentication required/i.test(stderr)) {
       throw new Error(
-        `pulling ${image} was denied by the registry — preview registration is missing or expired. Run: ixora stack register`,
+        `pulling ${image} was denied by the registry — the registry token is missing or expired. Run: ixora stack register`,
       );
     }
     throw err;

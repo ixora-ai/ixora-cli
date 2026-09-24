@@ -121,6 +121,46 @@ describe("stack keys", () => {
       expect(token).toMatch(/^ixp_[0-9A-Za-z]{49}$/);
       expect(parseInt62(token!.slice(47))).toBe(crc32(token!.slice(4, 47)));
     });
+
+    it("under a shared database, a new instance takes a peer's key", () => {
+      const token = generateAdminToken(Buffer.alloc(32));
+      const envFile = tempEnv(
+        `IXORA_DB_ISOLATION='shared'\nSYSTEM_DEFAULT_AGENTOS_KEY='${token}'\n`,
+      );
+
+      ensureAdminToken("prod", envFile, ["default", "prod"]);
+
+      expect(readFileSync(envFile, "utf-8")).toContain(
+        `SYSTEM_PROD_AGENTOS_KEY='${token}'`,
+      );
+    });
+
+    it("under a shared database, the first instance's key is the one all share", () => {
+      const envFile = tempEnv("IXORA_DB_ISOLATION='shared'\n");
+      const ids = ["default", "dev", "prod"];
+
+      for (const id of ids) ensureAdminToken(id, envFile, ids);
+
+      const content = readFileSync(envFile, "utf-8");
+      const keys = ids.map(
+        (id) => new RegExp(`^${adminTokenKey(id)}='([^']*)'$`, "m").exec(content)?.[1],
+      );
+      expect(keys[0]).toMatch(/^ixp_[0-9A-Za-z]{49}$/);
+      expect(new Set(keys).size).toBe(1);
+    });
+
+    it("per-system instances each get their own key", () => {
+      const token = generateAdminToken(Buffer.alloc(32));
+      const envFile = tempEnv(`SYSTEM_DEFAULT_AGENTOS_KEY='${token}'\n`);
+
+      ensureAdminToken("prod", envFile, ["default", "prod"]);
+
+      const prod = /^SYSTEM_PROD_AGENTOS_KEY='([^']*)'$/m.exec(
+        readFileSync(envFile, "utf-8"),
+      )?.[1];
+      expect(prod).toMatch(/^ixp_[0-9A-Za-z]{49}$/);
+      expect(prod).not.toBe(token);
+    });
   });
 
   describe("vaultKeyName", () => {

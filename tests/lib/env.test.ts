@@ -172,6 +172,51 @@ describe("env", () => {
       expect(content).toContain("RAG_API_URL='http://rag.example.com'");
     });
 
+    it("reconfigure keeps the keys the new config does not set", () => {
+      writeFileSync(
+        envFile,
+        [
+          "IXORA_AGENT_MODEL='openai:gpt-4o'",
+          "OPENAI_API_KEY='sk-openai-embeddings'",
+          "GOOGLE_API_KEY='g-key'",
+          "ANTHROPIC_API_KEY='sk-ant-old'",
+          "IXORA_API_PORT='9000'",
+          "IXORA_TEAM_MODEL='openai:gpt-4o-mini'",
+          "IXORA_LEADER_MODEL='openai:gpt-4o'",
+          "IXORA_CONTEXT_PROVIDER_MODEL='openai:gpt-4o-mini'",
+          "IXORA_VERSION='v1.0.0'",
+          "",
+        ].join("\n"),
+      );
+
+      writeEnvFile(
+        {
+          agentModel: "anthropic:claude-sonnet-4-6",
+          apiKeyVar: "ANTHROPIC_API_KEY",
+          apiKeyValue: "sk-ant-new",
+          profile: "full",
+          version: "v1.1.0",
+        },
+        envFile,
+      );
+      const content = readFileSync(envFile, "utf-8");
+
+      expect(content).toContain("OPENAI_API_KEY='sk-openai-embeddings'");
+      expect(content).toContain("GOOGLE_API_KEY='g-key'");
+      expect(content).toContain("IXORA_API_PORT='9000'");
+      expect(content).toContain("IXORA_TEAM_MODEL='openai:gpt-4o-mini'");
+      expect(content).toContain("IXORA_LEADER_MODEL='openai:gpt-4o'");
+      expect(content).toContain(
+        "IXORA_CONTEXT_PROVIDER_MODEL='openai:gpt-4o-mini'",
+      );
+      // What the config sets is written once, with its new value.
+      expect(content.match(/^ANTHROPIC_API_KEY=/gm)).toHaveLength(1);
+      expect(content).toContain("ANTHROPIC_API_KEY='sk-ant-new'");
+      expect(content.match(/^IXORA_AGENT_MODEL=/gm)).toHaveLength(1);
+      expect(content.match(/^IXORA_VERSION=/gm)).toHaveLength(1);
+      expect(content).toContain("IXORA_VERSION='v1.1.0'");
+    });
+
     it("escapes single quotes in values", () => {
       const config: EnvConfig = {
         agentModel: "test",
@@ -320,6 +365,20 @@ describe("env", () => {
       const content = readFileSync(outFile, "utf-8");
       expect(content).not.toContain("IXORA_PROFILE");
       expect(content).not.toContain("IXORA_VERSION");
+    });
+
+    it("excludes CLI targeting and runtime state", () => {
+      writeFileSync(
+        envFile,
+        "IXORA_DEFAULT_INSTANCE='prod'\nIXORA_DEFAULT_SYSTEM='prod'\nIXORA_RUNTIME='podman'\nKEEP_ME='1'\n",
+      );
+      writeApiEnvFile(envFile, outFile);
+
+      const content = readFileSync(outFile, "utf-8");
+      expect(content).not.toContain("IXORA_DEFAULT_INSTANCE");
+      expect(content).not.toContain("IXORA_DEFAULT_SYSTEM");
+      expect(content).not.toContain("IXORA_RUNTIME");
+      expect(content).toContain("KEEP_ME=1");
     });
 
     it("recovers raw values from shell-style single-quote escaping", () => {

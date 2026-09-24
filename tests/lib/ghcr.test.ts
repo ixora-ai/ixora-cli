@@ -158,7 +158,7 @@ describe("ghcr", () => {
       // Engine login ran.
       expect(execaMock).toHaveBeenCalledTimes(1);
       const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
-      expect(output).toContain("Registered for the Ixora private preview");
+      expect(output).toContain("Registered the registry token");
     });
 
     it("a rejected token exits 1 and does not clobber a stored token", async () => {

@@ -81,13 +81,7 @@ describe("CLI program", () => {
     const stackCmd = program.commands.find((c) => c.name() === "stack")!;
     const stackOptionNames = stackCmd.options.map((o) => o.long);
 
-    for (const flag of [
-      "--profile",
-      "--image-version",
-      "--no-pull",
-      "--purge",
-      "--runtime",
-    ]) {
+    for (const flag of ["--profile", "--runtime"]) {
       expect(stackOptionNames).toContain(flag);
       expect(topLevelNames).not.toContain(flag);
     }
@@ -96,6 +90,60 @@ describe("CLI program", () => {
     const installCmd = stackCmd.commands.find((c) => c.name() === "install")!;
     expect(installCmd.options.map((o) => o.long)).toContain("--packs");
     expect(stackOptionNames).not.toContain("--packs");
+  });
+
+  it("puts each stack flag only on the subcommands that honour it", () => {
+    const stackCmd = createProgram().commands.find((c) => c.name() === "stack")!;
+    const flagsOf = (name: string) =>
+      stackCmd.commands.find((c) => c.name() === name)!.options.map((o) => o.long);
+
+    for (const flag of ["--image-version", "--no-pull", "--purge"]) {
+      expect(stackCmd.options.map((o) => o.long)).not.toContain(flag);
+    }
+    expect(flagsOf("install")).toEqual(
+      expect.arrayContaining(["--image-version", "--no-pull"]),
+    );
+    expect(flagsOf("upgrade")).toEqual(
+      expect.arrayContaining(["--image-version", "--no-pull"]),
+    );
+    expect(flagsOf("uninstall")).toEqual(["--purge"]);
+    for (const name of ["start", "stop", "restart", "status", "logs"]) {
+      expect(flagsOf(name)).toEqual([]);
+    }
+  });
+
+  it("rejects a stack flag on a command that would ignore it", async () => {
+    const program = createProgram();
+    const stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => {
+      throw new Error("__exit__");
+    }) as never);
+    try {
+      await expect(
+        program.parseAsync(["node", "test", "stack", "start", "--no-pull"]),
+      ).rejects.toThrow("__exit__");
+      const stderr = stderrSpy.mock.calls.map((c) => String(c[0])).join("");
+      expect(stderr).toMatch(/^Error: unknown option '--no-pull'/m);
+    } finally {
+      stderrSpy.mockRestore();
+      exitSpy.mockRestore();
+    }
+  });
+
+  it("help text matches v1: -o compact scope, instances list, upgrade example", () => {
+    const program = createProgram();
+    const output = program.options.find((o) => o.long === "--output")!;
+    expect(output.description).toContain(
+      "compact applies to run, continue, resume and runs of agents, teams and workflows",
+    );
+    const instances = program.commands.find((c) => c.name() === "instances")!;
+    const list = instances.commands.find((c) => c.name() === "list")!;
+    expect(list.description()).not.toContain("running indicator");
+    const stackCmd = program.commands.find((c) => c.name() === "stack")!;
+    const upgrade = stackCmd.commands.find((c) => c.name() === "upgrade")!;
+    expect(upgrade.registeredArguments[0].description).not.toContain("0.0.11");
+    const register = stackCmd.commands.find((c) => c.name() === "register")!;
+    expect(register.description()).not.toMatch(/preview/i);
   });
 
   it("registers hidden top-level hints for stack-only commands", () => {
