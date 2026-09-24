@@ -636,3 +636,12 @@ describe("ixora learnings", () => {
     });
   });
 });
+
+describe("ixora learnings --namespace help", () => {
+  it("names the one v1 namespace and no per-connection scope key", () => {
+    const learnings = createProgram().commands.find((c) => c.name() === "learnings")!;
+    const help = learnings.commands.find((c) => c.name() === "create")!.helpInformation();
+    expect(help).toContain("'ibmi'");
+    expect(help).not.toMatch(/scope key|per-system/);
+  });
+});

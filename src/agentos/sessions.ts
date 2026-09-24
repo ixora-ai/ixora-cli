@@ -21,6 +21,17 @@ export const sessionsCommand = new Command("sessions").description(
   "Manage sessions",
 );
 
+/**
+ * A session detail's type. agno's detail responses carry no type field (only
+ * the list rows have session_type); each type has its own id key instead.
+ */
+function detailSessionType(s: Record<string, unknown>): string {
+  if ("agent_session_id" in s) return "agent";
+  if ("team_id" in s) return "team";
+  if ("workflow_id" in s) return "workflow";
+  return "";
+}
+
 sessionsCommand
   .command("list")
   .description("List sessions")
@@ -111,7 +122,7 @@ sessionsCommand
         {
           session_id: s.session_id ?? "",
           name: s.session_name ?? "",
-          type: s.type ?? "",
+          type: detailSessionType(s),
           state: s.session_state ? JSON.stringify(s.session_state) : "",
           created_at: s.created_at ?? "",
           updated_at: s.updated_at ?? "",
@@ -180,7 +191,7 @@ sessionsCommand
         {
           session_id: s.session_id ?? "",
           name: s.session_name ?? "",
-          type: s.type ?? "",
+          type: opts.type,
           created_at: s.created_at ?? "",
         },
         {

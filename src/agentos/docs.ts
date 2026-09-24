@@ -355,7 +355,7 @@ function buildCurl(
   lines.push(`  "${baseUrl}${pathTemplated}${querySuffix}" \\`);
   lines.push(`  -H "Authorization: Bearer $AGENTOS_KEY"`);
 
-  if (!reqSchema) return lines.join(" \\\n  ").replace(/ \\\n   $/, "");
+  if (!reqSchema) return lines.join("\n");
 
   if (reqMime === "multipart/form-data") {
     const props = (reqSchema.properties ?? {}) as Record<string, OpenApiSchema>;

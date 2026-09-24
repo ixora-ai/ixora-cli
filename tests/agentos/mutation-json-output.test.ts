@@ -22,7 +22,7 @@ vi.mock("@worksofadam/agentos-sdk", () => {
       deleteAll: vi.fn().mockResolvedValue(undefined),
     };
     memories = {
-      update: vi.fn().mockResolvedValue(undefined),
+      get: vi.fn().mockResolvedValue({ memory_id: "mem-1", memory: "old", topics: [], user_id: "devuser" }),
       delete: vi.fn().mockResolvedValue(undefined),
       deleteAll: vi.fn().mockResolvedValue(undefined),
     };

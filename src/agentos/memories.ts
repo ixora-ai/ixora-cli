@@ -6,12 +6,15 @@ import {
 } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
+import { jsonBody } from "../lib/agentos-admin.js";
 import {
+  fmt,
   getOutputFormat,
   outputDetail,
   outputList,
   printJson,
   reportMutation,
+  writeError,
   writeSuccess,
 } from "../lib/agentos-output.js";
 
@@ -203,21 +206,41 @@ memoriesCommand
   .argument("<memory_id>", "Memory ID")
   .description("Update a memory")
   .option("--memory <content>", "New memory content")
-  .option("--topics <topics>", "Comma-separated topics")
+  .option("--topics <topics>", "Comma-separated topics (replaces the current ones)")
+  .option("--user-id <id>", "Owner of the memory (default: its current owner)")
   .option("--db-id <id>", "Database ID")
   .action(async (memoryId: string, _options, cmd) => {
     try {
       const opts = cmd.optsWithGlobals();
+      if (opts.memory === undefined && opts.topics === undefined) {
+        writeError("Nothing to update: pass --memory and/or --topics.");
+        process.exitCode = 1;
+        return;
+      }
       const parsedTopics = opts.topics
         ? (opts.topics as string).split(",").map((t: string) => t.trim())
         : undefined;
 
+      // PATCH /memories/{id} rewrites the whole row: it needs the memory
+      // text and the owner's user_id, and resets omitted topics to []. Fill
+      // the fields not being changed from the stored memory. The SDK's
+      // update() never sends user_id, so the PATCH goes through request().
       const client = getClient(cmd);
-      await client.memories.update(memoryId, {
-        memory: opts.memory,
-        topics: parsedTopics,
+      const existing = (await client.memories.get(memoryId, {
         dbId: opts.dbId,
-      });
+      })) as Record<string, unknown>;
+      const query = opts.dbId
+        ? `?${new URLSearchParams({ db_id: opts.dbId as string })}`
+        : "";
+      await client.request(
+        "PATCH",
+        `/memories/${encodeURIComponent(memoryId)}${query}`,
+        jsonBody({
+          memory: opts.memory ?? existing.memory,
+          topics: parsedTopics ?? existing.topics ?? [],
+          user_id: opts.userId ?? existing.user_id,
+        }),
+      );
 
       reportMutation(
         cmd,
@@ -353,31 +376,21 @@ memoriesCommand
         dbId: opts.dbId,
       });
 
-      const format = getOutputFormat(cmd);
-      if (format === "json") {
-        printJson(result);
-        return;
-      }
-
-      if (Array.isArray(result)) {
-        await outputList(
-          cmd,
-          result.map((s) => {
-            const stat = s as Record<string, unknown>;
-            return {
-              user_id: stat.user_id ?? "",
-              total_memories: stat.total_memories ?? "",
-              last_updated: stat.last_updated ?? "",
-            };
-          }),
-          {
-            columns: ["USER_ID", "TOTAL_MEMORIES", "LAST_UPDATED"],
-            keys: ["user_id", "total_memories", "last_updated"],
-          },
-        );
-      } else {
-        printJson(result);
-      }
+      const page = result as unknown as {
+        data: Record<string, unknown>[];
+        meta?: {
+          page: number;
+          limit: number;
+          total_pages: number;
+          total_count: number;
+        };
+      };
+      await outputList(cmd, page.data, {
+        columns: ["USER_ID", "TOTAL_MEMORIES", "LAST_UPDATED"],
+        keys: ["user_id", "total_memories", "last_memory_updated_at"],
+        hints: { last_memory_updated_at: { format: fmt.relativeTime } },
+        meta: page.meta,
+      });
     } catch (err) {
       handleError(err, urlContext(cmd));
     }
@@ -397,7 +410,8 @@ memoriesCommand
       const result = await client.memories.optimize({
         userId: opts.userId,
         model: opts.model,
-        apply: opts.apply,
+        // agno applies by default; send false so a plain run only previews.
+        apply: Boolean(opts.apply),
         dbId: opts.dbId,
       });
 

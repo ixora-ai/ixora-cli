@@ -25,7 +25,7 @@ import {
 // (camelCase: userId, agentId, sortBy, dbId, …).
 
 const NAMESPACE_HELP =
-  "Namespace the agents read from: 'ibmi' on a local stack, or the connection's scope key under per-system connections; 'global' is not read by Ixora agents";
+  "Namespace the agents read from: 'ibmi' (every Ixora agent and team shares it); 'global' is not read by Ixora agents";
 
 /** Learning types that keep one record per identity (agno upserts them). */
 const IDENTITY_KEYED_TYPES = [

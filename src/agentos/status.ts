@@ -105,12 +105,8 @@ function printSection(title: string, count?: number): void {
   process.stdout.write(`\n${chalk.bold.cyan(title + suffix)}\n`);
 }
 
-function truncate(value: string | undefined, max = 80): string {
-  if (!value) return "";
-  const collapsed = value.replace(/\s+/g, " ").trim();
-  if (collapsed.length <= max) return collapsed;
-  return `${collapsed.slice(0, max - 1)}…`;
-}
+// Descriptions cap at 80 columns in a table; `-o wide` shows them whole.
+const DESCRIPTION_HINTS = { description: { width: 80 } };
 
 function dbIdsFor(domain: DomainConfig | undefined): string {
   if (!domain?.dbs?.length) return "";
@@ -205,11 +201,12 @@ async function renderAgents(
       id: a.id ?? "",
       name: a.name ?? "",
       db_id: a.db_id ?? "",
-      description: truncate(a.description),
+      description: a.description ?? "",
     })),
     {
       columns: ["ID", "NAME", "DB", "DESCRIPTION"],
       keys: ["id", "name", "db_id", "description"],
+      hints: DESCRIPTION_HINTS,
     },
   );
 }
@@ -224,11 +221,12 @@ async function renderTeams(cmd: Command, teams: TeamSummary[] | undefined): Prom
       name: t.name ?? "",
       mode: t.mode ?? "",
       db_id: t.db_id ?? "",
-      description: truncate(t.description),
+      description: t.description ?? "",
     })),
     {
       columns: ["ID", "NAME", "MODE", "DB", "DESCRIPTION"],
       keys: ["id", "name", "mode", "db_id", "description"],
+      hints: DESCRIPTION_HINTS,
     },
   );
 }
@@ -245,11 +243,12 @@ async function renderWorkflows(
       id: w.id ?? "",
       name: w.name ?? "",
       db_id: w.db_id ?? "",
-      description: truncate(w.description),
+      description: w.description ?? "",
     })),
     {
       columns: ["ID", "NAME", "DB", "DESCRIPTION"],
       keys: ["id", "name", "db_id", "description"],
+      hints: DESCRIPTION_HINTS,
     },
   );
 }

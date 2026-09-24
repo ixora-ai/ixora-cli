@@ -13,6 +13,13 @@ import {
   writeError,
 } from "../lib/agentos-output.js";
 
+type PageMeta = {
+  page: number;
+  limit: number;
+  total_pages: number;
+  total_count: number;
+};
+
 export const tracesCommand = new Command("traces").description(
   "Manage traces",
 );
@@ -168,8 +175,10 @@ tracesCommand
       });
 
       const r = result as Record<string, unknown>;
+      const meta = r.meta as PageMeta | undefined;
       if (Array.isArray(r.data)) {
         await outputList(cmd, r.data as Record<string, unknown>[], {
+          meta,
           columns: [
             "SESSION_ID",
             "USER_ID",
@@ -233,11 +242,13 @@ tracesCommand
       });
 
       const r = result as Record<string, unknown>;
+      const meta = r.meta as PageMeta | undefined;
       if (Array.isArray(r.data)) {
         // `--group-by session` returns TraceSessionStats rows, not traces —
         // shaped like `traces stats`, so reuse those columns.
         if (opts.groupBy === "session") {
           await outputList(cmd, r.data as Record<string, unknown>[], {
+            meta,
             columns: [
               "SESSION_ID",
               "USER_ID",
@@ -257,6 +268,7 @@ tracesCommand
           });
         } else {
           await outputList(cmd, r.data as Record<string, unknown>[], {
+            meta,
             columns: ["TRACE_ID", "NAME", "STATUS", "DURATION"],
             keys: ["trace_id", "name", "status", "duration"],
           });

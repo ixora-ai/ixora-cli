@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // Asserts `knowledge bases` lists the knowledge_instances from GET /config:
 //   * table output renders each instance's id/name/db_id/table
-//   * -o json emits the raw instances array (uncolorized)
+//   * -o json emits the raw instances in the {data} list envelope (uncolorized)
+//   * --json <fields> projects them like every other list verb
 //   * an absent/empty knowledge_instances renders cleanly (no crash)
 
 const getConfigFn = vi.fn();
@@ -67,7 +68,7 @@ describe("knowledge bases", () => {
     expect(stdout).toMatch(/Runbooks/);
   });
 
-  it("-o json emits the raw instances array, uncolorized", async () => {
+  it("-o json emits the raw instances in the list envelope, uncolorized", async () => {
     const program = createProgram();
     await program.parseAsync([
       "node",
@@ -82,7 +83,26 @@ describe("knowledge bases", () => {
     const stdout = stdoutSpy.mock.calls.map((c) => String(c[0])).join("");
     expect(stdout).not.toMatch(/\x1b\[/);
     const parsed = JSON.parse(stdout);
-    expect(parsed).toEqual(INSTANCES);
+    expect(parsed).toEqual({ data: INSTANCES });
+  });
+
+  it("--json <fields> projects the instances", async () => {
+    const program = createProgram();
+    await program.parseAsync([
+      "node",
+      "ixora",
+      "knowledge",
+      "bases",
+      "--json",
+      "id,name",
+      ...BASE,
+    ]);
+
+    const stdout = stdoutSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(JSON.parse(stdout)).toEqual([
+      { id: "kb-1", name: "User Documents" },
+      { id: "kb-2", name: "Runbooks" },
+    ]);
   });
 
   it("renders cleanly when knowledge_instances is absent", async () => {
@@ -100,7 +120,7 @@ describe("knowledge bases", () => {
     ]);
 
     const stdout = stdoutSpy.mock.calls.map((c) => String(c[0])).join("");
-    expect(JSON.parse(stdout)).toEqual([]);
+    expect(JSON.parse(stdout)).toEqual({ data: [] });
     expect(process.exitCode).toBe(0);
   });
 });

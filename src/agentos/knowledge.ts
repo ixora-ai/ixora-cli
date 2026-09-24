@@ -189,12 +189,6 @@ knowledgeCommand
       }
 
       const k = result as Record<string, unknown>;
-      const rawContent = String(k.content ?? "");
-      const truncatedContent =
-        rawContent.length > 200
-          ? `${rawContent.substring(0, 197)}...`
-          : rawContent;
-
       outputDetail(
         cmd,
         {
@@ -202,11 +196,10 @@ knowledgeCommand
           name: k.name ?? "",
           status: k.status ?? "",
           type: k.type ?? "",
-          content: truncatedContent,
         },
         {
-          labels: ["ID", "Name", "Status", "Type", "Content"],
-          keys: ["id", "name", "status", "type", "content"],
+          labels: ["ID", "Name", "Status", "Type"],
+          keys: ["id", "name", "status", "type"],
         },
       );
     } catch (err) {
@@ -302,8 +295,8 @@ knowledgeCommand
   .option("--db-id <id>", "Database ID")
   .option("--knowledge-id <id>", "Knowledge base ID")
   .action(async (contentId: string, _options, cmd) => {
+    const opts = cmd.optsWithGlobals();
     try {
-      const opts = cmd.optsWithGlobals();
       const client = getClient(cmd);
       const result = await client.knowledge.getStatus(contentId, {
         dbId: opts.dbId,
@@ -318,37 +311,35 @@ knowledgeCommand
         outputDetail(
           cmd,
           {
-            content_id: s.content_id ?? s.id ?? "",
+            content_id: s.id ?? "",
             status: s.status ?? "",
-            progress: s.progress ?? "",
-            error: s.error ?? s.status_message ?? "",
+            error: s.status_message ?? "",
           },
           {
-            labels: ["Content ID", "Status", "Progress", "Error"],
-            keys: ["content_id", "status", "progress", "error"],
+            labels: ["Content ID", "Status", "Error"],
+            keys: ["content_id", "status", "error"],
           },
         );
       }
 
-      // The status endpoint returns 200 even when processing terminally failed
-      // -- and a missing content reports status:"failed"/"Content not found"
-      // rather than a 404. Never exit 0 on a failure the user asked about.
+      // The status endpoint returns 200 when processing terminally failed.
+      // Never exit 0 on a failure the user asked about.
       const statusVal = String(s.status ?? "").toLowerCase();
       if (statusVal === "failed" || statusVal === "error") {
-        const detail = String(s.status_message ?? s.error ?? "");
-        if (/not found/i.test(detail)) {
-          writeError(
-            `Knowledge content '${contentId}' not found. Run \`${knowledgeListHint(opts)}\` to see available IDs.`,
-          );
-        } else {
-          writeError(
-            `Content processing ${statusVal}${detail ? `: ${detail}` : "."}`,
-          );
-        }
+        const detail = String(s.status_message ?? "");
+        writeError(
+          `Content processing ${statusVal}${detail ? `: ${detail}` : "."}`,
+        );
         process.exitCode = 1;
       }
     } catch (err) {
-      handleError(err, { resource: "Knowledge base", ...urlContext(cmd) });
+      // An unknown content_id is a 404, labelled as `knowledge get` does.
+      handleError(err, {
+        resource: "Knowledge content",
+        identifier: contentId,
+        listCommand: knowledgeListHint(opts),
+        ...urlContext(cmd),
+      });
     }
   });
 
@@ -447,25 +438,10 @@ knowledgeCommand
       const instances: KnowledgeInstance[] =
         config.knowledge?.knowledge_instances ?? [];
 
-      const format = getOutputFormat(cmd);
-      if (format === "json") {
-        printJson(instances);
-        return;
-      }
-
-      await outputList(
-        cmd,
-        instances.map((k) => ({
-          id: k.id ?? "",
-          name: k.name ?? "",
-          db_id: k.db_id ?? "",
-          table: k.table ?? "",
-        })),
-        {
-          columns: ["ID", "NAME", "DB", "TABLE"],
-          keys: ["id", "name", "db_id", "table"],
-        },
-      );
+      await outputList(cmd, instances as unknown as Record<string, unknown>[], {
+        columns: ["ID", "NAME", "DB", "TABLE"],
+        keys: ["id", "name", "db_id", "table"],
+      });
     } catch (err) {
       handleError(err, { resource: "Knowledge base", ...urlContext(cmd) });
     }

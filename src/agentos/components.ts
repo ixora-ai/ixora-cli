@@ -105,12 +105,12 @@ componentsCommand
         name: c.name ?? "",
         component_type: c.component_type ?? "",
         description: c.description ?? "",
-        created_at: c.created_at ?? "",
+        created_at: fmt.relativeTime(c.created_at, c, { wide: true }),
       };
       const labels = ["ID", "Name", "Type", "Description", "Created"];
       const keys = ["id", "name", "component_type", "description", "created_at"];
       if (c.deleted_at != null) {
-        detail.deleted_at = c.deleted_at;
+        detail.deleted_at = fmt.relativeTime(c.deleted_at, c, { wide: true });
         labels.push("Deleted");
         keys.push("deleted_at");
       }
@@ -187,30 +187,15 @@ componentsCommand
   .option("--name <name>", "Component name")
   .option("--type <type>", "Component type")
   .option("--description <desc>", "Component description")
-  .option("--config <json>", "Configuration as JSON")
-  .option("--stage <stage>", "Stage (draft, published)")
   .action(async (componentId: string, _options, cmd) => {
     try {
       const opts = cmd.optsWithGlobals();
       const client = getClient(cmd);
 
-      let config: Record<string, unknown> | undefined;
-      if (opts.config) {
-        try {
-          config = JSON.parse(opts.config);
-        } catch {
-          writeError("Invalid JSON for --config");
-          process.exitCode = 1;
-          return;
-        }
-      }
-
       const updateOpts: Record<string, unknown> = {};
       if (opts.name) updateOpts.name = opts.name;
       if (opts.type) updateOpts.componentType = opts.type;
       if (opts.description) updateOpts.description = opts.description;
-      if (config) updateOpts.config = config;
-      if (opts.stage) updateOpts.stage = opts.stage;
 
       const result = await client.components.update(componentId, updateOpts);
 
@@ -303,14 +288,11 @@ configSubCommand
 
       await outputList(
         cmd,
-        data.map((c) => ({
-          version: c.version ?? "",
-          status: c.status ?? "",
-          created_at: c.created_at ?? "",
-        })),
+        data,
         {
-          columns: ["VERSION", "STATUS", "CREATED_AT"],
-          keys: ["version", "status", "created_at"],
+          columns: ["VERSION", "STAGE", "CREATED_AT"],
+          keys: ["version", "stage", "created_at"],
+          hints: { created_at: { format: fmt.relativeTime } },
         },
       );
     } catch (err) {
@@ -352,12 +334,12 @@ configSubCommand
         cmd,
         {
           version: c.version ?? "",
-          status: c.status ?? "",
-          created_at: c.created_at ?? "",
+          stage: c.stage ?? "",
+          created_at: fmt.relativeTime(c.created_at, c, { wide: true }),
         },
         {
-          labels: ["Version", "Status", "Created"],
-          keys: ["version", "status", "created_at"],
+          labels: ["Version", "Stage", "Created"],
+          keys: ["version", "stage", "created_at"],
         },
       );
       writeSuccess("Configuration created.");
@@ -403,11 +385,11 @@ configSubCommand
         cmd,
         {
           version: c.version ?? "",
-          status: c.status ?? "",
+          stage: c.stage ?? "",
         },
         {
-          labels: ["Version", "Status"],
-          keys: ["version", "status"],
+          labels: ["Version", "Stage"],
+          keys: ["version", "stage"],
         },
       );
       writeSuccess("Configuration updated.");

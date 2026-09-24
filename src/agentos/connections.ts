@@ -490,6 +490,11 @@ connectionsCommand
     }
   });
 
+function sameOptions(a: Record<string, string>, b: Record<string, string>): boolean {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
+}
+
 interface UpdateOptions extends CertificateConsent {
   option?: Record<string, string>;
   unsetOption?: string[];
@@ -546,8 +551,12 @@ connectionsCommand
       if (opts.option || opts.unsetOption) changes.push("JDBC options");
 
       const client = getClient(cmd);
-      if (opts.trustNewCertificate) {
-        const current = await client.request<Connection>("GET", connectionPath(ref));
+      const setsOptions = Boolean(opts.option || opts.unsetOption);
+      const current =
+        opts.trustNewCertificate || setsOptions
+          ? await client.request<Connection>("GET", connectionPath(ref))
+          : undefined;
+      if (current && opts.trustNewCertificate) {
         const cert = await probeCertificate(client, current.host, current.port);
         if (fingerprintHex(cert.fingerprint) === fingerprintHex(current.tls_fingerprint)) {
           process.stderr.write(
@@ -572,6 +581,14 @@ connectionsCommand
         connectionPath(ref),
         jsonBody(patch),
       );
+      // The server keeps options that already match; do not report them.
+      if (current && setsOptions && sameOptions(conn.options, current.options)) {
+        process.stderr.write(
+          `The JDBC options are unchanged: ${conn.name} already has them.\n`,
+        );
+        changes.splice(changes.indexOf("JDBC options"), 1);
+        if (changes.length === 0) return;
+      }
       reportMutation(
         cmd,
         conn as unknown as JsonObject,

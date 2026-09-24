@@ -30,7 +30,7 @@ const { createProgram } = await import("../../src/cli.js");
 const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js");
 
-async function runStatus(config: unknown): Promise<string> {
+async function runStatus(config: unknown, format = "table"): Promise<string> {
   getConfig.mockResolvedValue(config);
   const stdoutSpy = vi
     .spyOn(process.stdout, "write")
@@ -42,7 +42,7 @@ async function runStatus(config: unknown): Promise<string> {
       "ixora",
       "status",
       "-o",
-      "table",
+      format,
       "--url",
       "http://test",
     ]);
@@ -75,5 +75,27 @@ describe("status MODELS section", () => {
 
     expect(out).not.toContain("MODELS");
     expect(out).toContain("AGENTS (1)");
+  });
+});
+
+describe("status descriptions", () => {
+  const LONG = `Answers questions about ${"system health ".repeat(10)}end.`;
+
+  beforeEach(() => {
+    resetClient();
+    clearAgentOSContext();
+    getConfig.mockReset();
+  });
+
+  it("caps descriptions in a table and shows them whole under -o wide", async () => {
+    const config = {
+      os_id: "test-os",
+      agents: [{ id: "sql-agent", name: "SQL Services", description: LONG }],
+      teams: [{ id: "ops-team", name: "Ops", description: LONG }],
+    };
+
+    expect(await runStatus(config, "table")).not.toContain(LONG);
+    const wide = await runStatus(config, "wide");
+    expect(wide.split(LONG).length - 1).toBe(2);
   });
 });

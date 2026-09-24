@@ -570,7 +570,8 @@ describe("connections commands", () => {
     });
 
     it("sets and unsets JDBC options without asking for a password", async () => {
-      requestFn.mockResolvedValueOnce(CONN);
+      const updated = { ...CONN, options: { access: "read call", libraries: "ORDLIB,QGPL" } };
+      requestFn.mockResolvedValueOnce(CONN).mockResolvedValueOnce(updated);
 
       await run([
         "connections",
@@ -583,20 +584,59 @@ describe("connections commands", () => {
       ]);
 
       expect(passwordFn).not.toHaveBeenCalled();
-      expect(bodyOf(0)).toEqual({
+      expect(requestFn).toHaveBeenNthCalledWith(1, "GET", "/connections/adam%40acmedev");
+      expect(bodyOf(1)).toEqual({
         options: { libraries: "ORDLIB,QGPL" },
         unset_options: ["naming"],
       });
-      expect(JSON.parse(stdout())).toEqual(CONN);
+      expect(JSON.parse(stdout())).toEqual(updated);
       expect(stderr()).not.toContain("Warning");
     });
 
+    it("says nothing changed when the options already match", async () => {
+      requestFn.mockResolvedValueOnce(CONN).mockResolvedValueOnce(CONN);
+
+      await run([
+        "connections",
+        "update",
+        "adam@acmedev",
+        "--option",
+        "access=read call",
+        "-o",
+        "table",
+      ]);
+
+      expect(stderr()).toContain("The JDBC options are unchanged: adam@acmedev already has them.");
+      expect(stderr()).not.toContain("Updated connection");
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("reports only the password when the options already match", async () => {
+      pipeStdin("rotated\n");
+      requestFn.mockResolvedValueOnce(CONN).mockResolvedValueOnce(CONN);
+
+      await run([
+        "connections",
+        "update",
+        "adam@acmedev",
+        "--password-stdin",
+        "--option",
+        "access=read call",
+        "-o",
+        "table",
+      ]);
+
+      expect(stderr()).toContain("Updated connection adam@acmedev on test: stored password\n");
+    });
+
     it("warns that access=all opens writes", async () => {
-      requestFn.mockResolvedValueOnce(CONN);
+      requestFn
+        .mockResolvedValueOnce(CONN)
+        .mockResolvedValueOnce({ ...CONN, options: { access: "all" } });
 
       await run(["connections", "update", "adam@acmedev", "--option", "access=all"]);
 
-      expect(bodyOf(0)).toEqual({ options: { access: "all" } });
+      expect(bodyOf(1)).toEqual({ options: { access: "all" } });
       expect(stderr()).toContain("Warning: access=all opens writes");
     });
 

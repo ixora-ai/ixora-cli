@@ -199,7 +199,8 @@ function addLifecycleOptions(cmd: Command): Command {
   return cmd
     .argument("[resource_filter]", "Resource filter. Format: ENV:INFRA:GROUP:NAME:TYPE")
     .option("-e, --env <env>", "Filter the environment")
-    .option("-i, --infra <infra>", "Filter the infra type (docker, aws)")
+    // No -i short flag: the program-global -i (--instance) would take it.
+    .option("--infra <infra>", "Filter the infra type (docker, aws)")
     .option("-g, --group <group>", "Filter resources by group name")
     .option("-n, --name <name>", "Filter resources by name")
     .option("-t, --type <type>", "Filter resources by type")
