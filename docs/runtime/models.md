@@ -15,10 +15,10 @@ Manage the model catalog of the targeted instance and the model providers its mo
 
 ```bash
 ixora models list [--limit <n>] [--page <n>]
-ixora models add <provider:model-id>
+ixora models add [<provider:model-id>]
 ixora models remove <provider:model-id>
 ixora models providers list
-ixora models providers add <name> [--base-url <url>] [--key-stdin | --no-key] [--discover]
+ixora models providers add [<name>] [--base-url <url>] [--key-stdin | --no-key] [--discover]
 ixora models providers update <name> [--base-url <url>] [--new-key | --key-stdin]
 ixora models providers check <name>
 ixora models providers remove <name>
@@ -56,13 +56,16 @@ ixora models list -o json
 
 ---
 
-## `add <provider:model-id>`
+## `add [<provider:model-id>]`
 
 Adds a model to the catalog. Admin only.
 
 ```bash
 ixora models add vllm-lab:meta-llama/Llama-3.1-8B -i prod
+ixora models add -i prod        # choose a provider, then type the model ID
 ```
+
+With no argument, a terminal lists the instance's providers (stored and environment). After you choose one, you type the model ID, the part after `<provider>:`. Without a terminal, the model argument is required.
 
 ```text
 ✓ Added vllm-lab:meta-llama/Llama-3.1-8B to the catalog on prod. Agents can use it now.
@@ -138,11 +141,12 @@ $ ixora models providers list -i prod
 - `KEY` is `set` or `none`; the key itself is never shown. `VERSION` goes up on every `update`. `CHECKED` is the last `check`.
 - `-o json` prints `{data: [ModelProvider]}`.
 
-### `providers add <name>`
+### `providers add [<name>]`
 
 The instance tests the key against the provider, then stores it. Nothing is stored when the test fails.
 
 ```bash
+ixora models providers add -i prod                                      # choose from a list
 ixora models providers add openai -i prod                               # masked prompt
 printf '%s' "$KEY" | ixora models providers add anthropic --key-stdin -i prod
 ixora models providers add vllm-lab --base-url https://vllm.lab.example.com/v1 --no-key -i prod
@@ -156,6 +160,8 @@ ixora models providers add vllm-lab --base-url https://vllm.lab.example.com/v1 -
 | `--no-key` | An OpenAI-compatible server without auth. Built-in providers refuse it. |
 | `--discover` | Add every model the server serves to the catalog. OpenAI-compatible only. |
 
+- With no name, a terminal lists `anthropic`, `openai`, `google` and `OpenAI-compatible server`. A built-in the instance already has is shown disabled, with the reason. A built-in then asks for its key. A server asks for its name, its base URL, and an optional key. Without a terminal, the name is required.
+- A named OpenAI-compatible server with no `--base-url` asks for the URL in a terminal.
 - Without `--key-stdin` or `--no-key`, a terminal prompts for the key, masked. For an OpenAI-compatible server the prompt is optional: Enter sends no key. Without a terminal, the CLI stops before any request.
 - No flag takes the key on the command line, where it would end up in shell history.
 - The test for a built-in provider lists its models with the key. For an OpenAI-compatible server it reads `GET <base_url>/models`; a server that answers `404` or `405` is stored with a warning that the key was not checked.
