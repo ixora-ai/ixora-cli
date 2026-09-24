@@ -10,7 +10,7 @@ description: >
   SQL tools for one, bind its profile slots to connections, or find out why an
   applied agent will not run. Not for Ixora's built-in agents, the standalone
   ibmi-agent-builder workbench, or deploying an instance.
-allowed-tools: Bash(ixora:*), Bash(cat:*), Bash(ls:*), Bash(grep:*), Bash(jq:*), Bash(git add:*), Bash(git commit:*), Bash(git status:*)
+allowed-tools: Bash(ixora:*), Bash(jq:*), Bash(cat:*), Bash(ls:*), Bash(grep:*), Bash(head:*), Bash(tail:*), Bash(which:*), Bash(command:*), Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git add:*), Bash(git commit:*)
 ---
 
 # build-ibmi-agent
