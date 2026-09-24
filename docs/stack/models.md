@@ -1,294 +1,256 @@
-# Model Registry
+# `ixora stack models`
 
-Manage the models your stack can run.
+Manages the local stack's models: the catalog of models it can run and the default each agent and team uses.
 
 ```bash
-ixora stack models              # list (default)
-ixora stack models add [model]
-ixora stack models set [model | endpoint | provider] [--team-member | --team-leader]
+ixora stack models                     # same as `models list`
+ixora stack models list [--json]
 ixora stack models show
-ixora stack models discover [endpoint]
-ixora stack models migrate
+ixora stack models add [model] [--force]
+ixora stack models set [model | endpoint | provider] [--team-member | --team-leader] [--force]
+ixora stack models discover [endpoint] [--json]
+ixora stack models migrate [--name <name>] [--yes]
 ixora stack models endpoint add|list|show|remove
 ```
 
-> Not to be confused with `ixora models list`, which queries the **AgentOS
-> server** for the models it reports. See [`../runtime/models.md`](../runtime/models.md).
-
-Driven by env keys in `~/.ixora/.env`: `IXORA_AGENT_MODEL` (the base model —
-inherited by every agent, team member, and team leader), `IXORA_TEAM_MODEL`
-and `IXORA_LEADER_MODEL` (optional overrides for team members / team leaders
-— unset means inherit the base), `IXORA_MODELS` (the comma-separated
-catalog), and `IXORA_ENDPOINTS` (named OpenAI-compatible endpoints). Catalog
-entries are registered with AgentOS at startup, so they appear in
-`GET /models` and are pickable everywhere.
+`ixora models list` is a different command: it asks a running instance which models it reports. See [`../runtime/models.md`](../runtime/models.md).
 
 ---
 
-## Named endpoints (vLLM, LiteLLM, LocalAI, …)
+## What the settings mean
 
-An OpenAI-compatible endpoint is a **named pseudo-provider**: you name it
-(`local`, `litellm`, …) and its models get IDs like
-`local:meta-llama/Llama-3.1-8B-Instruct`. Because each endpoint has its own
-prefix, `openai:` always means real OpenAI — endpoints and api.openai.com
-coexist in one catalog, and you can configure as many endpoints as you like.
+`stack models` writes these keys in `~/.ixora/.env`:
 
-```bash
-$ ixora stack models endpoint add
-? Endpoint name (becomes the model prefix, e.g. "local"): local
-? Base URL: http://host.docker.internal:8000/v1
-? API key (leave blank if the endpoint has no auth):
-  Probing http://localhost:8000/v1/models … ok (2 models served)
-? Add served models to the catalog:
-  ◉ meta-llama/Llama-3.1-8B-Instruct
-  ◯ mistralai/Mistral-7B-Instruct-v0.3
-Saved endpoint "local" (1 model added)
-```
+| Key | Meaning |
+|---|---|
+| `IXORA_AGENT_MODEL` | The **base model**. Every agent, team member, and team leader uses it unless something overrides it. |
+| `IXORA_TEAM_MODEL` | Optional override for team members. Unset means the base model. |
+| `IXORA_LEADER_MODEL` | Optional override for team leaders. Unset means the base model. |
+| `IXORA_MODELS` | Comma-separated extra catalog entries (`provider:model-id`). |
+| `IXORA_ENDPOINTS` | JSON map of named OpenAI-compatible endpoints. |
+| `IXORA_EP_<NAME>_API_KEY` | The API key for endpoint `<name>`. |
 
-Non-interactive:
+The instance **catalog** is the base, team-member, and team-leader models plus `IXORA_MODELS`. The instance reads it at startup, so a change applies after `ixora stack restart`.
 
-```bash
-ixora stack models endpoint add local --base-url http://host.docker.internal:8000/v1 \
-  --api-key "$KEY" --discover        # --discover catalogs everything served
-ixora stack models endpoint list     # JSON when piped
-ixora stack models endpoint show local
-ixora stack models endpoint remove local --prune   # or --keep-models
-```
+The catalog limits what people can choose at run time:
 
-Notes:
+- `ixora agents set-model <agent> <model>` sets an agent's default model. It persists across applies and restarts; `--clear` removes it. Only the agent's owner or an admin can set it.
+- `ixora agents run <agent> '<message>' --model <model>` uses another model for one run.
+- Both refuse a model that is not in the catalog. Add it with `ixora stack models add` and restart.
 
-- The base URL is the **container-side** address — from inside Docker on
-  macOS/Windows use `host.docker.internal`. Probes from your shell translate
-  it to `localhost` automatically.
-- The bearer token is stored in a flat env key (`IXORA_EP_<NAME>_API_KEY`)
-  referenced from the `IXORA_ENDPOINTS` JSON — rotate it with
-  `ixora stack config set IXORA_EP_<NAME>_API_KEY <value>`.
-- Endpoint names are lowercase (`[a-z][a-z0-9_-]{0,31}`) and may not shadow a
-  bundled provider (`anthropic`, `openai`, `google`, `ollama`).
-- `endpoint remove` is blocked while catalog entries or the active defaults
-  reference the endpoint: pass `--prune` to remove the entries too, or
-  `--keep-models` to leave them (they stop resolving and show a warning in
-  `models list`).
-
-### `models discover [endpoint]`
-
-Read-only: list what an endpoint currently serves (implicit when only one
-endpoint is configured; JSON when piped).
-
-```bash
-$ ixora stack models discover local
-  local:meta-llama/Llama-3.1-8B-Instruct   (in catalog)
-  local:mistralai/Mistral-7B-Instruct-v0.3
-```
-
-### `models migrate`
-
-Upgrading from the legacy single-endpoint mode (`IXORA_OPENAI_BASE_URL` +
-`IXORA_MODEL_PROVIDER=openai-compatible`)? The legacy config keeps working,
-with a deprecation warning, until you migrate:
-
-```bash
-ixora stack models migrate                 # interactive confirmation
-ixora stack models migrate --name local --yes   # non-interactive
-```
-
-This creates an endpoint (default name `compat`) from the legacy base URL,
-moves `OPENAI_API_KEY` into the endpoint's flat key, and rewrites every
-`openai:*` reference to `<name>:*` — behavior-preserving, because legacy mode
-routed all `openai:*` traffic to the endpoint anyway. It requires an image
-that understands `IXORA_ENDPOINTS` (≥ the first endpoint-aware release; run
-`ixora stack upgrade` first). DB-backed agents created via the components API
-store their model in Postgres and are not rewritten — the command prints the
-`ixora agents set-model` calls to fix them.
+An agent's model is, in order: its `set-model` override, then its manifest's `model` preference (when the catalog holds it), then the base model.
 
 ---
 
 ## `models list`
 
-Default subcommand. Lists the configured registry with routing: the active
-base/team-member/team-leader models plus every `IXORA_MODELS` catalog entry.
+The default subcommand. Lists the catalog, where each model routes, and which default it holds. `*` marks the base model.
 
-```bash
+```text
 $ ixora stack models list
 
   Configured Models
 
-  * local:meta-llama/Llama-3.1-8B-Instruct  → local (http://host.docker.internal:8000/v1)  (base default)
-    local:old-model                         → local   ⚠ likely not served
-    anthropic:claude-haiku-4-5              → Anthropic   (team-member default)
-    anthropic:claude-opus-4-6               → Anthropic   (team-leader default)
-    openai:gpt-4o                           → OpenAI
+  * anthropic:claude-sonnet-4-6              → Anthropic (base default, team-member default, team-leader default)
+    anthropic:claude-opus-4-6                → Anthropic
+    local:meta-llama/Llama-3.1-8B-Instruct   → local (http://host.docker.internal:8000/v1)  ⚠ endpoint unreachable
 ```
 
-Endpoint entries are probed (2s timeout): models the endpoint no longer
-serves are flagged `⚠ likely not served`, unreachable endpoints
-`⚠ endpoint unreachable`.
+The CLI probes each endpoint with a 2-second timeout. It flags `⚠ likely not served` when the endpoint no longer lists the model, and `⚠ endpoint unreachable` when the probe fails.
 
-| Flag | Purpose |
-|---|---|
-| `--json` | Output as JSON (`[{model, provider, roles, endpoint_url?}]`; also the default when piped; skips probing) |
-
----
-
-## `models add [model]`
-
-Add a model to the registry. Interactive without an argument (provider picker
-→ model ID → API key if that provider has none yet); non-interactive with a
-`provider:model-id` argument.
-
-```bash
-ixora stack models add                              # interactive
-ixora stack models add anthropic:claude-opus-4-6    # non-interactive
-ixora stack models add local:qwen2.5-coder-32b      # model on endpoint "local"
-```
-
-The interactive picker includes an **OpenAI-compatible endpoint** entry: pick
-a configured endpoint (its served models are offered) or add a new one inline.
-
-The prefix must be a bundled provider (`anthropic`, `openai`, `google`,
-`ollama`) or a configured endpoint — anything else (e.g. `groq:*`) is rejected
-because the image can't run it; configure an endpoint or route via LiteLLM
-instead, or pass `--force` if you know the image supports it.
-
-If the provider's API key is missing and the session is non-interactive, the
-add still succeeds with a hint to run
-`ixora stack config set <PROVIDER>_API_KEY <value>`.
-
-Restart to register the model with AgentOS (`GET /models` picks it up at
-startup):
-
-```bash
-ixora stack restart
-```
-
----
-
-## `models set [model | endpoint | provider] [--team-member | --team-leader]`
-
-Set the base model — inherited by every agent, team member, and team leader
-— or an opt-in override for team members (`--team-member`) or team leaders
-(`--team-leader`). Passing both is rejected; they configure different roles.
-
-```bash
-ixora stack models set                                        # interactive picker (choose base / team-member / team-leader)
-ixora stack models set anthropic:claude-opus-4-6              # non-interactive, sets the base model
-ixora stack models set openai:gpt-4o --team-member            # team-member override
-ixora stack models set anthropic:claude-opus-4-6 --team-leader   # team-leader override
-ixora stack models set local                                  # picker scoped to endpoint "local"
-```
-
-The picker offers every configured model (see `models list`). Both the
-outgoing and the new model stay in the catalog, so switching back never loses
-a picker entry. The same runnable-prefix check as `add` applies — hardest
-here, because a bad default fails agent startup (`--force` bypasses).
-
-**Legacy surface** — a bare provider name switches the provider defaults
-wholesale: sets the base model + API key, and clears any `--team-member` /
-`--team-leader` overrides so they re-inherit the new base:
-
-```bash
-ixora stack models set anthropic
-ixora stack models set openai
-ixora stack models set google
-ixora stack models set ollama
-ixora stack models set custom
-```
-
-Providers:
-
-| Provider | Default model | What it asks |
-|---|---|---|
-| `anthropic` | `claude-sonnet-4-6` | `ANTHROPIC_API_KEY` |
-| `openai` | `gpt-4o` | `OPENAI_API_KEY` |
-| `google` | `gemini-2.5-pro` | `GOOGLE_API_KEY` |
-| `ollama` | `llama3.1` | URL + model name; no key |
-| `custom` | you choose | env var name for the key |
-
-Team members and team leaders inherit this model until you set an override
-with `models set --team-member` / `--team-leader`.
-
-`ixora stack models set openai-compatible` is deprecated — it redirects to
-`models endpoint add` (endpoints are named now).
-
-For Ollama, the picker also verifies connectivity to the URL before writing
-the change.
-
-When a single managed local stack is running, the change **applies live** —
-no restart needed:
-
-```bash
-$ ixora stack models set anthropic:claude-opus-4-6
-Set base model to anthropic:claude-opus-4-6
-Applied live to 4 agents, 1 team leader, 4 team members — no restart needed.
-```
-
-If the stack is stopped, external, or ambiguous (2+ instances), it falls back
-to the usual restart prompt/hint instead:
-
-```
-Restart to apply: ixora stack restart
-```
+`--json`, or piped output, prints `[{model, provider, roles, endpoint_url?}]` without probing.
 
 ---
 
 ## `models show`
 
-Provider-centric summary: active provider, the base model and its
-team-member / team-leader inheritance, API key status, plus configured
-endpoints.
+Shows the provider, the base model, the two overrides, the provider's API key (masked), the configured endpoints, and the providers you can switch to.
 
-```bash
+```text
 $ ixora stack models show
 
-  Provider:       Anthropic
-  Base model:     anthropic:claude-sonnet-4-6   (all agents, members & leaders)
-  Team members:   ↳ inherits base
-  Team leaders:   ↳ inherits base
-  API key var:    ANTHROPIC_API_KEY (set)
+  Model Configuration
 
-  ── Endpoints ──
-  local           http://host.docker.internal:8000/v1  key: IXORA_EP_LOCAL_API_KEY
+  ── Provider ─────────────────────────────────────────
+  Provider             anthropic
+  Base model           anthropic:claude-sonnet-4-6  (all agents, members & leaders)
+  Team members         ↳ inherits base
+  Team leaders         ↳ inherits base
+  ANTHROPIC_API_KEY    sk-a****
+
+  ── Endpoints ────────────────────────────────────────
+  local                http://host.docker.internal:8000/v1  key: IXORA_EP_LOCAL_API_KEY
 ```
 
 ---
 
-## Manual override
+## `models add [model]`
 
-You can set the keys directly without the picker:
+Adds a model to `IXORA_MODELS`.
+
+```bash
+ixora stack models add                              # interactive picker
+ixora stack models add anthropic:claude-opus-4-6
+ixora stack models add local:qwen2.5-coder-32b      # a model on endpoint "local"
+```
+
+- The picker offers Anthropic, OpenAI, Google, Ollama, an OpenAI-compatible endpoint (an existing one or a new one), and Custom.
+- The prefix must be a bundled provider (`anthropic`, `openai`, `google`, `ollama`) or a configured endpoint. Anything else, such as `groq:*`, fails because the image cannot run it. `--force` skips the check.
+- If the provider's API key is missing, a terminal prompts for it. Without a terminal, the model is still added and the CLI prints the `ixora stack config set <PROVIDER>_API_KEY <value>` command to run.
+
+Restart to add the model to the running catalog. In a terminal, the command offers to restart for you.
+
+---
+
+## `models set [model | endpoint | provider]`
+
+Sets the base model, or with `--team-member` or `--team-leader`, that override. The two flags cannot be combined.
+
+```bash
+ixora stack models set                                          # pick the role, then the model
+ixora stack models set anthropic:claude-opus-4-6                # base model
+ixora stack models set openai:gpt-4o --team-member              # team-member override
+ixora stack models set anthropic:claude-opus-4-6 --team-leader  # team-leader override
+ixora stack models set local                                    # pick from endpoint "local"
+```
+
+- The previous and the new model both stay in the catalog, so you can switch back.
+- The prefix check from `add` applies, because a default that cannot run stops agents from starting. `--force` skips it.
+- With an endpoint name, the picker lists that endpoint's catalog entries and the models it serves.
+
+### When the change applies
+
+`set` writes `.env`. When the CLI can pick a running stack instance without `--instance` (the only one running, or the default), it also switches that instance's running teams' leader and member models and prints what it changed:
+
+```text
+==> Set base model to anthropic:claude-opus-4-6
+==> Applied live to 1 team leader, 4 team members — no restart needed.
+```
+
+Agents read the base model at startup. Run `ixora stack restart` for agents to use a new base model; the `no restart needed` message covers teams only. When no stack instance can be picked (the stack is stopped, the only target is external, or two or more run with no default), or no team changed, the command offers the restart instead.
+
+### Switch provider
+
+A bare provider name replaces the base model with that provider's default and clears both overrides.
+
+| Provider | Base model | Asks for |
+|---|---|---|
+| `anthropic` | `anthropic:claude-sonnet-4-6` | `ANTHROPIC_API_KEY`, if not set |
+| `openai` | `openai:gpt-4o` | `OPENAI_API_KEY`, if not set |
+| `google` | `google:gemini-2.5-pro` | `GOOGLE_API_KEY`, if not set |
+| `ollama` | `ollama:llama3.1` | Ollama URL and model; checks the URL. No key. |
+| `custom` | you choose | Model strings and the API key variable |
+
+`ollama` and `custom` need a terminal. `--team-member` and `--team-leader` do not apply to a provider switch.
+
+---
+
+## Named endpoints
+
+An OpenAI-compatible server (vLLM, LiteLLM, LocalAI) is a **named endpoint**. Its name is the model prefix: models on endpoint `local` are `local:<served-model-id>`. `openai:` always means OpenAI itself, so endpoints and OpenAI can share one catalog.
+
+### `models endpoint add [name]`
+
+Adds an endpoint, or updates one with the same name. It probes the endpoint's `/models` route and offers the served models for the catalog.
+
+```text
+$ ixora stack models endpoint add
+✔ Endpoint name (becomes the model prefix, e.g. "local"): local
+
+==> OpenAI-Compatible Endpoint
+  Any OpenAI-protocol server: vLLM, LiteLLM, LocalAI, self-hosted fine-tunes, etc.
+  Base URL should include the API version (e.g., /v1).
+
+✔ Base URL http://host.docker.internal:8000/v1
+✔ API key (leave blank if the endpoint has no auth)
+==> Endpoint is reachable (2 models served)
+==> Saved endpoint "local"
+✔ Add served models to the catalog: meta-llama/Llama-3.1-8B-Instruct
+==> Added 1 model to the catalog
+  Set one active:  ixora stack models set local:meta-llama/Llama-3.1-8B-Instruct
+```
+
+```bash
+ixora stack models endpoint add local \
+  --base-url http://host.docker.internal:8000/v1 --api-key "$KEY" --discover
+```
+
+| Flag | Effect |
+|---|---|
+| `--base-url <url>` | Base URL, including `/v1`. Required without a terminal. |
+| `--api-key <key>` | Bearer token. Omit for an endpoint without auth. |
+| `--discover` | Add every served model to the catalog. |
+
+- The base URL is the address **from inside the container**. For a server on your machine, use `host.docker.internal`. Probes run from your shell translate it to `localhost`.
+- The key is stored as `IXORA_EP_<NAME>_API_KEY`, never inside the `IXORA_ENDPOINTS` JSON. Rotate it with `ixora stack config set IXORA_EP_<NAME>_API_KEY <value>`.
+- Names match `[a-z][a-z0-9_-]{0,31}`. `anthropic`, `openai`, `google`, `ollama`, `custom`, and `openai-compatible` are reserved.
+- An unreachable endpoint is saved anyway, with a warning.
+
+### `models endpoint list`, `show`, `remove`
+
+```bash
+ixora stack models endpoint list            # name, URL, key, model count (JSON when piped)
+ixora stack models endpoint show local      # URL, key status, catalog entries, defaults using it
+ixora stack models endpoint remove local --prune
+```
+
+`remove` refuses while the base model or an override uses the endpoint: switch those first. When catalog entries use it:
+
+- `--prune` removes those entries too.
+- `--keep-models` keeps them. They stop resolving and `models list` flags them.
+- With neither flag, a terminal asks; without a terminal, the command fails.
+
+`remove` also deletes the endpoint's `IXORA_EP_<NAME>_API_KEY`.
+
+### `models discover [endpoint]`
+
+Lists what an endpoint serves and marks the models already in the catalog. It changes nothing. The endpoint name is optional when only one exists. It fails when the endpoint is unreachable. JSON when piped.
+
+```text
+$ ixora stack models discover local
+
+  Models served by "local" http://host.docker.internal:8000/v1
+
+  local:meta-llama/Llama-3.1-8B-Instruct           (in catalog)
+  local:mistralai/Mistral-7B-Instruct-v0.3
+```
+
+### `models migrate`
+
+Converts the deprecated single-endpoint setup (`IXORA_OPENAI_BASE_URL` with `IXORA_MODEL_PROVIDER=openai-compatible`) into a named endpoint.
+
+```bash
+ixora stack models migrate                       # asks to confirm
+ixora stack models migrate --name local --yes    # no prompt
+```
+
+- It creates endpoint `compat` (or `--name`), moves `OPENAI_API_KEY` to the endpoint's key, and rewrites every `openai:*` reference to `<name>:*`.
+- It fails if the image predates named endpoints. Run `ixora stack upgrade` first.
+- Agents whose model is stored in the database are not rewritten. The command prints the `ixora agents set-model` commands to fix them.
+
+`ixora stack models set openai-compatible` is deprecated and starts `models endpoint add`.
+
+---
+
+## Set the keys directly
 
 ```bash
 ixora stack config set IXORA_AGENT_MODEL 'openai:gpt-4o'
 ixora stack config set IXORA_TEAM_MODEL 'openai:gpt-4o-mini'
-ixora stack config set IXORA_LEADER_MODEL 'openai:gpt-4o'
 ixora stack config set IXORA_MODELS 'openai:gpt-4o,anthropic:claude-opus-4-6'
 ixora stack config set OPENAI_API_KEY 'sk-...'
 ixora stack restart
 ```
 
-`models list` / `models show` read from these env vars, so the change is
-immediately reflected. `IXORA_ENDPOINTS` is JSON — prefer
-`ixora stack models endpoint add`, which also handles the flat API-key vars.
+Use `models endpoint add` for endpoints: it writes the `IXORA_ENDPOINTS` JSON and the key variable together.
 
----
-
-## Per-agent / per-team models
-
-The registry sets stack-wide defaults. To give one agent its own model, or to
-switch a team member live (for model A/B testing), use the runtime commands:
-
-```bash
-ixora agents set-model ibmi-agent anthropic:claude-opus-4-6
-ixora teams set-model ibmi-team local:qwen2.5-coder-32b --member ibmi-agent
-```
-
-See [`../runtime/agents.md`](../runtime/agents.md) and
-[`../runtime/teams.md`](../runtime/teams.md). An agent's override persists
-across applies and restarts (`--clear` removes it); a team switch lasts until
-the stack restarts. The registry defaults persist.
+A provider key in `.env` reaches the container's environment, so it takes precedence over an instance secret of the same name set with `ixora secrets set` ([`../runtime/secrets.md`](../runtime/secrets.md)).
 
 ---
 
 ## See also
 
-- [`../configuration.md`](../configuration.md) — `~/.ixora/.env` reference
-- [`../runtime/models.md`](../runtime/models.md) — list models exposed by the AgentOS server
+- [`../runtime/agents.md`](../runtime/agents.md): `agents set-model` and `agents run --model`
+- [`../runtime/teams.md`](../runtime/teams.md): `teams set-model`, a live switch that lasts until restart
+- [`../runtime/models.md`](../runtime/models.md): the models a running instance reports
+- [`../configuration.md`](../configuration.md): every `.env` key

@@ -1,25 +1,39 @@
 # `ixora components`
 
-Manage components — agents, teams, and workflows — as data objects on the AgentOS server.
+Manage **stored components** (agents, teams, and workflows kept in the
+instance's database) and their versioned configurations. This is AgentOS's
+generic `/components` API.
 
-> Distinct from [`ixora stack packs list`](../stack/config.md#stack-packs), which inspects the packs (and their components) in the static manifest baked into the deployed image. This page covers the **runtime** component API.
->
-> For agents, use [`ixora agents apply`](agents.md#init--apply--diff--the-agent-definition) with a manifest instead: an agent applied from a manifest is read-only here (the instance refuses definition edits with a 409), though restore, delete, and setting a version current stay allowed. Use the generic `components` verbs below for teams/workflows or raw config-version control.
+- **For agents, use [`ixora agents apply`](agents.md#init--apply--diff--the-agent-definition).**
+  An agent applied from a manifest is read-only here: `update`, `config create`,
+  and `config update` are refused with `409 definition_managed`. `delete`,
+  `restore`, and [`ixora agents rollback`](agents.md#versions-agent_id--rollback-agent_id-version)
+  stay allowed.
+- **Built-in agents and teams are not stored components.** They come from the
+  deployed image and do not appear in `components list`. To see which packs
+  the image declares, use [`ixora stack packs list`](../stack/config.md#stack-packs).
 
 ```bash
-ixora components list [--include-deleted]
+ixora components list [--type agent|team|workflow] [--include-deleted]
 ixora components get <component_id> [--include-deleted]
-ixora components create --name ... --type agent|team|workflow [options]
+ixora components create --name <name> --type agent|team|workflow [options]
 ixora components update <component_id> [options]
-ixora components delete <component_id>        # archives (soft delete)
+ixora components delete <component_id>        # archives
 ixora components restore <component_id>       # undoes an archive
 
-# Nested config versioning
 ixora components config list <component_id>
 ixora components config create <component_id> --config '<json>'
 ixora components config update <component_id> <version> --config '<json>'
 ixora components config delete <component_id> <version>
 ```
+
+## Who can do what
+
+- **Members** list and get the components they can see: their own, shared ones
+  (no owner), and published ones. They can create components, and update the
+  ones they own.
+- **Admins** see and change every component. Only an admin can `delete`,
+  `restore`, or `config delete`.
 
 ---
 
@@ -32,146 +46,181 @@ ixora components list --include-deleted
 ixora components list --json component_id,name,component_type,current_version
 ```
 
-| Flag | Purpose |
-|---|---|
-| `--type <t>` | Filter by type: `agent`, `team`, `workflow` |
-| `--limit <n>` | Default `20` |
-| `--page <n>` | Default `1` |
-| `--include-deleted` | Also list archived components (see [`delete`](#delete-component_id)); adds a `DELETED_AT` column |
+| Flag | Default | Purpose |
+|---|---|---|
+| `--type <type>` | — | Filter by type: `agent`, `team`, or `workflow`. |
+| `--limit <n>` | `20` | Results per page. |
+| `--page <n>` | `1` | Page number. |
+| `--include-deleted` | off | Also list archived components. Adds a `DELETED_AT` column. |
 
-Output columns: `ID`, `NAME`, `TYPE`, `VERSION` — plus `DELETED_AT` with `--include-deleted`.
+```text
+  ID             NAME           TYPE    VERSION
+ ───────────────────────────────────────────────
+  order-holds    Order Holds    agent   4
+  jobs-monitor   Jobs Monitor   agent   1
+```
 
-`VERSION` is the component's current configuration version (`current_version` in the payload). Archived components are omitted unless `--include-deleted` is passed; they carry a `deleted_at` timestamp in the payload.
+`VERSION` is the current configuration version (`current_version` in the
+payload). Archived components carry a `deleted_at` timestamp.
 
 ---
 
 ## `get <component_id>`
 
 ```bash
-ixora components get cmp_abc
-ixora components get cmp_abc --include-deleted
-ixora components get cmp_abc --json
+ixora components get order-holds
+ixora components get order-holds --include-deleted
+ixora components get order-holds --json
 ```
 
 | Flag | Purpose |
 |---|---|
-| `--include-deleted` | Also return the component if it is archived (otherwise an archived id is a `404`); adds a `Deleted` row |
+| `--include-deleted` | Also return an archived component (otherwise it is a `404`). Adds a `Deleted` row. |
 
-Default fields: `ID`, `Name`, `Type`, `Description`, `Created` — plus `Deleted` when the component is archived.
+Fields: `ID`, `Name`, `Type`, `Description`, `Created`, and `Deleted` for an
+archived component. `--json` prints the full record, including `metadata` and
+`current_version`.
 
 ---
 
 ## `create`
 
 ```bash
-ixora components create --name "QSYS Audit Agent" --type agent \
-  --description "Audits job logs and storage" \
-  --config '{"model":"anthropic:claude-sonnet-4-6","tools":["db.query"]}'
+ixora components create --name 'Night Ops Team' --type team \
+  --description 'Coordinates the overnight checks' \
+  --config '{"model":"anthropic:claude-sonnet-4-6"}'
 ```
 
 | Flag | Required | Purpose |
 |---|---|---|
-| `--name <name>` | yes | Display name |
-| `--type <t>` | yes | `agent`, `team`, or `workflow` |
-| `--description <desc>` | no | Free-form description |
-| `--config <json>` | no | Initial configuration |
-| `--stage <stage>` | no | `draft` or `published` |
+| `--name <name>` | yes | Display name. |
+| `--type <type>` | yes | `agent`, `team`, or `workflow`. |
+| `--description <desc>` | no | Description. |
+| `--config <json>` | no | Initial configuration. |
+| `--stage <stage>` | no | `draft` (the default) or `published`. |
 
-Invalid JSON for `--config` errors client-side.
+- There is no `--id` flag. The server derives the id from `--name`. For a
+  member, it appends a short suffix derived from the owner, so two people can
+  use the same name.
+- Invalid JSON in `--config` exits `1` before any request is sent.
+- A name whose id belongs to an archived component fails. Restore it, or pick
+  another name.
+- A `--config` that sets `metadata.ixora` is refused (`400 metadata_reserved`):
+  only `agents apply` writes it.
 
 ---
 
 ## `update <component_id>`
 
+Change a component's name, type, or description.
+
 ```bash
-ixora components update cmp_abc --name "QSYS Audit Agent v2"
-ixora components update cmp_abc --config '{"model":"openai:gpt-4o"}'
-ixora components update cmp_abc --stage published
+ixora components update night-ops-team --name 'Overnight Ops Team'
+ixora components update night-ops-team --description 'Runs the 02:00 checks'
 ```
 
 | Flag | Purpose |
 |---|---|
-| `--name <name>` | New display name |
-| `--type <t>` | Change component type |
-| `--description <desc>` | Update description |
-| `--config <json>` | Replace configuration |
-| `--stage <stage>` | Promote to `published` (or back to `draft`) |
+| `--name <name>` | New display name. |
+| `--type <type>` | New component type. |
+| `--description <desc>` | New description. |
 
-Only supplied flags are mutated.
+Only the flags you pass change. To change the configuration, create a new
+version with [`config create`](#config-create-component_id). The command also
+accepts `--config` and `--stage`, but they are not sent to the server.
 
 ---
 
 ## `delete <component_id>`
 
+Archive a component. Admin only.
+
 ```bash
-ixora components delete cmp_abc
-# Success: Component cmp_abc archived (restore with `ixora components restore cmp_abc`).
+ixora components delete night-ops-team
+# Success: Component night-ops-team archived (restore with `ixora components restore night-ops-team`).
 ```
 
-**`delete` archives, it does not erase.** The server soft-deletes the component: the row is stamped with `deleted_at`, drops out of `list`/`get` (use `--include-deleted` to see it), and its id stays reserved — re-creating an archived id fails with a `409`. Undo with [`restore`](#restore-component_id).
+**`delete` archives; it does not erase.** The server stamps the component with
+`deleted_at`. It drops out of `list` and `get` (see it with
+`--include-deleted`), and its id stays reserved. Undo with
+[`restore`](#restore-component_id).
 
-With `-o json` the result is `{"component_id": "cmp_abc", "action": "archived"}`.
+For an agent this is the same as [`ixora agents delete`](agents.md#delete-agent_id):
+its bindings are removed, and every schedule that targets it is disabled until
+you restore it and resume the schedule.
 
-> [`ixora agents delete`](agents.md#create--apply--update--delete) is different: it hits the agent-builder route, which **hard-deletes** the agent (no restore).
+`-o json` prints `{"component_id": "<id>", "action": "archived"}`.
 
 ---
 
 ## `restore <component_id>`
 
+Bring back an archived component. Admin only.
+
 ```bash
-ixora components restore cmp_abc
-# Success: Component cmp_abc restored.
+ixora components restore night-ops-team
+# Success: Component night-ops-team restored.
 ```
 
-Clears `deleted_at` so the component shows up in `list`/`get` again. Exits `1` with `API error (409): Component is not archived` when the component is live, and with a not-found error when the id is unknown.
+Clears `deleted_at`, so the component appears in `list` and `get` again.
 
-With `-o json` the result is `{"component_id": "cmp_abc", "action": "restored"}`.
+- A live component exits `1` with `API error (409): Component is not archived`.
+- An unknown id exits `1` with a not-found error.
+- A restored agent has no bindings. Bind it again with `ixora agents bind`.
+
+`-o json` prints `{"component_id": "<id>", "action": "restored"}`.
 
 ---
 
-## Config versioning — `components config ...`
+## Configuration versions: `components config …`
 
-Each component has a versioned configuration history.
+Each component keeps a history of configuration versions.
 
 ### `config list <component_id>`
 
 ```bash
-ixora components config list cmp_abc
-ixora components config list cmp_abc --json
+ixora components config list order-holds
+ixora components config list order-holds --json
 ```
 
-Output columns: `VERSION`, `STATUS`, `CREATED_AT`.
+Columns: `VERSION`, `STATUS`, `CREATED_AT`. `--json` prints each version with
+its `stage`, `config`, `notes`, and `created_at`. A version written by
+`agents apply` keeps its git commit in `notes`.
 
 ### `config create <component_id>`
 
-Create a new configuration version.
+Create a new draft configuration version.
 
 ```bash
-ixora components config create cmp_abc --config '{"model":"openai:gpt-4o"}'
+ixora components config create night-ops-team --config '{"model":"anthropic:claude-sonnet-4-6"}'
 ```
 
 | Flag | Required | Purpose |
 |---|---|---|
-| `--config <json>` | yes | Configuration as JSON |
+| `--config <json>` | yes | Configuration as JSON. |
 
 ### `config update <component_id> <version>`
 
-Update a **draft** configuration version. Published versions are immutable.
+Replace the configuration of a **draft** version. Published versions do not
+change.
 
 ```bash
-ixora components config update cmp_abc 3 --config '{"model":"openai:gpt-4o-mini"}'
+ixora components config update night-ops-team 3 --config '{"model":"anthropic:claude-opus-4-6"}'
 ```
 
 ### `config delete <component_id> <version>`
 
+Delete one configuration version. Admin only.
+
 ```bash
-ixora components config delete cmp_abc 2
+ixora components config delete night-ops-team 2
 ```
 
 ---
 
 ## See also
 
-- [`../stack/config.md`](../stack/config.md#stack-packs) — `ixora stack packs list`: discover which packs (and components) the deployed image declares
-- [`registries.md`](registries.md) — versioned registry entries
-- [`status.md`](status.md) — point-in-time list of agents/teams/workflows on the server
+- [`agents.md`](agents.md): apply, version, and roll back agents from a manifest
+- [`../stack/config.md`](../stack/config.md#stack-packs): `ixora stack packs list`, the packs and built-in components the image declares
+- [`registries.md`](registries.md): the building blocks the instance registers (models, databases, tools)
+- [`status.md`](status.md): a point-in-time list of agents, teams, and workflows

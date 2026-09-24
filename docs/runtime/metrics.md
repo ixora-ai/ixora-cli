@@ -1,6 +1,6 @@
 # `ixora metrics`
 
-Aggregated daily metrics across agents, teams, workflows, and users.
+Daily run counts for agents, teams, and workflows, and the number of users active each day.
 
 ```bash
 ixora metrics get [--start-date YYYY-MM-DD] [--end-date YYYY-MM-DD] [--user-id <id>]
@@ -8,84 +8,100 @@ ixora metrics refresh [--background]
 ixora metrics refresh-status
 ```
 
-All subcommands accept `--db-id <id>`.
+Every subcommand takes `--db-id <id>` to pick the metrics database. An Ixora instance has one, so leave it out.
+
+## Who can run it
+
+Metrics are admin-only. Members hold no `metrics` scope and get a 403. A service account needs `metrics:read` for `get` and `refresh-status`, and `metrics:write` for `refresh`. Without the admin scope, `get` shows it only its own rows and ignores `--user-id`.
 
 ---
 
 ## `get`
 
+Print one row per day.
+
 ```bash
 ixora metrics get
-ixora metrics get --start-date 2026-05-01 --end-date 2026-05-15
-ixora metrics get --user-id key_abc123
-ixora metrics get --start-date 2026-05-01 --json
+ixora metrics get --start-date 2026-09-01 --end-date 2026-09-23
+ixora metrics get --user-id devuser
 ```
 
-| Flag | Format | Purpose |
-|---|---|---|
-| `--start-date <d>` | `YYYY-MM-DD` | Window start (inclusive) |
-| `--end-date <d>` | `YYYY-MM-DD` | Window end (inclusive) |
-| `--user-id <id>` | string | Only this user's rows. Metrics are stored per user and day; without the flag each day collapses to one aggregated row. On an ixora stack the user id is the API key id. |
-| `--db-id <id>` | string | Database ID |
+| Flag | Purpose |
+|---|---|
+| `--start-date <date>` | First day, inclusive (`YYYY-MM-DD`). Default: no lower bound. |
+| `--end-date <date>` | Last day, inclusive (`YYYY-MM-DD`). Default: no upper bound. |
+| `--user-id <id>` | Only this user's rows. Without it, each day is one row summed over every user. |
 
-Output columns: `DATE`, `AGENT_RUNS`, `TEAM_RUNS`, `WORKFLOW_RUNS`, `USERS`.
+The user ID is the person's user name (`devuser`), `sa:<name>` for a service account, or `__scheduler__` for a schedule with no owner.
 
-Example:
-
+```text
+  DATE                   AGENT_RUNS   TEAM_RUNS   WORKFLOW_RUNS   USERS
+ ───────────────────────────────────────────────────────────────────────
+  2026-09-23T00:00:00Z   5            0           0               1
 ```
-$ ixora metrics get --start-date 2026-05-13 --end-date 2026-05-15
 
-┌────────────┬────────────┬───────────┬───────────────┬───────┐
-│ DATE       │ AGENT_RUNS │ TEAM_RUNS │ WORKFLOW_RUNS │ USERS │
-├────────────┼────────────┼───────────┼───────────────┼───────┤
-│ 2026-05-13 │ 142        │ 27        │ 4             │ 7     │
-│ 2026-05-14 │ 168        │ 24        │ 5             │ 8     │
-│ 2026-05-15 │  44        │  9        │ 0             │ 4     │
-└────────────┴────────────┴───────────┴───────────────┴───────┘
-```
+`-o json` prints the full server response: `{metrics: [...], updated_at}`. Each day also carries session counts, token counts, and per-model run counts.
 
 ---
 
 ## `refresh`
 
-Recalculate the daily aggregates from the raw run data — useful after backfilling traces or when `get` looks stale.
+Recalculate the daily rows from the raw run data. Run it when `get` looks stale.
 
 ```bash
 ixora metrics refresh
-ixora metrics refresh --db-id ai_prod
 ixora metrics refresh --background
-ixora metrics refresh --json
 ```
 
 | Flag | Purpose |
 |---|---|
-| `--background` | Start the refresh server-side and return immediately; poll with `refresh-status` |
-| `--db-id <id>` | Database ID |
+| `--background` | Start the refresh on the server and return at once. Check it with `refresh-status`. |
 
-By default the refresh runs **synchronously** and prints the recalculated days in the same `DATE`/`AGENT_RUNS`/… table as `get`. When every day was already calculated the server returns no rows and the CLI prints `Success: Metrics already up to date.`
+Without `--background`, the command waits and prints the recalculated days in the `get` table. When no day needed recalculating, it prints:
 
-If another refresh for the same database is still running, the server does not start a second one; the CLI prints a `Warning:` and exits 0 without a success line. `--json` emits the raw response body in every case — the day list, or `{"status": "already_running", ...}`.
+```text
+Success: Metrics already up to date.
+```
 
-`--background` returns as soon as the server has queued the refresh (`Success: Metrics refresh started in background.`). Use it when a synchronous refresh would exceed the request `--timeout`.
+With `--background`:
+
+```text
+Success: Metrics refresh started in background. Poll with `ixora metrics refresh-status`.
+```
+
+Use `--background` when a refresh takes longer than the request timeout (60 seconds, or `--timeout`).
+
+A refresh already running on the same database is not started twice. The command prints a warning and exits 0:
+
+```text
+Warning: A metrics refresh is already in progress for this database. Poll with `ixora metrics refresh-status`.
+```
+
+`-o json` prints the raw response: the list of days, or `{status, message}`.
 
 ---
 
 ## `refresh-status`
 
-Show the state of the most recent refresh for a database.
+Show the state of the last refresh.
 
 ```bash
 ixora metrics refresh-status
-ixora metrics refresh-status --db-id ai_prod --json
 ```
 
-Fields: `Status` (`idle`, `running`, `completed`, or `failed`), `Started At`, `Finished At`, `Error`.
+```text
+Status:       idle
+Started At:
+Finished At:
+Error:
+```
 
-The status is held in memory by the API process: it reads `idle` until a refresh has run since the process started, and resets on restart.
+`Status` is `idle`, `running`, `completed`, or `failed`. The API process keeps this state in memory: it reads `idle` until a refresh runs, and resets when the API restarts.
 
 ---
 
 ## See also
 
-- [`traces.md`](traces.md) — per-run detail (higher granularity)
-- [`status.md`](status.md) — current resource overview (point in time)
+- [`traces.md`](traces.md): one record per run
+- [`status.md`](status.md): what the instance serves right now
+- [`access.md`](access.md#service-accounts-sa): mint a service account with `metrics:read`

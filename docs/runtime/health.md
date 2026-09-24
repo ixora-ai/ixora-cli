@@ -1,34 +1,33 @@
 # `ixora health`
 
-Ping the AgentOS `/health` endpoint of the resolved instance. Reports status, uptime, and latency. Exits non-zero when unhealthy — handy in scripts and monitoring.
+Check that the targeted instance's API is up. The command calls `GET /health` and reports the status, uptime, and round-trip latency. Its exit code tells a script whether the instance is healthy.
 
 ```bash
 ixora health
-ixora --instance prod health
-ixora health --json
+ixora -i prod health
+ixora health -o json
 ```
+
+No subcommands and no flags of its own. For the agents, teams, and knowledge bases an instance serves, use [`ixora status`](status.md).
 
 ---
 
 ## Output
 
-Table form (default in a TTY):
+In a terminal:
 
-```
+```text
 $ ixora health
 
-✓ default  (http://localhost:18000)
+✓ default (http://localhost:18000)
   status:  ok
-  uptime:  3h 42m  (since 2026-05-15T08:11:04Z)
-  latency: 18ms
+  uptime:  51m 44s (since 2026-09-23T22:34:17.268412Z)
+  latency: 34ms
 ```
 
-The leading `✓` / `✗` reflects success:
+`✓` means the status is `ok`; `✗` means any other status. With `--url`, the URL replaces the instance name.
 
-- `✓` — status is `ok`. Exit code `0`.
-- `✗` — any other status. Exit code `1`.
-
-JSON form (`--json` or non-TTY):
+Piped, or with `-o json`:
 
 ```json
 {
@@ -36,47 +35,61 @@ JSON form (`--json` or non-TTY):
   "status": "ok",
   "url": "http://localhost:18000",
   "instance_id": "default",
-  "instantiated_at": "2026-05-15T08:11:04Z",
-  "uptime_seconds": 13340,
-  "latency_ms": 18
+  "instantiated_at": "2026-09-23T22:34:17.268412Z",
+  "uptime_seconds": 3104,
+  "latency_ms": 34
 }
 ```
+
+| Field | Meaning |
+|---|---|
+| `ok` | `true` when `status` is `ok` |
+| `status` | The status string `/health` returned |
+| `url` | The base URL the CLI called |
+| `instance_id` | The targeted instance. Absent with `--url`. |
+| `instantiated_at` | When the API process started |
+| `uptime_seconds` | Seconds since `instantiated_at` |
+| `latency_ms` | Round trip of the health request |
 
 ---
 
 ## Exit codes
 
-| Condition | Exit code |
+| Exit | When |
 |---|---|
-| `status == "ok"` | `0` |
-| anything else | `1` |
-| Network/connection failure reaching the endpoint (server down/unreachable) | `2` (via the standard error handler) |
-
-So you can chain:
+| `0` | The API answered with status `ok` |
+| `1` | The API answered with another status, or refused the request (4xx other than 429) |
+| `2` | The API is unreachable, failed (5xx), or rate-limited the request (429) |
 
 ```bash
-ixora --instance prod health && echo "prod is healthy"
-ixora --instance prod health > /dev/null || pagerduty-trigger ...
+ixora -i prod health > /dev/null && echo 'prod is healthy'
 ```
+
+An unreachable instance prints:
+
+```text
+Error: Cannot connect to http://localhost:18000 -- verify the URL is reachable (e.g. `curl http://localhost:18000/health`).
+```
+
+The API answers nothing, `/health` included, while a boot-time database migration runs. See [Database migration](../stack/lifecycle.md#database-migration).
 
 ---
 
-## Periodic check
+## Poll from a script
 
 ```bash
-# Quick liveness loop
 while :; do
-  date
-  ixora --instance prod health --json | jq -r '.status,.latency_ms'
+  ixora -i prod health -o json | jq -r '"\(.status) \(.latency_ms)ms"'
   sleep 30
 done
 ```
 
-Or wire into your existing monitoring stack — the JSON keys mirror the CLI's current `--instance` vocabulary.
+`/health` is a public route. A monitor that cannot run the CLI can call it with `curl` and no token.
 
 ---
 
 ## See also
 
-- [`status.md`](status.md) — fuller resource overview (agents, databases, interfaces)
-- [`../troubleshooting.md`](../troubleshooting.md) — what to check when `health` fails
+- [`status.md`](status.md): the resources the instance serves
+- [`../stack/lifecycle.md#status`](../stack/lifecycle.md#status): container status of a local stack
+- [`../troubleshooting.md`](../troubleshooting.md): what to check when `health` fails

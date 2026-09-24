@@ -1,112 +1,126 @@
-# Global Options
+# Global options
 
-All flags listed here are accepted at the top level (before the subcommand). They split into two groups:
-
-- **Stack-targeting flags** — consumed by `ixora stack ...` commands.
-- **AgentOS-targeting flags** — consumed by every top-level runtime group (`ixora agents`, `ixora traces`, …).
-
-Most flags can be set once globally and reused.
-
----
-
-## Version & help
+These flags work with every command. Put them before or after the subcommand: `ixora -i prod agents list` and `ixora agents list -i prod` do the same thing.
 
 ```bash
-ixora --cli-version          # or: -V
-ixora --help
-ixora agents --help          # group-level help
-ixora agents run --help      # subcommand help
-```
-
----
-
-## Stack shape & install-time flags
-
-| Flag | Default | Purpose |
-|---|---|---|
-| `--profile <name>` | `full` | Stack shape: `full` (DB + API + UI), `headless` (DB + API, no UI). See [`stack/profiles.md`](stack/profiles.md). |
-| `--packs <ids>` | (interactive picker) | Which packs to enable at install: comma-separated pack ids, or `all`. Omit for the interactive pack picker. Used at install time; change later with `ixora stack packs select`. |
-| `--image-version <tag>` | latest registry tag | Pin a specific image version, e.g. `v0.1.2`. |
-| `--no-pull` | off | Skip `docker pull` on `stack start`/`upgrade`. Useful in CI/offline scenarios. |
-| `--purge` | off | Used with `stack uninstall` to remove volumes too. |
-| `--runtime <name>` | stored `IXORA_RUNTIME`, else auto-detect | Force `docker` or `podman`. `install`/`start`/`restart`/`upgrade` record the runtime in `.env`; every other command reuses it instead of re-detecting. |
-
-Example:
-
-```bash
-ixora stack start --profile headless --image-version v0.1.2 --no-pull
-ixora stack uninstall --purge --runtime docker
+ixora --cli-version          # or -V
+ixora --help                 # every command, grouped into Management, Development, Runtime
+ixora agents --help          # one group
+ixora agents run --help      # one command
+ixora help --json            # the whole command tree as JSON, for coding agents
 ```
 
 ---
 
 ## AgentOS targeting flags
 
-These select which AgentOS instance the runtime commands talk to.
+| Flag | Default | Purpose |
+|---|---|---|
+| `-i, --instance <id>` | see below | Target a configured instance by id. |
+| `--url <url>` | none | Call this AgentOS URL directly. Skips instance lookup. |
+| `--key <key>` | the instance's stored credential | Credential for this call: a service-account token (`agno_pat_…`) or a sign-in key (`ixp_…`). |
+| `--timeout <seconds>` | `60` | Request timeout. Accepts decimals. |
 
-| Flag | Purpose |
-|---|---|
-| `-i, --instance <name>` | Target a specific configured instance by its ID. Wins over the configured default. Implicit when only one instance is currently running. |
-| `--url <url>` | Override the AgentOS endpoint entirely. Skips instance resolution — useful for ad-hoc targets. |
-| `--key <key>` | The credential for this invocation, instead of the instance's `SYSTEM_<ID>_AGENTOS_KEY`: a service-account token (`agno_pat_…`), sent as is, or a sign-in key (`ixp_…`), which the CLI exchanges for a short-lived access token. See [`runtime/access.md`](runtime/access.md#credentials). |
-| `--timeout <seconds>` | Request timeout. Floating-point seconds. |
-
-Resolution order when running `ixora agents list`:
-
-1. `--url` set → use it directly (instance lookup skipped).
-2. `--instance <name>` set → resolve that instance from `~/.ixora/ixora-systems.yaml`.
-3. Configured default (`ixora instances default <id>`) is set **and** in the running set → use it.
-4. Exactly one available instance → use it.
-5. Otherwise → error asking for `--instance` or `IXORA_DEFAULT_INSTANCE`.
-
-Externals always count as "available" (no container check), so the rules above include them naturally.
-
-Commands that change the instance (`agents apply|bind|rollback|set-model`, `connections add|update|remove|default`, `users invite`, `login`, `logout`, `secrets set|remove`) name it in their human output (`… on <instance>`): the resolved instance id, or the `host:port` of `--url`. JSON output does not change.
-
-[`ixora chat`](runtime/chat.md) follows the same order with one difference at step 5: instead of erroring, it **prompts you to pick an instance** (the configured default listed first). The stack flags above (`--profile`, `--packs`, …) do not apply to `chat` — like every runtime command, it consumes only the AgentOS-targeting flags.
-
-Examples:
+Every command that talks to an instance uses these flags: the Runtime groups, `explore`, and the access commands (`whoami`, `login`, `logout`, `ui`, `users`, `service-accounts`, `connections`, `secrets`). `stack`, `instances`, `workspace`, `features`, `skills` and `help` ignore them.
 
 ```bash
 ixora --instance prod agents list
-ixora --url http://localhost:8081 agents list      # ad-hoc target
-ixora --url https://ixora-api.example.com --key "$IXORA_SA_TOKEN" agents list   # a service account's token
-ixora --timeout 60 traces get abc123               # longer timeout for slow traces
+ixora --url http://localhost:8081 agents list                                       # ad-hoc target
+ixora --url https://acmedev.example.com --key "$IXORA_SA_TOKEN" agents list         # a service account's token
+ixora --timeout 200 agents run ibmi-agent 'Which jobs are waiting on a message reply?'
 ```
+
+### How the CLI picks the instance
+
+The first rule that applies wins. Every failure prints `Error: …` and exits `1`.
+
+1. `--url` is set: use it. No instance lookup; only `--key` supplies a credential.
+2. No instances are configured: `No instances configured. Provision a stack with ixora stack install, or register an external AgentOS with ixora instances add.`
+3. `--instance <id>` is set: use that instance. A stack instance must be running, or the error is `Instance '<id>' is not running. Start it with: ixora stack start <id>`.
+4. Otherwise the CLI collects the available instances: running stack instances, every external instance (never checked), and running workspace instances.
+   - One is available: use it.
+   - Two or more: use the default instance if it is one of them. If not: `Multiple instances are available. Specify --instance <name>.`
+   - None: `No instances are available. Start a stack with ixora stack start <id> or register an external one with ixora instances add.`
+
+The default instance is the `IXORA_DEFAULT_INSTANCE` key in `~/.ixora/.env`. The CLI reads it from that file, not from your shell environment. Set it with `ixora instances default <id>` and clear it with `ixora instances default --clear`.
+
+[`ixora chat`](runtime/chat.md) follows the same rules, with one difference: when two or more instances are available and none is the default, it asks you to pick one.
+
+### Credentials
+
+The CLI authenticates with `--key` when given. Otherwise it uses the instance's `SYSTEM_<ID>_AGENTOS_KEY` from `~/.ixora/.env`.
+
+- A sign-in key (`ixp_…`) is exchanged at `POST /auth/token` for a 15-minute access token, which the CLI caches and reuses.
+- Any other value, such as a service-account token (`agno_pat_…`), is sent as the bearer token as is.
+
+You do not edit `SYSTEM_<ID>_AGENTOS_KEY` by hand. `ixora stack install` and `ixora stack add` write a stack instance's bootstrap sign-in key for the `admin` user. `ixora login` and `ixora instances add` store the sign-in key you get when you sign in; `ixora instances add --agentos-key` stores a token you give it instead. `ixora logout` revokes and removes it. See [Credentials](runtime/access.md#credentials).
+
+IBM i sign-ons are not credentials in `.env`. They are stored on the instance with [`ixora connections add`](runtime/connections.md).
+
+### Where the output names the instance
+
+- Commands that change the instance say which one in their human output, for example `Bound order-holds on prod` or `Stored ANTHROPIC_API_KEY on prod`. The name is the instance id, or the `host:port` of `--url`. This applies to `agents apply`, `bind`, `rollback` and `set-model`; `connections add`, `update`, `remove` and `default`; `secrets set` and `remove`; `users invite`; `login` and `logout`. JSON output does not change.
+- In a terminal, commands that talk to an instance end with one dim line on stderr: `<instance> · <user> · <role>`, for example `prod · devuser · member`. The line is left out for JSON and compact output, when stderr is not a terminal, and for `whoami`, `login`, `logout`, `chat`, `sessions browse` and `traces browse`. See [Who am I signed in as](runtime/access.md#who-am-i-signed-in-as).
 
 ---
 
 ## Output flags
 
-| Flag | Behavior |
+| Flag | Purpose |
 |---|---|
-| `--no-color` | Disable ANSI colors in output. |
-| `--json [fields]` | Emit JSON instead of a table. Pass a comma list (e.g. `--json id,name`) to project a subset of fields. |
-| `-o, --output <format>` | Output format: `json`, `table`, `wide`, or `compact`. Auto-detects from TTY when omitted (TTY → `table`, non-TTY → `json`). `wide` is a table with every column, untruncated. `compact` applies to `agents run` / `agents continue`. |
+| `-o, --output <format>` | `table`, `wide`, `json`, or `compact`. Without it: `table` when stdout is a terminal, `json` when it is not. |
+| `--json [fields]` | JSON output. Pass a comma list, such as `--json id,name`, to keep only those fields. Wins over `-o`. |
+| `--no-color` | No ANSI colors. Same as setting `NO_COLOR`. |
 
-See [`output-formats.md`](output-formats.md) for examples and the full auto-detect matrix.
-
----
-
-## Combining global flags
-
-Global flags can be combined freely:
+See [Output formats](output-formats.md).
 
 ```bash
 ixora --instance prod -o json agents list
-ixora --instance prod --no-color knowledge search "indexing"
 ixora --url http://localhost:8081 --timeout 120 --json id,name agents list
 ```
 
 ---
 
+## Stack flags
+
+These flags belong to `ixora stack` and go after `stack`, for example `ixora stack start --profile headless`.
+
+| Flag | Used by | Purpose |
+|---|---|---|
+| `--profile <name>` | `start`, `restart`, `upgrade` | Stack shape: `full` (database, API, UI) or `headless` (database and API, no UI). A profile you pass is saved as `IXORA_PROFILE` in `.env`; without the flag, commands use the saved value, else `full`. `install` always deploys `full`. The old names `mcp`, `api` and `cli` map to `headless` with a warning. See [Profiles](stack/profiles.md). |
+| `--image-version <tag>` | `install`, `upgrade` | Pin an image version, such as `v0.1.2`. The `upgrade [version]` argument takes precedence. |
+| `--no-pull` | `install`, `upgrade` | Skip pulling images and the registry sign-in check. |
+| `--purge` | `uninstall` | Also delete the data volumes and `~/.ixora`. |
+| `--runtime <name>` | every `stack` command | Force `docker` or `podman`. `install`, `start`, `restart` and `upgrade` save it as `IXORA_RUNTIME` in `.env`; later commands, runtime commands included, use the saved value instead of detecting again. |
+
+Packs are chosen with `ixora stack install --packs <ids>` and `ixora stack packs select`. See [Install](stack/install.md) and [Configuration commands](stack/config.md).
+
+---
+
 ## Environment variables
+
+The CLI reads these from your shell:
 
 | Variable | Effect |
 |---|---|
-| `IXORA_DEFAULT_INSTANCE` | Acts like a persistent `--instance <id>` when set. `ixora instances default <id>` is the canonical way to set this. |
-| `IXORA_COMPOSE_PROJECT` | Compose project name for `stack` commands (default `ixora`) — the prefix on every container, network, and volume the stack creates. Set it, together with a separate `HOME`, to run a second isolated stack on the same engine; see [`configuration.md`](configuration.md#running-a-second-isolated-stack). |
-| `NO_COLOR` | Honored alongside `--no-color`. |
-| `IXORA_NO_IDENTITY` | Set (e.g. `IXORA_NO_IDENTITY=1`) to stop commands printing the `<instance> · <user> · <role>` line on stderr in a terminal. See [Who am I signed in as](runtime/access.md#who-am-i-signed-in-as). |
+| `IXORA_COMPOSE_PROJECT` | Compose project name for `stack` commands (default `ixora`). It prefixes every container, network and volume. Set it together with a separate `HOME` to run a second, isolated stack. See [Running a second, isolated stack](configuration.md#running-a-second-isolated-stack). |
+| `IXORA_FEATURE_<NAME>` | Turn a gated group on (`1`, `true`, `yes`, `on`) or off (any other value). Overrides `ixora features`. See [Features](features.md). |
+| `IXORA_NO_IDENTITY` | Any non-empty value hides the `<instance> · <user> · <role>` line. |
+| `NO_COLOR` | Same as `--no-color`. |
+| `COLUMNS` | The width tables fit to, instead of the terminal's width. |
+| `EDITOR`, `VISUAL` | The editor `ixora stack config edit` opens. |
 
-The per-instance credential in `~/.ixora/.env` (`SYSTEM_<ID>_AGENTOS_KEY`) is managed by the relevant command, not set by hand: `ixora stack install` / `ixora stack add` generate a stack instance's bootstrap sign-in key, `ixora login` (or `ixora instances add`) stores the sign-in key you get when you sign in, and `ixora logout` removes it. IBM i sign-ons live on the instance (`ixora connections add`), not in `.env`. See [`configuration.md`](configuration.md).
+Everything else, including `IXORA_DEFAULT_INSTANCE` and the per-instance credentials, lives in `~/.ixora/.env`. See [Configuration](configuration.md).
+
+---
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Success. |
+| `1` | A problem with the request: bad input, not found, refused (401, 403, 409), a cancelled run, or no instance could be chosen. |
+| `2` | A server, network or stack problem: cannot connect, rate limited, a 5xx, a stack that failed to start, or a run that ended in `ERROR` or `FAILED` (see below). |
+| `4` | A run paused for tool confirmation. Continue it with `agents continue --confirm` or `--reject`. |
+
+A run that ends in `ERROR` exits `2` only when it streams as a table (`--stream`) or when `runs` reports it. A run without `--stream`, or streamed with `-o json` or `-o compact`, exits `0`: read `status` in the output.

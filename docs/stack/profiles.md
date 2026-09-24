@@ -1,142 +1,97 @@
-# Profiles & Deployment Shapes
+# Stack profiles and pack selection
 
-ixora has **two unrelated** knobs for what an instance deploys:
+Two separate settings decide what a stack deploys:
 
-| | What it controls | Set by |
+| Setting | Controls | Set with |
 |---|---|---|
-| **Stack profile** (`--profile`) | Which *containers* run on your machine | `--profile full\|headless` |
-| **Pack selection** (`--packs`) | Which *packs* (bundles of agents/teams/workflows/knowledge) the API loads | Install pack picker; `--packs` at install; `ixora stack packs select`; subset stored in `profiles/<id>.yaml` |
+| Stack profile | Which containers run on the machine | `--profile full\|headless` |
+| Pack selection | Which packs each instance's API loads | The install picker, `ixora stack packs select`, or `--packs` |
 
-This page covers both.
+A *pack* is a bundle of agents, teams and knowledge bases declared by the API image.
 
----
+## Stack profile
 
-## Stack profile — `--profile full | headless`
-
-| Profile | Containers | When to use |
+| Profile | Containers | Use it for |
 |---|---|---|
-| `full` (default) | DB + API + Carbon UI | Local development, you want the bundled UI on `:13000` |
-| `headless` | DB + API | Backend only — bring your own UI, or embed |
+| `full` (default) | `agentos-db`, one `api-<id>` per instance, `ui` on port `13000` | Local use with the web UI |
+| `headless` | `agentos-db`, one `api-<id>` per instance | The API only: bring your own UI, or call the API from other software |
 
-`--profile` applies to every lifecycle command: `start`, `stop`, `restart`, `status`, `logs`, `upgrade`.
-
-```bash
-ixora stack start --profile full     # all containers including UI (default)
-ixora stack start --profile headless # DB + api-<sys>, no UI
-ixora stack status --profile headless # report on the headless scope only
-ixora stack logs --profile headless  # tail db/api
-```
-
-### Persistence
-
-The active profile is written to `~/.ixora/.env` as `IXORA_PROFILE`. Subsequent commands without `--profile` reuse it:
+`start`, `stop`, `restart`, `status`, `logs` and `upgrade` read `--profile`. `start`, `restart` and `upgrade` also save it as `IXORA_PROFILE` in `~/.ixora/.env`. A command without `--profile` uses `IXORA_PROFILE`, or `full` when it is unset. `install` always builds `full`.
 
 ```bash
-ixora stack start --profile headless # writes IXORA_PROFILE=headless
-ixora stack restart                  # honors the persisted profile (headless)
-ixora stack stop                     # also honors the headless scope
+ixora stack start --profile headless   # DB and APIs, no UI; saves IXORA_PROFILE=headless
+ixora stack restart                    # uses the saved profile: headless
+ixora stack start --profile full       # adds the UI back; saves IXORA_PROFILE=full
 ```
 
-Switching profiles is non-destructive. Profile narrowing (e.g. `stop --profile headless` while running `full`) only touches containers in that scope:
+A `--profile` on `stop`, `status` or `logs` narrows that one command without saving it. Switching profiles deletes no data.
 
 ```bash
-ixora stack start --profile full     # all containers up, UI on :13000
-ixora stack stop --profile headless  # stops db/api; UI keeps running
-ixora stack status --profile full    # only ui shown as remaining
+ixora stack stop --profile headless    # while full runs: stops the DB and APIs, the UI keeps running
+ixora stack status --profile headless  # reports on the DB and APIs only
 ```
 
-### Guard rail
+A command that names the UI under `headless` fails instead of doing nothing:
 
-Asking for a container that isn't part of the active profile errors out instead of silently no-op'ing:
-
-```
-$ ixora stack logs ui --profile headless
-Error: ui is not in the active stack profile (headless); only 'full' includes the UI.
+```text
+Error: ui is not in the active stack profile (headless); only 'full' includes the UI. Use --profile full or omit --profile.
 ```
 
-### Migration notes
+Older values still work with a one-line warning:
 
-- The backend-only profile is now `headless`. Its older names `mcp`, `api` and `cli` still work (with a one-line warning), and the same values stored as `IXORA_PROFILE` are treated as `headless`. The name changed because there is no MCP container any more: the API reaches IBM i in-process over Mapepire.
-- The `IXORA_CLI_MODE` env var no longer does anything; remove it from `~/.ixora/.env`.
-- Older versions used `--profile sql-services|security|knowledge` for a named **agent** profile. Named agent profiles are gone — component selection is now **pack selection** (`--packs` at install, or `ixora stack packs select`). A stale `IXORA_PROFILE=sql-services|security|knowledge` in `.env` is coerced to the default stack profile `full` (one-line warning unless it already equals `full`).
+- `mcp`, `api` and `cli`, as `--profile` or in `IXORA_PROFILE`, mean `headless`.
+- Any other value in `IXORA_PROFILE`, such as `sql-services`, means `full`.
+- Any other value given to `--profile` is an error: `Invalid --profile: <value> (choose: full, headless)`.
 
----
+## Pack selection
 
-## Pack selection (per instance)
+An instance loads every pack the image declares unless you choose a subset.
 
-Chosen during `ixora stack install` (or `ixora stack add` for additional instances) via a multi-select pack picker. The `ixora-systems.yaml` entry carries **no** pack field:
+| Selection | Stored as | New packs from a later image |
+|---|---|---|
+| All packs (default) | no file | load automatically |
+| A subset | `~/.ixora/profiles/<id>.yaml`, a `packs:` list | not added; see [Packs on upgrade](#packs-on-upgrade) |
 
-```yaml
-systems:
-  - id: default
-    name: 'Development'
-    kind: stack
-```
+The subset file is mounted read-only into that instance's API container. `ixora-systems.yaml` has no pack field. A new instance from `ixora stack add` loads every pack.
 
-| Selection | What's enabled |
-|---|---|
-| All packs (no profile file) | Every pack the image declares — and any packs added on future upgrades appear automatically |
-| A subset | Exactly the packs you kept checked, stored in `~/.ixora/profiles/<id>.yaml` as a `packs:` list |
-
-### Changing an instance's packs
-
-Use the `stack packs` command group — the subset lives in `profiles/<id>.yaml`, managed by the CLI:
+Change an instance's packs with `ixora stack packs`:
 
 ```bash
-ixora stack packs list <instance_id>        # list packs; mark which are enabled
-ixora stack packs select <instance_id>      # open the pack picker (or --packs a,b / --packs all)
+ixora stack packs list default                       # every pack; ● marks the enabled ones
+ixora stack packs select default                     # picker, pre-checked with the current selection
+ixora stack packs select default --packs ibmi-core   # a subset, without the picker
+ixora stack packs select default --packs all         # back to all packs; removes the file
+ixora stack restart default                          # apply the change
 ```
 
-Selecting a subset writes `~/.ixora/profiles/<id>.yaml` listing exactly which packs to enable on that instance. See [`config.md`](config.md#stack-packs) for details.
-
-To deploy every pack again (and remove the profile file):
-
-```bash
-ixora stack packs select <instance_id> --packs all
-```
+Replacing or removing the file keeps the previous version as `profiles/<id>.yaml.bak`. Command details: [config.md](config.md#stack-packs).
 
 ### Packs on upgrade
 
-`ixora stack upgrade` reconciles every instance with the new image and prints a pack changelog (see [`lifecycle.md`](lifecycle.md#pack-changes)):
+`ixora stack upgrade` compares the old and new image's packs and prints a changelog; see [lifecycle.md](lifecycle.md#pack-changes).
 
-- **Contents changed / pack removed** — applied automatically; the image is authoritative, so a pack can't stay at an older shape on a newer image.
-- **New pack** — an instance on all-packs picks it up automatically. An instance with a subset profile keeps its explicit selection; `upgrade` offers to enable each new pack when run interactively (with a single subset instance), otherwise enable it with `ixora stack packs select`.
+- **A pack's contents changed, or the pack was removed**: applied to every instance. The image is authoritative. A subset that loses every pack falls back to all packs.
+- **A new pack**: an instance on all packs loads it. An instance with a subset keeps its selection. When exactly one instance has a subset and the upgrade runs in a terminal, `upgrade` asks whether to enable each new pack. Otherwise enable it with `ixora stack packs select`.
 
----
+## Database isolation
 
-## Per-system database isolation
+| `IXORA_DB_ISOLATION` | Databases | Vault key |
+|---|---|---|
+| unset or `per-system` (default) | Each instance has its own `ai_<id>` database and `/data` volume. With 2+ instances, a one-time `db-init` container creates missing databases. | One per instance: `secrets/<id>.vault.key` |
+| `shared` | Every instance uses one `ai` database. | One for all: `secrets/shared.vault.key` |
 
-Default = **per-system**: each stack instance gets its own `ai_<id>` Postgres database inside the shared `agentos-db` container. Sessions, memories, knowledge, and learnings stay isolated.
-
-| Setting | Behavior |
-|---|---|
-| (unset / `per-system`) | Each system → its own `ai_<id>` database and `/data` volume. With 2+ instances, a `db-init` container provisions missing DBs. |
-| `IXORA_DB_ISOLATION=shared` | One `ai` database holds everything, and every instance mounts one vault key (`~/.ixora/secrets/shared.vault.key`). Useful for shared analytics. |
+Per-system isolation keeps each instance's sessions, memories, knowledge, learnings and stored connections apart. All databases live in the one `agentos-db` container.
 
 ```bash
 ixora stack config set IXORA_DB_ISOLATION shared
-ixora stack restart                         # regenerates the compose
-ixora stack config show                     # shows mode under Deployment
+ixora stack restart                   # regenerates the compose file
+ixora stack config show               # shows the mode under Deployment
 ```
 
-Switching modes does not move data. Migration steps live in [`../configuration.md#per-system-database-isolation-default`](../configuration.md).
-
----
-
-## Putting it together — common combinations
-
-```bash
-# Local dev with the UI (default)
-ixora stack start --profile full
-
-# Headless service: DB + API, no UI
-ixora stack start --profile headless
-```
-
----
+Switching modes does not move data. To copy data between modes, see [configuration.md](../configuration.md#per-system-database-isolation-default).
 
 ## See also
 
-- [`lifecycle.md`](lifecycle.md) — start/stop/restart with `--profile`
-- [`config.md`](config.md) — `stack packs` and per-system pack selection
-- [`../configuration.md`](../configuration.md) — every env var, including `IXORA_DB_ISOLATION`
+- [lifecycle.md](lifecycle.md): `--profile` on each lifecycle command
+- [config.md](config.md): `stack packs` in detail
+- [../configuration.md](../configuration.md): every setting, including `IXORA_DB_ISOLATION`

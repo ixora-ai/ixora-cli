@@ -1,65 +1,80 @@
-# Skills
+# `ixora skills`
 
-Install the **Ixora skills bundle** into your coding agent so it knows how to drive the `ixora` CLI. The bundle ships inside the `@ibm/ixora` package — no clone or network fetch required.
+`ixora skills` installs the Ixora skills bundle into your coding agent, so the agent can drive the `ixora` CLI for you. The bundle ships inside the `@ibm/ixora` package; nothing is cloned or downloaded.
 
 ```bash
-ixora skills install
+ixora skills install      # alias: add
 ixora skills list
-ixora skills update
+ixora skills update       # alias: upgrade
 ```
 
-The bundle contains two skills:
+The bundle has two skills:
 
 | Skill | What it does |
 |---|---|
-| `use-ixora` | Operate the platform: install/start/stop the stack, manage instances, run agents/teams/workflows, debug via traces and sessions, query knowledge and memories. |
-| `build-ibmi-agent` | Build and harden IBM i agents: introspect Db2 for i, author tool YAML, assemble an agent manifest, apply it. |
+| `use-ixora` | Operate the platform: the local stack, instances, sign-in, running agents, teams and workflows, and reading traces, sessions, knowledge and memories. |
+| `build-ibmi-agent` | Build a custom IBM i agent: explore the IBM i with `ixora explore` as one of your connections, write an `agent.yaml` manifest, check it with `ixora agents diff`, apply it with `ixora agents apply`, and bind its profile slots with `ixora agents bind`. |
+
+These are skills for your coding agent. Platform skills, the `SKILL.md` bundles your Ixora agents load at run time, are a different thing: see `ixora agents skills` in [`agents`](runtime/agents.md).
+
+`install` and `update` run `npx skills`, so they need Node.js 22 or later on your `PATH`. Without `npx` they stop with `npx not found. Install Node.js ≥ 22 (it bundles npx) and try again.`
 
 ---
 
 ## `skills install`
 
-Copy the bundled skills into a coding agent's skills directory. Alias: `ixora skills add`.
+Copy the bundled skills into your coding agent's skills directory, in the current project by default.
+
+| Flag | Purpose |
+|---|---|
+| `-g, --global` | Install into your user directory instead of the current project. |
+| `-y, --yes` | Skip the confirmation prompts. |
+| `--agent <agents...>` | The coding agents to install into, such as `claude-code cursor`. Default: every agent detected. |
 
 ```bash
-ixora skills install                       # auto-detect installed agents, install into the current project
-ixora skills install --global              # install into your user directory instead of the project
-ixora skills install --yes                 # non-interactive (skip confirmation prompts)
-ixora skills install --agent claude-code   # target specific agent(s); repeatable, e.g. --agent claude-code cursor
+ixora skills install                       # detected agents, current project
+ixora skills install --global              # your user directory, for every project
+ixora skills install --agent claude-code   # one agent
 ```
-
-| Flag | Meaning |
-|---|---|
-| `-g, --global` | Install to your user directory instead of the current project. |
-| `-y, --yes` | Skip confirmation prompts (non-interactive). |
-| `--agent <agents...>` | Coding agents to install to (e.g. `claude-code cursor`). Default: auto-detect. |
 
 ---
 
 ## `skills list`
 
-List the skills in the bundle.
+List the skills in the bundle. This is the bundle's contents, not what is installed.
 
-```bash
-ixora skills list
+```text
+$ ixora skills list
+  Skill              Description
+ ─────────────────────────────────────────────────────────────────────
+  use-ixora          Operate the Ixora platform via the ixora CLI
+  build-ibmi-agent   Build, register, and harden a custom IBM i agent
 ```
 
 ---
 
 ## `skills update`
 
-Re-sync already-installed Ixora skills from the bundled `@ibm/ixora` package — run it after upgrading the CLI to pick up skill changes. Alias: `ixora skills upgrade`. A picker lets you choose which installed skills to re-sync; `--yes` updates them all.
+Copy the bundled skills over the installed ones. Run it after you upgrade the CLI to pick up skill changes.
+
+- In a terminal it lists the installed Ixora skills, all selected. Clear any you want to leave alone, or press Esc to cancel.
+- Without a terminal, or with `--yes`, it updates every installed Ixora skill.
+- When no Ixora skills are installed in the target scope, it stops with an error that points you to `ixora skills install`.
+
+| Flag | Purpose |
+|---|---|
+| `-g, --global` | Update the skills in your user directory instead of the current project. |
+| `-y, --yes` | Update every installed Ixora skill without asking. |
+| `--agent <agents...>` | The coding agents to update. Default: every agent detected. |
 
 ```bash
-ixora skills update                        # pick which installed skills to re-sync
-ixora skills update --yes                  # re-sync every installed Ixora skill
-ixora skills update --global               # update skills in your user directory
-ixora skills update --agent claude-code    # limit to specific agent(s)
+ixora skills update                     # choose which skills to update
+ixora skills update --global --yes      # every skill in your user directory
 ```
 
 ---
 
 ## See also
 
-- [`../README.md`](../README.md) — the command surface at a glance
-- [Getting started](getting-started.md) — first-time setup
+- [Getting started](getting-started.md): first-time setup.
+- [CLI documentation index](README.md): every command group.

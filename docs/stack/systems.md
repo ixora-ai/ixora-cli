@@ -1,92 +1,80 @@
-# Systems
+# Instances
 
-ixora targets three kinds of AgentOS through one registry (`~/.ixora/ixora-systems.yaml`; credentials in `~/.ixora/.env`):
+An **instance** is one AgentOS server the CLI can target. `~/.ixora/ixora-systems.yaml` lists them. Each instance's credential is one key in `~/.ixora/.env`: `SYSTEM_<ID>_AGENTOS_KEY`.
 
-- **`stack`** — a local stack ixora provisions and runs (`ixora stack install` / `ixora stack add`).
-- **`external`** — any AgentOS URL running elsewhere (`ixora instances add`).
-- **`workspace`** — a cloned AgentOS codebase you develop and run (`ixora workspace create`).
+| Kind | What it is | Added by | Started by |
+|---|---|---|---|
+| `stack` | A local stack the CLI runs in containers | `ixora stack install`, `ixora stack add` | `ixora stack start` |
+| `external` | An AgentOS URL that runs elsewhere | `ixora instances add` | Its own operator |
+| `workspace` | An AgentOS codebase you cloned and run (gated: `ixora features enable workspace`) | `ixora workspace create` | `ixora workspace up`, inside the workspace |
 
-Two command surfaces work over that registry:
-
-- **`ixora instances`** — the cross-kind **directory**: list every AgentOS (with a live running indicator), register external URLs, remove any entry, and choose the default target.
-- **`ixora stack`** — provision and lifecycle the **stack**-kind instances only.
+Two command groups work on the list:
 
 ```bash
-# Directory — all kinds
-ixora instances                       # = ixora instances list
-ixora instances list                  # every instance + live running indicator
-ixora instances add                   # register an external AgentOS URL
-ixora instances remove <id>           # remove any instance (stack/external/workspace)
+# Every kind
+ixora instances                          # same as `instances list`
+ixora instances list
+ixora instances add                      # register an external AgentOS
+ixora instances remove <id>
 ixora instances default [id] [--clear]
 
-# Managed local stacks
-ixora stack add              # provision a new stack instance
-ixora stack remove <id>
-ixora stack list             # stack instances only
+# Stack instances only
+ixora stack add
+ixora stack remove <id>                  # same as `instances remove <id>`
+ixora stack list
 ixora stack start|stop|restart <id>
 ```
 
 ---
 
-## Three kinds of instances
+## `ixora instances list`
 
-| Kind | Provisioned by | Lifecycled by | Container set | Use case |
-|---|---|---|---|---|
-| `stack` | `ixora stack install` / `ixora stack add` | `ixora stack start\|stop\|restart` | `api-<id>` + per-system DB | A local AgentOS ixora provisions and runs |
-| `external` | `ixora instances add` | — (runs elsewhere) | none | Any AgentOS URL (another local instance, a teammate's lab, a cloud endpoint) |
-| `workspace` | `ixora workspace create` | `ixora workspace up\|down` (inside the workspace) | the workspace's own compose | A cloned AgentOS codebase you hack on and run |
+Lists every instance and who you are signed in as on each.
 
-External instances always count as "available" (no container check). Workspace instances are available only while their workspace is running (`ixora workspace up`); the directory shows a live URL, or `(stopped)` when it isn't running. All three participate in the implicit-target rules once available.
-
----
-
-## `ixora instances list` — the directory
-
-`ixora instances` (or `ixora instances list`) shows every configured instance across all kinds:
-
-```
+```text
 $ ixora instances
 
   AgentOS instances
 
-  ID         URL                      KIND        USER              NOTE        DEFAULT
- ───────────────────────────────────────────────────────────────────────────────────────
-  default    http://localhost:18000   stack       admin · admin     all packs   *
-  prod       http://localhost:18001   stack       devuser · member  2 packs
-  personal   http://localhost:8080    external    sa token          -
-  myagent    http://localhost:8000    workspace   not signed in     myagent
-  staging    (stopped)                workspace   not signed in     staging
+  ID        URL                             KIND        USER               NOTE        DEFAULT
+ ──────────────────────────────────────────────────────────────────────────────────────────────
+  default   http://localhost:18000          stack       admin · admin      all packs   *
+  prod      http://localhost:18001          stack       devuser · member   1 packs
+  ci        https://ixora-api.example.com   external    sa token           -
+  myagent   (stopped)                       workspace   not signed in      myagent
+
+  Add      ixora instances add              external
+           ixora stack add                  stack
+           ixora workspace create           workspace
+  Use      ixora --instance <id> <command>  omit --instance to use the only one up (or the * default)
+  Remove   ixora instances remove <id>
+  Note     ixora workspace up               starts a stopped workspace (run in its workspace)
 ```
 
-- `*` marks the configured default.
-- `URL` is the computed local port (stack), the URL you registered (external), or the live workspace port (workspace). A stopped workspace shows `(stopped)`.
-- `USER` is who the CLI is signed in as there: `<user> · <role>` (`admin` in bold yellow), `sa token` for a service-account token, `signed in` for a sign-in key the CLI has not exchanged yet, or `not signed in`. It is read from the CLI's cached access token, with no request. See [Who am I signed in as](../runtime/access.md#who-am-i-signed-in-as).
-- `NOTE` is the pack count for stack instances (`all packs`, or `N packs` for a subset), `-` (external), or the workspace folder (workspace).
+- `URL`: the local port for a stack instance, the registered URL for an external one, and the live port or `(stopped)` for a workspace.
+- `USER`: `<user> · <role>` for a sign-in key, `sa token` for a service-account token, `signed in` when the CLI has not cached an access token for the key yet, or `not signed in`. The CLI reads it from its cached access token without a request. See [Who am I signed in as](../runtime/access.md#who-am-i-signed-in-as).
+- `NOTE`: `all packs` or `N packs` for a stack instance, `-` for an external one, and the folder name for a workspace.
+- `DEFAULT`: `*` marks the default instance. With no default set, the table marks the instance named `default`, but targeting still has no default.
 
-Scriptable as JSON:
-
-```bash
-ixora instances list --json                # flat array of every instance
-ixora instances list --json id,kind,url    # project fields
-```
+Piped output, or `--json`, prints a flat array. `--json id,kind,url` keeps only those fields.
 
 ```json
 [
-  { "id": "default", "name": "myibmi", "kind": "stack", "url": "http://localhost:18000", "packs": "all",
+  { "id": "default", "name": "Development", "kind": "stack", "url": "http://localhost:18000", "packs": "all",
     "user": { "name": "admin", "role": "admin", "kind": "user" } },
-  { "id": "personal", "name": "Personal", "kind": "external", "url": "http://localhost:8080",
+  { "id": "ci", "name": "ci", "kind": "external", "url": "https://ixora-api.example.com",
     "user": { "name": null, "role": null, "kind": "service_account" } },
-  { "id": "staging", "name": "staging", "kind": "workspace", "url": null, "workspace": "/Users/me/staging", "user": null }
+  { "id": "myagent", "name": "myagent", "kind": "workspace", "url": null, "workspace": "/Users/devuser/myagent", "user": null }
 ]
 ```
 
-`user` is `null` when the instance has no credential. `kind` is `user` for a sign-in key (`name` and `role` are `null` until the CLI has cached an access token for it), `service_account` for a service-account token, or `null` for any other key.
+`user` is `null` when the instance has no credential. `user.kind` is `user` for a sign-in key (`name` and `role` stay `null` until an access token is cached), `service_account` for a service-account token, or `null` for any other value.
 
 ---
 
 ## `ixora instances add` — register an external AgentOS
 
-Interactive by default; pre-fill anything you already know. After it registers the instance, it signs you in: in a terminal it asks `Sign in now?`, then asks for an invite code (blank signs in with a user name and password). The sign-in key it gets is stored as `SYSTEM_<ID>_AGENTOS_KEY` in `.env`. See [`runtime/access.md`](../runtime/access.md#login).
+Registers an AgentOS URL as an `external` instance, then signs you in. In a terminal it asks for anything you did not pass, then asks `Sign in now?` and for an invite code (leave it blank to sign in with a user name and password). The sign-in key is stored as `SYSTEM_<ID>_AGENTOS_KEY`.
 
 ```bash
 ixora instances add                                   # interactive
@@ -96,113 +84,117 @@ printf '%s\n' "$PASSWORD" | ixora instances add --id prod --name Prod \
 ixora instances add --id ci --agentos-url https://ixora-api.example.com --agentos-key "$IXORA_SA_TOKEN"
 ```
 
-```
+```text
 ==> Added instance prod (external) → https://ixora-api.example.com
-? Sign in now? Yes
-? Invite code (blank to sign in with a password): ixc_…
+✔ Sign in now? Yes
+✔ Invite code (blank to sign in with a password): ixc_…
 Invited as bob (member) on prod.
-? Choose a password (12+ characters): ************
-? Confirm password: ************
+✔ Choose a password (12+ characters): ************
+✔ Confirm password: ************
 ==> Signed in to prod as bob (member). Sign-in key stored as SYSTEM_PROD_AGENTOS_KEY in ~/.ixora/.env (expires 2026-12-22).
 ```
 
 | Flag | Meaning |
 |---|---|
-| `--id <id>` | Instance ID — lowercase, alphanumeric + hyphens. |
-| `--name <name>` | Human-readable display name. |
-| `--agentos-url <url>` | AgentOS endpoint URL. |
-| `--invite <code>` | Sign in with a one-time invite or reset code (`ixc_…`) from an admin, with no `Sign in now?` question. |
-| `--password-stdin` | Read the new password for `--invite` from stdin. |
-| `--agentos-key <key>` | Store a credential instead of signing in: a service-account token (`agno_pat_…`) or a sign-in key (`ixp_…`). Stored as `SYSTEM_<ID>_AGENTOS_KEY` in `.env`. |
+| `--id <id>` | Instance ID. Lowercased; characters other than letters, digits, and hyphens are dropped. |
+| `--name <name>` | Display name. Defaults to the ID. |
+| `--agentos-url <url>` | AgentOS URL. Must start with `http://` or `https://`. |
+| `--invite <code>` | Sign in with a one-time invite or reset code (`ixc_…`) from an admin, without the `Sign in now?` question. |
+| `--password-stdin` | Read the new password for `--invite` from stdin. Requires `--invite`. |
+| `--agentos-key <key>` | Store this credential instead of signing in: a service-account token (`agno_pat_…`) or a sign-in key (`ixp_…`). Cannot be combined with `--invite`. |
 
-A failed sign-in keeps the instance registered; sign in later with `ixora login -i <id>`.
-
-> `--agentos-url`/`--agentos-key` carry the `agentos-` prefix because `--url`/`--key` are program-global flags for one-off endpoint overrides.
+- Without a terminal, `--id` and `--agentos-url` are required.
+- A failed sign-in keeps the instance. Sign in later with `ixora login -i <id>` ([`../runtime/access.md`](../runtime/access.md#login)).
+- The flags carry the `agentos-` prefix because `--url` and `--key` are global flags for a one-off target.
 
 ---
 
 ## `ixora instances remove <id>`
 
-Removes any kind from the registry and cleans up its `SYSTEM_<ID>_*` keys in `.env`.
+Removes an instance of any kind and deletes its `SYSTEM_<ID>_AGENTOS_KEY` from `.env` (and from the OS keyring, if the value is a keyring reference). `ixora stack remove <id>` does the same.
 
 ```bash
-ixora instances remove personal
+ixora instances remove ci
 ```
 
-- **stack** — the compose file is regenerated; the instance's containers stop on the next `ixora stack restart`. Volumes are preserved, and so is its vault key file (`~/.ixora/secrets/<id>.vault.key`) — the preserved database holds passwords encrypted with it.
-- **workspace** — only the registry entry is removed; the cloned workspace files and the infra record remain. Remove those too with `ixora workspace delete`.
+- **stack**: the compose file is regenerated. The instance's container goes away on the next `ixora stack restart`, which also moves later instances to their new ports. Its database, data volume, and vault key file (`~/.ixora/secrets/<id>.vault.key`) are kept: the database holds passwords encrypted with that key.
+- **workspace**: only the entry is removed. The files and the workspace record remain; remove the record with `ixora workspace delete`.
+- **external**: only the entry is removed.
 
 ---
 
-## `ixora instances default [id] [--clear]`
+## `ixora instances default [id]`
 
-The default kicks in when 2+ instances are available and no `--instance` flag is passed.
+Sets, shows, or clears the default instance: the one a command uses when two or more are available and you pass no `--instance`.
 
 ```bash
-ixora instances default                # show current default
-ixora instances default prod           # set
-ixora instances default --clear        # unset — require --instance again
+ixora instances default                # show the default
+ixora instances default prod           # set it
+ixora instances default --clear        # clear it
 ```
 
-Equivalent env-var form: `IXORA_DEFAULT_INSTANCE=prod`.
+The default is stored in `~/.ixora/.env` as `IXORA_DEFAULT_INSTANCE`. The older key `IXORA_DEFAULT_SYSTEM` is still read, and is cleared when you set or clear the default.
 
-Targeting resolution (full rules in [`../global-options.md`](../global-options.md)):
+### Which instance a command targets
 
-1. `--url <url>` set → use it directly (instance lookup skipped).
-2. `--instance <id>` set → resolve that instance.
-3. Configured default + currently available → use it.
-4. Exactly one available → use it.
-5. Otherwise → error.
+1. `--url <url>`: that URL; no instance lookup.
+2. `--instance <id>` (`-i`): that instance.
+3. Exactly one instance available: that one.
+4. Two or more available: the default, if it is available.
+5. Otherwise the command fails and lists the available instances.
+
+**Available** means running stack instances, every external instance, and running workspaces. See [`../global-options.md`](../global-options.md).
 
 ---
 
 ## `ixora stack add` — provision a stack instance
 
-`ixora stack add` provisions a **new local stack instance**. (External URLs are registered with `ixora instances add`.)
+Adds a local stack instance. It asks for an ID and a display name (or takes `--id` and `--name`), then offers to restart the stack.
 
 ```bash
-ixora stack add                              # interactive
-ixora stack add --id prod --name "Production"
+ixora stack add
+ixora stack add --id prod --name 'Production'
 ```
 
-| Flag | Meaning |
-|---|---|
-| `--id <id>` | Instance ID — lowercase, alphanumeric + hyphens. Used in container names. |
-| `--name <name>` | Human-readable display name. |
+A new instance:
 
-Besides the ID and display name, `stack add` only asks whether to restart now — no IBM i credentials. New instances deploy every pack (choose a subset with `ixora stack packs select <id>`). On its first start the instance gets its own bootstrap sign-in key and vault key (see [`install.md`](install.md#auth-and-the-vault-key)); then add IBM i sign-ons to it:
+- loads every pack. Choose a subset with `ixora stack packs select <id>` ([`config.md`](config.md#stack-packs)).
+- gets its own API port, database `ai_<id>` (unless `IXORA_DB_ISOLATION=shared`), bootstrap sign-in key for `admin`, and vault key on its first start ([`install.md`](install.md#auth-and-the-vault-key)).
+- has no IBM i connection. Add one after it starts:
 
 ```bash
 ixora --instance prod connections add --host <host> --user <USER>
 ```
 
-When adding a 2nd instance to an existing per-system-DB deployment, the next `ixora stack restart` adds a one-shot `db-init` container that creates the new `ai_<id>` database and enables pgvector.
+To register an AgentOS that runs elsewhere, use `ixora instances add`.
 
 ---
 
-## `ixora stack list` — stack instances only
+## `ixora stack list`
 
-```
+Lists stack instances only. `ixora instances` lists every kind.
+
+```text
 $ ixora stack list
 
-  Stack instances
+  Local stacks
 
      ID            URL                                     PACKS
   *  default       http://localhost:18000                  all
-     prod          http://localhost:18001                  2 packs
+     prod          http://localhost:18001                  1 packs
+
+  Stack instances run on incremental ports (18000, 18001, ...)
+  Add: ixora stack add  |  Remove: ixora stack remove <id>
+  See all instances (external/workspace too): ixora instances
 ```
 
-`PACKS` shows how many packs the instance deploys — `all` (no profile file), or `N packs` for a subset. URLs are derived from each instance's assigned API port. For the full cross-kind view (external and workspace too), use `ixora instances`.
+Ports start at `IXORA_API_PORT` (default `18000`) and go up by one per stack instance, in the order of `ixora-systems.yaml`.
 
 ---
 
 ## `ixora stack start | stop | restart <id>`
 
-Per-instance lifecycle. This is the same overloaded positional documented in
-[`lifecycle.md`](lifecycle.md#targeting-target-on-start--stop--restart): a
-configured **instance id** targets that instance, omitting it acts on the whole
-stack, and a **service name** targets one container. The id form is only valid
-for **stack**-kind instances.
+With an instance ID, these act on that instance's `api-<id>` container only, starting `agentos-db` first if it is down. The same argument also accepts a service name, or nothing for the whole stack: see [`lifecycle.md`](lifecycle.md#targets-for-start-stop-and-restart).
 
 ```bash
 ixora stack start prod
@@ -210,101 +202,61 @@ ixora stack stop prod
 ixora stack restart prod
 ```
 
-Starts/stops just the container for that one instance (`api-<id>`, and the shared `agentos-db` if it isn't already up).
+An external instance ID fails:
 
-Calling it on an external errors with a hint:
-
-```
-$ ixora stack start personal
-Error: 'personal' is an external AgentOS endpoint.
+```text
+$ ixora stack start ci
+Error: 'ci' is an external AgentOS endpoint.
+  URL:  https://ixora-api.example.com
 ixora does not lifecycle-manage external entries.
+Start it via its own tooling, then:
+  ixora --instance ci agents list
 ```
 
-(Workspaces are started inside the workspace with `ixora workspace up`, not here.)
+Start a workspace with `ixora workspace up`, inside the workspace.
 
 ---
 
-## Keys in `~/.ixora/.env`
+## Examples
 
-One key per instance, managed by add/remove:
-
-```env
-# Stack instance bootstrap sign-in key (generated on first start)
-SYSTEM_PROD_AGENTOS_KEY='ixp_…'
-
-# External instance AgentOS key
-SYSTEM_PERSONAL_AGENTOS_KEY='sk-xxx'
-```
-
-IBM i passwords are never in `.env`: they are stored, encrypted, on the
-instance. When one changes on the IBM i, update the stored copy with
-`ixora connections update <name>`.
-
----
-
-## Per-system database
-
-By default, each stack instance gets its own `ai_<id>` Postgres database (inside the shared `agentos-db` container). The container DB name lowercases the instance id and replaces non-alphanumerics with `_`:
-
-```
-id: my-prod  →  database: ai_my_prod
-```
-
-To switch to a shared single database:
+### Add a second stack instance and target it
 
 ```bash
-ixora stack config set IXORA_DB_ISOLATION shared
-ixora stack restart
-```
-
-See [`../configuration.md#per-system-database-isolation-default`](../configuration.md) for the migration steps.
-
----
-
-## Putting it together — common flows
-
-### Add a second stack instance, then target it
-
-```bash
-ixora stack add                       # interactive — adds 'prod'
-ixora stack restart                          # creates api-prod, ai_prod DB
+ixora stack add --id prod --name 'Production'     # answer yes to restart
 ixora --instance prod connections add --host <host> --user <USER>
-ixora --instance prod agents list              # one-off
-ixora instances default prod                   # persistent default
-ixora agents list                            # now uses prod
+ixora --instance prod agents list
+ixora instances default prod
+ixora agents list                                 # now targets prod
 ```
 
-### Register a teammate's AgentOS
+### Register another AgentOS
 
 ```bash
-ixora instances add --id alice --agentos-url http://10.0.0.42:18000   # asks to sign in
-ixora --instance alice agents list
+ixora instances add --id shared --agentos-url https://ixora-api.example.com   # asks to sign in
+ixora --instance shared agents list
 ```
 
-### Develop a workspace, then target it
+### Run a workspace and target it
 
 ```bash
-ixora workspace create -t ibmi-agentos-docker -n myagent  # clones + registers a workspace instance
-cd myagent && ixora workspace up                        # start it (docker or podman)
-ixora instances                                        # 'myagent' now shows a live URL
+ixora workspace create -t ibmi-agentos-docker -n myagent
+cd myagent && ixora workspace up
 ixora --instance myagent agents list
 ```
 
-If your AgentOS listens on a container port other than `8000`, set it at create
-time with `ixora workspace create --port <n>` (stored as `port:` on the workspace
-entry) so `ixora instances` discovers the right host URL.
+If the workspace's AgentOS listens on a container port other than `8000`, pass `--port <n>` to `workspace create` so `ixora instances` finds the right URL.
 
-### Quickly point at a brand-new ad-hoc URL
+### Target a URL once
 
 ```bash
-ixora --url http://localhost:18099 agents list      # skips instance resolution entirely
+ixora --url http://localhost:18099 agents list
 ```
 
 ---
 
 ## See also
 
-- [`profiles.md`](profiles.md) — stack shapes (`full` / `headless`) and per-instance pack selection
-- [`config.md`](config.md) — `stack packs` and `.env` configuration
-- [`../workspace.md`](../workspace.md) — create and run workspaces
-- [`../runtime/README.md`](../runtime/README.md) — how runtime commands choose a target
+- [`../configuration.md`](../configuration.md): `ixora-systems.yaml`, `.env`, and one database per instance
+- [`lifecycle.md`](lifecycle.md): start, stop, and restart the stack
+- [`../runtime/access.md`](../runtime/access.md): sign in, sign-in keys, and service accounts
+- [`../workspace.md`](../workspace.md): create and run workspaces

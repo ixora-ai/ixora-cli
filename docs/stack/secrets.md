@@ -1,81 +1,88 @@
-# Secrets Commands
+# `ixora stack secrets`
 
-Store `.env` values in the operating system's credential store (macOS
-Keychain, Windows Credential Manager, Linux Secret Service) instead of
-plaintext in `~/.ixora/.env`.
+Keeps `~/.ixora/.env` values in the operating system's credential store (macOS Keychain, Windows Credential Manager, Linux Secret Service) instead of plaintext.
 
 ```bash
-ixora stack secrets            # same as `secrets status`
+ixora stack secrets            # same as `stack secrets status`
 ixora stack secrets status
 ```
 
-## How it works
+Three different places hold secrets:
 
-A `.env` value can be a **secret reference** instead of a literal:
+| What | Where it lives | Command |
+|---|---|---|
+| `.env` values on the machine running the CLI | OS keyring, referenced from `.env` | `ixora stack config set <KEY> <value> --secret` (this page) |
+| Instance secrets, such as provider API keys | The instance's vault, encrypted | `ixora secrets set` ([`../runtime/secrets.md`](../runtime/secrets.md)) |
+| IBM i passwords | The instance's vault, with the connection | `ixora connections add` ([`../runtime/connections.md`](../runtime/connections.md)) |
+
+---
+
+## How references work
+
+A `.env` value can be a **secret reference** instead of the value itself:
 
 ```env
 MY_SERVICE_TOKEN='ref+keyring://MY_SERVICE_TOKEN'
 ```
 
-At `stack start`/`restart`, the CLI resolves references in-process and injects
-the values into the compose subprocess environment — they interpolate into the
-containers exactly like plaintext values would, but the secret itself never
-rests on disk. An unresolvable reference stops `up` **before** any container
-starts, with the key name and cause.
+On `stack start`, `restart`, and `upgrade`, the CLI resolves each reference in memory and passes the value to the containers through the compose process environment. The value never reaches a file, including the generated `api.env`.
 
-**Scope:** the CLI puts only the preview registry token in the keyring on its
-own ([`register.md`](register.md)). IBM i passwords never pass through the
-CLI's config: they are stored, encrypted, on the instance
-(`ixora connections add`). Everything else — provider API keys, model
-settings, a stack instance's bootstrap sign-in key — stays in `.env` as-is unless you
-explicitly opt a key in with [`config set --secret`](config.md#config-set-key-value).
+If a reference cannot be resolved:
 
-Two reference backends are supported:
+- A command that starts containers stops before any container starts. It names the key and the cause, and suggests `ixora stack secrets status`.
+- Other commands (`stop`, `logs`, `status`) print a warning and continue.
 
-| Backend | Form | Resolves via |
+Two backends:
+
+| Backend | Form | Resolves by |
 |---|---|---|
-| `keyring` | `ref+keyring://<account>` | OS credential store (service `ixora`) |
-| `cmd` | `ref+cmd://<command>` | Runs `<command>` in your shell; trimmed stdout is the secret |
+| `keyring` | `ref+keyring://<account>` | Reading the OS credential store, service `ixora` |
+| `cmd` | `ref+cmd://<command>` | Running `<command>` in your shell; its output, without trailing newlines, is the value |
 
-`ref+cmd://` is the escape hatch for external managers — anything that can
-print a secret works (`op read …`, `vault kv get …`, a script). It's never
-written by the CLI; add it to `.env` by hand or via `config set`.
+`ref+cmd://` works with any secret manager that prints a value, such as `op read …` or `vault kv get …`. The CLI never writes one; add it with `ixora stack config set` or `ixora stack config edit`.
+
+### What the CLI stores in the keyring
+
+- The private-preview registry token from `ixora stack register` ([`register.md`](register.md)), when a keyring is available.
+- Any key you set with `ixora stack config set <KEY> <value> --secret`.
+
+Everything else stays in `.env` as plaintext, including provider API keys and each instance's sign-in key (`SYSTEM_<ID>_AGENTOS_KEY`). `.env` has mode `0600`.
+
+---
 
 ## `secrets status`
 
-Shows whether the OS keyring is usable on this machine (and why not, if not)
-and which `.env` keys are references.
+Shows whether the keyring works on this machine (and why not, if it does not), and which `.env` keys are references.
 
-```bash
+```text
 $ ixora stack secrets status
 
-  Keyring backend
+  ── Keyring backend ──────────────────────────────────
   ● available (OS credential store, service "ixora")
 
-  Secret references in .env
+  ── Secret references in .env ────────────────────────
   MY_SERVICE_TOKEN  ref+keyring
 ```
 
-References are **machine-bound**: the keyring entry lives in this OS user's
-credential store, so copying `~/.ixora` to another machine carries the
-references but not the secrets. Store them again there with
-`config set --secret`.
+The check writes, reads, and deletes a probe entry (`__ixora_probe__`) in the keyring.
 
-## When there is no keyring
+References are tied to this machine and OS user. Copying `~/.ixora` to another machine copies the references, not the values. Store the values again there with `config set --secret`.
 
-Headless Linux servers often have no Secret Service daemon; `npm i` on an
-unsupported platform may lack the native prebuild. In both cases the CLI
-degrades cleanly:
+---
 
-- `stack register` stores the registry token as plaintext in `.env` (mode
-  0600) — fully supported.
-- `secrets status` explains exactly why the keyring is unavailable.
-- Lifecycle commands that don't start containers (`stop`, `logs`, `ps`) only
-  warn about unresolvable references; `up` fails fast.
-- Any stuck reference reverts with a plain
-  `ixora stack config set <KEY> '<value>'`.
+## Without a keyring
+
+Headless Linux servers often have no Secret Service daemon, and some platforms have no prebuilt keyring module. In both cases:
+
+- `stack register` stores the registry token as plaintext in `.env`.
+- `config set --secret` fails and suggests the plaintext form.
+- `secrets status` shows the reason.
+- To undo a reference that no longer resolves, set the key back to a plain value: `ixora stack config set <KEY> '<value>'`.
+
+---
 
 ## See also
 
-- [`config.md`](config.md) — `config set --secret`, the generic opt-in for any key
-- [`../configuration.md`](../configuration.md) — `.env` format and how settings reach containers
+- [`config.md`](config.md#config-set-key-value): `config set --secret`
+- [`../configuration.md`](../configuration.md): `.env` and how settings reach the containers
+- [`../runtime/secrets.md`](../runtime/secrets.md): instance secrets in the vault

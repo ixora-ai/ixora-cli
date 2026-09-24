@@ -1,13 +1,13 @@
 # `ixora schedules`
 
-Cron-based scheduled HTTP calls — typically used to trigger agent / team / workflow runs on a recurring basis.
+A schedule calls an instance endpoint on a cron expression. Most schedules run an agent, team, or workflow: they POST to its run endpoint, such as `/agents/<id>/runs`.
 
-> **Experimental (gated).** The `schedules` group is hidden from `ixora --help` by default. Enable it with `ixora features enable schedules` (or set `IXORA_FEATURE_SCHEDULES=1`); see `ixora features list`.
+> **Gated.** `schedules` is hidden and disabled by default. Enable it with `ixora features enable schedules`, or set `IXORA_FEATURE_SCHEDULES=1` for one shell. See [`features.md`](../features.md).
 
 ```bash
-ixora schedules list
+ixora schedules list [--enabled]
 ixora schedules get <id>
-ixora schedules create --name ... --cron "..." --endpoint ... --method POST [options]
+ixora schedules create --name <name> --cron '<expr>' --endpoint <path> --method POST [options]
 ixora schedules update <id> [options]
 ixora schedules delete <id>
 ixora schedules pause <id>
@@ -19,199 +19,230 @@ ixora schedules trigger <id>
 
 ---
 
+## Before you schedule
+
+1. **Turn on the instance's scheduler.** It is off by default (`IXORA_SCHEDULER=false`). Without it, schedules are stored but never fire, and `trigger` fails with `Server unavailable: Scheduler is not running`. On a local stack:
+
+   ```bash
+   ixora stack config set IXORA_SCHEDULER true
+   ixora stack restart
+   ```
+
+2. **Bind the target's profile slots.** A scheduled run uses bindings only, never anyone's default connection. See [Bindings](#bindings).
+
+---
+
+## Who owns a schedule
+
+- The owner is the person who created it, or `sa:<name>` for a service account. `get` and `list` show it as `Owner`.
+- A fired run runs as the owner: its session and traces belong to the owner. If the owner is disabled, each fire is refused (`401 schedule_owner_inactive`).
+- Members see and manage only their own schedules. Admins see all.
+- A member can schedule only the run endpoint of an agent, team, or workflow they can run. Any other endpoint is admin only (`403 Only admins can schedule an endpoint that is not a run endpoint`).
+
+---
+
+## Bindings
+
+A schedule that runs an agent (`/agents/<id>/runs`) needs a binding for every profile slot of the agent. `create`, and an `update` that changes `--endpoint` or `--method`, is refused otherwise. The CLI exits 1 with the instance's message, which ends with the `ixora agents bind` line that fixes it:
+
+```text
+Error: Cannot schedule: ibmi-agent--default has 1 profile unbound (default), and scheduled runs use bindings only, never a default connection. Run: ixora agents bind ibmi-agent--default <connection>
+```
+
+`ixora agents get <id>` shows `SCHEDULABLE yes` once every slot is bound.
+
+- **Code-defined team or workflow** (`/teams/<id>/runs`, `/workflows/<id>/runs`): checked through every IBM i agent it runs, and a team leader with IBM i tools. The message lists unbound slots as `<agent>/<slot>` and joins the bind lines with `&&`.
+- **Stored team or workflow**: it names its members only when it runs, so `create` does not check it. Each tool call on an unbound slot is refused when the schedule fires.
+
+The instance checks again at fire time. A scheduled run of an agent, or of a code-defined team or workflow, with an unbound slot fails with `409 bindings_required` (`Scheduled run refused: ...`); `get-run` shows the message under `Error`.
+
+A scheduled run always runs the agent's current version.
+
+---
+
 ## `list`
 
 ```bash
 ixora schedules list
-ixora schedules list --enabled
-ixora schedules list --json id,name,cron,enabled
+ixora schedules list --enabled --json id,name,cron,enabled
 ```
 
-| Flag | Purpose |
-|---|---|
-| `--enabled` | Filter to enabled schedules only |
-| `--limit <n>` | Default `20` |
-| `--page <n>` | Default `1` |
-
-Output columns: `ID`, `NAME`, `CRON`, `ENABLED`, `DISABLED_REASON`, `OWNER`, `NEXT_RUN_AT`. `--json` rows carry the same keys (`user_id` for the owner).
+- `--enabled` shows enabled schedules only. `--limit <n>` (default `20`) and `--page <n>` (default `1`) page the list.
+- Columns: `ID`, `NAME`, `CRON`, `ENABLED`, `DISABLED_REASON`, `OWNER`, `NEXT_RUN_AT`. In JSON, the owner is `user_id`.
 
 ---
 
 ## `get <id>`
 
 ```bash
-ixora schedules get sch_abc
-ixora schedules get sch_abc --json
+ixora schedules get <id>
 ```
 
-Default fields: `ID`, `Name`, `Owner`, `Managed By`, `Cron`, `Endpoint`, `Method`, `Target`, `Enabled`, `Disabled Reason`, `Timezone`, `Next Run At`, `Created`.
+Fields: `ID`, `Name`, `Owner`, `Managed By`, `Cron`, `Endpoint`, `Method`, `Target`, `Enabled`, `Disabled Reason`, `Timezone`, `Next Run At`, `Created`. `Next Run At` and `Created` are Unix timestamps.
 
-| Field | Meaning |
-|---|---|
-| `Owner` | User id that created the schedule (the API key id on an ixora stack). |
-| `Managed By` | Component that owns the schedule, when it was created by one (e.g. the agent builder) rather than by hand. |
-| `Target` | `<type>:<id>` of the agent, team, or workflow the endpoint points at. Stamped only when a component (e.g. the agent builder) created the schedule; blank for every schedule created by hand, including with `schedules create`. |
-| `Disabled Reason` | Set when the **server** disabled the schedule: `target_archived:<type>:<id>` after the target was deleted, `endpoint_drift:<endpoint>!=<type>:<id>` when the endpoint no longer matches the target. Blank for schedules paused by hand. |
+- `Managed By` and `Target` (`<type>:<id>`) are set only when a builder tool created the schedule. `schedules create` leaves them blank.
+- `Disabled Reason` is set when the server disabled the schedule:
+  - `target_archived:<type>:<id>`: the target was deleted (archived).
+  - `endpoint_drift:<endpoint>!=<type>:<id>`: the endpoint no longer matches the schedule's `Target`.
 
-Check `Disabled Reason` before re-arming a schedule the server disabled; see [`pause` / `resume`](#pause-id--resume-id).
+  It is blank for a schedule you paused.
 
 ---
 
 ## `create`
 
-Create a new schedule that POSTs to an AgentOS endpoint on a cron expression.
-
 ```bash
 ixora schedules create \
-  --name "Hourly tables audit" \
-  --cron "0 * * * *" \
-  --endpoint /agents/sql-agent/runs \
-  --method POST \
-  --payload '{"message":"list largest tables"}'
-
-ixora schedules create \
-  --name "Nightly security audit" \
-  --cron "0 2 * * *" \
+  --name 'Nightly storage check' \
+  --cron '0 2 * * *' \
   --timezone America/Chicago \
-  --endpoint /workflows/security-assessment/runs \
+  --endpoint /agents/ibmi-agent--default/runs \
   --method POST \
-  --payload '{"message":"audit production"}' \
-  --max-retries 3 --retry-delay-seconds 60 --timeout-seconds 600
+  --payload '{"message":"Report the 10 largest tables in QSYS2"}'
 ```
 
-### Required flags
+Required:
 
-| Flag | Notes |
+| Flag | Value |
 |---|---|
-| `--name <name>` | Display name |
-| `--cron <expr>` | Standard cron expression (5 fields: minute hour day month weekday) |
-| `--endpoint <url>` | URL or path the schedule will hit |
-| `--method <m>` | HTTP method: `GET`, `POST`, etc. |
+| `--name <name>` | Starts with a letter or digit; then letters, digits, spaces, `.`, `_`, `-`. Unique per owner. |
+| `--cron <expr>` | Five fields: minute, hour, day of month, month, day of week. |
+| `--endpoint <path>` | A path that starts with `/`, not a full URL. |
+| `--method <method>` | `GET`, `POST`, `PUT`, `PATCH`, or `DELETE`. Only `POST` to a run endpoint runs a component. |
 
-### Optional flags
+Optional (defaults are the server's):
 
-| Flag | Default | Purpose |
+| Flag | Default | Value |
 |---|---|---|
-| `--description <desc>` | — | Free-form description |
-| `--payload <json>` | — | Request body |
-| `--timezone <tz>` | `UTC` | IANA timezone |
-| `--timeout-seconds <n>` | — | Per-run timeout |
-| `--max-retries <n>` | — | Retry count on failure |
-| `--retry-delay-seconds <n>` | — | Delay between retries |
+| `--payload <json>` | none | Request body. For a run endpoint, each key becomes a form field; `message` is the input. The scheduler overrides `stream`, `background`, and `user_id` (set to the owner), and drops `version`. |
+| `--timezone <tz>` | `UTC` | IANA time zone. |
+| `--timeout-seconds <n>` | `3600` | How long one run may take, 1 to 86400. |
+| `--max-retries <n>` | `0` | Retries after a failed run, 0 to 10. |
+| `--retry-delay-seconds <n>` | `60` | Wait between retries, 1 to 3600. |
+| `--description <text>` | none | Free text. |
 
-Invalid JSON for `--payload` errors client-side.
-
-A schedule that runs an agent (`--endpoint /agents/<id>/runs`) needs a [binding](agents.md#bind-agent_id-slotconnection) for every profile slot of the agent: a scheduled run never uses anyone's default connection. Without them, `create` (and an `update` that changes the endpoint) exits 1 with the instance's reason and the `ixora agents bind` line that fixes it. `ixora agents get <id>` shows `SCHEDULABLE yes` once every slot is bound.
-
-A code-defined team or workflow (`--endpoint /teams/<id>/runs`, `/workflows/<id>/runs`) is checked the same way, through every IBM i agent it runs: the reason lists the unbound slots as `<agent>/<slot>` and joins the bind lines with `&&`. A stored team or workflow names its members only when it runs, so it is not checked at `create`; its unbound slots are refused at fire time, by each tool call.
+- A new schedule is enabled at once.
+- Invalid JSON in `--payload` fails before any request is sent. An invalid cron expression or time zone fails with `422`. A duplicate name, or a target that is archived, fails with `409`.
+- Output: `ID`, `Name`, `Cron`, `Enabled`. `--json` prints the whole schedule.
 
 ---
 
 ## `update <id>`
 
-Same flags as `create`, all optional. Only supplied flags are mutated.
+Takes the same flags as `create`, all optional. Only the flags you pass change.
 
 ```bash
-ixora schedules update sch_abc --cron "*/15 * * * *"
-ixora schedules update sch_abc --payload '{"message":"new prompt"}' --timezone UTC
+ixora schedules update <id> --cron '*/15 * * * *'
+ixora schedules update <id> --payload '{"message":"Report the 20 largest tables in QSYS2"}'
 ```
+
+A zero value is not sent: `--max-retries 0` leaves the stored value unchanged.
 
 ---
 
 ## `delete <id>`
 
 ```bash
-ixora schedules delete sch_abc
+ixora schedules delete <id>
+ixora schedules delete <id> --dry-run
 ```
+
+`--dry-run` checks that the schedule exists and prints the plan as JSON without deleting.
 
 ---
 
-## `pause <id>` / `resume <id>`
+## `pause <id>` and `resume <id>`
 
-Disable or re-enable a schedule without deleting it.
+`pause` disables a schedule without deleting it. `resume` enables it again.
 
 ```bash
-ixora schedules pause sch_abc
-ixora schedules resume sch_abc
+ixora schedules pause <id>
+ixora schedules resume <id>
 ```
 
-`resume` exits 1 with the server's `409` detail while the schedule's target agent/team/workflow is archived or still a draft, or while its endpoint has drifted from the target. A target that was hard-deleted (which is what `ixora agents delete` does) passes that check, so the schedule re-arms and fails again on its next tick — read `get`'s `Disabled Reason` first, then restore the target or repoint the schedule with `update <id> --endpoint ...` before resuming.
+`resume` is refused with `409` (the CLI exits 1 with the detail) while:
+
+- the target is archived, or
+- the endpoint no longer matches the schedule's `Target`.
+
+Read `Disabled Reason` in `get` first. After `ixora agents delete <agent_id>`, the agent's schedules show `target_archived:agent:<agent_id>`. To bring them back:
+
+1. Restore the agent: `ixora components restore <agent_id>`.
+2. Bind its slots again: `ixora agents bind <agent_id> ...`. The delete removed its bindings.
+3. Resume each schedule: `ixora schedules resume <id>`.
+
+To aim a schedule elsewhere instead, change it with `update <id> --endpoint <path>`, then resume it.
 
 ---
 
 ## `runs <id>`
 
-List the run history for a schedule.
-
 ```bash
-ixora schedules runs sch_abc
-ixora schedules runs sch_abc --json
+ixora schedules runs <id>
+ixora schedules runs <id> --json
 ```
 
-Output columns: `ID`, `ATTEMPT`, `STATUS`, `RUN_ID`, `TRIGGERED_AT`, `COMPLETED_AT`.
+Columns: `ID`, `ATTEMPT`, `STATUS`, `RUN_ID`, `TRIGGERED_AT`, `COMPLETED_AT`. `STATUS` is `running`, `success`, `failed`, `paused`, or `cancelled`. A run that reaches a tool needing confirmation stops as `paused`. `RUN_ID` is the AgentOS run id; use it with [`traces`](traces.md).
 
 ---
 
 ## `get-run <id> <run_id>`
 
-Inspect a single schedule run.
-
 ```bash
-ixora schedules get-run sch_abc run_xyz
-ixora schedules get-run sch_abc run_xyz --json
+ixora schedules get-run <id> <run_id>
 ```
 
-Default fields: `ID`, `Schedule ID`, `Attempt`, `Status`, `Status Code`, `Run ID`, `Session ID`, `Triggered At`, `Completed At`, `Error`.
+Fields: `ID`, `Schedule ID`, `Attempt`, `Status`, `Status Code`, `Run ID`, `Session ID`, `Triggered At`, `Completed At`, `Error`.
 
 ---
 
 ## `trigger <id>`
 
-Run a schedule **right now**, regardless of its cron expression, and wait for it to finish.
+Run a schedule now, whatever its cron expression, and wait for the result.
 
 ```bash
-ixora schedules trigger sch_abc
-ixora schedules trigger sch_abc --timeout 120
+ixora schedules trigger <id>
+ixora schedules trigger <id> --timeout 120
 ```
 
-Returns the completed run's `id`, `schedule_id`, `attempt`, `status`, agent run `run_id`, and `triggered_at`. Useful for smoke-testing a schedule definition before waiting for the next cron tick.
+- Output: `Run ID`, `Schedule ID`, `Attempt`, `Status`, `Agent Run ID`, `Triggered At`.
+- A paused schedule is refused (`API error (409): Schedule is disabled`). Resume it first.
+- The server answers only when the run finishes. It polls the run every 30 seconds, so even a short run takes about 30 seconds.
+- Without `--timeout`, the CLI waits for the schedule's `--timeout-seconds` plus 60 seconds. `--timeout <seconds>` waits less.
+- When the wait runs out, the run keeps going on the server. The CLI exits 1:
 
-The server only answers once the run is terminal: it submits the run in the background and polls it every 30 s, so even a quick agent run takes about half a minute to come back and a real one (tool calls, IBM i queries) longer. Without `--timeout` the CLI therefore waits for the schedule's own `--timeout-seconds` bound (plus one poll interval) rather than the usual request timeout; pass `--timeout <seconds>` to wait less. If the wait runs out the run is **not** cancelled — the CLI says so and exits 1:
+  ```text
+  Error: Timed out waiting for the run to finish; the schedule is still running server-side. Check it with `ixora schedules runs <id>`, or re-run with a larger --timeout <seconds>.
+  ```
 
-```
-Error: Timed out waiting for the run to finish; the schedule is still running server-side. Check it with `ixora schedules runs sch_abc`, or re-run with a larger --timeout <seconds>.
-```
-
-| Flag | Purpose |
-|---|---|
-| `--dry-run` | Verify the schedule exists and emit the plan as JSON without triggering |
+- `--dry-run` checks that the schedule exists and prints the plan as JSON without triggering.
 
 ---
 
-## Common flows
+## Examples
 
-### Build a schedule, dry-run it, then enable
+### Schedule an agent and test it
 
 ```bash
+ixora agents bind ibmi-agent--default <connection>
 SID=$(ixora schedules create \
-  --name "Test" --cron "0 3 * * *" \
-  --endpoint /agents/sql-agent/runs --method POST \
-  --payload '{"message":"hello"}' --json | jq -r '.id')
-
-ixora schedules pause "$SID"               # don't fire on cron yet
-ixora schedules trigger "$SID"             # run once now
-ixora schedules runs "$SID"                # check it
-ixora schedules resume "$SID"              # arm it
+  --name 'Nightly storage check' --cron '0 2 * * *' \
+  --endpoint /agents/ibmi-agent--default/runs --method POST \
+  --payload '{"message":"Report the 10 largest tables in QSYS2"}' --json | jq -r '.id')
+ixora schedules trigger "$SID"
+ixora schedules runs "$SID"
 ```
 
-### Find failing schedules from the last day
+If the result is wrong, `pause` the schedule, fix it with `update`, and `resume` it.
+
+### List failed runs of enabled schedules
 
 ```bash
 ixora schedules list --enabled --json id \
   | jq -r '.[].id' \
-  | while read id; do
+  | while read -r id; do
       ixora schedules runs "$id" --json \
-        | jq --arg id "$id" -r '.data[] | select(.status == "failed") | "\($id) \(.id) \(.status)"'
+        | jq -r --arg id "$id" '.data[] | select(.status == "failed") | "\($id) \(.id) \(.run_id)"'
     done
 ```
 
@@ -219,5 +250,6 @@ ixora schedules list --enabled --json id \
 
 ## See also
 
-- [`agents.md`](agents.md) / [`workflows.md`](workflows.md) — the endpoints schedules typically call
-- [`traces.md`](traces.md) — drill into the trace via the schedule run's `run_id`
+- [`agents`](agents.md): `bind`, and the run endpoints schedules call
+- [`teams`](teams.md) and [`workflows`](workflows.md)
+- [`traces`](traces.md): follow a schedule run's `RUN_ID`

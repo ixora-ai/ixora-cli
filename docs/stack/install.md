@@ -1,178 +1,173 @@
 # `ixora stack install`
 
-First-time interactive setup. Detects your container runtime, asks for a model provider, writes `~/.ixora/`, pulls images, and starts the stack. It never asks for IBM i credentials: once the stack is up, you add IBM i sign-ons to it with `ixora connections add`.
+First-time setup of a local stack. It asks a few questions, writes `~/.ixora/`, creates the instance's vault key and bootstrap admin sign-in key, pulls the images, and starts the stack. It does not ask for IBM i credentials: add an IBM i connection after the stack is up.
 
 ```bash
 ixora stack install
 ```
 
-If a previous install's `~/.ixora/docker-compose.yml` exists, you're offered **Reconfigure** (re-run the prompts with current values as defaults) or **Cancel**. Running [`ixora stack register`](register.md) first doesn't trigger this — it creates `~/.ixora/` without installing.
+## Before you run it
 
----
+- Docker or Podman is installed and running. Check with `docker info` or `podman info`.
+- You have an API key for your model provider. Ollama needs none.
+- If the images on `ghcr.io` need an access token, have it ready. Install asks for it when it is missing; see [register.md](register.md).
+
+## Options
+
+| Option | Effect |
+|---|---|
+| `--packs <ids>` | Skip the pack picker: comma-separated pack ids, or `all`. An unknown id stops the install. |
+| `--image-version <tag>` | Skip the version prompt and use this tag (`v` prefix optional). |
+| `--runtime <docker\|podman>` | Use this container engine instead of detecting one. |
+| `--no-pull` | Skip the registry check and `compose pull`. |
+
+The model provider, its API key and the display name are always prompted; install has no unattended mode. `--profile` is accepted but ignored: install always builds the `full` profile. Switch later with `ixora stack start --profile headless`.
 
 ## What it asks
 
-### 0. Preview registration (when needed)
-If the images require a private-preview access token and this machine has not
-registered one, install prompts for it inline (see [`register.md`](register.md)).
-Skipped with `--no-pull`.
+1. **Reconfigure or Cancel**, only when `~/.ixora/docker-compose.yml` exists. A `~/.ixora/` created by `ixora stack register` alone does not count.
+2. **Registry access token**, only when the images need one and none is stored. Skipped with `--no-pull`.
+3. **Model provider** and its settings (below).
+4. **Display name** of the instance, shown in the UI and in `ixora instances`. Default: `default`, or the current name when reconfiguring.
+5. **Image version**, chosen from the release tags of `ghcr.io/ibmi-agi/ixora-api`, newest first. The current tag is marked `(current)`. When the tag list cannot be fetched, install warns and uses the current `IXORA_VERSION`, or `latest`. When the registry denies access, install stops and tells you to run `ixora stack register`, unless `--no-pull` is set.
+6. **Packs** (below).
 
-### 1. Container runtime
-Auto-detected from PATH. Checks in order:
-1. `docker compose` (v2)
-2. `podman compose`
-3. legacy `docker-compose` (v1)
+The container engine is detected, not asked. The order is: `--runtime`, then `IXORA_RUNTIME` in `~/.ixora/.env`, then `docker compose`, `podman compose`, and legacy `docker-compose`. The choice is saved as `IXORA_RUNTIME`, and every later command uses it. This matters on a machine with both engines installed.
 
-Force a choice with `--runtime docker` or `--runtime podman`. The chosen
-runtime is recorded as `IXORA_RUNTIME` in `~/.ixora/.env` and reused by every
-later command (including the AgentOS runtime commands), so a machine with both
-docker and podman installed keeps targeting the runtime the stack runs under.
+### Model provider
 
-### 2. Model provider
+Install sets one **base model** (`IXORA_AGENT_MODEL`). Every agent, team member and team leader inherits it. Set team-member or team-leader overrides later with `ixora stack models set --team-member` or `--team-leader`; see [models.md](models.md).
 
-Install configures a single **base model**, inherited by every agent, team
-member, and team leader:
-
-| Provider | Default model | API key required |
+| Provider | Base model | Install also asks for |
 |---|---|---|
-| **Anthropic** (recommended) | Claude Sonnet 4.6 | yes |
-| **OpenAI** | GPT-4o | yes |
-| **Google** | Gemini 2.5 Pro | yes |
-| **Ollama** | llama3.1 | no — runs locally |
-| **OpenAI-compatible** | you specify | endpoint + key |
-| **Custom** | you specify | you specify the env var name |
+| Anthropic (recommended) | `anthropic:claude-sonnet-4-6` | `ANTHROPIC_API_KEY` |
+| OpenAI | `openai:gpt-4o` | `OPENAI_API_KEY` |
+| OpenAI-compatible | `openai:<model name you enter>` | Base URL, model name, `OPENAI_API_KEY` (optional) |
+| Google | `google:gemini-2.5-pro` | `GOOGLE_API_KEY` |
+| Ollama | `ollama:llama3.1` | Ollama URL, model name. No key. |
+| Custom | the `provider:model` you enter | Name of the API key variable, then its value |
 
-Team-member and team-leader models are opt-in later, via
-`ixora stack models set --team-member` / `--team-leader`.
+- **Ollama**: the URL defaults to `http://host.docker.internal:11434`. On Linux, use the host's IP address, for example `http://172.17.0.1:11434`.
+- **OpenAI-compatible**: the base URL defaults to `http://host.docker.internal:8000/v1`. This choice writes the older single-endpoint settings (`IXORA_OPENAI_BASE_URL`). For a vLLM or LiteLLM server, you can instead add a named endpoint after install with `ixora stack models endpoint add`.
+- Install checks that an Ollama or OpenAI-compatible URL answers. A failed check prints a warning; the install continues.
 
-For **Ollama**, the installer also asks for:
-- URL (default `http://host.docker.internal:11434` — Linux users should override with `http://172.17.0.1:11434`)
-- Model name (default `llama3.1`)
+### Packs
 
-And tests connectivity before continuing.
+A *pack* is a bundle of agents, teams and knowledge bases declared by the API image. Install reads the image's pack list and opens a picker with every pack checked.
 
-### 3. Display name
+- **Keep all checked** (the default): no profile file is written, and packs added by later images load automatically.
+- **Uncheck some**: the selection is written to `~/.ixora/profiles/default.yaml`, and only those packs load.
+- **Uncheck all**: install warns `No packs selected — enabling all packs.` and enables every pack.
 
-Human-readable label for this instance — shown in the UI and `ixora instances`. Defaults to `default` (the instance id), or to the current name when reconfiguring.
-
-### 4. Image version
-
-Lists available release tags from `ghcr.io`. Defaults to the latest semver. If the registry can't be reached, falls back to `latest`. Override with `--image-version v0.1.2`.
-
-### 5. Pack selection (per instance)
-
-Which packs the API loads. An interactive multi-select **pack picker** lists every pack the image declares (bundles of agents/teams/workflows/knowledge), pre-checked all-on:
-
-| Choice | Effect |
-|---|---|
-| Keep all checked (default) | The instance deploys every pack. No profile file is written, so packs added on future upgrades appear automatically. |
-| Uncheck some | The subset is written to `~/.ixora/profiles/<id>.yaml` as a `packs:` list; only those packs load. |
-
-Skip the picker with `--packs all` or `--packs <ids>` (comma-separated pack ids).
-
-> **Pack selection ≠ stack profile.** This selects which *packs* (components) the API loads. `--profile full|headless` selects which *containers* run. See [`profiles.md`](profiles.md).
-
----
+Pack selection chooses what the API *loads*. The stack profile (`--profile full|headless`) chooses which *containers* run. See [profiles.md](profiles.md).
 
 ## What gets written
 
-```
+```text
 ~/.ixora/
-  .env                  # API keys, IXORA_PROFILE, the instance's bootstrap sign-in key
-  ixora-systems.yaml    # the new instance entry
-  docker-compose.yml    # generated from your settings
-  secrets/default.vault.key  # the instance's vault key — back it up
-  profiles/<id>.yaml    # only when a subset of packs is selected
+  .env                        model settings, IXORA_PROFILE, IXORA_VERSION, IXORA_RUNTIME,
+                              and the bootstrap sign-in key (mode 0600)
+  ixora-systems.yaml          the `default` stack instance
+  docker-compose.yml          generated from the settings above
+  api.env                     generated from .env
+  secrets/default.vault.key   the instance's vault key; back it up
+  profiles/default.yaml       only when you chose a subset of packs
+  manifest.cache.json         the image's pack list
 ```
 
-See [`../configuration.md`](../configuration.md) for the file formats.
-
----
+File formats: [configuration.md](../configuration.md).
 
 ## Auth and the vault key
 
-Every stack instance runs with token auth (`IXORA_AUTH=token`); the generated
-compose locks it, so `config set` can't turn it off. Before the first start the
-CLI creates two things per instance, once, and never replaces them:
+Every stack instance runs with token auth (`IXORA_AUTH=token`). The generated compose file sets it on the container, so `ixora stack config set` cannot turn it off. Before an instance's first start, the CLI creates two keys for it. Every later start and restart creates a key only when it is missing.
 
-- **Bootstrap sign-in key** — `ixp_…`, stored in `.env` as
-  `SYSTEM_<ID>_AGENTOS_KEY`. The runtime commands exchange it for short-lived
-  access tokens automatically, so a laptop needs no sign-in (see
-  [`runtime/access.md`](../runtime/access.md#credentials)). The container
-  receives only its SHA-256 (`IXORA_ADMIN_TOKEN_SHA256`), from which the API
-  creates the `admin` user at boot. Reconfiguring (`ixora stack install` again)
-  keeps it. A value that is not a well-formed `ixp_` key can never
-  authenticate, so the next start replaces it.
-- **Vault key** — 32 random bytes in `~/.ixora/secrets/<id>.vault.key` (mode
-  `0644`, so the container's `app` user can read it through the bind mount;
-  directory `0700`, so other host users cannot), mounted read-only at
-  `/run/secrets/ixora-vault.key` (`IXORA_VAULT_KEY_FILE`). Under
-  `IXORA_DB_ISOLATION=shared` every instance shares one database, so they all
-  mount one key, `~/.ixora/secrets/shared.vault.key`. The API encrypts the
-  IBM i passwords you store with `ixora connections add` under this key. It is
-  not in any database dump: back it up. Losing it loses the stored passwords
-  (re-add the connections); the API refuses to start with a key that doesn't
-  match what it has stored.
-
----
+- **Bootstrap sign-in key.** An `ixp_…` key for the `admin` user, stored in `.env` as `SYSTEM_<ID>_AGENTOS_KEY`.
+  - Runtime commands exchange it for 15-minute access tokens, so the machine that installed the stack needs no `ixora login`. See [runtime/access.md](../runtime/access.md#credentials).
+  - The container receives only its SHA-256 (`IXORA_ADMIN_TOKEN_SHA256`). At boot the API creates the `admin` user with that key. The key does not expire.
+  - A value that is not a well-formed `ixp_` key can never sign in, so the next start replaces it. After `ixora logout` removes the key, `ixora stack restart` creates a new one.
+- **Vault key.** 32 random bytes in `~/.ixora/secrets/<id>.vault.key`.
+  - It is mounted read-only in the container at `/run/secrets/ixora-vault.key` (`IXORA_VAULT_KEY_FILE`).
+  - The API encrypts the IBM i passwords you store with `ixora connections add`, and the instance secrets you store with `ixora secrets`, under this key.
+  - The file is mode `0644` so the container's user can read it through the bind mount. The `secrets/` directory is `0700`, so other host users cannot.
+  - With `IXORA_DB_ISOLATION=shared`, every instance uses one database and so mounts one key: `~/.ixora/secrets/shared.vault.key`.
+  - The key is not in any database backup. Back it up. If the file is lost, the next start creates a new key, and the API refuses to start because that key cannot decrypt the stored secrets. Restore the file from your backup.
 
 ## What it does, in order
 
-1. Detect / verify the container runtime.
-2. Detect existing `~/.ixora/` → offer Reconfigure / Cancel.
-3. Collect answers (steps 2–5 above).
-4. Write `~/.ixora/.env` (mode `0600`) and `ixora-systems.yaml`.
-5. Generate the instance's bootstrap sign-in key and vault key, then `docker-compose.yml` from the chosen `--profile` and instances list.
-6. `docker pull` images (skip with `--no-pull`).
-7. `docker compose up -d` to start everything.
-8. Poll `/health` on each `api-<id>` for up to 30s.
-9. Print the success banner with URLs — or, if the API container did not become healthy, print the failure and exit `2`. The files from steps 4–5 stay in place: fix the cause (`ixora stack logs api-default`) and run `ixora stack start`.
+1. Detect the container engine and check that it is running.
+2. If `~/.ixora/docker-compose.yml` exists, offer Reconfigure or Cancel.
+3. Check registry access, unless `--no-pull`.
+4. Ask for the model provider, display name and image version.
+5. Write `~/.ixora/.env` (mode `0600`) and save `IXORA_RUNTIME`.
+6. Read the pack list from the image, run the pack picker, and write `profiles/default.yaml` for a subset.
+7. Write the `default` instance to `ixora-systems.yaml`.
+8. Create the vault key and bootstrap sign-in key if missing, then write `docker-compose.yml` and `api.env`.
+9. Pull the images, unless `--no-pull`.
+10. Start the `full` profile with `compose up -d --remove-orphans`.
+11. Wait up to 30 seconds for `api-default` to report healthy.
+12. Print the running banner and the next step.
 
-On success:
+If the API does not become healthy, install prints the cause and `Error: ixora is not running — the API container did not become healthy`, then exits `2`. The files from steps 5 to 8 stay in place. Fix the cause (`ixora stack logs api-default` shows it), then run `ixora stack start`.
 
-```
- ixora is running!
+Output on success:
 
+```text
+==> ixora is running!
   Stack:   full
-  UI:      http://localhost:13000
+  UI:      http://localhost:13000   (run `ixora ui` to open it signed in)
   API:     http://localhost:18000
   MCP:     http://localhost:18000/mcp
 
+==> ixora CLI usage:
   Manage with:     ixora stack ...
   Talk to AgentOS: ixora agents|teams|workflows|traces|sessions|knowledge ...
-  Config dir:  ~/.ixora
 
- Next, add an IBM i connection:
+  Config dir:      /Users/<you>/.ixora
+
+==> Next, add an IBM i connection:
   ixora connections add --host <host> --user <USER>
 ```
 
----
+## After install
 
-## Reinstall / reconfigure
+1. Add an IBM i connection. The command prompts for the password and asks you to trust the server's TLS certificate. See [runtime/connections.md](../runtime/connections.md).
+
+   ```bash
+   ixora connections add --host acmedev.example.com --user DEVUSER
+   ```
+
+2. Open the web UI signed in as `admin`:
+
+   ```bash
+   ixora ui
+   ```
+
+3. Confirm who the CLI runs as. The output shows `User: admin` and `Role: admin`.
+
+   ```bash
+   ixora whoami
+   ```
+
+## Reconfigure or start over
+
+Run `ixora stack install` again and pick **Reconfigure**. The prompts default to the current provider, display name and URLs. Press Enter at the API key prompt to keep the current key.
+
+- Kept: the bootstrap sign-in key, the vault key, the stored connections, and `.env` keys that install does not manage.
+- Rewritten: the model settings and `IXORA_VERSION`. `IXORA_PROFILE` goes back to `full`.
+- Removed: `IXORA_TEAM_MODEL`, `IXORA_LEADER_MODEL`, `IXORA_CONTEXT_PROVIDER_MODEL`, `IXORA_API_PORT`, and the API keys of the built-in providers you did not choose (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY`). Set them again with `ixora stack config set` after the reconfigure.
+
+To start over, delete everything, then install again:
 
 ```bash
-ixora stack install              # detects ~/.ixora — pick Reconfigure
-ixora stack uninstall --purge    # nuke containers + volumes; rm -rf ~/.ixora for a fresh start
+ixora stack uninstall --purge
+ixora stack install
 ```
 
----
-
-## Non-interactive install (CI)
-
-```bash
-ixora stack install \
-  --runtime docker \
-  --image-version v0.1.2
-# install always provisions the full profile; switch with `ixora stack start --profile headless` afterward
-```
-
-The model provider's API key still has to be present somewhere — pre-seed `~/.ixora/.env` before running, and the installer will use those values as defaults (so the prompts only ask for what's missing).
-
----
+`--purge` deletes the containers, images, volumes and `~/.ixora`, including the vault keys and the bootstrap key.
 
 ## See also
 
-- [`profiles.md`](profiles.md) — pick `full` / `headless`
-- [`systems.md`](systems.md) — add more stack instances later
-- [`lifecycle.md`](lifecycle.md) — start, stop, restart after install
-- [`../troubleshooting.md`](../troubleshooting.md#installation) — failure modes during install
+- [profiles.md](profiles.md): `full` or `headless`
+- [systems.md](systems.md): add more stack instances
+- [lifecycle.md](lifecycle.md): start, stop, restart, upgrade
+- [../troubleshooting.md](../troubleshooting.md#installation): install failures

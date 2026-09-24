@@ -1,154 +1,166 @@
-# Configuration Commands
+# `ixora stack config` and `ixora stack packs`
 
-Inspect and edit ixora configuration without leaving the CLI.
+`ixora stack config` reads and edits `~/.ixora/.env`, the local stack's deployment settings. `ixora stack packs` chooses which packs each stack instance loads.
 
 ```bash
-ixora stack config show
-ixora stack config set <key> <value>
+ixora stack config show                       # the default subcommand
+ixora stack config set <key> <value> [--secret]
 ixora stack config edit
+ixora stack packs list [instance] [--refresh] [--image <ref>]
+ixora stack packs select [instance] [--packs <ids>] [--image <ref>]
 ```
 
-`ixora stack config` is **`.env`-only** — it views and edits `~/.ixora/.env`. Choosing which packs an instance deploys lives in a separate command group, [`ixora stack packs`](#stack-packs) (`list` / `select`). IBM i sign-ons and their JDBC options (library list, naming, the read-only `access` level) are not stack configuration: each is a connection stored on the instance (`ixora connections add | update`). **Container changes require `ixora stack restart` to take effect.**
+Changes take effect on the next `ixora stack restart`.
+
+Two things are not in `.env`:
+
+- **IBM i sign-ons.** Each is a connection stored on the instance: `ixora connections add` ([`../runtime/connections.md`](../runtime/connections.md)).
+- **Instance secrets.** `ixora secrets` stores values such as provider API keys in the instance's vault ([`../runtime/secrets.md`](../runtime/secrets.md)).
 
 ---
 
 ## `config show`
 
-Pretty-prints the active config. Groups values by category (Model, Instances, Deployment) and shows the active `.env` path in the header.
+Prints `.env` in four groups: Model, Instances, Deployment, and Other (every key not shown above it).
 
-```bash
+```text
 $ ixora stack config show
 
-  Configuration  ~/.ixora/.env
+  Configuration  /Users/devuser/.ixora/.env
 
-  Model
-    IXORA_AGENT_MODEL      anthropic:claude-sonnet-4-6
-    IXORA_TEAM_MODEL       (inherits IXORA_AGENT_MODEL)
-    IXORA_LEADER_MODEL     (inherits IXORA_AGENT_MODEL)
-    ANTHROPIC_API_KEY      sk-a…xxxx
+  ── Model ────────────────────────────────────────────
+  IXORA_AGENT_MODEL      anthropic:claude-sonnet-4-6
+  IXORA_TEAM_MODEL       (inherits IXORA_AGENT_MODEL)
+  IXORA_LEADER_MODEL     (inherits IXORA_AGENT_MODEL)
+  ANTHROPIC_API_KEY      sk-a****
 
-  Instances
-    default  Dev system
-      kind      stack
-      key       ixp_****  (admin token)
-      vault     /Users/me/.ixora/secrets/default.vault.key
+  ── Instances ────────────────────────────────────────
+  default  Development
+    kind      stack
+    key       ixp_****  (admin token)
+    vault     /Users/devuser/.ixora/secrets/default.vault.key
 
-  Deployment
-    IXORA_PROFILE        full  # stack shape (full|headless)
-    IXORA_VERSION        v0.1.2
-    IXORA_API_PORT       18000
-    IXORA_DB_ISOLATION   per-system  # each instance gets its own Postgres database
+  ci  ci
+    kind      external
+    url       https://ixora-api.example.com
+    key       agno****
+
+  ── Deployment ───────────────────────────────────────
+  IXORA_PROFILE        full  # stack shape (full|headless)
+  IXORA_VERSION        latest
+  IXORA_API_PORT       18000
+  IXORA_DB_ISOLATION   per-system  # each instance gets its own Postgres database
+
+  ── Other ────────────────────────────────────────────
+  IXORA_RUNTIME  docker
+  IXORA_MODELS  anthropic:claude-opus-4-6
 ```
 
-Default subcommand — running `ixora stack config` is the same as `ixora stack config show`. To see which packs each instance deploys, use [`ixora stack packs list`](#stack-packs).
+- A key whose name contains `KEY`, `TOKEN`, `PASS`, `SECRET`, or `ENCRYPT` shows its first four characters and `****`. Any other value prints in full.
+- A secret reference shows its backend instead, for example `[keyring ref] ✓` (see [`secrets.md`](secrets.md)).
+- `IXORA_VERSION` shows `latest` when unset; `IXORA_API_PORT` shows the default `18000`.
 
 ---
 
 ## `config set <key> <value>`
 
-Write a key into `~/.ixora/.env`.
+Adds the key to `.env`, or replaces its value.
 
 ```bash
-ixora stack config set ANTHROPIC_API_KEY 'sk-ant-xxx'
+ixora stack config set ANTHROPIC_API_KEY 'sk-ant-...'
 ixora stack config set IXORA_DB_ISOLATION shared
 ixora stack restart
 ```
 
-`set` adds the key if missing or updates it in place; quoting is preserved. After mutating runtime settings, restart the stack so the API container picks them up.
+Every key reaches every API container, including keys the CLI does not know about. The exceptions are the CLI's own keys, such as `SYSTEM_<ID>_AGENTOS_KEY` and `IXORA_VERSION`. See [How settings reach the containers](../configuration.md#how-settings-reach-the-containers).
 
-**Any key you set reaches every API container** — the generated `~/.ixora/api.env` passes the whole `.env` through (minus the CLI's own `SYSTEM_<ID>_*` keys), so new backend settings need no CLI update. See [How settings reach the containers](../configuration.md#how-settings-reach-the-containers).
-
-With `--secret`, the value is stored in the OS keyring and `.env` gets only a
-`ref+keyring://<KEY>` reference — the value never rests on disk:
+`--secret` stores the value in the OS keyring and writes only a reference to `.env`:
 
 ```bash
 ixora stack config set MY_SERVICE_TOKEN 'tok-123' --secret
 ```
 
-This is an explicit opt-in for any key. See [`secrets.md`](secrets.md).
+`.env` then holds `MY_SERVICE_TOKEN='ref+keyring://MY_SERVICE_TOKEN'`. If the keyring is unavailable, the command fails and suggests the plaintext form. See [`secrets.md`](secrets.md).
 
 ---
 
 ## `config edit`
 
-Open the active `.env` in `$EDITOR` (falls back to `vi`).
+Opens `.env` in an editor: `$EDITOR`, else `$VISUAL`, else the first of `vim`, `vi`, or `nano` found on `PATH`. With none of them, it fails with `No editor found`.
 
 ```bash
 ixora stack config edit
 ```
 
-Use this for bulk changes or when you need to add custom env vars (e.g. `OPENAI_BASE_URL` for OpenAI-compatible providers).
-
-Always `ixora stack restart` after exiting the editor.
+Use it for several changes at once. Run `ixora stack restart` afterwards.
 
 ---
 
 ## `stack packs`
 
-Which packs an instance deploys lives in its own command group — `ixora stack config` no longer touches per-system selection. A pack bundles related agents, teams, workflows, and knowledge bases.
+A **pack** is a bundle of agents, teams, and knowledge bases. The image's `manifest.json` lists the packs it ships.
 
-```bash
-ixora stack packs list [instance]        # list the image's packs; mark which are enabled on <instance>
-ixora stack packs select [instance]      # choose which packs are enabled on <instance>
-```
+A stack instance with no `~/.ixora/profiles/<id>.yaml` loads every pack, including packs a later image adds. Selecting a subset writes that file as a `packs:` list. Restart the instance to apply a change: `ixora stack restart <id>`.
 
-A stack instance with **no** profile file deploys **every** pack (the in-image `full.yaml`), so packs added on future upgrades appear automatically. Selecting a **subset** writes `~/.ixora/profiles/<id>.yaml` as a `packs:` list; only those packs load. **Restart the instance after changing packs** (`ixora stack restart <id>`).
+Packs apply to stack instances only. An external instance is configured where it runs.
 
 ### `stack packs list [instance]`
 
-List every pack the deployed image declares. When an instance is resolved (an explicit `[instance]`, or the sole stack instance), a marker column shows which packs are enabled on it — `●` enabled, `○` not.
+Lists every pack in the image with its components. When an instance is resolved (the `[instance]` argument, or the only stack instance), each pack is marked `●` enabled or `○` not.
 
 ```bash
-ixora stack packs list                 # available packs (no instance column)
-ixora stack packs list prod            # mark which packs are enabled on 'prod'
-ixora stack packs list --refresh       # re-fetch the manifest from the image, ignore cache
-ixora stack packs list --image ghcr.io/ibmi-agi/ixora-api:v0.1.3
+ixora stack packs list                  # packs in the deployed image
+ixora stack packs list prod             # mark which are enabled on prod
+ixora stack packs list --refresh        # ignore the cached manifest
+ixora stack packs list --image ghcr.io/ibmi-agi/ixora-api:<tag>
 ```
 
 | Flag | Effect |
 |---|---|
-| `--refresh` | Bypass the cached manifest and re-fetch from the image. |
-| `--image <ref>` | Inspect a different image (e.g. a pre-release tag) without changing the active deployment. |
+| `--refresh` | Re-fetch the manifest from the image instead of `~/.ixora/manifest.cache.json`. |
+| `--image <ref>` | Read the manifest from another image, such as a pre-release tag. The deployment does not change. |
 
 ### `stack packs select [instance]`
 
-Choose which packs are enabled on an instance. With no `--packs`, it opens an interactive multi-select pre-checked from the current selection.
+Chooses which packs an instance loads. Without `--packs`, it opens a multi-select pre-checked with the current selection. Without `[instance]`, it uses the only stack instance or asks which one.
 
 ```bash
-ixora stack packs select               # pick an instance interactively, then the pack picker
-ixora stack packs select prod          # open the picker directly for 'prod'
-ixora stack packs select prod --packs ibmi-core         # non-interactive subset
-ixora stack packs select prod --packs all               # every pack (removes the profile)
+ixora stack packs select                          # pick the instance, then the packs
+ixora stack packs select prod                     # pick the packs for prod
+ixora stack packs select prod --packs ibmi-core   # non-interactive subset
+ixora stack packs select prod --packs all         # every pack; removes the profile file
 ```
 
 | Flag | Effect |
 |---|---|
-| `--packs <ids>` | Non-interactive: comma-separated pack ids, or `all`. Omit for the picker. |
-| `--image <ref>` | Fetch the manifest from a different image. |
+| `--packs <ids>` | Comma-separated pack ids, or `all`. An unknown id fails and lists the valid ones. |
+| `--image <ref>` | Read the manifest from another image. |
 
-Selecting a subset writes `~/.ixora/profiles/<id>.yaml`; selecting **all** removes that file (so future packs auto-appear). **Stack instances only** — external instances are configured at their AgentOS source.
+`ixora stack install --packs <ids>` makes the same choice at install time.
 
 ---
 
-## Keys you'll commonly set
+## Keys you commonly set
 
 | Key | Purpose |
 |---|---|
-| `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GOOGLE_API_KEY` | Model provider credentials |
-| `IXORA_AGENT_MODEL` / `IXORA_TEAM_MODEL` / `IXORA_LEADER_MODEL` | `provider:model` strings — base model, and optional team-member / team-leader overrides |
-| `IXORA_PROFILE` | Stack shape (`full` / `headless`) — usually set via `--profile` |
-| `IXORA_VERSION` | Image tag — usually set via `stack upgrade <version>` |
-| `IXORA_DB_ISOLATION` | `shared` for one big DB; unset for per-system DBs |
-| `IXORA_API_PORT` / `DB_PORT` | Override default host ports (`18000` / `15432`) |
-| `OLLAMA_HOST` | Ollama endpoint (model is set via the `ollama:<model>` string in `IXORA_AGENT_MODEL`/`IXORA_TEAM_MODEL`/`IXORA_LEADER_MODEL`) |
-| `SYSTEM_<ID>_AGENTOS_KEY` | The credential the CLI authenticates to an instance with: a stack instance's generated bootstrap sign-in key, the sign-in key `ixora login` stored, or a service-account token |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY` | Model provider keys. `OPENAI_API_KEY` is also needed for knowledge embeddings. |
+| `IXORA_AGENT_MODEL` | The base model (`provider:model-id`). Every agent, team member, and team leader inherits it. |
+| `IXORA_TEAM_MODEL`, `IXORA_LEADER_MODEL` | Optional overrides for team members and team leaders. Unset means inherit the base. |
+| `IXORA_MODELS`, `IXORA_ENDPOINTS` | The model catalog and named endpoints. Manage them with [`ixora stack models`](models.md). |
+| `OLLAMA_HOST` | Ollama URL (default in the container: `http://host.docker.internal:11434`). |
+| `IXORA_PROFILE` | Stack shape, `full` or `headless`. Set by `--profile` ([`profiles.md`](profiles.md)). |
+| `IXORA_VERSION` | Image tag. Set by `ixora stack upgrade <version>`. |
+| `IXORA_DB_ISOLATION` | `shared` puts every instance in one database. Unset means one database per instance. |
+| `IXORA_API_PORT`, `DB_PORT` | Host ports for the first instance's API (default `18000`) and Postgres (default `15432`). |
 
-`ixora stack config show` lists everything currently set; use `ixora stack config set KEY VALUE` followed by `ixora stack restart` to change any of them.
+`ixora stack models`, `ixora instances`, and `ixora login` write their own keys; you do not set those by hand. [`../configuration.md`](../configuration.md) lists every key.
 
 ---
 
 ## See also
 
-- [`../configuration.md`](../configuration.md) — full file format reference
-- [`profiles.md`](profiles.md) — pack selection and the stack profile flags
-- [`systems.md`](systems.md) — per-system config workflows
+- [`../configuration.md`](../configuration.md): the files under `~/.ixora` and how settings reach the containers
+- [`profiles.md`](profiles.md): the `full` and `headless` stack shapes, and packs per instance
+- [`secrets.md`](secrets.md): keep `.env` values in the OS keyring
+- [`systems.md`](systems.md): add and target instances

@@ -1,177 +1,216 @@
 # Configuration
 
-All ixora state lives under `~/.ixora/`. Two files are user-editable; everything else is auto-generated.
+The CLI keeps its state in `~/.ixora/`. You change it through commands; two files are safe to read and edit by hand, `.env` and `ixora-systems.yaml`.
 
-```
+```text
 ~/.ixora/
-  .env                    # settings + secret references (mode 0600)
-  ixora-systems.yaml      # IBM i system definitions
-  docker-compose.yml      # auto-generated — do not edit
-  api.env                 # auto-generated from .env — do not edit
-  profiles/<id>.yaml      # per-system pack selection (only when a subset is chosen)
-  user_tools/             # custom tool definitions mounted into the API container
+  .env                     # settings and each instance's credential (mode 0600)
+  ixora-systems.yaml       # the instances the CLI knows (mode 0600)
+  config.yaml              # CLI feature flags, written by `ixora features`
+  docker-compose.yml       # generated on every start; do not edit
+  api.env                  # generated from .env on every start; do not edit
+  secrets/<id>.vault.key   # each stack instance's vault key; back it up
+  profiles/<id>.yaml       # an instance's pack subset (only when one is chosen)
+  user_tools/              # custom tool definitions, mounted into each API container
+  manifest.cache.json      # cached pack manifest from the image
+  cache/jwt/               # cached access tokens (mode 0600)
 ```
 
-Use `ixora stack config show` to print the active configuration with the file paths it came from.
+`ixora stack config show` prints the settings in `.env`. [`stack/config.md`](stack/config.md) covers `config show`, `set`, and `edit`.
+
+IBM i connections, users, and instance secrets are not here. They live in each instance's database: see [`runtime/connections.md`](runtime/connections.md), [`runtime/access.md`](runtime/access.md), and [`runtime/secrets.md`](runtime/secrets.md).
 
 ---
 
 ## `~/.ixora/.env`
 
-Plain `KEY='value'` lines. Created by `ixora stack install`. Edit with `ixora stack config edit`, or programmatically with `ixora stack config set KEY VALUE`. Always restart after editing: `ixora stack restart`.
+`KEY='value'` lines. `ixora stack install` creates the file. Change it with `ixora stack config set KEY VALUE` or `ixora stack config edit`, then run `ixora stack restart`.
 
 ```env
-# Model provider — the base model, inherited by every agent, team member,
-# and team leader
+# Model provider
 IXORA_AGENT_MODEL='anthropic:claude-sonnet-4-6'
 ANTHROPIC_API_KEY='sk-ant-...'
 
-# Optional overrides — unset means inherit IXORA_AGENT_MODEL
-# IXORA_TEAM_MODEL='anthropic:claude-haiku-4-5'
-# IXORA_LEADER_MODEL='anthropic:claude-sonnet-4-6'
-
-# Stack deployment shape — full | headless
+# Deployment
 IXORA_PROFILE='full'
-IXORA_VERSION='v0.1.2'
-
-# Optional: shared single-database layout (default is per-system DB)
-# IXORA_DB_ISOLATION='shared'
+IXORA_VERSION='latest'
+IXORA_RUNTIME='docker'
+SYSTEM_DEFAULT_AGENTOS_KEY='ixp_…'
 ```
 
-### Per-instance credentials
+### Keys
 
-Each instance has one `.env` key, the credential the runtime commands authenticate with:
+| Key | Meaning | Written by |
+|---|---|---|
+| `IXORA_AGENT_MODEL` | Base model (`provider:model-id`) for every agent, team member, and team leader | `stack install`, `stack models set` |
+| `IXORA_TEAM_MODEL`, `IXORA_LEADER_MODEL` | Optional overrides for team members and team leaders; unset means the base | `stack models set --team-member`, `--team-leader` |
+| `IXORA_MODELS` | Extra catalog entries, comma-separated | `stack models add` |
+| `IXORA_ENDPOINTS`, `IXORA_EP_<NAME>_API_KEY` | Named OpenAI-compatible endpoints (JSON) and each one's key | `stack models endpoint add` |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY`, `OLLAMA_HOST` | Provider credentials and the Ollama URL | `stack install`, `stack models` |
+| `IXORA_OPENAI_BASE_URL`, `IXORA_MODEL_PROVIDER` | Deprecated single-endpoint setup; convert with `stack models migrate` | older installs |
+| `IXORA_PROFILE` | Stack shape: `full` or `headless` | `--profile` |
+| `IXORA_VERSION`, `IXORA_PREVIOUS_VERSION` | Image tag, and the tag before the last upgrade | `stack install`, `stack upgrade` |
+| `IXORA_RUNTIME` | The container engine: `docker` or `podman` | `stack install`, `start`, `restart`, `upgrade` |
+| `IXORA_API_PORT` | First stack instance's API port (default `18000`); later instances count up from it | you |
+| `DB_PORT` | Postgres host port (default `15432`) | you |
+| `IXORA_DB_ISOLATION` | `shared` for one database; unset for one per instance | you |
+| `IXORA_DB_IMAGE` | Postgres image (default `docker.io/agnohq/pgvector:18`) | you |
+| `SYSTEM_<ID>_AGENTOS_KEY` | The credential the CLI uses for instance `<id>` | see below |
+| `IXORA_DEFAULT_INSTANCE` | The default target | `instances default` |
+| `GHCR_TOKEN`, `GHCR_TOKEN_EXPIRES` | Private-preview registry token | `stack register` |
+
+Any other key you set reaches the API containers too (next section). [`stack/models.md`](stack/models.md) explains the model keys.
+
+### Instance credentials
+
+Each instance has one `.env` key, `SYSTEM_<ID>_AGENTOS_KEY`. `<ID>` is the instance ID in upper case with `-` changed to `_`.
 
 ```env
-# Stack instance: the bootstrap sign-in key the CLI generates for `admin` (the container gets only its SHA-256)
-SYSTEM_LOCAL_AGENTOS_KEY='ixp_…'
+# Stack instance: the bootstrap sign-in key for `admin`, generated on its first start
+SYSTEM_DEFAULT_AGENTOS_KEY='ixp_…'
 
-# External instance: the sign-in key `ixora login` or `ixora instances add` stored
+# External instance: the sign-in key from `ixora login` or `ixora instances add`
 SYSTEM_PROD_AGENTOS_KEY='ixp_…'
 
 # Or a service-account token, stored with `ixora instances add --agentos-key`
 SYSTEM_CI_AGENTOS_KEY='agno_pat_…'
 ```
 
-A sign-in key is exchanged for short-lived access tokens, cached in `~/.ixora/cache/jwt/`; see [`runtime/access.md`](runtime/access.md#credentials). `ixora logout` and `ixora stack remove <id>` remove the key. IBM i hosts, users, and passwords are not in `.env`: add them to the instance with [`ixora connections add`](runtime/connections.md), which stores the password encrypted with the instance's vault key (`~/.ixora/secrets/<id>.vault.key` for a stack instance).
+The CLI exchanges a sign-in key for short-lived access tokens and caches them in `~/.ixora/cache/jwt/` ([`runtime/access.md`](runtime/access.md#credentials)). `ixora logout`, `ixora instances remove <id>`, and `ixora stack remove <id>` delete the key.
+
+A stack instance's container never sees its sign-in key, only the key's SHA-256. The stack's vault key file (`secrets/<id>.vault.key`) encrypts the IBM i passwords stored with `ixora connections add` and the values stored with `ixora secrets set`. See [`stack/install.md`](stack/install.md#auth-and-the-vault-key).
 
 ### Secret references
 
-A `.env` value can be a `ref+keyring://…` **reference** to the OS keyring (macOS Keychain, Windows Credential Manager, Linux Secret Service): the CLI resolves it in memory at start time, so the plaintext never rests on disk. See [`stack/secrets.md`](stack/secrets.md) for `ixora stack secrets status`, the `ref+cmd://` backend for external secret managers, and `config set --secret` for opting a key in.
-
-### Read / write from the CLI
-
-```bash
-ixora stack config show                  # render the full config table
-ixora stack config edit                  # open .env in $EDITOR
-ixora stack config set IXORA_DB_ISOLATION shared
-ixora stack restart                      # regenerate the compose, apply changes
-```
+A value can be a reference such as `ref+keyring://<KEY>`: the CLI reads the value from the OS keyring at start time, so it never rests on disk. See [`stack/secrets.md`](stack/secrets.md).
 
 ### How settings reach the containers
 
-On every start/restart the CLI regenerates `~/.ixora/api.env` from `.env` and each `api-<id>` container loads it via `env_file:`. **Every key you set flows through to every API container** — there is no allowlist, so new backend settings work without a CLI update; keys the backend doesn't know are ignored, and unset keys fall back to the backend's own defaults.
+On every start and restart, the CLI regenerates `~/.ixora/api.env` from `.env`. Each `api-<id>` container loads it (`env_file:`). Every key passes through, including keys the CLI does not know, except:
 
-Two exceptions:
+- `SYSTEM_<ID>_*` keys (the credentials).
+- Keys only the CLI uses: `IXORA_VERSION`, `IXORA_PREVIOUS_VERSION`, `IXORA_PROFILE`, `IXORA_API_PORT`, `IXORA_DB_ISOLATION`, `IXORA_DB_IMAGE`, `GHCR_TOKEN`, `GHCR_TOKEN_EXPIRES`.
+- Secret references. The CLI resolves them and passes the values through the compose environment instead.
 
-- `SYSTEM_<ID>_*` keys (the credentials) are excluded from `api.env`; each `api-<id>` container gets only the SHA-256 of its own bootstrap sign-in key (`IXORA_ADMIN_TOKEN_SHA256`).
-- Values the CLI computes per instance (database name, instance identity, admin token hash, vault key file) or that define the local stack's shape (`IXORA_AUTH=token`) are set explicitly in the generated compose and can't be overridden from `.env`.
+The generated compose file sets some variables itself, and those win over `api.env`: the database connection, `IXORA_SYSTEM_ID`, `IXORA_SYSTEM_NAME`, the pack configuration, `IXORA_AUTH=token`, `IXORA_ADMIN_TOKEN_SHA256`, and `IXORA_VAULT_KEY_FILE`. `ixora stack config set` cannot change them; a local stack always runs with token auth.
+
+A provider key in `.env` is in the container's environment, so it takes precedence over an instance secret of the same name (`ixora secrets set`).
 
 ---
 
 ## `~/.ixora/ixora-systems.yaml`
 
-Declarative list of IBM i systems. Browse the cross-kind directory with `ixora instances`; stack instances are added/removed via `ixora stack add` / `ixora stack remove`. Safe to read but normally not edited by hand.
+The instances the CLI knows. `ixora instances` lists them. `ixora stack install`, `ixora stack add`, `ixora instances add`, and `ixora workspace create` add entries; `ixora instances remove` removes them.
 
 ```yaml
 # Ixora Systems Configuration
-# Manage with: ixora instances (list/add/remove/default) · ixora stack add (stack) · ixora workspace (templates)
 systems:
   - id: default
     name: 'Development'
     kind: stack
   - id: prod
     name: 'Production'
-    kind: stack
+    kind: external
+    url: 'https://ixora-api.example.com'
 ```
 
-| Field | Type | Meaning |
-|---|---|---|
-| `id` | string | Lowercase + hyphenated identifier. Used in the container name (`api-<id>`) and credential env keys (`SYSTEM_<ID>_*`). |
-| `name` | string | Human-readable display name shown in lists and UI. |
-| `kind` | string | `stack` (default — ixora lifecycles it), `external` (AgentOS URL ixora only routes to), or `workspace` (created via `ixora workspace`, an experimental group you must first enable with `ixora features enable workspace`). |
-| `url` | string | External instances only — AgentOS endpoint URL. |
+| Field | Meaning |
+|---|---|
+| `id` | Lowercase letters, digits, and hyphens. Names the container (`api-<id>`), the database (`ai_<id>`), and the credential key (`SYSTEM_<ID>_AGENTOS_KEY`). |
+| `name` | Display name. |
+| `kind` | `stack`, `external`, or `workspace`. The older value `managed` reads as `stack`. |
+| `url` | `external` only: the AgentOS URL. |
+| `workspace`, `port` | `workspace` only: the workspace folder, and the container port when it is not `8000`. |
 
-Stack instances carry no pack field in `ixora-systems.yaml`. An instance with no `~/.ixora/profiles/<id>.yaml` deploys **every** pack (and picks up new packs on upgrade); a subset is stored in that profile file as a `packs:` list. Manage it with `ixora stack packs select <id>` / `ixora stack packs list <id>`.
+Packs are not in this file. An instance with no `~/.ixora/profiles/<id>.yaml` loads every pack; `ixora stack packs select <id>` writes that file ([`stack/config.md`](stack/config.md#stack-packs)).
 
 ---
 
 ## Per-system database isolation (default)
 
-Each instance gets its **own** `ai_<id>` Postgres database (and its own `/data` volume) inside the shared `agentos-db` container. Sessions, memories, knowledge, and learnings stay isolated.
+Each stack instance gets its own Postgres database, `ai_<id>`, and its own `/data` volume, inside the shared `agentos-db` container. Sessions, memories, knowledge, learnings, connections, and instance secrets stay separate.
 
-- **One instance**: just `ai_default`, nothing else.
-- **2+ instances**: a one-shot `db-init` container creates each missing `ai_<id>` and enables `pgvector`. Adding an instance later just works on the next `ixora stack restart`.
-- System IDs are lowercased; non-alphanumerics become `_` in database names. `my-prod` → `ai_my_prod`.
+- One instance uses `ai_<id>` only.
+- With two or more, a one-shot `db-init` container creates each missing database and enables `pgvector`. A new instance's database appears on the next `ixora stack restart`.
+- The database name lowercases the ID and changes other characters to `_`: `my-prod` becomes `ai_my_prod`.
 
-To switch to a shared `ai` database (every instance then mounts one vault key, `~/.ixora/secrets/shared.vault.key`, since they share its stored passwords):
+To put every instance in one database, `ai`:
 
 ```bash
 ixora stack config set IXORA_DB_ISOLATION shared
 ixora stack restart
 ```
 
-`ixora stack config show` reports the active mode (`per-system` / `shared`) under **Deployment**.
+In shared mode every instance mounts one vault key, `~/.ixora/secrets/shared.vault.key`, because they share the stored passwords.
 
-Switching modes does not move existing data. To migrate from per-system to shared:
+Switching modes does not move data. To copy an instance's data into the shared database:
 
-```bash
-docker compose -p ixora -f ~/.ixora/docker-compose.yml --env-file ~/.ixora/.env \
-  exec -T agentos-db sh -c 'pg_dump -U "$POSTGRES_USER" -d ai_default | psql -U "$POSTGRES_USER" -d ai'
-```
+1. Copy its vault key so the stored passwords still decrypt: `cp ~/.ixora/secrets/default.vault.key ~/.ixora/secrets/shared.vault.key`. The API refuses to start when the key file lacks a key its stored secrets were sealed with.
+2. Copy the database:
+
+   ```bash
+   docker compose -p ixora -f ~/.ixora/docker-compose.yml --env-file ~/.ixora/.env \
+     exec -T agentos-db sh -c 'pg_dump -U "$POSTGRES_USER" -d ai_default | psql -U "$POSTGRES_USER" -d ai'
+   ```
+
+3. Set `IXORA_DB_ISOLATION=shared` and restart.
 
 ---
 
-
 ## Container architecture
 
-| Service | Image | Port | Role | Profiles |
+| Service | Image | Host port | Role | Profile |
 |---|---|---|---|---|
-| `agentos-db` | `docker.io/agnohq/pgvector:18` | `15432` | Postgres + pgvector | all |
-| `db-init` | `docker.io/agnohq/pgvector:18` | — | One-shot DB creator (only with 2+ per-system isolated DBs) | all (when applicable) |
-| `api-<id>` | `ghcr.io/ibmi-agi/ixora-api` | `18000+` | FastAPI backend serving the AgentOS endpoints; talks to its IBM i directly over Mapepire (port 8076) | all |
-| `ui` | `ghcr.io/ibmi-agi/ixora-ui` | `13000` | Next.js web interface | `full` |
+| `agentos-db` | `docker.io/agnohq/pgvector:18` | `15432` (`DB_PORT`) | Postgres with pgvector | all |
+| `db-init` | same as `agentos-db` | none | Creates per-instance databases; only with 2+ instances | all |
+| `api-<id>` | `ghcr.io/ibmi-agi/ixora-api` | `18000` and up (`IXORA_API_PORT`) | AgentOS API; reaches its IBM i directly over Mapepire (port `8076`) | all |
+| `ui` | `ghcr.io/ibmi-agi/ixora-ui` | `13000` | Web UI | `full` |
 
-For multi-instance deployments, API ports increment per instance:
+Stack instances take consecutive API ports:
 
-```
+```text
 api-default → localhost:18000
 api-prod    → localhost:18001
 api-staging → localhost:18002
 ```
 
-The bundled UI connects to the first instance (`:18000`). Use the other ports to reach other instances' APIs directly (or use `ixora --instance <id> agents list`).
+The web UI connects to the first instance only. Reach the others with `ixora --instance <id> …` or their API ports.
 
 ---
 
 ## Running a second, isolated stack
 
-Every container, network, and volume the stack creates is prefixed with the compose project name, `ixora` by default (`ixora-api-default-1`, `ixora_default`, `ixora_pgdata`). To bring up a throwaway stack next to your real one — for verification or CI — give it its own project name **and** its own config directory, and different host ports:
+Every container, network, and volume name starts with the compose project name, `ixora` by default (`ixora-api-default-1`, `ixora_pgdata`). The `IXORA_COMPOSE_PROJECT` environment variable changes it. The CLI reads it from your shell, not from `.env`, and never passes it to the containers.
 
-```bash
-export HOME=/path/to/scratch-home          # a separate ~/.ixora
-export IXORA_COMPOSE_PROJECT=ixora-test    # a separate set of containers and volumes
-ixora stack install                        # pick ports that don't collide (IXORA_API_PORT, DB_PORT)
-ixora stack start
-```
+To run a throwaway stack next to your real one, for verification or CI:
 
-`IXORA_COMPOSE_PROJECT` is read from the process environment, not from `.env`, and never reaches the containers. One name per stack: switching it for an existing stack does not move that stack's containers or data, it addresses a different set.
+1. Stop the real stack to free the default ports: `ixora stack stop`.
+2. In a new shell, give the throwaway stack its own config directory and project name, then install it:
+
+   ```bash
+   export HOME=/path/to/scratch-home          # a separate ~/.ixora
+   export IXORA_COMPOSE_PROJECT=ixora-test    # separate containers and volumes
+   ixora stack install
+   ```
+
+3. In the same shell, move it off the default ports. The UI port is fixed at `13000`, so run it headless:
+
+   ```bash
+   ixora stack stop
+   ixora stack config set IXORA_API_PORT 28000
+   ixora stack config set DB_PORT 25432
+   ixora stack start --profile headless
+   ```
+
+4. Start the real stack again from a shell without the two exports.
+
+Changing the project name of an existing stack does not move its containers or data; the CLI addresses a different set.
 
 ---
 
-## Where to next
+## See also
 
-- Stack profile detail → [`stack/profiles.md`](stack/profiles.md)
-- Manage multiple instances → [`stack/systems.md`](stack/systems.md)
-- Override config from the CLI → [`stack/config.md`](stack/config.md)
-- Troubleshoot installs → [`troubleshooting.md`](troubleshooting.md)
+- [`stack/config.md`](stack/config.md): `stack config` and `stack packs`
+- [`stack/systems.md`](stack/systems.md): add and target instances
+- [`stack/profiles.md`](stack/profiles.md): the `full` and `headless` stack shapes
+- [`troubleshooting.md`](troubleshooting.md): install and start problems

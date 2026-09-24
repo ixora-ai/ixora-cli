@@ -1,6 +1,6 @@
-# Stack Lifecycle
+# Stack lifecycle
 
-Day-to-day operations on the running ixora deployment.
+Commands for running, inspecting, upgrading and removing an installed stack.
 
 ```bash
 ixora stack start [target]
@@ -13,281 +13,243 @@ ixora stack uninstall
 ixora stack version
 ```
 
-All of these honor the persisted `IXORA_PROFILE` from `~/.ixora/.env` unless overridden with `--profile`. See [`profiles.md`](profiles.md).
+Without `--profile`, these commands use the stack profile saved as `IXORA_PROFILE` in `~/.ixora/.env` (default `full`). See [profiles.md](profiles.md).
 
----
+## Targets for start, stop and restart
 
-## Targeting: `[target]` on start / stop / restart
+`start`, `stop` and `restart` take one optional `target`:
 
-`start`, `stop`, and `restart` take a single optional positional that resolves three ways:
+| `target` | Acts on |
+|---|---|
+| omitted | every service in the active profile |
+| an instance id, for example `prod` | that instance's API container, `api-prod` |
+| a service name, for example `agentos-db` | that one container |
 
-| `[target]` | Scope |
-|------------|-------|
-| *(omitted)* | the whole local stack — every service in the active profile |
-| a configured **instance id** (e.g. `prod`) | just that instance's container (`api-prod`) |
-| a **service name** (e.g. `api-prod`, `agentos-db`) | that one container |
+A configured instance id wins over a service name. Service names are listed under [Services and ports](#services-and-ports); the container-name forms `ixora-api-prod-1` and `ixora_api-prod_1` also work. An external instance's id is refused, because ixora does not manage its containers.
 
-A configured instance id always wins the match; anything else is treated as a compose service name. Because each stack instance's service is id-suffixed (`api-<id>`), the two never collide — the instance form is the friendly shortcut, the service form is the escape hatch for a shared container such as `agentos-db`. Non-stack instances (external/workspace) aren't lifecycle-managed, so passing their id errors with a pointer to the right path.
+## Health check and exit codes
 
----
+After starting containers, these commands wait for the API container to report healthy:
+
+- `install`, `start` and `restart` of the whole stack wait up to 30 seconds for the first `api-<id>` container.
+- `start <instance>`, `restart <instance>` and `start api-<id>` wait for that API.
+- `upgrade` waits up to 10 minutes, because the first boot on a new image can migrate the database.
+- `restart <service>` and `start` of any other service do not wait.
+
+The wait fails when the time runs out (`Services did not become healthy within <N>s — they may still be starting`). It fails early when the container exits, or when the engine keeps restarting it (`API container failed to start: it keeps crashing (restarted N times in Ns)`). If the engine reports that the container was OOM-killed, the message says so: give the container engine more memory.
+
+On a failed wait, the command prints the cause and a `ixora stack logs api-<id>` hint, then `Error: ixora is not running — the API container did not become healthy`, and exits `2`. It does not print the running banner, so `ixora stack start && …` stops there. `upgrade` rolls back instead; see [upgrade](#upgrade-version).
 
 ## `start [target]`
 
-Start the whole stack, one instance, or a single service.
-
 ```bash
-ixora stack start                  # everything in the active profile
-ixora stack start prod             # the `prod` instance (api-prod)
-ixora stack start api-default      # one container
-ixora stack start --profile headless # change shape, persist IXORA_PROFILE=headless
-ixora stack start --no-pull        # don't refresh images first
+ixora stack start                    # everything in the active profile
+ixora stack start prod               # the prod instance (api-prod)
+ixora stack start agentos-db         # one service
+ixora stack start --profile headless # switch shape and save IXORA_PROFILE=headless
 ```
 
-`start` is idempotent — already-running services stay running. If the profile changed since the last run, `--remove-orphans` is applied so dropped containers are cleaned up.
+1. Regenerates `docker-compose.yml` and `api.env` from `~/.ixora/`. Creates a missing vault key or bootstrap sign-in key.
+2. Runs `compose up -d --remove-orphans`, which removes containers the profile no longer includes. Containers whose configuration did not change keep running.
+3. Waits for the API, then prints the running banner.
 
-`start` then waits up to 30 s for the API container to report healthy. If it exits, keeps crashing, or is still not healthy when the wait runs out, the command prints the failure (`Error: ixora is not running — the API container did not become healthy`, after the wait's own diagnosis and logs pointer) and exits `2` instead of printing the running banner — so `ixora stack start && …` never continues against a dead API. Starting one instance (`start prod`) waits on its `api-prod` and fails the same way instead of printing `Instance 'prod' started`; starting a single service waits only when that service is an `api-<id>`. `restart` and `install` behave the same way.
-
----
+`start` does not refresh images. Compose pulls only an image that is not on the machine.
 
 ## `stop [target]`
 
 ```bash
-ixora stack stop                     # stop everything (in the active profile scope)
-ixora stack stop prod                # stop just the `prod` instance
-ixora stack stop ui                  # stop just the UI service
-ixora stack stop --profile headless  # only stop services in the headless scope
+ixora stack stop                     # everything in the active profile
+ixora stack stop prod                # the prod instance only
+ixora stack stop ui                  # the UI only
 ```
 
-Stopping with a narrower profile is safe: services outside that scope keep running.
+- Profile `full`: runs `compose down --remove-orphans`. Containers and the network are removed; volumes stay.
+- Profile `headless`: runs `compose stop`. A UI container left from a `full` run keeps running.
+- An instance or service: runs `compose stop` on that container.
 
-```bash
-ixora stack start --profile full     # UI + DB + API up
-ixora stack stop --profile headless  # stops DB + API; UI keeps running
-```
-
----
+Stopping deletes no data. The next `start` brings everything back.
 
 ## `restart [target]`
 
 ```bash
 ixora stack restart                  # everything
-ixora stack restart prod             # just the `prod` instance
-ixora stack restart api-default      # one service
+ixora stack restart prod             # the prod instance
+ixora stack restart api-default      # one container
 ```
 
-Regenerates `~/.ixora/docker-compose.yml` from current config before restarting — so config changes from `ixora stack config set ...` take effect. A full restart, or an instance restart (`restart prod`), waits for the API to report healthy like `start` does, and exits `2` without the banner (or the `Instance … restarted` line) when it does not.
+Regenerates `docker-compose.yml` and `api.env` first, so changes from `ixora stack config set`, `ixora stack packs select` or `ixora stack models add` take effect. Then:
 
----
+- whole stack: recreates every container (`up -d --force-recreate --remove-orphans`), waits for the API, prints the banner;
+- an instance: recreates `api-<id>` and waits for it;
+- a service: recreates that container only (`--no-deps`), without a wait.
 
 ## `status`
 
-Shows what's running, the active profile, and per-instance service health.
-
 ```bash
-$ ixora stack status
-
-  Stack:    full
-  Profile:  IXORA_PROFILE=full
-  Runtime:  docker compose
-  Image:    ghcr.io/ibmi-agi/ixora-api:v0.1.2
-
-  SERVICE         STATUS    PORTS
-  agentos-db      Up        :15432
-  api-default     Up        :18000
-  ui              Up        :13000
-
-  Talk to it:  ixora agents list | ixora traces list | ...
+ixora stack status
+ixora stack status --profile headless    # report on the headless services only
 ```
 
-Scope output to a specific profile:
+Prints the active profile, the pinned image version, the config directory and the UI state, then the engine's `compose ps` table, the image of each service, and the running banner when anything is up:
 
-```bash
-ixora stack status --profile headless # only DB + API rows
+```text
+  Profile:  full
+  Version:  v1.2.0
+  Config:   /Users/<you>/.ixora
+  UI:       http://localhost:13000
+
+<compose ps table>
+
+  Images:
+    agnohq/pgvector:18
+    ghcr.io/ibmi-agi/ixora-api:v1.2.0
+    ghcr.io/ibmi-agi/ixora-ui:v1.2.0
+
+==> ixora is running!
+  Stack:   full
+  UI:      http://localhost:13000   (run `ixora ui` to open it signed in)
+  API:     http://localhost:18000
+  MCP:     http://localhost:18000/mcp
 ```
 
----
+`UI` reads `stopped` when the UI container is down and `(not in profile)` under `headless`. With two or more instances, the banner lists each instance's API port and MCP URL. When the registry access token expires within 14 days, or has expired, `status` prints a warning first (see [register.md](register.md)).
 
 ## `logs [service]`
 
-Tail container logs. Omit the service for an aggregated view.
-
 ```bash
-ixora stack logs                       # all services in the active profile
-ixora stack logs api-default           # one service
-ixora stack logs api-prod              # another instance's API
+ixora stack logs                     # every service in the active profile
+ixora stack logs api-default         # one service
 ixora stack logs agentos-db
 ```
 
-Asking for a container that isn't in the active profile fails fast:
+Follows the logs until you press Ctrl-C. Asking for the UI under `headless` fails:
 
+```text
+Error: ui is not in the active stack profile (headless); only 'full' includes the UI. Use --profile full or omit --profile.
 ```
-$ ixora stack logs ui --profile headless
-Error: ui is not in the active stack profile (headless); only 'full' includes the UI.
-       Use --profile full or omit --profile.
-```
-
----
 
 ## `upgrade [version]`
 
-Pull the latest images and restart.
-
 ```bash
-ixora stack upgrade                    # latest tag
-ixora stack upgrade v0.1.3             # specific version
-ixora stack upgrade 0.1.3              # 'v' prefix optional
+ixora stack upgrade                  # pick from the registry's release tags
+ixora stack upgrade v1.2.1           # a specific tag
+ixora stack upgrade 1.2.1            # the 'v' prefix is optional
 ```
 
-Writes the new tag to `IXORA_VERSION` in `.env` and regenerates the compose file.
-Images are pulled **before** services stop, so a pull failure (network, expired
-preview token) leaves the running stack untouched. A missing preview
-registration is detected up front and prompted for inline (see
-[`register.md`](register.md)).
+The version comes from the positional argument, then `--image-version`, then a picker of the registry's release tags. If the registry cannot be reached, name a version.
+
+Steps:
+
+1. Check registry access, unless `--no-pull`. A missing registration is prompted for in a terminal; see [register.md](register.md).
+2. Print the database notice and the backup command, then ask `Continue with the upgrade?`. Nothing is changed before you answer. Without a terminal, the upgrade continues without asking.
+3. Save the current tag as `IXORA_PREVIOUS_VERSION`, set `IXORA_VERSION`, and regenerate the compose file.
+4. Pull the new images while the old stack keeps running. If the pull fails, the version change is undone, the running stack is not touched, and the command exits `1`.
+5. Stop the stack (`compose down --remove-orphans`).
+6. Read the new image's pack list and update each instance's pack selection. See [Pack changes](#pack-changes).
+7. Start the stack and wait up to 10 minutes for the API to report healthy.
+8. Print the pack changes, if any, and the `Upgrade complete!` banner with the new and previous version.
+
+If the stop in step 5 fails, the version change is undone and the command exits `1`; check `ixora stack status` and retry.
+
+If step 7 fails, `upgrade` restores the previous tag in `.env`, stops the containers, prints the error and a `ixora stack logs` hint, and exits `1`. Bring the previous version back with `ixora stack start`, or fix the cause and run the same `ixora stack upgrade <version>` again.
+
+Your `~/.ixora/` settings, stored connections and agent data (sessions, memories, knowledge) carry across an upgrade.
 
 ### Database migration
 
-The Postgres volume (`ixora_pgdata` — the prefix is the compose project name,
-see [`../configuration.md`](../configuration.md#running-a-second-isolated-stack))
-is kept across an upgrade, and the API
-**migrates the database schema in place** the first time it boots on the new
-image — the CLI neither applies nor reverts that migration. Two consequences:
+The API migrates the database schema in place the first time it boots on a new image. The CLI does not apply or revert that migration.
 
-- **The previous image may not read a migrated database.** The first image on
-  agno 3.0 moves every run out of `agno_sessions` into its own table and re-keys
-  metrics per user; a 2.x image started on that schema can no longer write
-  metrics. `upgrade` prints this notice, with a backup command, and — in a
-  terminal — asks `Continue with the upgrade?` before it touches anything;
-  nothing is written until you answer (an unattended run, with no terminal,
-  continues without asking). To keep a way back, answer no there, take a cold
-  copy of the volume (Postgres files copied from a running cluster are not a
-  usable backup — hence the `stop`), then run the upgrade again:
+- **Back up before you upgrade.** The previous image may not read a migrated database. `upgrade` prints the backup command before it asks to continue. Answer no, run the backup, then run the upgrade again. Stop the stack first: Postgres files copied from a running database are not a usable backup.
 
   ```bash
   ixora stack stop && docker run --rm -v ixora_pgdata:/from -v "$PWD":/to alpine tar czf /to/ixora-pgdata.tgz -C /from .
   ```
 
-  Every instance's `ai_<id>` database lives in that one volume, so one archive
-  covers the whole stack. Restore it the same way, into a stopped stack:
+  Use `podman` instead of `docker` when the stack runs on Podman. The volume name is `<compose project>_pgdata`; see [Running a second, isolated stack](../configuration.md#running-a-second-isolated-stack). The volume holds every instance's `ai_<id>` database, so one archive covers the whole stack.
+
+- **Keep the vault keys with the backup.** The archive does not contain `~/.ixora/secrets/`. Without the matching vault key, the API refuses to start on the restored database.
+
+- **Restore** into a stopped stack, then pin the version the backup came from:
 
   ```bash
   ixora stack stop && docker run --rm -v ixora_pgdata:/to -v "$PWD":/from alpine sh -c 'rm -rf /to/* && tar xzf /from/ixora-pgdata.tgz -C /to'
+  ixora stack upgrade <previous-version>
   ```
 
-- **The first boot can take minutes.** The API answers nothing — not even
-  `/health` — until the migration finishes, so `upgrade` waits up to 10 minutes
-  for the stack to report healthy (a plain `start`/`restart` waits 30 s). A boot
-  that fails is detected within seconds, not at the timeout — including one that
-  keeps crashing and being restarted by the engine (`API container failed to
-  start: it keeps crashing`, with an OOM-kill named when the engine reports
-  one); only a boot that is still working runs the clock. Follow along with
-  `ixora stack logs api-<id>` — agno logs one
-  `Applying migration 3.0.0 on <table>` line per table and Ixora one
-  `Ensuring user_id column and index on vector table` line per knowledge base.
-
-#### If the upgrade rolls back
-
-When the new image does not come up healthy, `upgrade` re-pins the previous tag
-and stops the containers — but it cannot undo a migration the new image already
-ran. When the previous image is a 2.x one (`v0.0.42` or earlier — every later
-image is on the agno 3.0 schema, so between two of those there is nothing to
-revert), it says so, naming the `ixora_pgdata` volume. Either restore the backup
-above — one archive, every instance — or revert the schema through the new
-image before going back:
-
-```bash
-ixora stack upgrade <new-version>                                  # a finished migration is not repeated
-ixora databases migrate agentos-db --target-version 2.5.6          # revert to the pre-3.0 schema
-ixora stack upgrade <previous-version>
-```
-
-`databases migrate` reverts the database of the one instance it talks to, so
-on a multi-instance stack run it once per instance (`-i <id>` — each has its
-own `ai_<id>` database) before re-pinning, or use the volume restore, which
-covers them all at once.
-
-The revert is refused once per-user metrics rows exist (and it never restores
-entity-memory keys) — restore the backup in that case. If the API failed *during*
-the migration, `ixora stack logs api-<id>` shows the failing table; a partial
-migration is stamped table by table and resumes where it stopped on the next boot.
+- **The first boot can take minutes.** The API answers nothing, not even `/health`, until the migration finishes. Follow it with `ixora stack logs api-<id>`. A migration that fails partway resumes where it stopped on the next boot.
 
 ### Pack changes
 
-If the new image ships different packs (bundles of agents/teams/workflows), `upgrade` prints a **pack changelog** — packs whose contents changed, brand-new packs, and packs the image dropped:
+When the new image ships different packs, `upgrade` prints a `Pack changes:` block:
 
-```text
-Pack changes:
-  ~ ibmi-core   changed   (enabled on 'prod')
-      + agent     db2-tuning-advisor
-      - workflow  security-assessment-v2
-  + text2sql     NEW       3 agents · 1 team   (not enabled)
-```
+- `~ <pack>  changed`, with the instances it is enabled on, and one `+` or `-` line per component added or removed;
+- `+ <pack>  NEW`, with its contents;
+- `- <pack>  removed`, with the instances it was enabled on.
 
-Changed and removed packs are applied automatically — the image is authoritative, so a pack always matches whatever the running image ships. New packs are opt-in: an instance with no pack subset picks them up automatically, while an instance with a subset profile keeps its explicit selection. When run in an interactive terminal (and exactly one instance has a subset), `upgrade` offers to enable each new pack; otherwise enable them later with `ixora stack packs select`. See [`profiles.md`](profiles.md#packs-on-upgrade).
+How each instance follows the new image:
 
-To roll back to a previous version:
+- A changed or removed pack is applied automatically. The image is authoritative.
+- An instance that loads all packs (no `profiles/<id>.yaml`) picks up a new pack automatically.
+- An instance with a pack subset keeps its selection. If exactly one instance has a subset and `upgrade` runs in a terminal, it asks whether to enable each new pack. Otherwise enable it with `ixora stack packs select`.
+- When a subset loses every pack it listed, the instance falls back to all packs.
+
+See [profiles.md](profiles.md#packs-on-upgrade).
+
+### Going back to an older version
 
 ```bash
-ixora stack upgrade v0.1.2             # downgrade by re-pinning
+ixora stack upgrade v1.2.0
 ```
 
-Re-pinning only changes the image; it does not revert the database schema. Across
-an agno major version (see [Database migration](#database-migration)), revert the
-schema or restore the volume backup first.
-
----
+Re-pinning changes the image only. It does not revert the database schema. If the newer image already migrated the database, restore the backup taken before the upgrade.
 
 ## `uninstall`
 
-Stop services and remove images. Volumes are preserved by default.
-
 ```bash
-ixora stack uninstall                  # safe — keeps Postgres data
-ixora stack uninstall --purge          # DESTRUCTIVE — also drops volumes
+ixora stack uninstall                # keeps data and ~/.ixora
+ixora stack uninstall --purge        # deletes everything
 ```
 
-To fully wipe ixora from the machine:
+Both ask `Continue?` (default no).
 
-```bash
-ixora stack uninstall --purge
-rm -rf ~/.ixora
-```
+- Without `--purge`: removes the containers, the network and the images of every profile. Volumes and `~/.ixora/` stay. `ixora stack start` pulls the images again and resumes.
+- With `--purge`: also deletes the volumes (every session, memory, knowledge base and stored connection) and the whole `~/.ixora/` directory, including the vault keys and the registry token. The container engine's `ghcr.io` login stays; when one exists, the command prints the `docker logout ghcr.io` or `podman logout ghcr.io` that removes it.
 
-> Back up first if you have valuable knowledge/memory data — see [`../troubleshooting.md#cleanup`](../troubleshooting.md#cleanup).
-
----
+Back up first if you need the data; see [Database migration](#database-migration).
 
 ## `version`
 
-```bash
+```text
 $ ixora stack version
+ixora 0.7.9
+  images:  v1.2.0
+  model:   anthropic:claude-sonnet-4-6
 
-  CLI:    @ibm/ixora v0.3.4
-  Image:  ghcr.io/ibmi-agi/ixora-api:v0.1.2
-  Runtime: docker compose v2.30.0
+  Running containers:
+                           agnohq/pgvector:18 (sha256:2e016)
+                           ghcr.io/ibmi-agi/ixora-api:v1.2.0 (sha256:a1b8d)
+                           ghcr.io/ibmi-agi/ixora-ui:v1.2.0 (sha256:ee079)
 ```
 
-The CLI version also surfaces via `ixora --cli-version`.
+- `ixora 0.7.9` is the CLI version, the same number `ixora --cli-version` prints.
+- `images` is the pinned image tag (`IXORA_VERSION`). The CLI and the images are versioned separately.
+- `model` is the base model (`IXORA_AGENT_MODEL`).
+- `Running containers` lists the image of each stack container, so you can spot one left on an older tag. The section is left out when no stack containers exist.
 
----
+## Services and ports
 
-## Service names you can pass
-
-For single-service ops, the service name matches the container name:
-
-| Service | When it exists | Notes |
+| Service | Exists | Host port |
 |---|---|---|
-| `agentos-db` | always | Shared Postgres (per-system DBs live inside this single container) |
-| `db-init` | per-system isolation with 2+ instances | One-shot; only relevant during startup |
-| `api-<id>` | always | One per instance in `ixora-systems.yaml`; reaches IBM i in-process over Mapepire, through the connections stored on it |
-| `ui` | profile `full` only | First instance gets the bundled UI |
+| `agentos-db` | always | `15432` (set with `DB_PORT`). One Postgres holds every instance's `ai_<id>` database. |
+| `db-init` | 2+ instances with per-system databases | none. Runs once at start to create missing databases. |
+| `api-<id>` | one per stack instance in `ixora-systems.yaml` | `18000` for the first instance, then `18001`, `18002`, … (set the base with `IXORA_API_PORT`) |
+| `ui` | profile `full` | `13000`. Talks to the first instance only. |
 
-`<id>` matches the `id:` in `~/.ixora/ixora-systems.yaml`.
-
----
+`<id>` is the instance's `id:` in `~/.ixora/ixora-systems.yaml`. Each `api-<id>` reaches IBM i itself, over Mapepire, through the connections stored on that instance.
 
 ## See also
 
-- [`profiles.md`](profiles.md) — what each profile starts
-- [`config.md`](config.md) — config changes that need a restart
-- [`systems.md`](systems.md) — per-instance lifecycle (`ixora stack start <id>`)
-- [`../troubleshooting.md`](../troubleshooting.md) — failure modes
+- [profiles.md](profiles.md): what each profile starts
+- [config.md](config.md): settings that need a restart
+- [systems.md](systems.md): add and remove stack instances
+- [../troubleshooting.md](../troubleshooting.md): failure modes

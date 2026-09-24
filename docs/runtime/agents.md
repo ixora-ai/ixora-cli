@@ -1,15 +1,15 @@
 # `ixora agents`
 
-Manage and execute agents on the targeted AgentOS.
+Run agents, and build, version, and wire your own. A built-in agent ships with
+the stack. An agent you build is a **manifest** that you apply to an instance.
 
 ```bash
 ixora agents list
 ixora agents get <agent_id>
-ixora agents run <agent_id> '<message>' [--stream | --bypass-confirmations] [--model <provider:model-id>]
-ixora agents run <agent_id> '<message>' --background [--bypass-confirmations] [--model <provider:model-id>]
+ixora agents run <agent_id> '<message>' [--stream | --background] [--bypass-confirmations] [--model <provider:model-id>]
 ixora agents runs [<run_id>] [--watch]
 ixora agents continue <run_id> [--confirm | --reject [note] | <tool_results>]
-ixora agents continue <agent_id> <run_id> [<tool_results>]   # legacy 2-arg form
+ixora agents continue <agent_id> <run_id> [<tool_results>]   # legacy 2-argument form
 ixora agents pending [<run_id>]
 ixora agents resume <agent_id> <run_id>
 ixora agents cancel <agent_id> <run_id>
@@ -22,17 +22,35 @@ ixora agents rollback <agent_id> <version>
 ixora agents set-model <agent_id> [<provider:model-id>] | --clear
 ixora agents delete <agent_id> [--dry-run]
 ixora agents skills push|list|get|delete …
-ixora agents toolsets list
-ixora agents toolsets get <name>
+ixora agents toolsets list|get …
 ```
 
-All subcommands accept the [global flags](../global-options.md) (`--instance`, `--url`, `--json`, `-o`, …).
+Every subcommand accepts the [global flags](../global-options.md) (`--instance`,
+`--url`, `--key`, `--json`, `-o`, …).
+
+On a stack you installed, built-in agent ids carry an instance suffix, for
+example `ibmi-agent--default`. Copy the exact id from `ixora agents list`.
+
+## Who can do what
+
+- **Anyone signed in** can list, get, and run any agent, pick a model for one
+  run (`run --model`), and list versions.
+- **The agent's owner or an admin** can apply new versions, roll back, bind
+  profile slots, and set the default model. The owner is whoever first applied
+  the agent. Anyone else gets `403 not_agent_owner`.
+- **Built-in agents** have no owner. Only an admin binds them or sets their
+  model. No manifest can take a built-in agent's id.
+- **Only an admin** can delete (archive) an agent.
+- You bind only connections you own. A slot filled by another user's
+  connection is theirs, or an admin's, to rebind (`409 profile_bound`).
+
+Sign-in and roles: [`access.md`](access.md).
 
 ---
 
 ## `list`
 
-List all registered agents.
+List every agent on the instance.
 
 ```bash
 ixora agents list
@@ -45,7 +63,9 @@ ixora agents list --json id,name
 | `--limit <n>` | `20` | Results per page |
 | `--page <n>` | `1` | Page number |
 
-Output columns: `ID`, `NAME`, `DESCRIPTION`.
+Columns: `ID`, `NAME`, `DESCRIPTION`. When stdout is not a terminal, the output
+is the full JSON agent objects, which can be large. Project fields with
+`--json id,name` in scripts.
 
 ---
 
@@ -63,9 +83,9 @@ ixora agents get order-holds --json       # the agent payload plus `runtime`
 ```text
 order-holds  version 4 (v1.1.0@3f9c2e1)
 
-PROFILE  CONNECTION          USER       SPECIAL AUTHORITIES
-inspect  ohinspect@acmeprod  OHINSPECT  (none)
-release  ohrelease@acmeprod  OHRELEASE  (none)
+PROFILE  CONNECTION         USER       SPECIAL AUTHORITIES
+inspect  ohinspect@acmedev  OHINSPECT  (none)
+release  ohrelease@acmedev  OHRELEASE  (none)
 
 NAME         Order Holds
 DESCRIPTION  Reports orders stuck on hold and releases credit holds that qualify.
@@ -74,14 +94,15 @@ SCHEDULE     order-holds-daily  0 7 * * 1-5
 SCHEDULABLE  yes
 ```
 
-A slot with no binding runs on your [default connection](connections.md#default-name----clear)
-when the agent is built in or you applied it; it shows as `(your default)`,
-and the page ends with the `bind` line other users and schedules need:
+A slot with no binding runs on your
+[default connection](connections.md#default-name----clear) when the agent is
+built in, or when you applied the version that runs. It shows as `(your default)`,
+and the output ends with the `bind` line that other users and schedules need:
 
 ```text
 jobs-monitor  version 1 (main@3f9c2e1)
 
-PROFILE  CONNECTION                       USER     SPECIAL AUTHORITIES
+PROFILE  CONNECTION                      USER     SPECIAL AUTHORITIES
 default  devuser@acmedev (your default)  DEVUSER  *ALLOBJ *JOBCTL
 
 NAME         Jobs Monitor
@@ -92,21 +113,26 @@ SCHEDULABLE  no
 For other users and schedules: ixora agents bind jobs-monitor <connection>
 ```
 
-The first line names the version and its git source, `<tag or branch>@<commit>`
-(see [`apply`](#init--apply--diff--the-agent-definition)); a built-in agent shows
-`code-defined`, and an agent built in Studio `version <n> (built in Studio)`. `MODEL` is the resolved model and the rule that picked it:
-`override` ([`set-model`](#set-model-agent_id-model----clear)), `manifest
-preference`, or `instance default`. A slot that runs on nothing for you shows
-`(unbound)`, and the page ends with `Not runnable` and the
-[`bind`](#bind-agent_id-slotconnection) command that makes the agent runnable.
-A paused schedule is marked `(paused)`. `SCHEDULABLE` is `yes` only when every
-slot is bound: a scheduled run never uses a default connection.
+How to read it:
+
+- **First line.** The version and its git source, `<tag or branch>@<commit>`
+  (see [the report](#the-apply-and-diff-report)). A built-in agent shows
+  `code-defined`. An agent built in Studio shows `version <n> (built in Studio)`.
+- **`MODEL`.** The resolved model and the rule that picked it: `override`
+  ([`set-model`](#set-model-agent_id-model----clear)), `manifest preference`, or
+  `instance default`.
+- **`(unbound)`.** A slot that runs on nothing for you. The output then ends
+  with `Not runnable` and the [`bind`](#bind-agent_id-slotconnection) command
+  that fixes it.
+- **`(paused)`.** Marks a paused schedule.
+- **`SCHEDULABLE`.** `yes` only when every slot is bound. A scheduled run never
+  uses a default connection.
 
 The JSON form is everything `GET /agents/{id}` returns (tools, model config,
-knowledge, …) plus `runtime` — the `GET /agents/{id}/runtime` payload
-(`source`, `version`, `source_ref`, `source_commit`, `dirty`,
-`profiles`, `unbound`, `runnable`, `schedulable`, `model`, `schedules`). Each
-`profiles` row carries `connection` (the binding) and `effective`: the
+knowledge, …) plus `runtime`, the `GET /agents/{id}/runtime` payload:
+`source`, `version`, `source_ref`, `source_commit`, `dirty`, `profiles`,
+`unbound`, `bind_command`, `runnable`, `schedulable`, `model`, `schedules`.
+Each `profiles` row carries `connection` (the binding) and `effective`: the
 connection the slot runs on for you and `via` (`binding` or `default`), or
 `null`.
 
@@ -114,45 +140,60 @@ connection the slot runs on for you and `via` (`binding` or `default`), or
 
 ## `run <agent_id> '<message>'`
 
-Execute an agent against a message. The message is **one positional argument** — quote it, in single quotes: inside them the shell changes nothing. Write an apostrophe inside the message as `'\''`, or rephrase.
+Run an agent with one message. The message is **one argument**: put it in
+single quotes, where the shell changes nothing. Write an apostrophe inside the
+message as `'\''`, or rephrase.
 
 ```bash
-ixora agents run sql-agent 'list the 10 largest tables in QSYS2'
-ixora agents run sql-agent '...' --stream
-ixora agents run sql-agent '...' --session-id chat_abc --user-id alice
-ixora agents run sql-agent '...' -o compact
-ixora agents run sql-agent '...' --background                    # fire-and-forget
-ixora agents run sql-agent '...' --background --bypass-confirmations
-ixora agents run sql-agent '...' --model anthropic:claude-opus-4-6   # this run only
+ixora agents run ibmi-agent--default 'List the 10 largest tables in QSYS2'
+ixora agents run ibmi-agent--default '...' --stream
+ixora agents run ibmi-agent--default '...' --session-id <session_id>
+ixora agents run ibmi-agent--default '...' -o compact
+ixora agents run ibmi-agent--default '...' --background
+ixora agents run ibmi-agent--default '...' --background --bypass-confirmations
+ixora agents run ibmi-agent--default '...' --model anthropic:claude-opus-4-6
 ```
 
 | Flag | Effect |
 |---|---|
-| `--stream` | Stream the response via SSE (real-time tokens, tool calls, etc.). In a TTY, pauses for tool approval are handled **inline** by default — a select prompt (approve / reject / show details / quit) continues the same stream, no separate `agents continue` invocation. Outside a TTY the run is left paused for out-of-band resume. |
-| `--background` | Dispatch the run server-side and return immediately with `{run_id, session_id, status}`. Fire-and-forget — poll it later with [`agents runs`](#runs-run_id). Requires a database on the agent. Mutually exclusive with `--stream`. |
-| `--bypass-confirmations` | Auto-approve any tool call that requires confirmation (opts out of the inline prompt), so the run never stalls. On a foreground run the CLI drives it to completion inline; on a `--background` run the intent is recorded and honored by `agents runs --watch`. |
-| `--session-id <id>` | Continue an existing session (preserves conversation state) |
-| `--user-id <id>` | Tag the run with a user identifier |
-| `--model <provider:model-id>` | Run once with this model from the instance catalog (`ixora models list`). The agent's default model does not change. A model outside the catalog is refused with `model_not_in_catalog` |
+| `--stream` | Stream the response over SSE. In a terminal, a pause for tool approval prompts inline (see [below](#when-the-agent-pauses-for-approval)). Outside a terminal the run stays paused. |
+| `--background` | Start the run on the server and return `{run_id, session_id, status}` at once. Follow it with [`runs`](#runs-run_id). Needs a database on the agent. Cannot be combined with `--stream`. |
+| `--bypass-confirmations` | Approve every tool call that needs confirmation, so the run never stalls. A foreground run is driven to completion in place. A `--background` run records the choice, and `runs --watch` honors it. |
+| `--session-id <id>` | Continue an existing session and its conversation. |
+| `--user-id <id>` | Tag the run with a user id. When you are signed in, the server tags the run with your user and ignores this flag. |
+| `--model <provider:model-id>` | Run once with this model from the instance catalog (`ixora models list`). The agent's default does not change. A model outside the catalog is refused with `model_not_in_catalog`; one that cannot be built (for example, no API key) with `model_unavailable`. |
+| `--dry-run` | Check the agent exists and print the request as JSON. Nothing runs. |
 
-> For a full interactive experience — a persistent conversation with streaming, tool rendering, per-tool confirmations, and session threading — use [`ixora chat`](chat.md) instead of `run --stream`.
+For a conversation with streaming, tool rendering, and per-tool confirmations,
+use [`ixora chat`](chat.md).
+
+An agent with a slot that runs on nothing for you is refused with
+`409 profile_unbound` and the `bind` command that fixes it.
 
 ### Output
 
-- Without `--stream`: prints the final response. Uses the table/JSON/compact format selected via [`-o` / `--json`](../output-formats.md).
-- With `--stream`: emits events as they arrive. The final summary respects `-o`.
+- Without `--stream`: prints the final response in the format `-o` selects
+  ([output formats](../output-formats.md)). `-o compact` prints a JSON
+  projection: `status`, `run_id`, `session_id`, `agent_id`, `content`,
+  `pending_tool`, `metrics`.
+- With `--stream`: prints events as they arrive. The final summary follows `-o`.
 
 ### Exit codes
 
 | Code | Meaning |
 |---|---|
-| `0` | Run completed (or completed after interactive resume). |
-| `2` | Stream emitted a `RunError` event. |
-| `4` | Run paused awaiting tool confirmation. The cache at `~/.ixora/agentos-paused-runs/<run_id>.json` has the pending tool calls. Scripts can branch on this without parsing JSON. |
+| `0` | The run completed, including after an inline approval. |
+| `1` | A request error, for example `profile_unbound` or an unknown agent. |
+| `2` | The stream emitted a `RunError` event, or the server failed. |
+| `4` | The run paused for tool confirmation and is still paused. The pending tool calls are cached at `~/.ixora/agentos-paused-runs/<run_id>.json`. |
 
 ### When the agent pauses for approval
 
-Some tool calls require human approval. When the agent pauses, the run state is cached locally for 24h and the CLI prints the next-step commands on stderr (so they don't pollute `-o json` / `-o compact` output on stdout):
+Three IBM i tools pause for your approval: `validate_and_run_sql` (ad-hoc
+SQL), `run_cl` (CL commands), and `run_write_tool` (a named tool that changes
+data). Named read-only SQL tools do not pause. The CLI caches the paused run
+for 24 hours and prints the next steps on stderr, so `-o json` and
+`-o compact` output on stdout stays clean:
 
 ```text
 [Run Paused -- Tool requires confirmation]
@@ -162,283 +203,231 @@ Some tool calls require human approval. When the agent pauses, the run state is 
   ID:    toolu_01KL...
 
 To confirm: ixora agents continue 5046ca44-... --confirm --stream
-To reject:  ixora agents continue 5046ca44-... --reject  --stream
+To reject:  ixora agents continue 5046ca44-... --reject --stream
+(agent_id ibmi-security-agent--default will be looked up from the cache)
 ```
 
-Two ways to drive the resume:
+Resolve it one of two ways:
 
-```bash
-# A. Inline prompt (recommended for human use) — the default when --stream runs in a TTY
-ixora agents run sql-agent 'drop temp tables' --stream
-# → on pause, the CLI shows a select prompt:
-#   > Approve all
-#     Reject all
-#     Show details
-#     Quit (cache preserved)
-# Approving in-loop continues the same stream and re-prompts on every re-pause.
+1. **Inline.** Run with `--stream` in a terminal. On a pause, the CLI shows
+   `Approve all`, `Reject all`, `Show details`, and `Quit (cache preserved)`.
+   An answer continues the same stream and prompts again on the next pause.
+2. **Later.** From a script, or after the shell exited:
 
-# B. Out-of-band (works after the fact, in scripts, after the original shell exited)
-ixora agents pending                           # list paused runs
-ixora agents continue <run_id> --confirm --stream
-ixora agents continue <run_id> --reject "be more selective"
-```
-
-See `continue` and `pending` below.
+   ```bash
+   ixora agents pending
+   ixora agents continue <run_id> --confirm --stream
+   ixora agents continue <run_id> --reject 'Use a soft delete instead'
+   ```
 
 ---
 
 ## `runs [<run_id>]`
 
-List background runs, or poll/watch one. A background run is one started with
-`agents run … --background`: it executes server-side and is tracked locally at
-`~/.ixora/agentos-background-runs/<run_id>.json` (7-day TTL) so every follow-up
-command takes just the `run_id`.
+List background runs, or poll or watch one. A background run is one started
+with `run --background`. The CLI tracks it at
+`~/.ixora/agentos-background-runs/<run_id>.json` for 7 days, so follow-up
+commands need only the `run_id`.
 
 ```bash
-ixora agents runs                       # list this machine's background runs
-ixora agents runs <run_id>              # poll one run's status + result
-ixora agents runs <run_id> --watch      # poll until the run reaches a terminal status
+ixora agents runs                       # this machine's background runs
+ixora agents runs <run_id>              # poll one run's status and result
+ixora agents runs <run_id> --watch      # poll until it finishes or pauses
 ```
 
-| Flag | Effect |
-|---|---|
-| `--watch` | Poll every few seconds until the run finishes (or pauses). If the run was created with `--bypass-confirmations`, `--watch` auto-approves each pause and drives it to completion. |
-| `--status <status>` | List mode only — filter by status. |
-| `--interval <seconds>` | `--watch` poll interval (default `3`). |
-| `--session-id <id>` | Session ID override (when the cached run has none). |
+| Flag | Default | Effect |
+|---|---|---|
+| `--watch` | off | Poll until the run finishes or pauses. If the run was started with `--bypass-confirmations`, approve each pause and continue. |
+| `--status <status>` | — | List mode: filter by status. |
+| `--interval <seconds>` | `3` | Poll interval for `--watch`. |
+| `--session-id <id>` | — | Session id, when the cached run has none. |
 
-List output columns: `RUN ID`, `RESOURCE`, `STATUS`, `AGE`, `PROMPT`. The list
-reads the local cache only — run a poll for fresh server status.
+List columns: `RUN ID`, `RESOURCE`, `STATUS`, `AGE`, `PROMPT`. The list reads
+the local cache only. Poll a run for its current server status.
 
-### Exit codes (poll / `--watch`)
+### Exit codes (poll and `--watch`)
 
 | Code | Status | Meaning |
 |---|---|---|
-| `0` | `COMPLETED` / `RUNNING` / `PENDING` | Run is healthy — a plain poll of an in-progress run is not an error. |
-| `2` | `ERROR` / `FAILED` | The run failed. |
+| `0` | `COMPLETED`, `RUNNING`, `PENDING` | Healthy. Polling a run in progress is not an error. |
 | `1` | `CANCELLED` | The run was cancelled. |
-| `4` | `PAUSED` | The run is awaiting tool confirmation. |
+| `2` | `ERROR`, `FAILED` | The run failed. |
+| `4` | `PAUSED` | The run waits for tool confirmation. |
 
 ### Driving a paused background run
 
-A fire-and-forget run that pauses for a tool confirmation cannot self-resume —
-nothing is connected to it. `agents runs --watch` is the driver.
+A background run that pauses cannot resume itself. `runs --watch` drives it.
 
-Whether `--watch` auto-approves depends on how the run was **started**:
-`--bypass-confirmations` is a creation-time flag on `run`; `--watch` honors it
-but cannot set it.
+`--bypass-confirmations` is set when the run starts. `--watch` honors it but
+cannot set it:
+
+- **Started with `--bypass-confirmations`:** `--watch` approves every pause.
+- **Started without it:** `--watch` stops at the first pause (exit `4`). A poll
+  records the pending tools in the paused-run cache, so you can resolve them
+  with `continue <run_id> --confirm`.
+
+The CLI does not fork a watcher. Put it in the background with the shell:
 
 ```bash
-# Run created WITH --bypass-confirmations → --watch auto-approves every pause
-ixora agents run <agent_id> '<task>' --background --bypass-confirmations
-ixora agents runs <run_id> --watch
-
-# Background the watcher with the shell — the CLI does not fork one for you
 nohup ixora agents runs <run_id> --watch > <run_id>.log 2>&1 &
 ```
-
-If the run was created **without** `--bypass-confirmations`, `--watch` stops at
-the first pause (exit 4); a plain poll records the pending tools to the
-paused-run cache so you can resolve them per-tool with
-`agents continue <run_id> --confirm`.
 
 ---
 
 ## `continue [<agent_id>] <run_id> [tool_results]`
 
-Resume a paused or interrupted run. Both positional shapes work:
+Resume a paused or interrupted run.
 
 ```bash
-# Cache form — agent_id read from the paused-run cache
+# Cache form: agent_id comes from the paused-run cache
 ixora agents continue <run_id> --confirm
-ixora agents continue <run_id> --reject "use a soft delete instead"
+ixora agents continue <run_id> --reject 'Use a soft delete instead'
 
-# Legacy 2-positional form — agent_id supplied explicitly
+# Legacy form: pass agent_id
 ixora agents continue <agent_id> <run_id> --confirm
 
-# Raw tool_results JSON (no cache needed)
+# Raw tool results JSON (no cache needed)
 ixora agents continue <run_id> '{"tool_call_id":"…","output":"ok"}'
 ixora agents continue <agent_id> <run_id> '{"tool_call_id":"…","output":"ok"}'
 ```
 
-The CLI disambiguates by argument count and JSON-shape: if the second positional starts with `{`, `[`, or `"` it is treated as `tool_results`; otherwise it is treated as `<run_id>`.
+With two arguments, a second argument that starts with `{`, `[`, or `"` is
+`tool_results`; otherwise it is the `run_id`.
 
 | Flag | Effect |
 |---|---|
-| `--confirm` | Auto-build the confirm payload from the local paused-run cache. |
-| `--reject [note]` | Auto-build a reject payload from the cache. The note (optional) becomes `confirmation_note`. |
-| `--stream` | Stream the resumed response. In a TTY, if the run **re-pauses** it prompts inline for approve/reject again and loops until the run completes or the user quits (cache preserved); outside a TTY it is left paused. |
-| `--session-id <id>` | Override the session (defaults to the cached session ID). |
-| `--user-id <id>` | Tag the run with a user identifier. |
+| `--confirm` | Build the approval from the paused-run cache. |
+| `--reject [note]` | Build a rejection from the cache. The note becomes `confirmation_note`. |
+| `--stream` | Stream the resumed run. In a terminal, a new pause prompts inline until the run completes or you quit. |
+| `--session-id <id>` | Session id. Defaults to the cached one. |
+| `--user-id <id>` | User id, as for `run`. |
 
-### The local cache
+### The paused-run cache
 
-Paused runs are written to `~/.ixora/agentos-paused-runs/<run_id>.json`, with a 24-hour TTL. `--confirm` / `--reject` read this cache. The cache record carries:
+Paused runs live at `~/.ixora/agentos-paused-runs/<run_id>.json` for 24 hours.
+Each entry holds:
 
-- `agent_id` — looked up when the cache form (single positional) is used.
-- `session_id` — forwarded to AgentOS so consecutive `--confirm` calls don't 400 with `"session_id is required to continue a run"`. **The cache is merged on every re-pause** so a `RunStarted` event without `session_id` doesn't clobber the original.
-- `prompt` — the message that started the run, surfaced by `agents pending` for re-run hints.
+- `agent_id`, used by the cache form.
+- `session_id`, sent with `--confirm` and `--reject`. The server needs it to
+  continue a run. The entry is merged on every new pause, so a later event
+  without a session id does not erase it.
+- `prompt`, the message that started the run, shown by `pending`.
 
-If the cache is missing:
+A `continue` that resolves the pause deletes the entry. A run that pauses again
+keeps it.
 
+When the cache has no entry, the command exits `1`:
+
+```text
+Error: No cached paused state for run run_abc. Pass agent_id explicitly: ixora agents continue <agent_id> run_abc
 ```
-$ ixora agents continue run_abc --confirm
-Error: No cached paused state for run run_abc.
-       The cache may have expired (>24h) or this run was never paused.
-       Pass agent_id explicitly: ixora agents continue <agent_id> run_abc
-```
 
-In that case, pass tool results JSON explicitly with the legacy 2- or 3-positional form.
-
-When `continue` resolves the pause without re-pausing, the cache entry is deleted. Re-paused runs keep their entry (the 24h TTL will clean it up).
+Pass the agent id and the tool results JSON instead.
 
 ---
 
 ## `pending [<run_id>]`
 
-List or inspect runs that are paused awaiting tool confirmation. Reads the local paused-run cache — no network call.
+List or show runs paused for tool confirmation. Reads the local cache only; no
+network call.
 
 ```bash
-# List all paused runs
 ixora agents pending
-
-  RUN ID                                 AGENT                            AGE   TOOLS  TOOL NAMES
-  5046ca44-ffc0-4468-8d92-db215001cbfe   ibmi-security-agent--default     2m    2      validate_and_run_sql, validate_and_run_sql
-
-  Approve: ixora agents continue <RUN ID> --confirm --stream
-  Reject:  ixora agents continue <RUN ID> --reject  --stream
-
-# Inspect one paused run (pretty-print pending tool calls + original prompt)
-ixora agents pending 5046ca44-ffc0-4468-8d92-db215001cbfe
-
-# Same, JSON form
-ixora agents pending 5046ca44-ffc0-4468-8d92-db215001cbfe --json
+ixora agents pending 5046ca44-ffc0-4468-8d92-db215001cbfe          # one run: tool calls and prompt
+ixora agents pending 5046ca44-ffc0-4468-8d92-db215001cbfe --json   # the cache entry
 ```
 
-The cache is local to your machine — `pending` only shows runs that *this* CLI saw pause. Stale entries (>24h) are pruned automatically before listing.
+```text
+  RUN ID                                 AGENT                          AGE   TOOLS   TOOL NAMES
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  5046ca44-ffc0-4468-8d92-db215001cbfe   ibmi-security-agent--default   2m    2       validate_and_run_sql, validate_and_run_sql
+
+Approve: ixora agents continue <RUN ID> --confirm --stream
+Reject:  ixora agents continue <RUN ID> --reject --stream
+```
+
+The cache is local: `pending` shows only runs this CLI saw pause. Entries older
+than 24 hours are pruned before listing.
 
 ---
 
 ## `resume <agent_id> <run_id>`
 
-Reconnect to an in-flight run's SSE stream after a dropped connection. The server replays any events you missed.
+Reconnect to a running agent's SSE stream after the connection dropped. The
+server replays the events you missed.
 
 ```bash
-ixora agents resume sql-agent run_abc
-ixora agents resume sql-agent run_abc --last-event-index 42
-ixora agents resume sql-agent run_abc --session-id chat_session
+ixora agents resume ibmi-agent--default <run_id>
+ixora agents resume ibmi-agent--default <run_id> --last-event-index 42
+ixora agents resume ibmi-agent--default <run_id> --session-id <session_id>
 ```
 
 | Flag | Effect |
 |---|---|
-| `--last-event-index <n>` | 0-based index of the last SSE event you received. Omit to replay from the start. |
-| `--session-id <id>` | Required for the database fallback when the run is no longer in the in-memory buffer. |
-
-The buffered window is bounded by the server — if the run is older than the buffer, `--session-id` lets the CLI fall back to replaying events from the database.
+| `--last-event-index <n>` | 0-based index of the last event you received. Omit to replay from the start. |
+| `--session-id <id>` | Needed when the run is no longer in the server's in-memory buffer: the CLI then replays it from the database. |
 
 ---
 
 ## `cancel <agent_id> <run_id>`
 
-Cancel an in-progress run.
+Cancel a run in progress.
 
 ```bash
-ixora agents cancel sql-agent run_abc
-✓ Cancelled run run_abc for agent sql-agent
+ixora agents cancel ibmi-agent--default <run_id>
+ixora agents cancel ibmi-agent--default <run_id> --session-id <session_id>
 ```
 
-Cancellation is a request — the server stops emitting new events and marks the run cancelled. Tool calls already in-flight may still complete.
-
----
-
-## Examples
-
-### Run an agent in the background, then collect the result
-
-```bash
-ixora agents run sql-agent 'audit DB2 table permissions' --background
-# → { "run_id": "run-7f3a", "session_id": "sess-91", "status": "PENDING" }
-
-ixora agents runs                       # list background runs
-ixora agents runs run-7f3a              # poll one
-ixora agents runs run-7f3a --watch      # block until terminal, then print the result
+```text
+Success: Cancelled run <run_id> for agent ibmi-agent--default
 ```
 
-### Unattended background run (auto-approve tool confirmations)
+| Flag | Effect |
+|---|---|
+| `--session-id <id>` | The run's session. Needed for a run this CLI did not start with `--background`. |
+| `--dry-run` | Check the agent exists and print the plan as JSON. |
 
-```bash
-# --bypass-confirmations is set once, at run creation
-ixora agents run sql-agent 'drop the temp_* tables' --background --bypass-confirmations
-# → { "run_id": "run-c2d8", ... }
-
-# Background the watcher with the shell; it auto-confirms every pause
-# because the run was created with --bypass-confirmations:
-nohup ixora agents runs run-c2d8 --watch > run-c2d8.log 2>&1 &
-tail -f run-c2d8.log
-```
-
-### Capture a run ID for follow-up calls
-
-```bash
-RUN_ID=$(ixora agents run sql-agent '...' --json | jq -r '.run_id')
-TRACE_ID=$(ixora traces list --run-id "$RUN_ID" -o json | jq -r '.data[0].trace_id')   # a run id is not a trace id
-ixora traces get "$TRACE_ID"
-ixora sessions runs "$SESSION_ID"
-```
-
-### Approve every pending paused run
-
-```bash
-ixora agents pending --json \
-  | jq -r '.data[].run_id' \
-  | while read run_id; do
-      ixora agents continue "$run_id" --confirm --stream
-    done
-```
-
-### Branch a script on pause vs completion
-
-```bash
-ixora agents run sql-agent 'audit job logs' --stream
-case $? in
-  0) echo "Run completed";;
-  4) echo "Run paused — review with: ixora agents pending"; exit 0;;
-  *) echo "Run failed"; exit 1;;
-esac
-```
-
-### Cancel a runaway agent
-
-```bash
-ixora traces list --status running --json run_id \
-  | jq -r '.[].run_id' \
-  | while read id; do
-      ixora agents cancel sql-agent "$id"
-    done
-```
+The CLI checks the run first. It exits `1` when it cannot find the run or the
+run already finished. Cancelling stops new events and marks the run cancelled;
+a tool call already in flight may still complete.
 
 ---
 
 ## `init` / `apply` / `diff` — the agent definition
 
-An agent is a **manifest**: one YAML file, or a folder whose `agent.yaml`
-references other files. `apply` sends it to the instance, which validates it,
-stores a new **version** when the definition changed, and reports what
-changed. A manifest never holds a host, a user profile, a credential, a
-schedule, or a model binding — those are **wiring** on the instance
+An agent you build is a **manifest**: one YAML file, or a folder whose
+`agent.yaml` references other files. `apply` sends it to the instance. The
+instance validates it, stores a new **version** when the definition changed,
+and reports what changed.
+
+A manifest never holds a host, a user profile, a credential, a schedule, or a
+model binding. Those are **wiring** on the instance
 ([`bind`](#bind-agent_id-slotconnection),
 [`set-model`](#set-model-agent_id-model----clear),
-[`schedules`](schedules.md)), and they survive every `apply`.
+[`schedules`](schedules.md)), and every `apply` keeps them.
+
+The usual loop:
+
+1. `ixora agents init agents/order-holds` creates a starter folder.
+2. `ixora explore -c <connection> tool <name> agents/order-holds` runs one of
+   its SQL tools read-only ([`explore`](explore.md)).
+3. `ixora agents diff agents/order-holds` shows what `apply` would change.
+4. `ixora agents apply agents/order-holds` writes a version.
+5. `ixora agents run order-holds '<message>'` runs it on your default
+   connection. Bind its slots before other users or schedules run it.
+
+### The manifest
 
 ```yaml
 # yaml-language-server: $schema=https://raw.githubusercontent.com/ibmi-agi/ixora/main/docs/schemas/agent-manifest.v2.schema.json
+apiVersion: ixora/v2                 # optional
 kind: Agent                          # required
 id: order-holds                      # required
 name: Order Holds                    # required
 description: Reports orders stuck on hold and releases credit holds that qualify.
 instructions: { file: instructions.md }   # or an inline string
 model: anthropic:claude-sonnet-4-6   # a preference, used only if the instance catalog has it
-profiles:                            # slots to bind; none means one slot, "default"
+profiles:                            # slots to bind; none declared means one slot, "default"
   inspect:
     description: Read orders, customers, and hold history in ORDLIB
     requires:                        # guidance: reported and checked, never enforced
@@ -460,50 +449,144 @@ skills: [ibmi]                       # a name, {name, version}, or {path: skills
 # options: { num_history_runs: 3 }   # raw agno Agent fields, agno's names
 ```
 
-Manifest keys: `apiVersion` (optional, `ixora/v2`), `kind`, `id`, `name`,
-`description`, `instructions`, `model`, `profiles`, `tools`, `skills`,
-`knowledge`, `learning`, `options`, `metadata`. An unknown key — under `tools`
-or in a skills entry too — is rejected before anything is pushed or sent:
+| Key | Purpose |
+|---|---|
+| `apiVersion` | `ixora/v2`. Optional. |
+| `kind` | `Agent`. Required. |
+| `id` | Stable agent id. Required. No whitespace, and none of `/ \ ? # %`. |
+| `name` | Display name. Required. |
+| `description` | Description. |
+| `instructions` | System instructions: an inline string, or `{file: <path>}` relative to the manifest. |
+| `model` | Preferred `provider:model-id`. Used only when the instance catalog has it; otherwise the instance default runs. |
+| `profiles` | Profile slots, each with a `description` and `requires` (`objects`, `sql_privileges`, `special_authorities`, `function_usage`). |
+| `tools` | `ibmi` (inline SQL tools keyed by name), `ibmi_files` (tool YAML files), `toolsets` (curated toolset names), `profile` (the default slot for tools). |
+| `skills` | Platform skills: a name (latest visible version), `{name, version}` to pin, or `{path}` for a local folder `apply` pushes first. See [skills](#skills-push-dir--skills-list--skills-get-name--skills-delete-name). |
+| `knowledge` | A knowledge base by **display name**, for example `"User Documents"`. List names with [`ixora knowledge bases`](knowledge.md#bases). |
+| `learning` | `true` wires the shared learning machine. |
+| `options` | Raw agno `Agent` fields under agno's names. A key that has its own top-level field is refused. |
+| `metadata` | Free-form mapping. |
+
+The CLI rejects an unknown key, including one under `tools` or in a skills
+entry, before it pushes or sends anything:
 
 ```text
 Error: Unknown field(s) in manifest: stage. Valid keys: apiVersion, kind, id, name, description, instructions, model, profiles, tools, skills, knowledge, learning, options, metadata.
 ```
 
-The instance checks the rest (profiles, tool definitions, slot rules) and
-answers a precise path on error. The JSON Schema is served by any instance at
-`GET /manifests/schema`; the `$schema` header line gives editors completion.
+The instance checks the rest (profiles, tool definitions, slot rules, an
+unknown knowledge base) and names the exact path on error. Any instance serves
+the JSON Schema at `GET /manifests/schema`. The `$schema` line gives your
+editor completion.
 
-| Verb | Behavior |
+### Profile slots and IBM i tools
+
+A **profile slot** is a named IBM i sign-on the agent's tools run under. You
+fill it later with a [connection](connections.md), a stored IBM i sign-on on
+the instance.
+
+- An agent with no `profiles:` has one slot, `default`. Its tools need no
+  `profile:` key.
+- With several slots, each tool names its slot with `profile:`. A tool without
+  one uses `tools.profile`. Every `profile:` must name a declared slot.
+- `requires` is guidance. The instance checks the bound user profile against
+  it and reports what is missing. It never blocks a run.
+
+Tools are SQL and CL templates: inline under `tools.ibmi`, or in the files
+listed in `tools.ibmi_files` (each a `tools:` mapping). Tool files carry no
+host or credentials: no `sources:` block and no `source:` key.
+
+### `init <dir>`
+
+Create a starter agent folder. No server call.
+
+```bash
+ixora agents init agents/order-holds
+ixora agents init agents/order-holds --name 'Order Holds'
+```
+
+```text
+Created agents/order-holds/agent.yaml, agents/order-holds/instructions.md, agents/order-holds/tools/system.yaml
+Next: ixora explore -c <conn> tool system_status agents/order-holds
+```
+
+- The folder name is the agent id, so it must already be one: `order-holds`,
+  not `Order_Holds`. Otherwise the command names the id to use and exits `1`.
+- `--name` sets the display name. Default: the id's words, capitalized.
+- `agent.yaml` has the `$schema` line and one slot, `default`.
+  `instructions.md` tells the agent to prefer its named SQL tools.
+  `tools/system.yaml` holds one read-only tool, `system_status`, that needs no
+  authority beyond `*PUBLIC`.
+- If any of the three files exists, nothing is written and the command exits
+  `1`.
+- `-o json` prints `{agent_id, files}`.
+
+### `apply <manifest|dir>` and `diff <manifest|dir>`
+
+```bash
+ixora agents diff agents/order-holds
+ixora agents apply agents/order-holds
+ixora agents apply agents/order-holds --expect-version 4
+```
+
+| Command | Behavior |
 |---|---|
-| `init <dir>` | Create the folder `<dir>` with a starter `agent.yaml`, `instructions.md` (leading with *prefer the named SQL tools*), and `tools/system.yaml` (one working read-only tool, `system_status`). The folder name is the agent id, so it must already be one (`order-holds`, not `Order_Holds`); `--name` sets the display name (default: the id's words, capitalized). An existing file stops it before anything is written. No server call. |
-| `apply <manifest\|dir>` | Send the bundle to `POST /manifests:apply`. The instance writes a new **published** version only when the definition changed, and reports `unchanged` otherwise. `--expect-version <n>` stops with exit 1 if the current version is not `n` (another apply landed first). |
-| `diff <manifest\|dir>` | Send the same bundle to `POST /manifests:diff`: what `apply` would change, written nowhere. `apply --dry-run` does the same. |
+| `apply` | Sends the bundle to `POST /manifests:apply`. Writes a new published version only when the definition changed; reports `unchanged` otherwise. |
+| `apply --dry-run` | Same as `diff`. |
+| `apply --expect-version <n>` | Stops with exit `1` if the current version is not `n` (another apply landed first). |
+| `diff` | Sends the same bundle to `POST /manifests:diff`: what `apply` would change. Writes nothing. |
 
-**The bundle.** A directory means its `agent.yaml`. The CLI sends the manifest
-plus the files it references — `instructions: {file}` and `tools.ibmi_files` —
-keyed by their path relative to the manifest; no other file in the folder is
-sent. A reference must stay inside the manifest's folder (no `..`, no absolute
-path). With the bundle goes its git source: the tag at `HEAD` (else the
-branch), the short commit, and whether any bundle file differs from that
-commit (`dirty`). The instance records them with the version, and every
-command names the version by them: `<tag or branch>@<commit>`.
+**The bundle.** A folder argument means its `agent.yaml`. The CLI sends the
+manifest plus the files it references (`instructions: {file}` and
+`tools.ibmi_files`), keyed by path relative to the manifest. No other file in
+the folder is sent. A reference must stay inside the manifest's folder: no
+`..`, no absolute path.
 
-**Skills.** Each `skills: [{path: …}]` folder is pushed to the skill store
-first (as [`skills push`](#skills-push-dir--skills-list--skills-get-name--skills-delete-name)
-does) and sent as `{name, version}`. `diff` never pushes: it compares by name
-against the version already in the store, and says so on stderr.
+**The git source.** The bundle carries where it came from: the tag at `HEAD`
+(else the branch), the short commit, and whether any bundle file differs from
+that commit (`dirty`). The instance records it with the version. Every command
+names a version by it: `<tag or branch>@<commit>` (`main@3f9c2e1`,
+`v1.1.0@3f9c2e1`), a bare commit when `HEAD` is detached, plus `, dirty` for
+uncommitted changes. A folder outside git has no source.
 
-**The report.** Each change is classified `content` (instructions, a
-statement's text, skills, knowledge, options), `surface` (a tool added,
-removed, or moved to another slot; parameters; toolsets), or `authority`
-(profiles or `requires` changed). The instance checks each slot's user
-profile against `requires` — the bound connection's, or for an unbound slot
-your default connection's — and prints each grant that is missing: a warning,
-never a block. The first line names the instance the command changed.
+**Skills.** `apply` first pushes each `skills: [{path: …}]` folder to the skill
+store, as [`skills push`](#skills-push-dir--skills-list--skills-get-name--skills-delete-name)
+does, and sends the entry as `{name, version}`. Each push is reported on
+stderr (`Success: Pushed skill 'my-skill' version 2`). `diff` never pushes: it
+compares by name against the version already in the store, and says so on
+stderr.
 
-Unbound slots run on your [default connection](connections.md#default-name----clear)
-when you run the agent: you applied it. Other users and schedules need
-bindings, so the report prints the `bind` line for them:
+**Refusals.** These print the instance's reason and exit `1`:
+
+- a manifest the instance refuses (`manifest_invalid`);
+- an `--expect-version` that another apply overtook (`version_conflict`);
+- an id that belongs to a built-in agent, an archived agent, or a component no
+  manifest defined (`agent_id_taken`, `agent_archived`);
+- an agent you do not own (`403 not_agent_owner`).
+
+**Read-only on the instance.** An agent applied from a manifest refuses
+definition edits through [`components`](components.md) or the UI
+(`409 definition_managed`). Change the manifest and apply it. Rollback and
+delete stay allowed.
+
+### The apply and diff report
+
+Each change has a class:
+
+- `content`: instructions, a statement's text, skills, knowledge, options.
+- `surface`: a tool added, removed, or moved to another slot; parameters;
+  toolsets.
+- `authority`: profiles or `requires` changed.
+
+For each slot whose authority changed, and on the first apply, the instance
+checks the user profile that runs the slot (the bound connection's, or your
+default connection's for an unbound slot) against `requires`. It prints each
+missing grant with the command that grants it, and `could not check` for a
+grant it cannot verify. This is a warning, never a block. The first line of
+the report names the instance.
+
+Unbound slots run on your default connection when you run the agent, because
+you applied it. Other users and schedules need bindings, so the report prints
+the `bind` line:
 
 ```text
 $ ixora agents apply ./order-holds
@@ -512,14 +595,14 @@ Applied order-holds version 1 (main@3f9c2e1) on local
   for other users and schedules: ixora agents bind order-holds inspect=<connection> release=<connection>
 ```
 
-Without a default connection, the unbound slots keep the agent from running
-(`run` refuses it) until you bind them or set a default:
+Without a default connection, unbound slots keep the agent from running until
+you bind them or set a default:
 
 ```text
 $ ixora agents apply ./order-holds
 Applied order-holds version 4 (v1.1.0@3f9c2e1) on prod
   authority  + ORDLIB/ORDDTL *USE for inspect
-  ohinspect@acmeprod lacks ORDLIB/ORDDTL *USE. Run:
+  ohinspect@acmedev lacks ORDLIB/ORDDTL *USE. Run:
     GRTOBJAUT OBJ(ORDLIB/ORDDTL) OBJTYPE(*FILE) USER(OHINSPECT) AUT(*USE)
 Not runnable: 1 profile unbound
   ixora agents bind order-holds release=<connection>
@@ -530,105 +613,107 @@ order-holds on prod: version 4 (v1.1.0@3f9c2e1) → main@9a1b2c3, dirty
   content    instructions.md ~2 lines
 ```
 
-The source is named `<tag or branch>@<commit>` (`main@3f9c2e1`,
-`v1.1.0@3f9c2e1`), or a bare commit when `HEAD` is detached, with `, dirty`
-when bundle files have uncommitted changes; `diff` names a folder outside git
-`files outside git`. An unchanged apply names the version that stays current:
-`order-holds unchanged at version 4 (v1.1.0@3f9c2e1) on prod`.
+- `diff` of a folder outside git ends its first line with `files outside git`.
+  A `diff` with nothing to change prints `no changes`.
+- An unchanged apply names the version that stays current:
+  `order-holds unchanged at version 4 (v1.1.0@3f9c2e1) on prod`. If someone
+  else applied that version, a warning says your default connection does not
+  run it.
 
-Besides the changes, the report prints the instance's static checks of each
-tool's SQL (`warning` or `note` lines): unqualified names always, and, for a
-slot that declares `requires`, the objects and IBM service authorities its
-tools use that it does not declare. A slot without `requires` gets at most one
-note pointing at `suggested_requires`. When the findings were checked through a
-profile with `*ALLOBJ`, a note says they prove nothing about least privilege.
-Instance warnings (a model preference missing from the catalog) go to stderr.
-With `-o json` both verbs print the instance's response:
-`{agent_id, action, version, previous_version, source, previous_source,
-changes, warnings, unbound, bind_command, default_connection, defaulted,
-findings, checks, suggested_requires, references}`. `source` and
-`previous_source` are `{ref, commit, dirty}`; `default_connection` is yours,
-and `defaulted` lists the unbound slots it runs. `suggested_requires` maps each
-checked slot to what its tools use, in `requires` form (CL system names for
-files and libraries, `EXECUTE` on routines, what the IBM services they call
-need); `references` lists each object a tool names, with `{tool, slot, object,
-type, usage, requires, note}`. `diff` returns both even when the definition is
-unchanged; `apply` returns them when it writes. A manifest the instance
-refuses, or an `--expect-version` another apply overtook, prints the
-instance's reason and exits 1.
+**Static checks.** The report also prints the instance's checks of each tool's
+SQL, as `warning` or `note` lines:
 
-An agent applied from a manifest is **read-only** on the instance: the
-instance refuses edits to its definition through [`components`](components.md)
-or the UI (409). Change the manifest and `apply`; rolling back and deleting
-stay allowed.
+- unqualified object names, always;
+- for a slot that declares `requires`, the objects and IBM service authorities
+  its tools use that it does not declare;
+- for a slot without `requires`, at most one note pointing at
+  `suggested_requires`;
+- a note when the checks ran through a profile with `*ALLOBJ`: they then prove
+  nothing about least privilege.
 
-### IBM i tools and profile slots
+Instance warnings, such as a model preference missing from the catalog, go to
+stderr.
 
-Tools are SQL and CL templates: inline under `tools.ibmi` (keyed by tool name)
-or in the tool YAML files listed in `tools.ibmi_files` (each a `tools:`
-mapping). Tool files carry no host or credentials — no `sources:` block, no
-`source:` key. Each tool names the slot it runs under with `profile:`. An agent
-with no `profiles:` has one implicit slot, `default`, and its tools need no
-`profile:`; with several slots, a tool without `profile:` uses
-`tools.profile`. Every `profile:` must name a declared slot.
+**JSON.** With `-o json` both commands print the instance's response:
 
-### Knowledge base
+```text
+{agent_id, action, version, previous_version, source, previous_source,
+ changes, warnings, unbound, bind_command, default_connection, defaulted,
+ covered, findings, checks, suggested_requires, references}
+```
 
-Bind the agent to a knowledge base by its **display name** with the
-`knowledge` key — `knowledge: "User Documents"`, not the registry slug.
-Discover names with [`ixora knowledge bases`](knowledge.md#bases); an unknown
-name is rejected by the instance with the list of available bases.
+- `action` is `created`, `updated`, or `unchanged`.
+- `source` and `previous_source` are `{ref, commit, dirty}`.
+- `default_connection` is yours. `defaulted` lists the unbound slots it runs.
+  `covered` says whether your default runs the version that is current.
+- `suggested_requires` maps each checked slot to what its tools use, in
+  `requires` form: CL system names for files and libraries, `EXECUTE` on
+  routines, and what the IBM services they call need.
+- `references` lists each object a tool names: `{tool, slot, object, type,
+  usage, requires, note}`.
+
+`diff` returns the checks even when the definition is unchanged. `apply`
+returns them when it writes.
 
 ---
 
 ## `bind <agent_id> [<slot>=]<connection>...`
 
-Fill an agent's profile slots with [connections](connections.md) — the IBM i
-sign-ons stored on the instance. Bindings are wiring: they persist across
-every `apply` and reference the connection by id, so renaming a connection
-does not break them. Nothing binds automatically. You bind only connections
-you own, and only agents you own: an admin binds any agent, including the
-built-in ones (`403 not_agent_owner` otherwise).
+Fill an agent's profile slots with [connections](connections.md). Bindings are
+wiring: every `apply` keeps them, and they reference the connection by id, so
+renaming the connection does not break them. Nothing binds automatically.
 
-A binding holds for **every** user of the agent and for its schedules. Working
-alone you need none: an unbound slot runs on your
-[default connection](connections.md#default-name----clear) when you run a
-built-in agent or one you applied. Bind when other users run the agent, when a
-slot must run under a specific (service) profile, and before
-[scheduling](schedules.md) the agent. Another user's agent runs for you on the
-binding its owner or an admin set.
+A binding holds for **every** user of the agent and for its schedules.
+
+**When to bind.** Working alone, you need none: an unbound slot runs on your
+default connection when you run a built-in agent or one you applied. Bind when:
+
+- other users run the agent;
+- a slot must run under a specific (service) profile;
+- you [schedule](schedules.md) the agent.
+
+Another user's agent runs for you on the binding its owner or an admin set.
+
+**When a binding lapses.** A binding covers what the agent could run when the
+connection's owner bound it: its tools, their SQL, its toolsets, and the slot
+each tool runs under. If someone else changes any of these (an apply, a
+rollback, or a Studio edit), the slot reads as unbound until the connection's
+owner binds it again. `apply` warns when this happens. An apply or rollback by
+the connection's owner keeps their binding.
 
 ```bash
-ixora agents bind order-holds inspect=ohinspect@acmeprod release=ohrelease@acmeprod
-ixora agents bind jobs-monitor devuser@acmedev     # a single-slot agent takes the connection alone
-ixora agents bind order-holds release=ohrelease@acmeprod   # move one slot; the others stay
-ixora agents bind order-holds                   # in a terminal: prompt per slot
+ixora agents bind order-holds inspect=ohinspect@acmedev release=ohrelease@acmedev
+ixora agents bind jobs-monitor devuser@acmedev              # a single-slot agent takes the connection alone
+ixora agents bind order-holds release=ohrelease@acmedev     # move one slot; the others stay
+ixora agents bind order-holds                               # in a terminal: prompt per slot
 ```
 
-With no arguments in a terminal, `bind` prompts for each slot (with its
+With no bindings in a terminal, `bind` prompts for each slot (with its
 description) and lists your connections with their system, user, and special
-authorities; the current binding is the default. Outside a terminal, pass the
-bindings.
+authorities. The current binding is the default choice. Outside a terminal,
+pass the bindings.
 
-The output names the instance, lists every slot with the connection it runs
-on for you (as [`get`](#get-agent_id) does), and, as `apply` does, each
-authority the bound user profile lacks with the grant to run:
+The output names the instance and lists every slot with the connection it runs
+on for you, as [`get`](#get-agent_id) does. It then prints each authority the
+bound user profile lacks, with the grant to run, as `apply` does:
 
 ```text
 Bound order-holds on prod
-PROFILE  CONNECTION          USER       SPECIAL AUTHORITIES
-inspect  ohinspect@acmeprod  OHINSPECT  (none)
-release  ohrelease@acmeprod  OHRELEASE  (none)
+PROFILE  CONNECTION         USER       SPECIAL AUTHORITIES
+inspect  ohinspect@acmedev  OHINSPECT  (none)
+release  ohrelease@acmedev  OHRELEASE  (none)
 ```
 
-After the findings, a `note` line says when a slot's findings were checked as a
-profile with `*ALLOBJ`: every object check passes then, so they prove nothing
-about least privilege.
-
-When the instance refuses a binding (an unknown slot, a connection that does
-not exist or is not yours, an agent with no IBM i profile slots), its reason
-is printed as is and the exit code is 1. `-o json` prints `{bindings, findings,
-notes}`.
+- A `note` line follows when a slot was checked as a profile with `*ALLOBJ`:
+  every object check passes then, so the findings prove nothing about least
+  privilege.
+- A slot still unbound adds the `Not runnable` or `For other users and
+  schedules` line, as `get` does.
+- A refusal prints the instance's reason and exits `1`: an unknown slot, a
+  connection that does not exist or is not yours, an agent with no IBM i
+  profile slots, an agent you do not own (`403 not_agent_owner`), or a slot
+  another user's connection fills (`409 profile_bound`).
+- `-o json` prints `{bindings, findings, notes, bind_command}`.
 
 ---
 
@@ -639,96 +724,135 @@ ixora agents versions order-holds
 ixora agents rollback order-holds 3
 ```
 
-`versions` lists each version with the columns `VERSION`, `STAGE`, `SOURCE`
-(`<tag or branch>@<commit>`, with `, dirty` when applied with uncommitted
-changes), `CREATED`, and `CURRENT` (`*` for the one that runs). `-o json`
-prints the rows as the instance returns them: `{version, stage, ref, commit,
-dirty, created_at, current}`.
+```text
+  VERSION   STAGE       SOURCE           CREATED                CURRENT
+ ───────────────────────────────────────────────────────────────────────
+  4         published   v1.1.0@3f9c2e1   2026-09-20T14:02:11Z   *
+  3         published   v1.0.0@9a1b2c3   2026-09-12T09:40:57Z
+```
 
-`rollback` makes an earlier version current (`Agent 'order-holds' now runs
-version 3 (v1.0.0@9a1b2c3) on prod.`); it writes no new version, and
-bindings, the model override, and schedules stay as they are. Your default
-connection runs the version's unbound slots only if you applied that version.
-An unknown version exits 1 and points at `versions`. Like every command that
-changes the instance, `rollback` and `set-model` name it in their output
-(`… on <instance>`).
+`versions` columns: `VERSION`, `STAGE`, `SOURCE` (`<tag or branch>@<commit>`,
+plus `, dirty` for uncommitted changes), `CREATED`, `CURRENT` (`*` marks the
+version that runs). `-o json` prints the rows as the instance returns them:
+`{version, stage, ref, commit, dirty, created_at, current}`.
+
+`rollback` makes an earlier version current. It writes no new version.
+
+```text
+Success: Agent 'order-holds' now runs version 3 (v1.0.0@9a1b2c3) on prod.
+```
+
+- Bindings, the model override, and schedules stay as they are.
+- Your default connection runs the version's unbound slots only if you applied
+  that version.
+- A rollback that changes the agent's tools lapses other users' bindings (see
+  [bind](#bind-agent_id-slotconnection)).
+- An unknown version exits `1` and points at `versions`. A draft version is
+  refused (`invalid_version`).
+- `-o json` prints `{agent_id, version, previous_version, source}`.
 
 ---
 
 ## `set-model <agent_id> [<model>] | --clear`
 
-Set an agent's default model: an **override**, wiring on the instance that
-persists across `apply` and restarts. The instance resolves an agent's model as:
-the override, else the manifest's `model` if the instance catalog has it, else
-the instance default. [`get`](#get-agent_id) shows the model and the rule that
-picked it. To use another model for one run only, pass
-[`run --model`](#run-agent_id-message).
+Set an agent's default model. This **override** is wiring on the instance: it
+persists across `apply` and restarts.
 
-Only the agent's owner, the caller who first applied it, or an admin may change
-it; anyone else gets `403 not_agent_owner`. A built-in agent has no owner, so
-its default model is admin-only.
+The instance resolves an agent's model in this order:
+
+1. the override;
+2. the manifest's `model`, if the instance catalog has it;
+3. the instance default.
+
+[`get`](#get-agent_id) shows the model and the rule that picked it. To use
+another model for one run only, pass [`run --model`](#run-agent_id-message).
 
 ```bash
 ixora agents set-model order-holds anthropic:claude-opus-4-6
-ixora agents set-model order-holds             # interactive picker over GET /models
+ixora agents set-model order-holds             # in a terminal: pick from GET /models
 ixora agents set-model order-holds --clear     # back to the manifest preference or instance default
 ```
 
 | Argument / flag | Purpose |
 |---|---|
-| `<agent_id>` | Agent to retarget — applied from a manifest or built in (an agent built in Studio carries its model in its definition and is refused) |
-| `[model]` | `provider:model-id` from the instance catalog (`ixora models list`); omitted in a TTY → picker |
-| `--clear` | Remove the override (sends `{"model": null}`) |
+| `<agent_id>` | An agent applied from a manifest, or a built-in agent. An agent built in Studio keeps its model in its definition and is refused (`409 model_not_overridable`). |
+| `[model]` | `provider:model-id` from the instance catalog (`ixora models list`). Omitted in a terminal: a picker. Required outside a terminal. |
+| `--clear` | Remove the override (sends `{"model": null}`). Cannot be combined with a model. |
 
-With `-o json` the result is `{agent_id, model, rule}` (`rule` is `override`,
-`manifest`, or `default`). Persist stack-wide defaults with
-[`ixora stack models set`](../stack/models.md).
+- Only the agent's owner or an admin may change it (`403 not_agent_owner`). A
+  built-in agent's model is admin-only.
+- A model outside the catalog is refused with `model_not_in_catalog`, and one
+  that cannot be built with `model_unavailable`. Both exit `1`.
+- The output names the model, the rule, and the instance:
+  `Success: Agent 'order-holds' model set to anthropic:claude-opus-4-6 (override) on prod.`
+- `-o json` prints `{agent_id, model, rule}`. `rule` is `override`,
+  `manifest`, or `default`.
+
+Add models to the catalog, and set the instance default, with
+[`ixora stack models`](../stack/models.md).
 
 ---
 
 ## `delete <agent_id>`
 
+Archive an agent. Admin only.
+
 ```bash
 ixora agents delete order-holds
-# Success: Agent order-holds archived (restore with `ixora components restore order-holds`).
 ```
 
-**`delete` archives, it does not erase.** `DELETE /agents/{id}` has the same
-agno 3.0 semantics as `components delete`: the agent drops out of `agents
-list`/`get`, its id stays **reserved**, its profile bindings are removed, and
-every schedule targeting the agent is disabled
-(`disabled_reason=target_archived:agent:<id>`) and refuses `schedules resume`
-until the agent is back. Undo with `ixora components restore <id>` (see
-[`components`](components.md)), which brings back the agent and its versions;
-bind it again, then `ixora schedules resume <id>` each schedule. A delete
-blocked by a live team that still pins the agent exits 1 with the server's
-`409`. `--dry-run` checks the agent exists and prints the plan.
+```text
+Success: Agent order-holds archived (restore with `ixora components restore order-holds`).
+```
 
-With `-o json` the result is `{"agent_id": "<id>", "action": "archived"}`.
+**`delete` archives; it does not erase.** It calls `DELETE /agents/{id}`, with
+the same semantics as [`components delete`](components.md#delete-component_id):
+
+- The agent drops out of `list` and `get`. Its id stays **reserved**.
+- Its profile bindings are removed.
+- Every schedule that targets it is disabled
+  (`disabled_reason=target_archived:agent:<id>`) and refuses
+  `schedules resume` until the agent is back.
+
+To undo:
+
+1. `ixora components restore <id>` brings back the agent and its versions.
+2. `ixora agents bind <id> …` binds its slots again.
+3. `ixora schedules resume <schedule_id>` re-enables each schedule.
+
+A delete blocked by a live team that still includes the agent exits `1` with
+the server's `409`. `--dry-run` checks the agent exists and prints the plan.
+`-o json` prints `{"agent_id": "<id>", "action": "archived"}`.
+
+---
 
 ## `skills push <dir>` / `skills list` / `skills get <name>` / `skills delete <name>`
 
-**Platform skills** are Agent-Skills-style folders — `SKILL.md` (YAML
-frontmatter `name` / `description` + the instructions body) plus optional
-`references/` and `scripts/` text files — uploaded to the stack's `/skills`
-store so agents can use them by name from a manifest's `skills:` list. The
-stack seeds its own builtin skills (`ibmi`, `sysadmin`, …) with reserved names.
-Scripts are stored and readable by the agent, never executed on the stack.
+A **platform skill** is a folder that an agent can load by name from its
+manifest's `skills:` list. It holds `SKILL.md` (YAML frontmatter `name` and
+`description`, then the instructions) plus optional `references/` and
+`scripts/` text files. Scripts are stored and readable by the agent, never
+executed on the stack.
 
-(Top-level `ixora skills` is different: it installs the *coding-agent* skill
-bundle into your local editor agent.)
+The stack seeds its built-in skills (`ibmi`, `sysadmin`, …) at boot. Their
+names are reserved. A skill you push is visible to you and to admins.
 
-| Verb | Behavior |
+Top-level [`ixora skills`](../skills.md) is different: it installs the
+coding-agent skill bundle into your editor.
+
+| Command | Behavior |
 |---|---|
-| `push <dir>` | Upload the folder as the next version of the skill (versions are per name and owner). **Idempotent by content**: an unchanged folder reports `Unchanged … version N`. The server validates the frontmatter (400 with the reasons) and refuses a builtin name (409). A push never moves the agents that pin the skill: it warns which agents are still on an older version so you know what to re-apply (`-o json` carries them as `referenced_by`, with the version each one pins). |
-| `list` | Latest visible version of every skill; `OWNER` is `builtin`, `shared`, or the owner id. |
-| `get <name>` | One skill (latest, or `--version N`) with its version list; `--files` prints the contents as JSON. |
-| `delete <name>` | Delete every version you own. Refused while an agent's current config references the skill (the error names the agents), and for builtin skills. |
+| `push <dir>` | Upload the folder as the next version of the skill. Versions count per name and owner. The CLI sends `SKILL.md`, `references/**`, and `scripts/**`; other files in the folder are not sent. At most 64 files and 1 MiB. An unchanged folder reports `Unchanged … version N`. The server validates the frontmatter (exit `1` with the reasons) and refuses a built-in name. `--dry-run` lists the files without contacting the server. |
+| `list` | The latest visible version of every skill. Columns: `NAME`, `VERSION`, `OWNER` (`builtin`, `shared`, or the owner's id), `DESCRIPTION`, `SCRIPTS`, `REFERENCES`. |
+| `get <name>` | One skill: `Name`, `Version`, `Versions`, `Owner`, `Description`, `References`, `Scripts`, `Hash`. `--version <n>` picks a version. `--files` prints the record with every file's contents, as JSON. |
+| `delete <name>` | Delete every version you own. Refused while an agent's current version references the skill (the error names the agents), and for built-in skills. `--dry-run` checks the skill exists. `-o json` prints `{"skill": "<name>", "action": "deleted"}`. |
+
+A push never moves the agents that pin the skill. It warns which agents still
+pin an older version, so you know which manifests to apply again. `-o json`
+lists them as `referenced_by`, with the version each one pins.
 
 ```bash
 ixora agents skills push ./skills/ops-runbook
-# Success: Pushed skill 'ops-runbook' version 1
-#   …edit SKILL.md, push again:
 # Success: Pushed skill 'ops-runbook' version 2
 # Warning: 1 agent(s) still pin an older version of 'ops-runbook':
 # - jobs-monitor (v1)
@@ -738,28 +862,29 @@ ixora agents skills get ops-runbook --version 1 --files
 ixora agents skills delete ops-runbook
 ```
 
-Reference a skill from a manifest by name (latest visible version, pinned when
-the agent is applied), pin a version, or point at a local folder — `apply`
-pushes it first and sends the entry as `{name, version}`:
+Reference a skill from a manifest by name, by pinned version, or by local
+folder:
 
 ```yaml
 skills:
-  - ibmi                               # builtin
+  - ibmi                               # built-in: latest visible version, pinned at apply
   - {name: ops-runbook, version: 3}    # pinned
-  - {path: ./skills/my-skill}          # pushed first (relative to the manifest)
+  - {path: ./skills/my-skill}          # pushed by apply first (relative to the manifest)
 ```
 
-`apply` reports each push on stderr (`Success: Pushed skill 'my-skill'
-version 2`); `diff` never pushes (see [the bundle](#init--apply--diff--the-agent-definition)).
+A by-name reference pins the latest visible version when you apply, and stays
+there until you apply again.
+
+---
 
 ## `toolsets list` / `toolsets get <name>`
 
-Browse the curated IBM i toolset catalog — the names you list under
-`tools.toolsets` in a manifest. **Both commands always
-emit raw JSON**, regardless of `-o`/`--json`/TTY.
+Browse the curated IBM i toolset catalog: the names you list under
+`tools.toolsets` in a manifest. **Both commands always print JSON**, whatever
+`-o`, `--json`, or the terminal.
 
 ```bash
-ixora agents toolsets list             # catalog of every toolset
+ixora agents toolsets list             # every toolset
 ixora agents toolsets get performance  # one toolset's tools, parameters, and SQL
 ```
 
@@ -771,9 +896,9 @@ ixora agents toolsets get performance  # one toolset's tools, parameters, and SQ
 ]
 ```
 
-`get <name>` returns the toolset's raw entry — its tools, and each tool's
-description, parameters, and SQL `statement`, so you can decide between a
-toolset and a custom tool on the SQL itself:
+`get <name>` returns the toolset's entry: its tools, and each tool's
+description, parameters, and SQL `statement`. Read the SQL to choose between a
+toolset and a custom tool.
 
 ```json
 {
@@ -789,16 +914,75 @@ toolset and a custom tool on the SQL itself:
 }
 ```
 
-An unknown name exits 1 with `Error: Toolset '<name>' not found. Run \`ixora
-agents toolsets list\` …` on stderr.
+An unknown name exits `1` with `Error: Toolset '<name>' not found.` and the
+`ixora agents toolsets list` hint on stderr.
+
+---
+
+## Examples
+
+### Run in the background, then collect the result
+
+```bash
+ixora agents run ibmi-agent--default 'Audit Db2 table permissions' --background
+# → { "run_id": "run-7f3a", "session_id": "sess-91", "status": "PENDING" }
+
+ixora agents runs                       # list background runs
+ixora agents runs run-7f3a              # poll one
+ixora agents runs run-7f3a --watch      # wait until it finishes, then print the result
+```
+
+### Unattended background run
+
+```bash
+# --bypass-confirmations is set once, when the run starts
+ixora agents run ibmi-agent--default 'Drop the TEMP_* tables' --background --bypass-confirmations
+# → { "run_id": "run-c2d8", ... }
+
+nohup ixora agents runs run-c2d8 --watch > run-c2d8.log 2>&1 &
+tail -f run-c2d8.log
+```
+
+### Capture ids for follow-up calls
+
+```bash
+OUT=$(ixora agents run ibmi-agent--default 'Summarize QSYSOPR messages' -o json)
+RUN_ID=$(echo "$OUT" | jq -r '.run_id')
+SESSION_ID=$(echo "$OUT" | jq -r '.session_id')
+TRACE_ID=$(ixora traces list --run-id "$RUN_ID" -o json | jq -r '.data[0].trace_id')   # a run id is not a trace id
+ixora traces get "$TRACE_ID"
+ixora sessions runs "$SESSION_ID"
+```
+
+### Approve every paused run
+
+```bash
+ixora agents pending --json \
+  | jq -r '.data[].run_id' \
+  | while read -r run_id; do
+      ixora agents continue "$run_id" --confirm --stream
+    done
+```
+
+### Branch a script on pause or completion
+
+```bash
+ixora agents run ibmi-agent--default 'Audit job logs' --stream
+case $? in
+  0) echo "Run completed";;
+  4) echo "Run paused. Review with: ixora agents pending"; exit 0;;
+  *) echo "Run failed"; exit 1;;
+esac
+```
 
 ---
 
 ## See also
 
-- [`connections.md`](connections.md) — the stored IBM i sign-ons `bind` fills profile slots with
-- [`chat.md`](chat.md) — interactive chat TUI (the richer alternative to `run --stream`)
-- [`teams.md`](teams.md), [`workflows.md`](workflows.md) — the same pattern for teams and workflows
-- [`traces.md`](traces.md) — inspect a run after it completes
-- [`sessions.md`](sessions.md) — manage the conversation context shared across runs
-- [`approvals.md`](approvals.md) — the broader approval workflow (beyond inline pauses)
+- [`connections.md`](connections.md): the stored IBM i sign-ons that `bind` puts in profile slots
+- [`explore.md`](explore.md): run a manifest's SQL tool read-only before you apply
+- [`chat.md`](chat.md): interactive chat, the richer alternative to `run --stream`
+- [`teams.md`](teams.md), [`workflows.md`](workflows.md): the same run commands for teams and workflows
+- [`traces.md`](traces.md): inspect a run after it completes
+- [`sessions.md`](sessions.md): the conversation context shared across runs
+- [`schedules.md`](schedules.md): run an agent on a schedule (needs bindings)

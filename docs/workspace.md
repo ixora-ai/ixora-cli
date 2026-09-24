@@ -1,16 +1,10 @@
-# Workspace commands — `ixora workspace ...`
+# `ixora workspace`
 
-`ixora workspace` manages **infrastructure workspaces**: self-contained codebases that
-declare Docker resources in TypeScript/JavaScript and bring them up or down with a
-single command. It is a TypeScript port of [`agno infra`](https://docs.agno.com),
-adapted to the ixora CLI.
+`ixora workspace` manages *workspaces*: directories that declare Docker resources (networks, images, volumes, containers) in TypeScript or JavaScript. `ixora workspace up` creates the resources and `down` removes them. It is a TypeScript port of [`agno infra`](https://docs.agno.com).
 
-> **Experimental (gated).** The `workspace` group is hidden from `ixora --help` by default. Enable it with `ixora features enable workspace` (or set `IXORA_FEATURE_WORKSPACE=1`); see `ixora features list`.
+> **Gated.** `workspace` is off by default and hidden from `ixora --help`. Turn it on with `ixora features enable workspace`, or set `IXORA_FEATURE_WORKSPACE=1`. See [Features](features.md).
 
-> **Not the same as `ixora stack`.** `ixora stack` manages *your* ixora deployment
-> (the AgentOS containers under `~/.ixora`). `ixora workspace` manages *arbitrary*
-> workspaces you author — each with its own resources, network, and lifecycle.
-> Workspace commands never consume `--instance`/`--url`; they talk to Docker directly.
+A workspace is not your Ixora stack. `ixora stack` manages the Ixora containers under `~/.ixora`. `ixora workspace` manages workspaces you write, each with its own resources and lifecycle. Workspace commands talk to Docker directly and ignore `--instance` and `--url`.
 
 ---
 
@@ -18,28 +12,27 @@ adapted to the ixora CLI.
 
 | Command | What it does |
 |---|---|
-| `ixora workspace create` | Clone a starter template into a new directory and register it as the active workspace |
-| `ixora workspace up [filter]` | Create the workspace's resources (network, image, volume, container) in install order |
-| `ixora workspace down [filter]` | Delete the workspace's resources in reverse order |
-| `ixora workspace patch [filter]` | Update existing resources (recreate where needed) |
-| `ixora workspace restart [filter]` | `down` then `up` (2-second pause between) |
-| `ixora workspace config` | Print the active workspace's config |
-| `ixora workspace delete [--name <name>]` | Remove a workspace **record** (does not delete files) |
+| `create` | Clone a starter template into a new directory and make it the active workspace. |
+| `up [filter]` | Create the workspace's resources: networks, then images, volumes, containers. |
+| `down [filter]` | Delete the resources, in reverse order. |
+| `patch [filter]` | Update existing resources, recreating them where needed. |
+| `restart [filter]` | `down`, a 2-second pause, then `up`. |
+| `config` | Print the active workspace's configuration. |
+| `delete [--name <name>]` | Remove a workspace from the registry. Its files stay. |
 
-The workspace registry lives at `~/.ixora/infra/config.json` (active workspace +
-known workspaces). Workspace resolution for `up`/`down`/`patch`:
+The registry of workspaces, and which one is active, is `~/.ixora/infra/config.json`.
 
-1. a registered workspace at the current directory, else
-2. a directory containing an `infra/` folder at the current directory (auto-registered), else
+`up`, `down` and `patch` act on the first match:
+
+1. a registered workspace at the current directory;
+2. the current directory, if it has an `infra/` folder (it is registered on the spot);
 3. the active workspace.
 
 ---
 
-## Defining a workspace
+## Define a workspace
 
-A workspace is any directory with an `infra/` folder containing resource modules
-(`.ts`, `.mts`, `.js`, or `.mjs`). Each module exports `DockerResources` groups (and,
-optionally, an `InfraSettings`). Import the building blocks from `@ibm/ixora/infra`:
+A workspace is a directory with an `infra/` folder of resource modules (`.ts`, `.mts`, `.cts`, `.js`, `.mjs` or `.cjs`). Each module exports `DockerResources` groups, and optionally an `InfraSettings`. Import them from `@ibm/ixora/infra`:
 
 ```ts
 // infra/resources.ts
@@ -62,77 +55,73 @@ export const dev = new DockerResources({
 });
 ```
 
-```console
-$ cd my-workspace
-$ ixora workspace up --dry-run        # preview the plan, touch nothing
-$ ixora workspace up -y               # create the network + container
-$ curl localhost:8088             # the whoami service is up
-$ ixora workspace down -y             # remove the container (networks are kept)
+```bash
+cd my-workspace
+ixora workspace up --dry-run     # print the plan, change nothing
+ixora workspace up -y            # create the network and the container
+curl localhost:8088              # the whoami service answers
+ixora workspace down -y          # remove the container; the network stays
 ```
 
-`.ts`/`.mts` modules are transpiled on the fly (via jiti); `.js`/`.mjs` are imported
-natively. Files under `ignore/`, `test/`, `tests/`, `config/`, `node_modules/`,
-`secrets/`, and `example_secrets/` are skipped.
+TypeScript modules are compiled on load (with jiti); JavaScript modules are imported as is. These folders are skipped: `ignore`, `test`, `tests`, `config`, `node_modules`, `secrets`, `example_secrets`, `__pycache__`, `.git`.
 
 ### Resource types
 
-| Class | Maps to | Notes |
+| Class | Creates | Notes |
 |---|---|---|
-| `DockerNetwork` | a Docker network | not deleted on `down` by default (`skipDelete`) |
-| `DockerImage` | a built/pulled image | builds via `docker buildx` by default; not deleted on `down` |
+| `DockerNetwork` | a Docker network | Kept on `down` by default (`skipDelete`). |
+| `DockerImage` | an image, built or pulled | Builds with `docker buildx` by default. Kept on `down`. |
 | `DockerVolume` | a Docker volume | |
-| `DockerContainer` | a running container | set `pull: true` to pull the image first |
-| `DockerApp` | a higher-level app | produces an image + network + container from app config |
+| `DockerContainer` | a running container | Set `pull: true` to pull the image first. |
+| `DockerApp` | an image, a network and a container | Built from one app configuration. |
 
-Resources are created in install order (**Network → Image → Volume → Container**)
-and deleted in reverse, with `dependsOn` honored within each phase.
+Resources are created in the order network, image, volume, container, and deleted in reverse. `dependsOn` is honored within each type.
+
+### Compose workspaces
+
+When the current directory, or the active workspace's directory, has a Compose file (`compose.yaml`, `compose.yml`, `docker-compose.yaml` or `docker-compose.yml`), `up` runs `docker compose up -d --build` on it and `down` runs `docker compose down`. No resource modules are loaded.
 
 ---
 
-## Filtering
+## Filter resources
 
-Limit an operation to a subset of resources, either positionally as
-`ENV:INFRA:GROUP:NAME:TYPE` or with flags:
+Limit a command to some resources with a positional filter, `ENV:INFRA:GROUP:NAME:TYPE`, or with flags. An empty segment matches everything.
 
-```console
-$ ixora workspace up dev                 # only env=dev resources
-$ ixora workspace up dev:docker          # only env=dev, infra=docker
-$ ixora workspace up :::whoami           # only resources whose name matches "whoami"
-$ ixora workspace up -t container        # only containers
-$ ixora workspace down -g web            # only the "web" group
+```bash
+ixora workspace up dev                 # env "dev"
+ixora workspace up dev:docker          # env "dev", infra "docker"
+ixora workspace up :::whoami           # resources whose name matches "whoami"
+ixora workspace up -t container        # containers only
+ixora workspace down -g web            # the "web" group only
 ```
 
-Empty segments are wildcards. Flags: `-e/--env`, `-i/--infra`, `-g/--group`,
-`-n/--name`, `-t/--type`.
+The flags are `-e, --env`, `--infra`, `-g, --group`, `-n, --name` and `-t, --type`. Write `--infra` in full: the short form `-i`, listed in `--help`, is read as the global `--instance` and does not filter.
 
-## Common options
+## Options
 
-| Option | Applies to | Meaning |
+| Option | Commands | Purpose |
 |---|---|---|
-| `--dry-run` | up/down/patch/restart | Print the plan and exit without changes |
-| `-y, --yes` | up/down/patch/restart | Skip the confirmation prompt |
-| `-f, --force` | up/down/patch/restart | Force the operation where applicable |
-| `-p, --pull` | up/patch/restart | Pull images where applicable |
-| `-d, --debug` | all | Print debug logs |
+| `--dry-run` | `up`, `down`, `patch`, `restart` | Print the plan and change nothing. |
+| `-y, --yes` | `up`, `down`, `patch`, `restart` | Skip the confirmation prompt. |
+| `-f, --force` | `up`, `down`, `patch`, `restart` | Force the operation where it applies. |
+| `-p, --pull` | `up`, `patch`, `restart` | Pull images where it applies. |
+| `-d, --debug` | all | Print debug logs. |
 
 ---
 
-## `create` — start from a template
+## `create`: start from a template
 
-```console
-$ ixora workspace create -t ibmi-agentos-docker -n my-agentos
-$ cd my-agentos
-$ ixora workspace up
+```bash
+ixora workspace create -t ibmi-agentos-docker -n my-agentos
+cd my-agentos
+ixora workspace up
 ```
 
-Templates: `ibmi-agentos-docker` (default), `ibmi-agentos-openshift`. Pass
-`-u/--url` to clone any git repository instead. A template that ships a top-level
-`compose.yaml`/`Dockerfile` is treated as a **Docker-only** workspace — `up`/`down`
-drive its Compose file directly instead of loading resource modules.
+| Option | Purpose |
+|---|---|
+| `-t, --template <template>` | `ibmi-agentos-docker` or `ibmi-agentos-openshift`. Without it, `create` asks, with `ibmi-agentos-docker` preselected. |
+| `-n, --name <name>` | The new directory's name. |
+| `-u, --url <url>` | Clone this git repository instead of a template. |
+| `--port <port>` | The container port the workspace's AgentOS listens on (default `8000`). |
 
-`create` also registers the workspace as a `workspace` instance, so once it's running
-it shows up in `ixora instances` and you can target it with `ixora --instance <id> …`.
-Use `--port <n>` to set the container port your AgentOS listens on (default `8000`);
-ixora uses it to discover the published host URL. For example, a workspace whose
-`uvicorn --port 8123` publishes `9000:8123` needs `--port 8123`, and `ixora instances`
-then resolves it to `http://localhost:9000`.
+`create` also registers the workspace as an instance of kind `workspace`. Once it runs, it appears in `ixora instances` and you can target it with `ixora --instance <id> …`. The CLI finds its URL from the port the Compose file publishes for `--port`. For example, a workspace whose AgentOS runs `uvicorn --port 8123` and publishes `9000:8123` needs `--port 8123`; `ixora instances` then shows `http://localhost:9000`.

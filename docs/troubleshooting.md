@@ -1,59 +1,55 @@
 # Troubleshooting
 
-Common failures during install and day-to-day operation, with the fix.
+Find the message you see, then apply the fix. The CLI prints errors on stderr as `Error: …`. Exit code `1` means a problem with the request or your access; `2` means a server, network or stack problem. See [Exit codes](global-options.md#exit-codes).
 
 ---
 
 ## Installation
 
-### `Neither docker compose nor podman compose found`
+### `Neither 'docker compose', 'podman compose', nor 'docker-compose' found.`
 
-Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) or [Podman](https://podman.io/). The CLI checks (in order):
+Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) or [Podman](https://podman.io/). The CLI tries `docker compose`, then `podman compose`, then the older `docker-compose`. To choose one, pass `--runtime docker` or `--runtime podman` to a `stack` command.
 
-1. `docker compose` (v2)
-2. `podman compose`
-3. legacy `docker-compose` (v1)
+### `Docker Desktop is not running.` or `Podman is not running.`
 
-Force a specific runtime with `--runtime docker` or `--runtime podman`.
+Start Docker Desktop, or the Podman machine (`podman machine start`). The CLI runs `docker info` or `podman info` before it does anything else.
 
-### `Docker Desktop is not running`
+### `Registry denied access` or `This Ixora release is a private preview.`
 
-Start Docker Desktop, or the Podman machine. `ixora` runs `docker info` to verify the daemon is reachable before doing anything else.
-
-### Health check timeout
-
-Services have a 30-second startup timeout (10 minutes for `stack upgrade`, whose first boot may migrate the database). A container that exits, or that keeps crashing and being restarted by the engine, fails the wait within seconds instead — `API container failed to start: it keeps crashing (restarted N times in Ns)`, plus a note when the engine reports it was OOM-killed (give the container engine more memory). `install`, `start`, and `restart` then exit `2` without printing the running banner (`upgrade` rolls back instead). Investigate with:
+The images on `ghcr.io` need a registered access token during the private preview, and yours is missing, expired or revoked. Get a current token, then:
 
 ```bash
-ixora stack logs api-default
-ixora stack logs agentos-db
+ixora stack register
+```
+
+A failed pull during `install`, `start` or `upgrade` points at the same fix. See [Register](stack/register.md).
+
+### `API container failed to start` or `Services did not become healthy within 30s`
+
+`install`, `start` and `restart` wait 30 seconds for the API to report healthy; `upgrade` waits 10 minutes, because the first boot on a new image migrates the database. A container that exits, or keeps crashing and restarting (`API container failed to start: it keeps crashing (restarted N times in Ns)`), fails the wait within seconds. `install`, `start` and `restart` then exit `2`; `upgrade` rolls back to the previous version.
+
+Read the logs:
+
+```bash
+ixora stack logs api-default     # the API of instance "default"
+ixora stack logs agentos-db      # Postgres
 ```
 
 Common causes:
 
-- Invalid or expired API key (most common — check `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / etc. in `~/.ixora/.env`)
-- The vault key file (`~/.ixora/secrets/<id>.vault.key`) is unreadable, or is not the key the instance's stored passwords were encrypted with — the API refuses to start rather than lose them (see [`stack/install.md`](stack/install.md#auth-and-the-vault-key))
+- **Out of memory.** The CLI adds a note when the engine reports the container was OOM-killed. Free memory or raise the container engine's memory limit.
+- **The vault key file.** Stored passwords and instance secrets are encrypted with `~/.ixora/secrets/<id>.vault.key`. The API refuses to start when the file is missing while the vault holds secrets, or when it lacks the key the secrets were sealed with. Restore the file from backup. See [Auth and the vault key](stack/install.md#auth-and-the-vault-key).
+- **A failed database migration.** See [`Database schema is behind this AgentOS version`](#database-schema-is-behind-this-agentos-version).
 
-### Ollama unreachable from containers
+### Port already in use
 
-On Linux, containers cannot reach the host via `localhost`. Use the host IP:
+The stack publishes these host ports:
 
-```bash
-ixora stack config set OLLAMA_HOST http://172.17.0.1:11434
-ixora stack restart
-```
+- `13000`: web UI (fixed in the generated compose file)
+- `18000`: the first stack instance's API; later instances use `18001`, `18002`, …
+- `15432`: Postgres
 
-macOS and Windows: the default `host.docker.internal` works as-is. Make sure Ollama is actually running (`ollama serve`).
-
-### Port conflicts
-
-Default host ports:
-
-- `13000` — Carbon UI
-- `18000` — first API instance (subsequent instances get 18001, 18002, …)
-- `15432` — Postgres
-
-If something else is on those ports, either stop the conflicting service or override:
+Stop the program that holds the port, or move the API and database ports:
 
 ```bash
 ixora stack config set IXORA_API_PORT 28000
@@ -61,185 +57,263 @@ ixora stack config set DB_PORT 25432
 ixora stack restart
 ```
 
-The UI port is fixed in the compose template — change it manually if needed.
+### Ollama is unreachable from the containers
 
-### Reconfiguring after install
+The containers reach Ollama at `http://host.docker.internal:11434` by default, which works on macOS and Windows. On Linux, use the host's bridge address:
 
 ```bash
-ixora stack install   # detects existing ~/.ixora and offers Reconfigure / Cancel
+ixora stack config set OLLAMA_HOST http://172.17.0.1:11434
+ixora stack restart
 ```
 
-`Reconfigure` walks through the prompts again, keeping previous answers as defaults.
+Check that Ollama is running (`ollama serve`).
+
+### Change your install answers
+
+```bash
+ixora stack install
+```
+
+On an existing install it asks `Reconfigure` or `Cancel`. `Reconfigure` runs the setup prompts again and overwrites the current configuration.
 
 ---
 
-## Runtime
+## Choosing an instance
 
-### `Multiple instances are available. Specify --instance <name>`
+### `Multiple instances are available. Specify --instance <name>.`
 
-You have 2+ instances and no default set. Pick one of:
-
-```bash
-ixora --instance <id> agents list             # one-off
-ixora instances default <id>                  # persistent
-export IXORA_DEFAULT_INSTANCE=<id>            # via env var
-```
-
-See [`global-options.md`](global-options.md) for the full resolution rules.
-
-### `No instances available`
-
-Either no instances are running, or no instances are configured.
+Two or more instances are available and none is the default. Pick one per command, or set a default:
 
 ```bash
-ixora instances                     # is the instance registered?
-ixora stack status                # are the containers up?
-ixora stack start                 # start them
+ixora --instance <id> agents list     # this command only
+ixora instances default <id>          # every command from now on
 ```
 
-If the containers **are** up but the error persists on a machine with both
-docker and podman installed, the CLI may be querying the wrong runtime (the
-docker CLI answers `version` probes even when its engine is stopped). Re-run
-`ixora stack start` — it records the active runtime as `IXORA_RUNTIME` in
-`~/.ixora/.env`, and every command targets that runtime from then on.
+The default is stored in `~/.ixora/.env` as `IXORA_DEFAULT_INSTANCE`; exporting it in your shell has no effect. See [How the CLI picks the instance](global-options.md#how-the-cli-picks-the-instance).
 
-### `Could not reach AgentOS at http://localhost:18000`
+### `No instances are available.` or `No instances configured.`
 
-The targeted API isn't reachable. Try:
+No stack instance is running, or none is registered.
 
 ```bash
-ixora stack status                # is the api-<id> container Up?
-ixora stack logs api-default      # error in startup?
-ixora health                      # ping /health and report uptime + latency
+ixora instances            # what is registered, and which is running
+ixora stack status         # are the containers up?
+ixora stack start          # start them
 ```
 
-### `connections add` or `check` fails
+If the containers are up and the error stays, and both Docker and Podman are installed, the CLI may be asking the wrong engine. Run `ixora stack start` once: it saves the engine it used as `IXORA_RUNTIME` in `~/.ixora/.env`, and later commands use it.
 
-The instance signs on to the IBM i, not your workstation, so the Mapepire port (8076 by default) must be reachable from the API container. The error carries the reason: a refused password or disabled profile, an unreachable daemon, or a certificate that changed since it was pinned (re-pin with `ixora connections update <name> --trust-new-certificate`).
+### `Instance '<id>' is not running.`
 
-### Paused agent run — `No cached paused state for run ...`
+`--instance` named a stack instance whose API container is stopped. Start it with `ixora stack start <id>`.
 
-`agents continue --confirm/--reject` reads from a local cache that expires after 24h. Either:
+### `Cannot connect to <url> -- …`
 
-- You waited too long → start a fresh `agents run`.
-- The run was never actually paused → check the run's trace for status (`ixora traces list --run-id <run_id>` for its trace id, then `ixora traces get <trace_id>`).
+The CLI found no API at that address. The hint depends on the target: a stack instance suggests `ixora stack status`, an external instance or `--url` suggests `curl <url>/health`, and a workspace suggests `ixora workspace up`.
 
-You can also continue by passing the tool-results JSON explicitly:
+```bash
+ixora stack status              # is api-<id> up?
+ixora stack logs api-default    # did it fail at startup?
+ixora health                    # ping /health: status, uptime, latency
+```
+
+### `API error (0): Request timed out after 60000ms`
+
+The server did not answer within the timeout (60 seconds by default). A first agent run can take longer. Raise it for that command: `ixora --timeout 200 agents run …`.
+
+---
+
+## Sign-in and permissions
+
+Sign-in refusals print the server's message, then the HTTP status and an error id, for example `(401 session_revoked)`. Other refusals, such as `not_agent_owner`, print the message alone. All exit `1`. The full list is in [Errors](runtime/access.md#errors).
+
+### `Authorization header missing. Sign in with ixora login -i <instance>, or pass a service-account token with --key. (401)`
+
+The CLI has no credential for this instance. Sign in:
+
+```bash
+ixora login -i <instance>
+```
+
+Or pass a service-account token for one command with `--key agno_pat_…`.
+
+### `Your sign-in on <instance> was revoked.` or `Your sign-in on <instance> is no longer valid.`
+
+You signed out, an admin disabled your user, or your sign-in key expired (CLI sign-in keys last 90 days). Sign in again with `ixora login -i <instance>`.
+
+### `Invalid or expired service account token (401)`
+
+The service-account token was revoked or expired, or its owner was disabled. Mint or rotate a token: `ixora sa rotate <name>`.
+
+### `Insufficient permissions. Required scope(s): … (403)`
+
+Your role, or the token's scopes, do not include the scope the command needs. `users` and `secrets` need the `admin` role. Check your role and scopes with `ixora whoami`.
+
+### `<agent> is owned by <owner>: only <owner> or an admin may change it`
+
+The server refused with `403 not_agent_owner`. Only a custom agent's owner, or an admin, may apply to it, bind it, roll it back, or set its default model. An agent with no owner (a built-in agent) prints `<agent> is shared (it has no owner): only an admin may change it`.
+
+Any member can still run the agent, and pick a model for one run:
+
+```bash
+ixora agents run <agent_id> 'Summarize the QSYSOPR messages from today' --model <provider:model-id>
+```
+
+The model must be in the instance's catalog (`ixora models list`), written as `provider:id`, such as `anthropic:claude-sonnet-4-6`.
+
+### `… (409 auth_disabled)`
+
+The instance runs with authentication off (`IXORA_AUTH=none`, for local development). Every request acts as the built-in admin, and the commands that issue or check credentials are refused: `login`, `logout`, `ui`, `users`, and creating, revoking or rotating service accounts.
+
+---
+
+## IBM i connections
+
+The instance signs on to the IBM i, not your workstation. The Mapepire daemon port (`8076` by default) must be reachable from the API container. See [`ixora connections`](runtime/connections.md).
+
+### `Sign-on failed: …`
+
+`connections add`, `check` or `update` could not sign on. The rest of the message gives the reason: a refused password, a disabled user profile, or a daemon that did not answer. `connections check` exits `1` on failure.
+
+### `Could not read a TLS certificate from <host>:<port>`
+
+Nothing at that address answered with TLS. Check the host, the port (`--port`), and that the Mapepire daemon runs on the IBM i.
+
+### `TLS certificate changed: pinned <fingerprint>, presented <fingerprint>`
+
+The daemon now presents a different certificate than the one pinned when the connection was added. If the change is expected, such as a renewed certificate, pin the new one:
+
+```bash
+ixora connections update <name> --trust-new-certificate
+```
+
+It shows the new certificate and asks before pinning it. In a script, pass `--trust sha256:…` with the fingerprint you verified, or `--yes`. If the change is not expected, do not pin it: find out why the certificate changed.
+
+### `Cannot confirm the certificate without a terminal.`
+
+`connections add` needs you to confirm the certificate, and there is no terminal to ask. Pass `--trust sha256:…` with the fingerprint you verified, or `--yes`. Nothing was stored.
+
+### `Connection '<name>' is bound to <agents>.`
+
+`connections remove` refuses while agents are bound to the connection. Bind those agents to another connection, or delete them, then remove it.
+
+### A stored password no longer decrypts
+
+The server answers `409 credential_unreadable`: the connection's row was changed outside Ixora, or its key left the vault key file. Remove the connection and add it again.
+
+---
+
+## Agent runs
+
+### `<agent> is not runnable: 1 profile unbound (<slot>). Run: …`
+
+The server refused the run with `409 profile_unbound`. Each of an agent's profile slots needs an IBM i connection: a binding, or your default connection. Your default connection covers built-in agents and agents you applied. Set a default, or bind the slot:
+
+```bash
+ixora connections default <connection>               # your own default
+ixora agents bind <agent_id> <slot>=<connection>     # for every user; the agent's owner or an admin only
+```
+
+The message names the exact `agents bind` command.
+
+### `Cannot schedule: <agent> has 1 profile unbound (<slot>) …`
+
+Scheduled runs use bindings only, never a default connection. The server refuses the schedule (or the scheduled run: `Scheduled run refused: …`) with `409 bindings_required` until every slot is bound. Run the `agents bind` command the message names.
+
+### `No cached paused state for run <run_id>.`
+
+`agents continue --confirm` and `--reject` rebuild the tool call from a local cache that expires after 24 hours.
+
+- The cache expired: start a new `agents run`.
+- The run never paused: find its trace with `ixora traces list --run-id <run_id>`, then `ixora traces get <trace_id>`.
+- List the runs waiting for confirmation with `ixora agents pending`.
+
+You can also continue by passing the tool results yourself:
 
 ```bash
 ixora agents continue <agent_id> <run_id> '<tool_results_json>'
 ```
 
-### SSE stream dropped mid-run
+### The stream dropped mid-run
 
-Reconnect with `resume`, supplying the index of the last event you saw (0-based):
+Reconnect and replay the events after the last one you saw (0-based):
 
 ```bash
 ixora agents resume <agent_id> <run_id> --last-event-index 42
 ```
 
-If the buffer has been flushed, fall back to the DB by passing `--session-id`:
+When the server no longer buffers the run, add `--session-id <session_id>` to read it from the database.
+
+### `Database schema is behind this AgentOS version`
+
+The API image is newer than the schema in Postgres. The command exits `2`. The API migrates the schema when it boots, so this means that migration failed part-way. Find the cause, then run it again:
 
 ```bash
-ixora agents resume <agent_id> <run_id> --session-id <session>
+ixora stack logs api-<id>          # the table and the error
+ixora databases migrate --all      # exits 1 and names the database if it fails again
 ```
+
+See [`ixora databases`](runtime/databases.md) and [Database migration](stack/lifecycle.md#database-migration).
 
 ---
 
 ## Configuration
 
-### `ixora stack config set` made no apparent change
+### `ixora stack config set` had no effect
 
-Container settings are read at start time. Restart for changes to take effect:
+Containers read settings when they start. Restart them:
 
 ```bash
 ixora stack restart
 ```
 
-### Lost track of which instance is the default
+### `Invalid JSON for --filter` (or `--payload`, `--state`, …)
+
+The CLI parses JSON options (`--filter`, `--payload`, `--state`, `--metadata`, `--config`, `--resolution-data`) before sending them. Quote the whole value in single quotes, and check it with `jq`:
 
 ```bash
-ixora instances default             # prints the current default (or "no default set")
-ixora instances                     # default marked with *
+echo '{"op":"EQ","key":"status","value":"ERROR"}' | jq .
+ixora traces search --filter '{"op":"EQ","key":"status","value":"ERROR"}'
 ```
 
-### `Invalid JSON for --payload` / `--filter` / `--state`
+Valid JSON can still be refused by the instance. For example, a trace filter without an `op` key answers `Invalid filter dictionary: must contain 'op' key`. See [`traces search`](runtime/traces.md#search).
 
-The CLI parses these client-side. Test with `jq`:
+### Which instance is the default?
 
 ```bash
-echo '{"foo": 1}' | jq .          # valid
-ixora traces search --filter '{"foo": 1}'
-
-# In zsh/bash, quote the JSON to keep braces/quotes intact:
---payload '{"key":"value with spaces"}'
+ixora instances default     # prints the default, or "No default instance set."
+ixora instances             # the DEFAULT column marks it with *
 ```
 
 ---
 
-## Upgrading
+## Upgrade and removal
 
-### `ixora stack upgrade` pulls but doesn't restart
+### Check an upgrade
 
-`upgrade` performs both — confirm with:
+`ixora stack upgrade` pulls the new images and restarts the stack. Confirm the result:
 
 ```bash
-ixora stack status                # version reflects the new tag
-ixora stack version               # CLI version + image version
+ixora stack version     # CLI version and image version
+ixora stack status      # services and their state
 ```
 
-Pin a specific version:
+Pin a version with `ixora stack upgrade <version>`.
+
+### Go back to an earlier image
 
 ```bash
-ixora stack upgrade v0.1.3
-```
-
-### Going back to a previous image version
-
-```bash
-ixora stack config set IXORA_VERSION v0.1.1
+ixora stack config set IXORA_VERSION <version>
 ixora stack restart
 ```
 
-### `Database schema is behind this AgentOS version`
+An older image may not read a database that a newer image migrated. Read [Database migration](stack/lifecycle.md#database-migration) before you go back.
 
-A runtime command exits 2 with this error when the API image is newer than the
-schema in Postgres. agno 3.0 validates each table on first read, so `ixora health`
-stays green until a command touches a stale table (on the 2.8 → 3.0 upgrade that
-is `metrics get`: `agno_metrics` gained a column, the sessions table did not).
-The API migrates at boot, so this usually means that boot migration failed
-part-way; find out why, then re-run it:
+### Remove everything
 
 ```bash
-ixora stack logs api-<id>          # the failing table and cause
-ixora databases migrate --all      # re-run; exits 1 and names the database if it fails again
+ixora stack uninstall            # stop the containers and remove the images; keeps ~/.ixora and the data
+ixora stack uninstall --purge    # also delete the data volume and ~/.ixora
 ```
 
-The hint needs the API to identify the error. `metrics get` gets it on every
-image; `sessions list` and most other commands need an image that carries
-[ixora#244](https://github.com/ibmi-agi/ixora/pull/244) — older images answer
-`Server error: Internal Server Error` with the `ixora stack status` hint instead.
-Right after an image upgrade, treat that as this condition.
-
-See [`runtime/databases.md`](runtime/databases.md) for what the migration covers
-and [`stack/lifecycle.md`](stack/lifecycle.md#database-migration) for backup and rollback.
-
----
-
-## Cleanup
-
-### Full removal
-
-```bash
-ixora stack uninstall              # stop containers, remove images
-ixora stack uninstall --purge      # also drop volumes (DESTRUCTIVE — wipes DB)
-rm -rf ~/.ixora                    # remove configuration
-```
-
-`--purge` deletes the Postgres volume — sessions, memories, knowledge are gone. Back up first if you care:
-
-```bash
-docker compose -p ixora -f ~/.ixora/docker-compose.yml --env-file ~/.ixora/.env \
-  exec -T agentos-db sh -c 'pg_dump -U "$POSTGRES_USER" -d ai_default' \
-  > backup.sql
-```
+`--purge` deletes every instance's sessions, memories, knowledge, stored connections, and the vault key files. To keep a copy, back up the data volume first. See [Database migration](stack/lifecycle.md#database-migration) for the backup command.
