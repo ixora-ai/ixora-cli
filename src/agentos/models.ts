@@ -1,7 +1,8 @@
-import { APIError } from "@worksofadam/agentos-sdk";
+import { input, select } from "@inquirer/prompts";
+import { type AgentOSClient, APIError } from "@worksofadam/agentos-sdk";
 import chalk from "chalk";
 import { Command } from "commander";
-import { jsonBody } from "../lib/agentos-admin.js";
+import { isPromptCancellation, jsonBody } from "../lib/agentos-admin.js";
 import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { ConfigError, handleError } from "../lib/agentos-errors.js";
 import { parsePositiveInt } from "../lib/agentos-options.js";
@@ -13,7 +14,7 @@ import {
 } from "../lib/agentos-output.js";
 import type { CatalogModel } from "../lib/agentos-set-model.js";
 import { parseModelId } from "../lib/models.js";
-import { providersCommand } from "./model-providers.js";
+import { type ModelProvider, providersCommand } from "./model-providers.js";
 
 // `ixora models` — the instance's model catalog (`/models`): the environment
 // entries (the instance defaults and IXORA_MODELS), which only a restart
@@ -37,6 +38,54 @@ function parseModel(value: string): string {
     );
   }
   return model;
+}
+
+/** The model-ID part after `provider:` (the platform's allowlist). */
+const MODEL_ID_RE = /^[A-Za-z0-9._:/@+-]{1,200}$/;
+
+/** What a provider row shows in the picker: its kind, and its URL or source. */
+function providerHint(p: ModelProvider): string {
+  const where = p.base_url ?? (p.source === "environment" ? "instance environment" : "stored");
+  return `${p.kind}, ${where}`;
+}
+
+/**
+ * `models add` with no model: choose one of the instance's providers, then
+ * type the model ID. The catalog entry is `<provider>:<model-id>`.
+ */
+async function chooseModel(client: AgentOSClient, instance: string): Promise<string> {
+  if (!process.stdin.isTTY) {
+    throw new ConfigError(
+      "Give the model as provider:model-id, or run in a terminal to choose a provider",
+    );
+  }
+  const providers = (await client.request<ModelProvider[]>("GET", "/model-providers")).filter(
+    (p) => p.active,
+  );
+  if (providers.length === 0) {
+    throw new ConfigError(
+      `No model providers on ${instance}. Add one first: ixora models providers add`,
+    );
+  }
+  const provider = await select<string>(
+    {
+      message: "Provider",
+      choices: providers.map((p) => ({
+        name: `${p.name}  ${chalk.dim(providerHint(p))}`,
+        value: p.name,
+      })),
+    },
+    { output: process.stderr },
+  );
+  const id = await input(
+    {
+      message: `Model ID (the part after '${provider}:')`,
+      validate: (v) =>
+        MODEL_ID_RE.test(v.trim()) || "Letters, digits and . _ : / @ + - only, at most 200",
+    },
+    { output: process.stderr },
+  );
+  return parseModel(`${provider}:${id.trim()}`);
 }
 
 /**
@@ -102,12 +151,17 @@ modelsCommand
 
 modelsCommand
   .command("add")
-  .argument("<model>", "Model in provider:model-id form (e.g. vllm-lab:meta-llama/Llama-3.1-8B)")
+  .argument(
+    "[model]",
+    "Model in provider:model-id form (e.g. vllm-lab:meta-llama/Llama-3.1-8B). Omit it to choose a provider and type the ID in a terminal",
+  )
   .description("Add a model to the instance's catalog; agents can use it at once (admin)")
-  .action(async (modelArg: string, _options, cmd: Command) => {
+  .action(async (modelArg: string | undefined, _options, cmd: Command) => {
     try {
-      const model = parseModel(modelArg);
-      const result = await getClient(cmd).request<CatalogAddResult>(
+      const client = getClient(cmd);
+      const model =
+        modelArg !== undefined ? parseModel(modelArg) : await chooseModel(client, instanceLabel(cmd));
+      const result = await client.request<CatalogAddResult>(
         "POST",
         "/models",
         jsonBody({ model }),
@@ -132,6 +186,7 @@ modelsCommand
         );
       }
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       if (err instanceof APIError && err.errorId === "model_unavailable") {
         writeError(err.message);
         process.exitCode = 1;

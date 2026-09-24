@@ -1,4 +1,4 @@
-import { checkbox, password } from "@inquirer/prompts";
+import { checkbox, input, password, select } from "@inquirer/prompts";
 import { type AgentOSClient, APIError } from "@worksofadam/agentos-sdk";
 import chalk from "chalk";
 import { Command } from "commander";
@@ -126,6 +126,74 @@ function needTerminal(): ConfigError {
   );
 }
 
+/** The select value for "an OpenAI-compatible server" (never a built-in name). */
+export const OPENAI_COMPATIBLE_CHOICE = "openai-compatible";
+
+const NAME_RE = /^[a-z][a-z0-9_-]{0,31}$/;
+
+/** Why a built-in cannot be added again, or undefined when it can. */
+function takenReason(provider: ModelProvider | undefined): string | undefined {
+  if (!provider) return undefined;
+  return provider.source === "environment"
+    ? "set in the instance environment"
+    : "already added: change it with models providers update";
+}
+
+async function promptBaseUrl(): Promise<string> {
+  const url = await input(
+    {
+      message: "Base URL, including /v1 (e.g. https://vllm.example.com/v1)",
+      validate: (v) => /^https?:\/\/[^\s/]+/.test(v.trim()) || "Enter an http:// or https:// URL",
+    },
+    { output: process.stderr },
+  );
+  return url.trim();
+}
+
+/**
+ * `models providers add` with no name: choose a built-in provider or an
+ * OpenAI-compatible server, then (for a server) its name and URL. Built-ins
+ * the instance already has are shown disabled with the reason.
+ */
+async function chooseProvider(client: AgentOSClient): Promise<{ name: string; baseUrl?: string }> {
+  const active = (await client.request<ModelProvider[]>("GET", "/model-providers")).filter(
+    (p) => p.active,
+  );
+  const byName = new Map(active.map((p) => [p.name, p]));
+  const choice = await select<string>(
+    {
+      message: "Provider",
+      choices: [
+        ...BUILT_IN_MODEL_PROVIDERS.map((name) => ({
+          name,
+          value: name,
+          disabled: takenReason(byName.get(name)) ?? false,
+        })),
+        {
+          name: "OpenAI-compatible server (vLLM, LiteLLM, Ollama, LM Studio, ...)",
+          value: OPENAI_COMPATIBLE_CHOICE,
+        },
+      ],
+    },
+    { output: process.stderr },
+  );
+  if (choice !== OPENAI_COMPATIBLE_CHOICE) return { name: choice };
+  const name = await input(
+    {
+      message: "Name (the model-ID prefix, e.g. vllm-lab)",
+      validate: (v) => {
+        const n = v.trim();
+        if (!NAME_RE.test(n)) return "Lower-case letters, digits, - and _; start with a letter; at most 32";
+        if (BUILT_IN_MODEL_PROVIDERS.includes(n)) return `${n} is built in: choose it from the list`;
+        if (byName.has(n)) return `${n} is already a provider on this instance`;
+        return true;
+      },
+    },
+    { output: process.stderr },
+  );
+  return { name: name.trim(), baseUrl: await promptBaseUrl() };
+}
+
 /** `POST /models` for each served ID; a refusal is recorded, not thrown. */
 async function addToCatalog(
   client: AgentOSClient,
@@ -204,37 +272,55 @@ async function addKey(name: string, builtIn: boolean, opts: AddOptions): Promise
 
 providersCommand
   .command("add")
-  .argument("<name>", "anthropic, openai or google; any other name is an OpenAI-compatible server (the model-ID prefix)")
+  .argument(
+    "[name]",
+    "anthropic, openai or google; any other name is an OpenAI-compatible server (the model-ID prefix). Omit it to choose in a terminal",
+  )
   .description("Test an API key and store the provider on the instance (key prompted, or --key-stdin)")
   .option("--base-url <url>", "An OpenAI-compatible server's URL, including /v1")
   .option("--key-stdin", "Read the API key from stdin")
   .option("--no-key", "Store an OpenAI-compatible server that needs no key")
   .option("--discover", "Add every model the server serves to the catalog")
-  .action(async (name: string, _options, cmd: Command) => {
+  .action(async (nameArg: string | undefined, _options, cmd: Command) => {
     // Local options: the root's --key (the request credential) shares the name.
     const opts = cmd.opts<AddOptions>();
     try {
+      const client = getClient(cmd);
+      let name = nameArg;
+      let baseUrl = opts.baseUrl;
+      if (name === undefined) {
+        if (!process.stdin.isTTY) {
+          throw new ConfigError(
+            "Give a provider name (anthropic, openai, google, or a server name with --base-url), or run in a terminal to choose one",
+          );
+        }
+        const chosen = await chooseProvider(client);
+        name = chosen.name;
+        baseUrl = chosen.baseUrl ?? baseUrl;
+      }
       const builtIn = BUILT_IN_MODEL_PROVIDERS.includes(name);
       if (builtIn) {
-        if (opts.baseUrl !== undefined) {
+        if (baseUrl !== undefined) {
           throw new ConfigError(`${name} is a built-in provider and takes no --base-url`);
         }
         if (!opts.key) throw new ConfigError(`${name} needs an API key`);
         if (opts.discover) {
           throw new ConfigError("--discover applies to OpenAI-compatible servers only");
         }
-      } else if (!opts.baseUrl) {
-        throw new ConfigError(
-          `A provider named ${name} is an OpenAI-compatible server: give --base-url <url> (include /v1)`,
-        );
+      } else if (!baseUrl) {
+        if (!process.stdin.isTTY) {
+          throw new ConfigError(
+            `A provider named ${name} is an OpenAI-compatible server: give --base-url <url> (include /v1)`,
+          );
+        }
+        baseUrl = await promptBaseUrl();
       }
       if (opts.keyStdin && !opts.key) throw new ConfigError("Pass --key-stdin or --no-key, not both.");
       const apiKey = await addKey(name, builtIn, opts);
 
       const body: JsonObject = { name };
-      if (opts.baseUrl !== undefined) body.base_url = opts.baseUrl;
+      if (baseUrl !== undefined) body.base_url = baseUrl;
       if (apiKey !== undefined) body.api_key = apiKey;
-      const client = getClient(cmd);
       const result = await client.request<ProviderResult>("POST", "/model-providers", jsonBody(body));
       const served = result.served_models ?? [];
 

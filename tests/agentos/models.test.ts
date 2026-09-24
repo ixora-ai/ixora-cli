@@ -10,6 +10,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 //     prints the server's detail, and model_in_use the `--clear` commands
 
 const requestFn = vi.fn();
+const selectFn = vi.fn();
+const inputFn = vi.fn();
+
+vi.mock("@inquirer/prompts", async () => {
+  const actual =
+    await vi.importActual<typeof import("@inquirer/prompts")>("@inquirer/prompts");
+  return { ...actual, select: selectFn, input: inputFn };
+});
 
 vi.mock("@worksofadam/agentos-sdk", () => {
   class AgentOSClient {
@@ -196,6 +204,52 @@ describe("models commands", () => {
       await run(["add", LLAMA.model]);
 
       expect(JSON.parse(stdout())).toEqual(created);
+    });
+
+    it("with no model, picks a provider and takes the typed model ID", async () => {
+      Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+      const provider = { name: "vllm-lab", kind: "openai-compatible", source: "api", active: true, base_url: "https://vllm.lab.example.com/v1" };
+      const shadowed = { name: "anthropic", kind: "anthropic", source: "api", active: false, base_url: null };
+      requestFn.mockResolvedValueOnce([shadowed, provider]).mockResolvedValueOnce({ ...LLAMA, action: "created" });
+      selectFn.mockResolvedValueOnce("vllm-lab");
+      inputFn.mockResolvedValueOnce(" meta-llama/Llama-3.1-8B ");
+
+      try {
+        await run(["add", "-o", "table"]);
+      } finally {
+        Object.defineProperty(process.stdin, "isTTY", { value: undefined, configurable: true });
+      }
+
+      const choices = selectFn.mock.calls[0]?.[0].choices as Array<{ value: string }>;
+      expect(choices.map((c) => c.value)).toEqual(["vllm-lab"]);
+      const idCheck = inputFn.mock.calls[0]?.[0].validate as (v: string) => true | string;
+      expect(idCheck("has space")).not.toBe(true);
+      expect(requestFn).toHaveBeenLastCalledWith(
+        "POST",
+        "/models",
+        expect.objectContaining({ body: { model: "vllm-lab:meta-llama/Llama-3.1-8B" } }),
+      );
+    });
+
+    it("with no model and no providers, says to add one first", async () => {
+      Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+      requestFn.mockResolvedValueOnce([]);
+
+      try {
+        await run(["add"]);
+      } finally {
+        Object.defineProperty(process.stdin, "isTTY", { value: undefined, configurable: true });
+      }
+
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("Add one first: ixora models providers add");
+    });
+
+    it("with no model and no terminal, asks for provider:model-id", async () => {
+      await run(["add"]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("Give the model as provider:model-id");
     });
 
     it("checks the provider:model-id shape before any request", async () => {

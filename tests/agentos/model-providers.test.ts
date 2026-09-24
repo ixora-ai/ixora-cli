@@ -15,11 +15,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const requestFn = vi.fn();
 const passwordFn = vi.fn();
 const checkboxFn = vi.fn();
+const selectFn = vi.fn();
+const inputFn = vi.fn();
 
 vi.mock("@inquirer/prompts", async () => {
   const actual =
     await vi.importActual<typeof import("@inquirer/prompts")>("@inquirer/prompts");
-  return { ...actual, password: passwordFn, checkbox: checkboxFn };
+  return { ...actual, password: passwordFn, checkbox: checkboxFn, select: selectFn, input: inputFn };
 });
 
 vi.mock("@worksofadam/agentos-sdk", () => {
@@ -237,6 +239,60 @@ describe("models providers commands", () => {
       expectNoKeyPrinted();
     });
 
+    it("with no name, offers the built-ins (disabling configured ones) and prompts for the key", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce([ANTHROPIC_ENV, VLLM]).mockResolvedValueOnce(result(OPENAI));
+      selectFn.mockResolvedValueOnce("openai");
+      passwordFn.mockResolvedValueOnce(KEY);
+
+      await run(["add", "-o", "table"]);
+
+      expect(requestFn.mock.calls[0]).toEqual(["GET", "/model-providers"]);
+      const choices = selectFn.mock.calls[0]?.[0].choices as Array<{ value: string; disabled: unknown }>;
+      expect(choices.map((c) => c.value)).toEqual(["anthropic", "openai", "google", "openai-compatible"]);
+      expect(choices[0]?.disabled).toBe("set in the instance environment");
+      expect(choices[1]?.disabled).toBe(false);
+      expect(bodyOf(1)).toEqual({ name: "openai", api_key: KEY });
+      expect(stdout()).toBe("✓ Added provider openai on test (key accepted)\n");
+      expectNoKeyPrinted();
+    });
+
+    it("with no name, asks an OpenAI-compatible server's name, URL and optional key", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce([VLLM]).mockResolvedValueOnce(result({ ...VLLM, name: "lab-gw", has_key: false }, []));
+      selectFn.mockResolvedValueOnce("openai-compatible");
+      inputFn.mockResolvedValueOnce(" lab-gw ").mockResolvedValueOnce("https://gw.example.com/v1 ");
+      passwordFn.mockResolvedValueOnce("");
+
+      await run(["add", "-o", "table"]);
+
+      const nameCheck = inputFn.mock.calls[0]?.[0].validate as (v: string) => true | string;
+      expect(nameCheck("vllm-lab")).toBe("vllm-lab is already a provider on this instance");
+      expect(nameCheck("openai")).toBe("openai is built in: choose it from the list");
+      expect(nameCheck("Bad Name")).not.toBe(true);
+      expect(nameCheck("lab-gw")).toBe(true);
+      expect(bodyOf(1)).toEqual({ name: "lab-gw", base_url: "https://gw.example.com/v1" });
+    });
+
+    it("prompts for the URL of a named server in a terminal", async () => {
+      setStdinTTY(true);
+      inputFn.mockResolvedValueOnce(VLLM.base_url);
+      passwordFn.mockResolvedValueOnce(KEY);
+      requestFn.mockResolvedValueOnce(result(VLLM, []));
+
+      await run(["add", "vllm-lab", "-o", "table"]);
+
+      expect(bodyOf(0)).toEqual({ name: "vllm-lab", base_url: VLLM.base_url, api_key: KEY });
+    });
+
+    it("with no name and no terminal, says to give one", async () => {
+      await run(["add"]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("or run in a terminal to choose one");
+    });
+
     it("posts no api_key with --no-key", async () => {
       requestFn.mockResolvedValueOnce(result({ ...VLLM, has_key: false }, []));
 
@@ -285,10 +341,8 @@ describe("models providers commands", () => {
       expect(process.exitCode).toBe(1);
     });
 
-    it("needs --base-url for any other name", async () => {
-      setStdinTTY(true);
-
-      await run(["add", "vllm-lab"]);
+    it("needs --base-url for any other name without a terminal", async () => {
+      await run(["add", "vllm-lab", "--no-key"]);
 
       expect(requestFn).not.toHaveBeenCalled();
       expect(stderr()).toContain(
