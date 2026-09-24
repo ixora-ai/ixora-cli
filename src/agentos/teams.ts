@@ -79,6 +79,19 @@ teamsCommand
     }
   });
 
+/** Member ids, nested teams' members included — the ids `set-model
+ *  --member` accepts (agno derives them from the member name, so they can
+ *  differ from the agent's own id). */
+function memberIds(team: Record<string, unknown>): string[] {
+  const members = Array.isArray(team.members)
+    ? (team.members as Record<string, unknown>[])
+    : [];
+  return members.flatMap((m) => [
+    ...(m.id ? [String(m.id)] : []),
+    ...memberIds(m),
+  ]);
+}
+
 teamsCommand
   .command("get")
   .argument("<team_id>", "Team ID")
@@ -107,10 +120,11 @@ teamsCommand
           mode: team.mode ?? "",
           description: team.description ?? "",
           model: modelDisplay,
+          members: memberIds(team as Record<string, unknown>).join(", "),
         },
         {
-          labels: ["ID", "Name", "Mode", "Description", "Model"],
-          keys: ["id", "name", "mode", "description", "model"],
+          labels: ["ID", "Name", "Mode", "Description", "Model", "Members"],
+          keys: ["id", "name", "mode", "description", "model", "members"],
         },
       );
     } catch (err) {
@@ -131,8 +145,8 @@ teamsCommand
     "Model in provider:model-id form (interactive picker when omitted)",
   )
   .option(
-    "--member <agent_id>",
-    "Retarget a team member instead of the leader",
+    "--member <member_id>",
+    "Retarget a team member instead of the leader (member IDs: `ixora teams get <team>`)",
   )
   .description(
     "Switch a live team's (or member's) model (applies until restart)",
@@ -147,7 +161,7 @@ teamsCommand
       try {
         if (options.member !== undefined && !options.member.trim()) {
           writeError(
-            "--member requires a non-empty agent ID (an empty value would retarget the leader).",
+            "--member requires a non-empty member ID (an empty value would retarget the leader).",
           );
           process.exitCode = 1;
           return;
@@ -185,7 +199,7 @@ teamsCommand
           if (err instanceof APIError && err.status === 404) {
             writeError(
               options.member
-                ? `Team '${teamId}' or member '${options.member}' not found. Run \`ixora teams get ${teamId}\` to see members.`
+                ? `Team '${teamId}' or member '${options.member}' not found. Run \`ixora teams get ${teamId}\` to see member IDs.`
                 : `Team '${teamId}' not found. Run \`ixora teams list\` to see available IDs.`,
             );
             process.exitCode = 1;
@@ -211,7 +225,10 @@ teamsCommand
   .description("Run a team with a message")
   .option("--stream", "Stream the response via SSE")
   .option("--session-id <id>", "Session ID for conversation context")
-  .option("--user-id <id>", "User ID for personalization")
+  .option(
+    "--user-id <id>",
+    "User ID for the run; ignored on a signed-in instance, which always runs as your identity (honoured only without auth, e.g. IXORA_AUTH=none)",
+  )
   .option(
     "--background",
     "Dispatch the run server-side and return immediately (requires a database)",
@@ -371,7 +388,10 @@ teamsCommand
   )
   .option("--stream", "Stream the response via SSE")
   .option("--session-id <id>", "Session ID")
-  .option("--user-id <id>", "User ID")
+  .option(
+    "--user-id <id>",
+    "User ID for the run; ignored on a signed-in instance, which always runs as your identity (honoured only without auth, e.g. IXORA_AUTH=none)",
+  )
   .action(
     async (
       teamId: string,

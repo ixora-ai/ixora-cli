@@ -151,10 +151,33 @@ agentsCommand
     try {
       const client = getClient(cmd);
       const agent = await client.agents.get(agentId);
-      const runtime = await client.request<AgentRuntime>(
-        "GET",
-        `/agents/${encodeURIComponent(agentId)}/runtime`,
-      );
+      let runtime: AgentRuntime;
+      try {
+        runtime = await client.request<AgentRuntime>(
+          "GET",
+          `/agents/${encodeURIComponent(agentId)}/runtime`,
+        );
+      } catch (err) {
+        if (!isNotFoundError(err)) throw err;
+        // The agent exists (the detail call succeeded), so the instance has
+        // no /runtime route (plain agno, a workspace): show the plain detail.
+        outputDetail(
+          cmd,
+          getOutputFormat(cmd) !== "table"
+            ? (agent as Record<string, unknown>)
+            : {
+                id: agent.id ?? "",
+                name: agent.name ?? "",
+                description: agent.description ?? "",
+                model: agent.model?.model ?? agent.model?.name ?? "N/A",
+              },
+          {
+            labels: ["ID", "Name", "Description", "Model"],
+            keys: ["id", "name", "description", "model"],
+          },
+        );
+        return;
+      }
 
       if (getOutputFormat(cmd) !== "table") {
         outputDetail(cmd, { ...(agent as Record<string, unknown>), runtime }, {
@@ -184,7 +207,10 @@ agentsCommand
     "Stream the response via SSE; in a TTY, prompt to approve/reject inline when the run pauses",
   )
   .option("--session-id <id>", "Session ID for conversation context")
-  .option("--user-id <id>", "User ID for personalization")
+  .option(
+    "--user-id <id>",
+    "User ID for the run; ignored on a signed-in instance, which always runs as your identity (honoured only without auth, e.g. IXORA_AUTH=none)",
+  )
   .option(
     "--background",
     "Dispatch the run server-side and return immediately (requires a database)",
@@ -366,7 +392,10 @@ agentsCommand
   )
   .option("--reject [note]", "Reject the paused tool call with optional note")
   .option("--session-id <id>", "Session ID")
-  .option("--user-id <id>", "User ID")
+  .option(
+    "--user-id <id>",
+    "User ID for the run; ignored on a signed-in instance, which always runs as your identity (honoured only without auth, e.g. IXORA_AUTH=none)",
+  )
   .action(
     async (
       arg1: string | undefined,

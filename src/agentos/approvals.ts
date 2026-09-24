@@ -15,6 +15,13 @@ import {
   writeSuccess,
 } from "../lib/agentos-output.js";
 
+/** "agent ibmi-agent" — the approval's source kind and the id of the
+ *  agent/team/workflow that paused. */
+function approvalSource(a: Record<string, unknown>): string {
+  const id = a.agent_id ?? a.team_id ?? a.workflow_id;
+  return [a.source_type, id].filter((p) => p != null && p !== "").join(" ");
+}
+
 export const approvalsCommand = new Command("approvals").description(
   "Manage approvals",
 );
@@ -61,12 +68,21 @@ approvalsCommand
         data.map((a) => ({
           id: a.id ?? "",
           status: a.status ?? "",
-          type: a.type ?? "",
+          approval_type: a.approval_type ?? "",
+          source: approvalSource(a),
+          tool_name: a.tool_name ?? "",
           created_at: a.created_at ?? "",
         })),
         {
-          columns: ["ID", "STATUS", "TYPE", "CREATED_AT"],
-          keys: ["id", "status", "type", "created_at"],
+          columns: ["ID", "STATUS", "TYPE", "SOURCE", "TOOL", "CREATED_AT"],
+          keys: [
+            "id",
+            "status",
+            "approval_type",
+            "source",
+            "tool_name",
+            "created_at",
+          ],
           meta,
         },
       );
@@ -99,14 +115,37 @@ approvalsCommand
         {
           id: a.id ?? "",
           status: a.status ?? "",
-          type: a.type ?? "",
-          agent_id: a.agent_id ?? "",
-          details: a.details ? JSON.stringify(a.details) : "",
+          approval_type: a.approval_type ?? "",
+          source: approvalSource(a),
+          run_id: a.run_id ?? "",
+          tool_name: a.tool_name ?? "",
+          tool_args: a.tool_args ? JSON.stringify(a.tool_args) : "",
+          context: a.context ? JSON.stringify(a.context) : "",
           created_at: a.created_at ?? "",
         },
         {
-          labels: ["ID", "Status", "Type", "Agent ID", "Details", "Created"],
-          keys: ["id", "status", "type", "agent_id", "details", "created_at"],
+          labels: [
+            "ID",
+            "Status",
+            "Type",
+            "Source",
+            "Run ID",
+            "Tool",
+            "Tool Args",
+            "Context",
+            "Created",
+          ],
+          keys: [
+            "id",
+            "status",
+            "approval_type",
+            "source",
+            "run_id",
+            "tool_name",
+            "tool_args",
+            "context",
+            "created_at",
+          ],
         },
       );
     } catch (err) {

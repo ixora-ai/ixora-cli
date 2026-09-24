@@ -191,7 +191,10 @@ schedulesCommand
   .description("Create a schedule")
   .requiredOption("--name <name>", "Schedule name (required)")
   .requiredOption("--cron <expr>", "Cron expression (required)")
-  .requiredOption("--endpoint <url>", "Endpoint URL (required)")
+  .requiredOption(
+    "--endpoint <path>",
+    "Endpoint path on this instance, starting with / (e.g. /agents/<id>/runs) (required)",
+  )
   .addOption(
     new Option("--method <method>", "HTTP method (required)")
       .choices(["GET", "POST", "PUT", "PATCH", "DELETE"])
@@ -204,7 +207,7 @@ schedulesCommand
   )
   .option("--max-retries <n>", "Maximum retries", parseNonNegativeInt,
   )
-  .option("--retry-delay-seconds <n>", "Retry delay in seconds", parseNonNegativeInt,
+  .option("--retry-delay-seconds <n>", "Retry delay in seconds", parsePositiveInt,
   )
   .action(async (_options, cmd) => {
     try {
@@ -267,8 +270,16 @@ schedulesCommand
   .description("Update a schedule")
   .option("--name <name>", "Schedule name")
   .option("--cron <expr>", "Cron expression")
-  .option("--endpoint <url>", "Endpoint URL")
-  .option("--method <method>", "HTTP method")
+  .option("--endpoint <path>", "Endpoint path on this instance, starting with / (e.g. /agents/<id>/runs)")
+  .addOption(
+    new Option("--method <method>", "HTTP method").choices([
+      "GET",
+      "POST",
+      "PUT",
+      "PATCH",
+      "DELETE",
+    ]),
+  )
   .option("--description <desc>", "Schedule description")
   .option("--payload <json>", "Request payload as JSON")
   .option("--timezone <tz>", "Timezone")
@@ -276,7 +287,7 @@ schedulesCommand
   )
   .option("--max-retries <n>", "Maximum retries", parseNonNegativeInt,
   )
-  .option("--retry-delay-seconds <n>", "Retry delay in seconds", parseNonNegativeInt,
+  .option("--retry-delay-seconds <n>", "Retry delay in seconds", parsePositiveInt,
   )
   .action(async (id: string, _options, cmd) => {
     try {
@@ -295,16 +306,19 @@ schedulesCommand
       }
 
       const updateOpts: Record<string, unknown> = {};
-      if (opts.name) updateOpts.name = opts.name;
-      if (opts.cron) updateOpts.cronExpr = opts.cron;
-      if (opts.endpoint) updateOpts.endpoint = opts.endpoint;
-      if (opts.method) updateOpts.method = opts.method;
-      if (opts.description) updateOpts.description = opts.description;
+      // `!== undefined`, not truthiness: `--max-retries 0` must reach the server.
+      if (opts.name !== undefined) updateOpts.name = opts.name;
+      if (opts.cron !== undefined) updateOpts.cronExpr = opts.cron;
+      if (opts.endpoint !== undefined) updateOpts.endpoint = opts.endpoint;
+      if (opts.method !== undefined) updateOpts.method = opts.method;
+      if (opts.description !== undefined)
+        updateOpts.description = opts.description;
       if (payload) updateOpts.payload = payload;
-      if (opts.timezone) updateOpts.timezone = opts.timezone;
-      if (opts.timeoutSeconds) updateOpts.timeoutSeconds = opts.timeoutSeconds;
-      if (opts.maxRetries) updateOpts.maxRetries = opts.maxRetries;
-      if (opts.retryDelaySeconds)
+      if (opts.timezone !== undefined) updateOpts.timezone = opts.timezone;
+      if (opts.timeoutSeconds !== undefined)
+        updateOpts.timeoutSeconds = opts.timeoutSeconds;
+      if (opts.maxRetries !== undefined) updateOpts.maxRetries = opts.maxRetries;
+      if (opts.retryDelaySeconds !== undefined)
         updateOpts.retryDelaySeconds = opts.retryDelaySeconds;
 
       const result = await client.schedules.update(id, updateOpts);

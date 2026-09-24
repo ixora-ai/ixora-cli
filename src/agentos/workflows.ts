@@ -120,7 +120,10 @@ workflowsCommand
   .description("Run a workflow with a message")
   .option("--stream", "Stream the response via SSE")
   .option("--session-id <id>", "Session ID for conversation context")
-  .option("--user-id <id>", "User ID for personalization")
+  .option(
+    "--user-id <id>",
+    "User ID for the run; ignored on a signed-in instance, which always runs as your identity (honoured only without auth, e.g. IXORA_AUTH=none)",
+  )
   .option(
     "--background",
     "Dispatch the run server-side and return immediately (requires a database)",
@@ -276,7 +279,10 @@ workflowsCommand
   .description("Continue a paused workflow run with its resolved step requirements")
   .option("--stream", "Stream the response via SSE")
   .option("--session-id <id>", "Session ID")
-  .option("--user-id <id>", "User ID")
+  .option(
+    "--user-id <id>",
+    "User ID for the run; ignored on a signed-in instance, which always runs as your identity (honoured only without auth, e.g. IXORA_AUTH=none)",
+  )
   .action(
     async (
       workflowId: string,

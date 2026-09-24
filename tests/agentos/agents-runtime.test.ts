@@ -377,6 +377,37 @@ describe("agents bind/get/versions/rollback", () => {
     expect(JSON.parse(stdout())).toEqual({ id: "order-holds", name: "Order Holds", runtime: RUNTIME });
   });
 
+  // A plain-agno or workspace instance has no /runtime route: show the agent.
+  it("get falls back to the plain agent detail when /runtime 404s", async () => {
+    agentsGetFn.mockResolvedValue({
+      id: "order-holds",
+      name: "Order Holds",
+      description: "Holds report",
+      model: { name: "Claude", model: "claude-x", provider: "Anthropic" },
+    });
+    requestFn.mockRejectedValue(new APIError(404, "Not Found"));
+    await run("get", "order-holds");
+    expect(process.exitCode).toBe(0);
+    expect(stderr()).not.toContain("not found");
+    const out = stdout().replace(/\x1b\[[0-9;]*m/g, "");
+    expect(out).toMatch(/^ID:\s+order-holds$/m);
+    expect(out).toMatch(/^Model:\s+claude-x$/m);
+  });
+
+  it("get -o json without /runtime prints the agent alone", async () => {
+    agentsGetFn.mockResolvedValue({ id: "order-holds", name: "Order Holds" });
+    requestFn.mockRejectedValue(new APIError(404, "Not Found"));
+    await run("get", "order-holds", "-o", "json");
+    expect(JSON.parse(stdout())).toEqual({ id: "order-holds", name: "Order Holds" });
+  });
+
+  it("get still reports other /runtime failures", async () => {
+    agentsGetFn.mockResolvedValue({ id: "order-holds", name: "Order Holds" });
+    requestFn.mockRejectedValue(new APIError(500, "boom"));
+    await expect(run("get", "order-holds")).rejects.toThrow("__exit__");
+    expect(stdout()).toBe("");
+  });
+
   // ------------------------------------------------------ versions / rollback
 
   const VERSIONS = [

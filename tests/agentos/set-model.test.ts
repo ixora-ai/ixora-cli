@@ -264,7 +264,7 @@ describe("set-model commands", () => {
     expect(process.exitCode).toBe(1);
     const stderr = errSpy.mock.calls.map((c) => String(c[0])).join("");
     expect(stderr).toContain("ghost");
-    expect(stderr).toContain("ixora teams get ibmi-team");
+    expect(stderr).toContain("Run `ixora teams get ibmi-team` to see member IDs");
   });
 
   it("teams set-model maps a leader 404 to an actionable error", async () => {
@@ -296,7 +296,7 @@ describe("set-model commands", () => {
     expect(requestFn).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);
     const stderr = errSpy.mock.calls.map((c) => String(c[0])).join("");
-    expect(stderr).toContain("--member requires a non-empty agent ID");
+    expect(stderr).toContain("--member requires a non-empty member ID");
   });
 
   describe("interactive picker (TTY)", () => {

@@ -36,7 +36,7 @@ const COMPLETED_EVENTS: Record<ResourceType, string> = {
 const ERROR_EVENTS: Record<ResourceType, string> = {
   agent: "RunError",
   team: "TeamRunError",
-  workflow: "WorkflowCancelled",
+  workflow: "WorkflowError",
 } as const;
 
 // Each kind pauses with its own event; all three carry the fields the
@@ -416,6 +416,7 @@ export async function handleStreamRun(
           }
         } else if (event.event === errorEvent) {
           accStatus = "ERROR";
+          process.exitCode = 2;
         } else if (event.event === pausedEvent) {
           accStatus = "PAUSED";
           accPendingTools = onPaused(ev, accRunId, accSessionId);
@@ -499,10 +500,12 @@ export async function handleStreamRun(
  * effectively 0ms and lie about a pending network call.
  *
  * Side effects beyond writing output:
- *   - When the run paused and `resourceType === "agent"`, write the pending
- *     tool calls to `~/.ixora/agentos-paused-runs/<run_id>.json` so a later
+ *   - When the run paused, surface it per kind (`surfacePausedRun`): agents
+ *     also cache the pending tool calls in
+ *     `~/.ixora/agentos-paused-runs/<run_id>.json` so a later
  *     `agents continue --confirm` can reconstruct the payload without
- *     re-running the agent.
+ *     re-running the agent. Exit code 4.
+ *   - When the run ended with status ERROR, exit code 2.
  */
 export async function handleNonStreamRun(
   cmd: Command,
@@ -533,42 +536,22 @@ export async function handleNonStreamRun(
   const statusStr =
     typeof resultObj?.status === "string" ? resultObj.status.toLowerCase() : "";
   const isPaused = resultObj?.is_paused === true || statusStr === "paused";
-  const pendingTools = isPaused ? extractPendingTools(resultObj) : [];
+  let pendingTools = isPaused ? extractPendingTools(resultObj) : [];
 
-  if (
-    isPaused &&
-    pendingTools.length > 0 &&
-    options?.resourceId &&
-    options?.resourceType === "agent"
-  ) {
-    const pausedRunId = (resultObj?.run_id as string) ?? "unknown";
-    const pausedSessionId = (resultObj?.session_id as string) ?? null;
-    mergePausedRun({
-      agent_id: options.resourceId,
-      run_id: pausedRunId,
-      session_id: pausedSessionId,
-      resource_type: options.resourceType,
-      paused_at: new Date().toISOString(),
-      prompt: options.prompt,
-      tools: pendingTools,
-    });
-    // Always show the pause hint on stderr — used to be table-only, but
-    // -o json/-o compact users were left without a next-step command.
-    displayPausedToolInfo(
-      pendingTools as unknown as Array<Record<string, unknown>>,
+  // Always show the pause hint on stderr so -o json / -o compact users get
+  // the next-step command too.
+  if (isPaused && options?.resourceType && options.resourceId) {
+    pendingTools = surfacePausedRun(
+      options.resourceType,
       options.resourceId,
-      pausedRunId,
-    );
-  } else if (
-    isPaused &&
-    pendingTools.length === 0 &&
-    options?.resourceType === "agent"
-  ) {
-    writeWarning(
-      "Run paused but no pending tool calls could be extracted from the response. --confirm will not work for this run.",
+      (resultObj?.run_id as string) ?? "unknown",
+      (resultObj?.session_id as string) ?? null,
+      resultObj,
+      options.prompt,
     );
   }
   if (isPaused) process.exitCode = EXIT_CODE_PAUSED;
+  else if (statusStr === "error") process.exitCode = 2;
 
   if (format === "compact") {
     process.stdout.write(
