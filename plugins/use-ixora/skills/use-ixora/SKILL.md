@@ -1,223 +1,133 @@
 ---
 name: use-ixora
 description: >
-  Operate the Ixora platform via the `ixora` CLI: install/start/stop the local
-  stack, manage one or more IBM i instances (stack or external), configure the
-  model provider, run agents/teams/workflows, debug via traces and sessions,
-  query the knowledge base and memories, schedule recurring runs, and inspect
-  the raw AgentOS HTTP API. Use this skill whenever the user mentions ixora,
-  Ixora, AgentOS, the ixora stack, an agent/team/workflow run, a trace, a
-  session, a memory, the knowledge base, or anything else routed through an
-  ixora instance — even in passing.
-allowed-tools: Bash(ixora:*), Bash(which:*), Bash(command:*), Bash(docker:*), Bash(podman:*), Bash(curl:*), Bash(cat:*), Bash(ls:*), Bash(grep:*), Bash(tail:*), Bash(jq:*)
+  Operate Ixora with the `ixora` CLI: install and run the local stack, target
+  and sign in to instances, store IBM i connections, run agents and teams and
+  handle their approval pauses, investigate runs through traces and sessions,
+  manage knowledge bases, learnings and schedules, and administer users,
+  service accounts and instance secrets. Use it whenever the user mentions
+  Ixora, the ixora CLI, AgentOS, the Ixora stack, or an Ixora agent, team, run,
+  trace, session, connection, binding, schedule or knowledge base, even in
+  passing. Building or changing an agent manifest belongs to build-ibmi-agent.
+allowed-tools: Bash(ixora:*), Bash(jq:*), Bash(which:*), Bash(command:*)
 ---
 
 # use-ixora
 
-The `ixora` CLI exposes **two command trees** with different targeting:
+Ixora runs IBM i agents on AgentOS. The `ixora` CLI manages a local Docker or Podman stack (`ixora stack …`) and drives any running instance, local or remote, through its API (every other command group).
 
-| Tree | Lives at | Talks to | Honors `--instance` / `--url`? |
-|---|---|---|---|
-| **Stack** | `ixora stack <cmd>` | local docker/podman compose deployment under `~/.ixora/` | no — always local |
-| **Runtime** | `ixora <group> <cmd>` (top-level: `agents`, `teams`, `workflows`, `connections`, `explore`, `whoami`, `login`, `logout`, `ui`, `users`, `service-accounts`, `secrets`, `traces`, `sessions`, `memories`, `learnings`, `knowledge`, `schedules`, `evals`, `approvals`, `metrics`, `components`, `models`, `databases`, `registries`, `status`, `health`, `docs`) | a running AgentOS resolved from `~/.ixora/ixora-systems.yaml` | yes |
+The CLI's flag reference ships with this skill in [docs/](docs/README.md). `ixora <group> <command> --help` works without an instance, and `ixora help --json` prints the whole command tree.
 
-Runtime verbs are **plural** (`ixora agents list`, not `ixora agent list`). CRUD verbs are `create`/`update`/`delete` (never `add`/`edit`/`remove`).
+## Getting oriented
 
-## Ground-truth docs
-
-The CLI's `docs/` tree is bundled into this skill as [`docs/`](docs/). It is the **authoritative flag reference** — every command, every flag, every output column. Use it whenever the exact flag set matters, instead of guessing or running `--help` in a loop.
-
-| You need | Read |
-|---|---|
-| Install walkthrough | [`docs/getting-started.md`](docs/getting-started.md), [`docs/stack/install.md`](docs/stack/install.md) |
-| Where state lives | [`docs/configuration.md`](docs/configuration.md) |
-| Every top-level flag (`--instance`, `--url`, `--json`, `-o`, `--profile`, …) | [`docs/global-options.md`](docs/global-options.md) |
-| Output formats and scripting patterns | [`docs/output-formats.md`](docs/output-formats.md) |
-| Error → fix recipes | [`docs/troubleshooting.md`](docs/troubleshooting.md) |
-| One specific command | [`docs/stack/*.md`](docs/stack/) and [`docs/runtime/*.md`](docs/runtime/) |
-
-The `references/` files in this skill cover **workflows, gotchas, and patterns the docs don't transcribe** — load them when the routing table below says to.
-
-## Preflight
-
-Before any non-trivial action, verify the environment:
+When you do not yet know the user's setup, these answer most first questions:
 
 ```bash
-command -v ixora                                  # CLI installed?
-ixora --cli-version                               # CLI version
-ixora stack status                                # is a stack actually running?
-ixora instances                                     # what instances are registered (all kinds)?
+ixora --cli-version        # not --version; missing CLI: npm install -g @ibm/ixora (Node 22+)
+ixora instances            # known instances: kind, URL, default, who you are signed in as on each
+ixora whoami               # user, role, scopes and default connection on the target
+ixora stack status         # the local stack's containers, when there is one
 ```
 
-If the CLI is missing, install with `npm install -g @ibm/ixora` (Node ≥ 22 required). If `stack status` shows no services running, the runtime commands have no AgentOS to talk to — run `ixora stack install` (first time) or `ixora stack start` (existing install). See [`docs/stack/install.md`](docs/stack/install.md) and [`docs/troubleshooting.md`](docs/troubleshooting.md).
+No instances: the user installs a local stack with `ixora stack install` ([docs/getting-started.md](docs/getting-started.md)) or registers a remote one with `ixora instances add`.
 
-## Instance resolution (the part `--help` won't tell you)
+## Targeting an instance
 
-Every `ixora <runtime>` invocation needs a target. The order:
+A runtime command picks its instance in this order: `--url <url>`, then `-i, --instance <id>`, then the only available instance, then the default set with `ixora instances default <id>`. With several available and no default, it fails with `Multiple instances are available`. External instances always count as available. Full rules: [docs/global-options.md](docs/global-options.md).
 
-| Inputs | Outcome |
-|---|---|
-| `--url <url>` supplied | Skip resolution entirely; hit that URL. |
-| `--instance <id>` supplied | Always wins over the default. |
-| 1 instance available | Implicit pick — no flag needed. |
-| 2+ available, default set | Use the default (`ixora instances default <id>`). |
-| 2+ available, no default | **Error** — `--instance <id>` (or `IXORA_DEFAULT_INSTANCE`) required. |
+`ixora stack` commands act on the local machine and ignore `-i`; the ones that need an instance take its id as an argument (`ixora stack start prod`).
 
-"Available" = stack instances with running containers, **all external instances** (always considered available — no docker check), **plus workspace instances whose workspace is running**. `ixora instances` shows the set across all kinds; the default is marked `*`.
+Connections, defaults, bindings and sign-ins are per instance. When the user has more than one, pass the same `-i` to every command in a sequence.
 
-Full rules: [`docs/global-options.md`](docs/global-options.md) (see "AgentOS targeting flags") and [`docs/runtime/README.md`](docs/runtime/README.md) (see "Targeting an instance").
+## Signing in and roles
 
-## The two "profile" concepts (deconflict before reading further)
+- A local stack signs the CLI in as `admin` at install. No `login` is needed.
+- A remote instance: `ixora instances add` registers it and offers to sign in; `ixora login -i <id>` signs in later. Both prompt for a password or a one-time invite code.
+- Roles are `admin` and `member`. A member sees only their own sessions, traces, memories and schedules, and the instance ignores a member's `--user-id`. Admin only: `users`, `secrets`, knowledge upload and delete, changes to learnings, `evals`, `metrics`, `databases`, `agents delete`, `teams set-model`, and binding or setting the model of a built-in agent.
+- A custom agent belongs to the person who first applied it. Only its owner or an admin applies new versions, binds it, rolls it back or sets its model (`403 not_agent_owner`). Anyone signed in can run any agent.
+- Products, CI jobs and scripts use a service account: `ixora sa create <name> --scope <scope>` mints an `agno_pat_…` token that runs as `sa:<name>` on its owner's connections.
 
-`ixora` uses the word "profile" for two different things. The distinction matters:
+A 401 means the credential is missing, expired or revoked: sign in again, or replace the service-account token. A 403 names the scope the caller lacks. Details: [docs/runtime/access.md](docs/runtime/access.md).
 
-| Concept | Controls | Set by | Values |
-|---|---|---|---|
-| **Stack profile** | Which *containers* run | `--profile` flag, `IXORA_PROFILE` in `.env` | `full` / `headless` |
-| **Pack selection** | Which *packs* (bundles of agents / teams / workflows / knowledge) an instance loads inside its API container | `--packs` at install; `ixora stack packs select <id>` | all packs, or a subset of pack ids |
+## IBM i connections
 
-When the user says "drop the UI," they mean **stack profile** (which containers run) — that maps to the `headless` profile (its older names `mcp`/`api`/`cli` still work). When they say "pick which agents/packs are enabled" / "trim the components," they mean **pack selection** (which packs load). (Older versions had a third "agent profile" with named values like `security`; it was removed — component selection is now pack selection.)
-
-See [`references/profiles.md`](references/profiles.md) and [`docs/stack/profiles.md`](docs/stack/profiles.md) for the full breakdown.
-
-## Common quick operations
-
-These are frequent enough to run without loading a reference:
+Agents reach the IBM i through **connections**: sign-ons stored on the instance, with the password in the instance's vault. Nothing in `~/.ixora/.env` reaches the IBM i.
 
 ```bash
-# Stack
-ixora stack status                                # services + profile + image
-ixora stack start                                 # honor persisted profile
-ixora stack restart                               # after config changes
-ixora stack logs api-default                      # tail one service
-ixora instances                                     # show instances, all kinds (default marked *)
-ixora stack config show                           # active config table
-ixora stack config set <KEY> <VALUE>              # then ixora stack restart
-
-# Runtime (targets the resolved instance; add --instance <id> to override)
-ixora status                                      # AgentOS overview (agents, KBs, dbs)
-ixora health                                      # uptime + latency; exits 1 if unhealthy
-ixora agents list                                 # registered agents
-ixora connections list                            # your stored IBM i sign-ons
-ixora connections default [<name>]                # your default: runs unbound slots of built-in agents and agents you applied
-ixora explore -c <conn> tables <SCHEMA>           # read the IBM i as one of your connections (read-only)
-ixora agents bind <id> <connection>               # pin a profile slot for every user and for schedules
-ixora agents run <id> '<message>' --stream        # one-shot or streamed
-ixora agents run <id> '<message>' --background     # fire-and-forget; returns run_id
-ixora agents runs <run_id> --watch                 # poll a background run to completion
-ixora traces list --limit 5                       # newest traces
-ixora traces list --status error                  # only failures
-ixora sessions runs <session_id>                  # all runs in a session
-ixora knowledge search "<query>"                  # vector search
-ixora docs list --tag <Tag>                       # discover raw API endpoints
+ixora connections add --host acmedev.example.com --user DEVUSER   # confirms the certificate, prompts for the password
+ixora connections list
+ixora connections default devuser@acmedev
 ```
 
-For exact flags on any of these, read the matching page in `docs/runtime/` or `docs/stack/`.
+Each profile slot of an agent runs on its binding (`ixora agents bind`), else on the caller's default connection. The default covers only built-in agents and agents whose current version the caller applied: other users' agents and every scheduled run need a binding. A connection added while the user has no default becomes their default. `ixora agents get <id>` shows which connection each slot runs on for you, and prints the `bind` command when a slot has none.
 
-## References — load when relevant
+`ixora explore -c <connection> <command>` reads the IBM i through the instance as one of your own connections, read-only whatever its `access`. Use it to see what an agent on that connection sees: schemas, tables, columns, a SELECT, DDL. Put `--` before a statement.
 
-`references/` covers workflows and gotchas that the docs don't. Each reference also links into `docs/` for the canonical flag surface. Load only the references the task needs; one is usually enough.
+Details: [docs/runtime/connections.md](docs/runtime/connections.md), [docs/runtime/explore.md](docs/runtime/explore.md).
 
-| Surface / intent | Read |
-|---|---|
-| Install, start/stop, restart, logs, upgrade, uninstall | [`references/stack-lifecycle.md`](references/stack-lifecycle.md) |
-| Multi-instance: add/remove/start/stop, stack vs external, env var naming | [`references/systems.md`](references/systems.md) |
-| Disambiguate stack profile vs pack selection, switch between them | [`references/profiles.md`](references/profiles.md) |
-| Agents / teams / workflows: `run`, `continue` (HITL), `resume` (SSE), `cancel`, `--confirm` cache | [`references/agents-teams-workflows.md`](references/agents-teams-workflows.md) |
-| Debug a failed run: traces, sessions, span trees, sessions-vs-traces decision table | [`references/traces-sessions.md`](references/traces-sessions.md) |
-| Upload, search, multi-KB rules, the `--from-url` vs `--url` trap | [`references/knowledge.md`](references/knowledge.md) |
-| Long-lived user memories: CRUD, topics, stats, optimize | [`references/memories.md`](references/memories.md) |
-| Learnings (agno learning stores): list/curate, seed a `learned_knowledge` record to teach agents from a mistake, the namespace rule | [`references/learnings.md`](references/learnings.md) |
-| Cron-triggered AgentOS calls: create, pause/resume, trigger, run history | [`references/schedules.md`](references/schedules.md) |
-| Eval runs: `accuracy`, `agent_as_judge`, `reliability`, `performance` | [`references/evals.md`](references/evals.md) |
-| Raw HTTP API discovery — use `ixora docs` before writing curl | [`references/docs.md`](references/docs.md) |
-| Status, health, metrics, approvals, components, models, registries | [`references/observability.md`](references/observability.md) |
+## Command map
 
-For anything else, `ixora <group> --help` and `ixora <group> <verb> --help` are exhaustive.
+| Task | Commands | Flag reference |
+|---|---|---|
+| Install, start, stop, upgrade the local stack | `stack install`, `start`, `stop`, `restart`, `status`, `logs`, `upgrade`, `uninstall` | [install](docs/stack/install.md), [lifecycle](docs/stack/lifecycle.md) |
+| Stack settings, packs, models; files under `~/.ixora`, ports, service names | `stack config`, `stack packs`, `stack models` | [config](docs/stack/config.md), [profiles](docs/stack/profiles.md), [models](docs/stack/models.md), [configuration](docs/configuration.md) |
+| Add or remove instances | `instances`, `stack add`, `stack remove` | [systems](docs/stack/systems.md) |
+| Sign in, users, service accounts, web UI | `login`, `logout`, `whoami`, `users`, `sa`, `ui` | [access](docs/runtime/access.md) |
+| IBM i sign-ons, read the IBM i | `connections`, `explore` | [connections](docs/runtime/connections.md), [explore](docs/runtime/explore.md) |
+| Provider API keys on the instance | `secrets` | [secrets](docs/runtime/secrets.md) |
+| Run agents and teams, answer pauses | `agents run`, `runs`, `pending`, `continue`, `resume`, `cancel`; `teams …` | [agents](docs/runtime/agents.md), [teams](docs/runtime/teams.md) |
+| Build, version or wire an agent | `agents init`, `diff`, `apply`, `bind`, `versions`, `rollback`, `set-model`, `delete` | build-ibmi-agent skill; [agents](docs/runtime/agents.md) |
+| Look into past runs | `traces`, `sessions`, `stack logs` | [traces](docs/runtime/traces.md), [sessions](docs/runtime/sessions.md) |
+| Knowledge bases | `knowledge bases`, `upload`, `search`, `list` | [knowledge](docs/runtime/knowledge.md) |
+| What agents learned | `learnings`, `memories` | [learnings](docs/runtime/learnings.md), [memories](docs/runtime/memories.md) |
+| Recurring runs | `schedules` | [schedules](docs/runtime/schedules.md) |
+| Instance overview | `status`, `health`, `models`, `metrics`, `components` | [status](docs/runtime/status.md), [health](docs/runtime/health.md) |
+| Raw HTTP API | `docs list`, `show`, `spec` | [docs](docs/runtime/docs.md) |
 
-## Local deployment shape
+`workflows`, `evals`, `approvals`, `schedules` and `workspace` are gated: see the first gotcha.
 
-- **Prereqs:** Node ≥ 22 and a running Docker (or Podman) daemon.
-- **Default ports** for the first stack instance: API `18000`, DB `15432`, UI `13000`. Each additional stack instance shifts the API port by `+1` (instance index 1 → `18001`, index 2 → `18002`, …). DB and UI ports are shared.
-- **Service names** (pass to `stack logs|restart|stop|start <service>`):
-  - `agentos-db` — shared Postgres (per-system DBs live inside this single container)
-  - `db-init` — one-shot DB provisioner; only present with 2+ per-system isolated DBs
-  - `api-<system_id>` — AgentOS API per stack instance (e.g. `api-default`, `api-prod`); it reaches its IBM i in-process over Mapepire
-  - `ui` — Carbon UI (only under `--profile full`)
-- Run `ixora stack status` for the live list. The `SERVICE` column is canonical; the CLI also accepts compose container names (`ixora-api-default-1`) but prefer the SERVICE form in scripts.
-- **Runtime override:** auto-detection tries `docker compose` then `podman compose` then legacy `docker-compose`. Force one with `--runtime docker` / `--runtime podman` on any `stack` command.
+## Reading output
 
-Full container architecture matrix: [`docs/configuration.md`](docs/configuration.md) (see "Container architecture").
+Your shell's stdout is not a terminal, so every command prints JSON unless told otherwise. List commands return full records, which can be large.
 
-## Where state lives
+- To use values in the next command, project fields: `ixora agents list --json id,name` prints a flat array of just those fields.
+- To show the user a result, use `-o table`, or `-o wide` for every column in full.
+- Exit codes: `0` success; `1` refused or bad input (401, 403, 409, not found); `2` server, network or stack failure; `4` a run paused for approval. A run that ends in `ERROR` still exits `0` with JSON output, so read its `status`; only `-o table` streams and `runs` polls exit `2` for it.
 
-```
-~/.ixora/
-├── .env                         # provider keys, SYSTEM_<ID>_AGENTOS_KEY credentials, IXORA_* toggles (mode 0600)
-├── cache/jwt/                   # short-lived access tokens the CLI exchanged for sign-in keys (mode 0600)
-├── ixora-systems.yaml           # registered instances (id, name, kind, url)
-├── secrets/<id>.vault.key       # a stack instance's vault key (encrypts stored IBM i passwords) — back it up
-├── docker-compose.yml           # generated on every start; do not edit
-├── profiles/<id>.yaml           # pack subset for instances that deploy fewer than all packs
-└── user_tools/                  # custom tool definitions mounted into api-<id>
-```
+Output formats in detail: [docs/output-formats.md](docs/output-formats.md). For an error message you have not seen, search [docs/troubleshooting.md](docs/troubleshooting.md) for its text.
 
-Edit `.env` via `ixora stack config set <key> <value>` or `ixora stack config edit`. Edit `ixora-systems.yaml` via `ixora instances` (add/remove/default) and `ixora stack add` (stack). Both files survive `uninstall`; `uninstall --purge` only wipes the Postgres volume.
+## References
 
-See [`docs/configuration.md`](docs/configuration.md) for full file formats.
+- Read [references/run-agents.md](references/run-agents.md) when choosing which agent or team should answer a request, running one from a script or in the background, or handling a run that pauses for approval.
+- Read [references/investigate-a-run.md](references/investigate-a-run.md) when a run failed, was refused, is slow, hangs or gave a wrong answer, or when the user wants an agent to stop repeating a mistake.
+- Read [references/schedules.md](references/schedules.md) when setting up a recurring run, or when a schedule did not fire or its runs fail.
+- Read [references/team-setup.md](references/team-setup.md) when preparing an instance for several people or for a product: invites, shared agents, service accounts, provider keys.
+
+## Credentials and destructive actions
+
+These are the fragile parts; follow them as written.
+
+- The user types every password, invite code and secret value. `stack install` (which has no unattended mode), `login`, `instances add`, `connections add` and `update`, and `secrets set` prompt for them: give the user the command to run in their own terminal. Never put a credential on a command line or in a file.
+- Do not read `~/.ixora/.env`. `ixora stack config show` prints its settings with secrets masked.
+- Before a command that deletes, revokes or overwrites, say what it will change and wait for the user's go-ahead. Where the command takes `--dry-run`, run that first and show the plan.
+- `ixora stack uninstall --purge` deletes the data volumes and all of `~/.ixora`, including the vault keys that decrypt stored IBM i passwords and secrets. Plain `uninstall` keeps both.
+- `ixora stack upgrade` migrates the database in place, and without a terminal it does not stop to offer the backup. Back up first as [docs/stack/lifecycle.md](docs/stack/lifecycle.md) describes, unless the user says the data does not matter.
+- `ixora logout` on a local stack removes the bootstrap `admin` key, and `admin` has no password to sign in with again. `ixora stack restart` issues a new key.
 
 ## Gotchas
 
-- **`workflows`, `evals`, `approvals`, `schedules`, `workspace` are gated off by default.** They're hidden from `--help` and error out (non-zero) until enabled. Turn one on with `ixora features enable <name>` (persists), or set `IXORA_FEATURE_<NAME>=1` for a single invocation; inspect state with `ixora features list`. If one of these commands errors as "disabled," enable it before retrying.
-- **`ixora stack start <external-id>` errors out.** Externals have no local lifecycle — they're URLs that runtime commands route to. Only stack instances respond to `stack start|stop|restart`.
-- **Instance ID → env var name**: hyphens become underscores, all uppercased. `my-system` → `SYSTEM_MY_SYSTEM_AGENTOS_KEY` (the instance's credential: the sign-in key `ixora login` stored, or a service-account token). Sign in with `ixora login -i <id>` rather than writing it; write other keys via `ixora stack config set <key> <value>` (never hand-edit `.env`).
-- **IBM i credentials live on the instance, not in `.env`.** `ixora connections add --host <host> --user <USER>` pins the Mapepire certificate, signs on, and stores the password in the instance's vault. Your first connection becomes your default (`ixora connections default`): an unbound profile slot runs on it when you run a built-in agent or one you applied. Other users' agents, Studio agents, and every schedule need a binding (`ixora agents bind`, your own connection, for every user); a run with a slot that has neither fails with the fix to run. Commands that change the instance name it (`… on <instance>`); a user of several instances sets a default on each (`--instance`). A 401 means the CLI's credential is missing, revoked, or expired: sign in again with `ixora login -i <id>`; `ixora whoami` shows who the CLI is signed in as and its scopes. A 403 names the scope the caller lacks. `ixora explore -c <connection> schemas|tables|columns|related|describe|validate|sql|services|tool` reads the IBM i through the instance as one of your own connections: read-only whatever its `access`, with the password left in the vault. Use it rather than a local sign-on to see what an agent on that connection sees.
-- **Stack profile is sticky.** Once set by `stack start --profile <name>`, subsequent `stop|status|logs|restart|upgrade` calls without `--profile` keep the same shape. Pass `--profile` again to switch.
-- **Per-system DB isolation is the default.** Each instance gets its own `ai_<id>` Postgres database inside the shared `agentos-db` container. Consolidate with `ixora stack config set IXORA_DB_ISOLATION shared && ixora stack restart`. Switching modes does not move existing data.
-- **An instance deploys all packs unless it has a subset profile.** A subset lives in `~/.ixora/profiles/<id>.yaml` (a `packs:` list); no profile file means every pack (and future packs on upgrade). Change the selection with `ixora stack packs select <id>`, or view it with `ixora stack packs list <id>`.
-- **Runtime commands ignore `--profile`.** That flag is install/start-time only. Don't pass it to `ixora agents`, `ixora traces`, etc.
-- **`ixora --cli-version` (not `--version`)** reports the CLI version. `ixora stack version` reports CLI + image versions side-by-side.
-- **Knowledge commands require `--knowledge-id <id>` when multiple KBs exist.** Find IDs via `ixora status -o json | jq '.knowledge.knowledge_instances[] | {id, name}'`. See [`references/knowledge.md`](references/knowledge.md).
-- **`knowledge upload` from a URL uses `--from-url`, NOT `--url`.** The top-level `--url` flag overrides the AgentOS endpoint; using it for an upload silently redirects the entire request to that host.
-- **`traces list` has no `--team-id` filter.** Use `--agent-id <member>` to filter by team member, `traces stats --team-id` for rollups, or `traces search --filter '{"team_id":"..."}'` for raw per-trace listing.
-- **`traces stats` does NOT accept `--group-by`.** That flag lives on `traces search` only.
-- **`sessions delete-all` and `memories delete-all` are batch-by-ID, not filter-based.** Both require `--ids id1,id2,...`; `sessions delete-all` additionally requires a matching `--types` array.
-- **`ixora stack packs select <id>` only works on stack instances.** External instances are configured at their AgentOS source, not via ixora's pack picker.
-- **`agents continue --confirm/--reject` reads a local 24h cache** at `~/.ixora/agentos-paused-runs/<run_id>.json`. If the cache expired or this machine never saw the pause, pass tool-results JSON explicitly. The cache is **merged on every re-pause** so consecutive `--confirm`s preserve `session_id` automatically. See [`references/agents-teams-workflows.md`](references/agents-teams-workflows.md).
-- **`agents run --stream` exits 4 on `RunPaused`** (otherwise 0 = completed, 2 = stream error). Branch on `$?` instead of grepping the log.
-- **`ixora agents pending`** lists local paused runs (run_id, agent, age, pending tools); `agents pending <run_id>` pretty-prints the pending tool calls plus the original prompt. Use it to discover what's queued before approving.
-- **`agents continue` can be called with just `<run_id>`** — agent_id is read from the cache. The legacy `<agent_id> <run_id>` form still works.
-- **`agents run --stream`** (in a TTY) drops you into an inline approve / reject / show-details / quit prompt on each pause by default and continues the same stream — no second invocation, no `--session-id` hunting. Outside a TTY the run is left paused; `--bypass-confirmations` opts out and auto-approves.
-- **`ixora chat` is a human-only TUI — never invoke it.** It's a full-screen interactive chat REPL (agents/teams/workflows, inline confirmations) for a person at a terminal; it requires an interactive TTY on both stdin and stdout and exits 1 when piped. For scripted or automated runs always use `ixora agents run` (`--stream`, `--background`, `--bypass-confirmations`). You may *suggest* `ixora chat` to the user for hands-on conversations.
-- **`agents init`/`apply`/`diff`/`bind`/`versions`/`rollback`/`delete`** manage the agent definition and its wiring (not its runs) through manifest v2 (`agent.yaml`, `apiVersion: ixora/v2`, schema at `GET /manifests/schema`): `init <dir>` creates a starter agent folder (`agent.yaml`, `instructions.md`, `tools/system.yaml`) named after the agent id; `apply <file|dir>` sends the manifest plus the files it references to the instance, which writes a new version only when the definition changed (`--expect-version N` guards against a concurrent apply); `diff` (or `apply --dry-run`) shows the classified changes without writing; `bind <id> [<slot>=]<connection>...` fills profile slots and persists across applies; `versions` / `rollback <id> <n>` list and switch versions; `delete` archives (the id stays reserved and its schedules are disabled; `ixora components restore <id>` brings the agent back, but the schedules stay disabled until `ixora schedules resume <id>`). A manifest-defined agent is read-only through `components`/the UI (409): change the manifest and re-apply. Unknown manifest keys are rejected (not dropped). **`agents skills push|list|get|delete`** manage the platform skills a manifest's `skills:` list references (a `{path}` entry is pushed automatically by `apply`). The `build-ibmi-agent` skill owns the authoring flow.
-- **`agents toolsets list`** shows the curated IBM i toolsets a manifest's `tools.toolsets` can name; `agents toolsets get <name>` drills into one toolset's tools and parameters. Both always emit raw JSON.
-- **People sign in; machines use service accounts.** `ixora login` signs a person in (password or one-time `ixc_` code) and stores a sign-in key; `ixora users` (admin) invites people and disables them. `ixora sa create <name> --scope <scope>` mints a scoped `agno_pat_` token for a product, CI job, or process; it runs as `sa:<name>`, so `sessions list` / `traces list --user-id sa:<name>` follow one product. `ixora sa scopes` lists what the caller can grant, including the per-agent form `agents:<agent-id>:run`. See [`docs/runtime/access.md`](docs/runtime/access.md).
-- **`agents run --model <provider:id>`** runs once with another catalog model (`ixora models list`); the agent's default is unchanged.
-- **`agents set-model <id> [model] | --clear`** sets an agent's default model (an **override**), kept across applies and restarts; only the agent's owner (who first applied it) or an admin may change it, and built-in agents are admin-only (`agents get` shows the model and the rule that picked it: override, manifest preference, or instance default). **`teams set-model <id> [model] [--member <agent_id>]`** switches a **live** team's model (applies to the next run, lasts until the stack restarts). Stack-wide defaults live in the stack registry: `ixora stack models` (list/add/set/show).
-- **`agents run --background`** dispatches the run server-side and returns immediately with `{run_id, session_id, status}`. Track it with `agents runs` (list) / `agents runs <run_id> [--watch]` (poll). Background runs are cached at `~/.ixora/agentos-background-runs/<run_id>.json` (7-day TTL). `runs` poll/watch exit codes: `0` completed/running, `2` error, `1` cancelled, `4` paused. Works for `teams` and `workflows` too.
-- **`--bypass-confirmations`** is a creation-time flag on `run` (not on `runs`) that auto-approves tool calls needing confirmation. Foreground: the CLI drives it inline. Background: start with `run --background --bypass-confirmations`, then `agents runs <run_id> --watch` honors the recorded intent and drives it — the CLI does not fork a watcher, background it with `nohup … &`.
-
-## Debugging a failed run
-
-The non-obvious path from "something broke" to "I see why":
-
-```bash
-ixora status                                          # AgentOS overview
-ixora health                                          # uptime + latency; non-zero exit if unhealthy
-ixora traces list --limit 5                           # newest traces
-ixora traces list --status error --limit 20           # filter to failures across all components
-ixora traces list --agent-id <member_id> --limit 20   # filter to one team member's traces
-ixora traces get <trace_id>                           # span tree + attributes
-ixora sessions runs <session_id>                      # every run in the session
-ixora stack logs api-default                          # container-level last resort (service = api-<system_id>)
-```
-
-Full pattern (incl. span-tree interpretation): [`references/traces-sessions.md`](references/traces-sessions.md).
-
-## Execution rules
-
-1. Prefer `ixora` over raw `docker compose` / `curl`. The CLI is built for this.
-2. Use `--json` (optionally with field projection: `--json id,name`) for reliable parsing.
-3. Resolve the target instance before mutating it. Know which instance you're acting on.
-4. For destructive actions (`uninstall --purge`, `knowledge delete-all`, `sessions delete`, `memories delete-all`), confirm intent and state impact before executing.
-5. After mutations, verify with a read-back (`stack status`, `traces list --limit 1`, `knowledge status <id>`).
+- `workflows`, `evals`, `approvals`, `schedules` and `workspace` are hidden from `--help` and refuse to run until enabled. Prefix one command with `IXORA_FEATURE_<NAME>=1`; `ixora features enable <name>` turns a group on for good, so ask first. The built-in pack ships no workflows.
+- Built-in agent and team ids on a stack end with the instance id: `ibmi-agent--default`, not `ibmi-agent`. Copy ids from `ixora agents list`.
+- `chat`, `sessions browse` and `traces browse` need a terminal on stdin and stdout. Suggest them to the user; they fail from your shell.
+- Settings apply at restart: after `stack config set`, `secrets set` or `remove`, and `stack packs select`, run `ixora stack restart` (a remote instance's operator restarts it). `stack models set` switches running teams at once, but agents pick up a new base model only after `ixora stack restart`.
+- On a local stack, a provider key in `~/.ixora/.env` (set at install or with `stack config set`) wins over an instance secret with the same name.
+- "Profile" means four things: the stack profile (`--profile full|headless`, which containers run), a pack subset (`~/.ixora/profiles/<id>.yaml`), an IBM i user profile, and an agent's profile slot, which a connection fills. Ask when the request is ambiguous.
+- A run id is not a trace id. Find a run's trace with `ixora traces list --run-id <run_id>`.
+- `traces list --status` takes `OK` or `ERROR`, case-sensitive; `error` matches nothing. `traces search --filter` takes an `op` expression, such as `'{"op":"EQ","key":"agent_id","value":"ibmi-agent--default"}'`, never a bare `{"agent_id": …}`.
+- A long foreground run can hit the 60-second request timeout (`Request timed out after 60000ms`). Raise it with `--timeout <seconds>`, or run with `--background`.
+- What built-in agents remember lives in `ixora learnings` (`user_memory`, `user_profile`, `entity_memory`, …). They do not use `ixora memories`. A learning you create needs `--namespace ibmi`, and a `learned_knowledge` record created from the CLI never reaches an agent: use `entity_memory` for a fact about the system.
+- Knowledge uploads, knowledge search and agent learning embed with OpenAI. Without an `OPENAI_API_KEY` on the instance they fail, even when agents run on another provider.
+- A stack has three knowledge bases, so knowledge commands need `--knowledge-id`. Get ids with `ixora knowledge bases -o json`; documents for agents go to `User Documents`.
+- `--url` is the global endpoint override. `knowledge upload` from the web takes `--from-url`; `--url` there sends the whole request to that host.
+- `ixora stack logs api-<id>` is the API log for instance `<id>`. IBM i (Mapepire) errors, boot failures and migration errors land there, including ones that never produce a trace.
+- A raw HTTP call to the API takes a service-account token or a 15-minute access token as its bearer, never the `ixp_…` sign-in key the CLI stores. `ixora docs show <operation>` prints a curl for it.

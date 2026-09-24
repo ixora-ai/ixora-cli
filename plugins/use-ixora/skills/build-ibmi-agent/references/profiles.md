@@ -1,30 +1,55 @@
-# Profiles: an optional least-privilege starting point
+# Profiles: a least-privilege starting point
 
-> Optional. Offer it; skipping it is normal. The agent runs on the user's default connection or on whatever connection they bind. Profile design and management differ per company and per use case, so everything here is a recommendation for the user to adapt, never a policy.
+Optional. The agent already runs on the user's default or bound connection. What you produce here is a recommendation the user adapts to their shop, not a policy. On IBM i the developer and the administrator are often the same person, so address the user directly ("run this in ACS Run SQL Scripts") and mention a security officer only as an option. The step works the same for an agent applied earlier.
 
-## Who you are talking to
+Contents:
 
-On IBM i the developer and the administrator are often the same person. Address the user directly ("run this in ACS Run SQL Scripts"). Mention handing a script to a security officer only as an option.
+- [Procedure](#procedure)
+- [Fit the shop's conventions](#fit-the-shops-conventions)
+- [Split slots by authority](#split-slots-by-authority)
+- [`requires` from diff](#requires-from-diff)
+- [IBM services](#ibm-services)
+- [The scripts](#the-scripts)
+- [Rehearse](#rehearse)
+- [`*ALLOBJ`](#allobj)
 
-## Ask first
+## Procedure
 
-- Reuse an existing service profile or group profile? Then use its name in the script and tell the user to skip its `CRTUSRPRF` line. A group profile holds grants for several profiles: grant to the group and make each service profile a member (`CHGUSRPRF … GRPPRF(<group>)`).
-- A naming standard for user profiles? Use it. Without one, suggest the agent id's initials plus the slot, upper case, at most 10 characters (`order-holds` + `inspect` → `OHINSPECT`).
-- Authorization lists? Grant through the list (`ADDAUTLE`) where the shop secures objects with one, instead of `GRTOBJAUT`.
-- A change-control step for new profiles and grants? The committed `profiles/<slot>.sql` is the change to submit.
+Each step needs the one before it:
+
+```text
+- [ ] Ask about the shop's conventions that bear on this agent
+- [ ] Agree on the slot split with the user
+- [ ] Fill each slot's `requires` from `ixora agents diff ./<agent-id> -o json`
+- [ ] Write `profiles/<slot>.sql` per slot and show each one to the user
+- [ ] The user creates the profiles (they run the scripts; you never do)
+- [ ] Rehearse: add the connections, bind, compare each tool's rows
+- [ ] Offer to commit agent.yaml, the tools, and profiles/ together, after the password check in SKILL.md
+```
+
+When `requires` or a tool changes later, update the scripts in the same change and keep the profile names already in them.
+
+## Fit the shop's conventions
+
+Ask about what applies to this agent, and fit the rest to the answers:
+
+- An existing service or group profile to reuse: use its name and tell the user to skip its `CRTUSRPRF` line. A group profile holds grants for several profiles: grant to the group and make each service profile a member (`CHGUSRPRF … GRPPRF(<group>)`).
+- A naming standard: use it. Without one, suggest the agent id's initials plus the slot, upper case, at most 10 characters (`order-holds` + `inspect` → `OHINSPECT`).
+- Authorization lists: where the shop secures objects with one, grant through it (`ADDAUTLE`) instead of `GRTOBJAUT`.
+- Change control: the committed `profiles/<slot>.sql` is the change to submit.
 
 ## Split slots by authority
+
+Split by the authority tools need, not by topic, and no further than the authority differs. Show the split and accept a simpler one: one profile per agent is a common shop rule, and then one slot holds the union.
 
 | Tools | Slot |
 |---|---|
 | Reads that need the same authority | one slot |
-| A write | its own slot, calling a procedure that adopts its owner's authority; the slot needs only `EXECUTE` on it and `*EXECUTE` on its library |
-| A read that needs a special authority (`*JOBCTL` for other users' job logs) | its own slot, so the other slots keep `SPCAUT(*NONE)` |
+| A write | its own slot, calling a procedure that adopts its owner's authority, so the slot needs only `EXECUTE` on it and `*EXECUTE` on its library |
+| A read that needs a special authority (`*JOBCTL` for other users' job logs) | its own slot, so the others keep `SPCAUT(*NONE)` |
 | The built-in tools (`tools.profile`) | the slot with the least authority: they run free-form SQL and CL commands |
 
-Never split further than the authority differs. A shop rule of one profile per agent is fine: then one slot holds everything and its profile has the union.
-
-A write procedure adopts its owner's authority when its program runs with `USRPRF(*OWNER)` (`SET OPTION USRPRF = *OWNER` in an SQL procedure). That covers its static SQL only: dynamic SQL inside it (`EXECUTE IMMEDIATE`, `PREPARE`) still runs as the caller unless it also has `DYNUSRPRF = *OWNER`. Check both:
+A procedure adopts its owner's authority when its program runs with `USRPRF(*OWNER)` (`SET OPTION USRPRF = *OWNER` in an SQL procedure). That covers its static SQL only; dynamic SQL inside it (`EXECUTE IMMEDIATE`, `PREPARE`) still runs as the caller unless it also has `DYNUSRPRF = *OWNER`. Check both:
 
 ```bash
 cat > adopt.sql <<'SQL'
@@ -40,26 +65,16 @@ ixora explore -c <conn> sql -- "$(cat adopt.sql)"   # USER_PROFILE *OWNER: stati
 
 A write that is not a `CALL` (`INSERT`, `UPDATE`, `DELETE`) runs only on a connection with `access=all` (`ixora connections add … --option access=all`), which also lifts the read-only gate from every tool on that connection, the built-in free-form SQL included. A procedure that adopts its owner's authority needs neither `access=all` nor `*CHANGE` on the file.
 
-`GRANT EXECUTE ON PROCEDURE ORDLIB.RELEASE_HOLD` fails with SQL0476 when more than one routine has that name (an overload). Then grant the one the tool calls by its specific name, `GRANT EXECUTE ON SPECIFIC PROCEDURE ORDLIB.<specific name> TO <USRPRF>`; `QSYS2.SYSROUTINES` lists each overload's `SPECIFIC_NAME` and parameters.
+`GRANT EXECUTE ON PROCEDURE ORDLIB.RELEASE_HOLD` fails with `SQL0476` when more than one routine has that name. Then grant the one the tool calls by its specific name: `GRANT EXECUTE ON SPECIFIC PROCEDURE ORDLIB.<specific name> TO <USRPRF>`. `QSYS2.SYSROUTINES` lists each overload's `SPECIFIC_NAME` and parameters.
 
-## `requires`
-
-`requires` is optional. Declare it when the user wants profiles designed; leave it out otherwise. A slot without it gets one note in diff when its tools use something beyond `*PUBLIC`, and no per-object warnings.
+## `requires` from diff
 
 `ixora agents diff ./<agent-id> -o json` returns (apply returns the same when it writes):
-- `suggested_requires.<slot>`: what the slot's tools use, in `requires` form. A read of a file is `*USE` on it and `*EXECUTE` on its library, in CL system names (`ORDLIB/ORDHDR`, not the SQL name `ORDER_HEADERS`). A change is `*CHANGE`. A routine is `EXECUTE` on it (SQL name) and `*EXECUTE` on its library. An IBM service adds what IBM documents it needs (below).
-- `references[]`: each tool's objects and what each needs, with a `note` where an IBM service needs more in some cases (other users' data, column groups, the object a parameter names).
 
-Fold the suggestions in and keep what the user adds (a message queue a service reads that `*PUBLIC` cannot, an authorization list). Toolset tools on the slot count too.
+- `suggested_requires.<slot>`: what the slot's tools use, in `requires` form. A read of a file is `*USE` on it and `*EXECUTE` on its library, in CL system names (`ORDLIB/ORDHDR`, not the SQL name `ORDER_HEADERS`). A change is `*CHANGE`. A routine is `EXECUTE` on it (SQL name) and `*EXECUTE` on its library. An IBM service adds what IBM documents it needs.
+- `references[]`: `{tool, slot, object, type, usage, requires, note}` per object a tool names, with a `note` where an IBM service needs more in some cases (other users' data, column groups, the object a parameter names).
 
-**Never grant less than `*PUBLIC` already gives.** IBM i does not consult `*PUBLIC` for a profile that has a private authority to the object, so a private grant replaces the public one for that profile. Leave out `EXECUTE` on IBM services, `*EXECUTE` on QSYS2 and SYSTOOLS (`*PUBLIC *USE` there), and a queue `*PUBLIC` can read: QSYS/QSYSOPR is `*PUBLIC *OBJOPR *READ *ADD *EXECUTE` on a default IBM i, and a private `*USE` would take `*ADD` away. Declare an object only when `*PUBLIC` lacks what the tool needs.
-
-**Some suggestions allow much more than the tool uses.** Say so and let the user choose, or drop the tool:
-- `QIBM_DB_SQLADM` (ACTIVE_QUERY_INFO) is database administration, not one read: it also lets the profile change other jobs' query attributes (CHGQRYA), override QAQQINI, and manage plan cache monitors and query thresholds. `*JOBCTL`, the alternative, lets it hold, change, and end other users' jobs.
-- `*SECADM` (FUNCTION_USAGE) lets the profile create, change, and delete user profiles. Give such a tool a slot of its own, or leave it out.
-- `*JOBCTL` (JOBLOG_INFO, SYSTEM_ACTIVITY_INFO) controls other users' jobs besides reading them.
-
-One slot with `requires` declares exactly one profile; its tools need no `profile:`, and it binds without a slot name:
+Fold the suggestions into each slot's `requires`, toolset tools included, and keep what the user adds (a message queue that `*PUBLIC` cannot read, an authorization list). A single slot with `requires` is one declared profile; its tools need no `profile:`, and it binds without a slot name:
 
 ```yaml
 profiles:
@@ -69,22 +84,29 @@ profiles:
       special_authorities: ["*JOBCTL"]
 ```
 
+**Never declare what `*PUBLIC` already gives.** IBM i does not consult `*PUBLIC` for a profile that has a private authority to the object, so a private grant replaces the public one for that profile and can give it less. Leave out `EXECUTE` on IBM services, `*EXECUTE` on QSYS2 and SYSTOOLS (`*PUBLIC *USE` there), and a queue `*PUBLIC` can read: QSYS/QSYSOPR is `*PUBLIC *OBJOPR *READ *ADD *EXECUTE` on a default IBM i, and a private `*USE` would take `*ADD` away.
+
+**Some suggestions allow much more than the tool uses.** Read the reference note to the user and let them choose, or drop the tool:
+
+- `QIBM_DB_SQLADM` (ACTIVE_QUERY_INFO) is database administration: it also lets the profile change other jobs' query attributes (CHGQRYA), override QAQQINI, and manage plan cache monitors and query thresholds. `*JOBCTL`, the alternative, lets it hold, change, and end other users' jobs.
+- `*SECADM` (FUNCTION_USAGE) lets the profile create, change, and delete user profiles. Give such a tool a slot of its own, or leave it out.
+- `*JOBCTL` (JOBLOG_INFO, SYSTEM_ACTIVITY_INFO) controls other users' jobs besides reading them.
+
 ## IBM services
 
-ixora carries a map of the IBM i services agents commonly call, each checked against IBM's documentation. When a slot declares `requires`, diff warns about an authority a service needs that the slot does not declare, naming it: `QSYS2.JOBLOG_INFO needs *JOBCTL to read other users' job logs: add it to profiles.inspect.requires.special_authorities`. Where IBM names a function usage as an alternative to a special authority, the suggestion is the function usage (`QIBM_DB_SYSMON` for `GET_JOB_INFO`) and the alternative is named; declaring either satisfies it. A function usage is not always the narrower choice (above). Conditional needs stay in the reference notes. A service outside the map gets a note pointing at its IBM documentation page; read its Authorization section.
+ixora carries a map of the IBM i services agents commonly call, checked against IBM's documentation. When a slot declares `requires`, diff warns about an authority a service needs that the slot lacks, and says where to add it: `QSYS2.JOBLOG_INFO needs *JOBCTL to read other users' job logs: add it to profiles.inspect.requires.special_authorities`. Where IBM names a function usage as an alternative to a special authority, the suggestion is the function usage (`QIBM_DB_SYSMON` for `GET_JOB_INFO`) and the alternative is named; declaring either satisfies the check. A service outside the map gets a note pointing at its IBM documentation page: read its Authorization section.
 
-Some services return fewer rows or null columns instead of failing when authority is missing: `ACTIVE_JOB_INFO` (detailed columns with `DETAILED_INFO` `'ALL'` or `'FULL'`; the default `'NONE'` needs nothing), `OUTPUT_QUEUE_ENTRIES` and `JOB_QUEUE_INFO` (queues the profile cannot read), `USER_INFO` (profiles it cannot read), `SYSTEM_STATUS_INFO` (partition columns). The rehearsal catches these.
+Some services return fewer rows or null columns instead of failing when authority is missing: `ACTIVE_JOB_INFO` (detailed columns with `DETAILED_INFO` `'ALL'` or `'FULL'`; the default `'NONE'` needs nothing), `OUTPUT_QUEUE_ENTRIES` and `JOB_QUEUE_INFO` (queues the profile cannot read), `USER_INFO` (profiles it cannot read), and `SYSTEM_STATUS_INFO` (partition columns). The rehearsal catches these.
 
 ## The scripts
 
-Write one script per slot, `profiles/<slot>.sql` in the agent folder (a single-file agent moves to `agents/<id>/agent.yaml` first), from the slot's `requires` and diff's `references`. ACS Run SQL Scripts format: `CL:` before a CL command, a native `GRANT` for an SQL privilege, `;` after every statement, `--` comments.
+Write one script per slot, `profiles/<slot>.sql` in the agent folder (a single-file agent moves to `<agent-id>/agent.yaml` first), from the slot's `requires` and diff's `references`. It is an ACS Run SQL Scripts file: `CL:` before a CL command, a native `GRANT` for an SQL privilege, `;` after every statement, `--` comments.
 
 - No host, system name, timestamp, or password: write `<host>`, `<system>`, `<conn>`, and `<choose>`, so one script serves a development and a production system.
-- Keep `;` out of comment lines: ACS may split a statement at one.
-- Above each grant, a comment names the tools that need it, sorted: the tools whose references carry the entry in their `requires` or name its object. When the line names something other than the reference's object, add that object in parentheses: `*JOBCTL for msgw_jobs (QSYS2.JOBLOG_INFO)`, or `list_holds (ORDLIB.ORDER_HEADERS)` above `ORDLIB/ORDHDR` when the tool uses the SQL name. An entry no reference derives gets `-- declared in requires: no tool reference derives it`.
-- When `requires` or a tool changes, update the script in the same change and keep the profile names already in it.
+- Keep `;` out of comment lines: ACS may split a statement there.
+- Above each grant, a comment names the tools that need it (from `references`). When the grant names another object than the tool's statement does, add that object in parentheses: `-- list_holds (ORDLIB.ORDER_HEADERS)` above the grant on `ORDLIB/ORDHDR`. An entry no reference derives gets `-- declared in requires: no tool reference derives it`.
 
-Every script starts with this header:
+Start every script with this header:
 
 ```sql
 -- profiles/<slot>.sql: an IBM i user profile for slot '<slot>' of agent <agent-id>.
@@ -97,34 +119,12 @@ Every script starts with this header:
 -- it is committed with the agent. CL upper-cases an unquoted password, and at QPWDLVL 2 or 3 case counts.
 ```
 
-Then, one blank line between blocks:
+Then these blocks, one blank line apart, as in the example below:
 
-1. **Profile.** `-- Slot '<slot>': <description>`, then `-- Special authorities: none.` or `-- Special authorities: <SA> for <tools>.`, then `-- The profile exists already? Skip CRTUSRPRF.` (with special authorities, the line continues `CHGUSRPRF SPCAUT replaces its whole list, so name its current special authorities too.`), then:
-   `CL: CRTUSRPRF USRPRF(<USRPRF>) PASSWORD('<choose>') SPCAUT(<special authorities>|*NONE) INLMNU(*SIGNOFF) LMTCPB(*YES) TEXT('ixora <agent-id>: <slot>');`
-2. **Grants**, in `requires` order (objects, SQL privileges, function usage), each under its tools comment:
-   - `CL: GRTOBJAUT OBJ(<LIB/OBJ>) OBJTYPE(<type>) USER(<USRPRF>) AUT(<authority>);` (a library `L` is `OBJ(QSYS/L) OBJTYPE(*LIB)`);
-   - `GRANT <privilege> ON <on> TO <USRPRF>;`
-   - `CL: CHGFCNUSG FCNID(<id>) USER(<USRPRF>) USAGE(*ALLOWED);`
-3. **Notes**, when there are any: `-- Notes:`, then one `--   ` line each:
-   - `<tool>, <object>: <note>` for each reference note;
-   - `<tool>, <object>: when the procedure adopts its owner's authority (SET OPTION USRPRF = *OWNER, and DYNUSRPRF = *OWNER for its dynamic SQL), <USRPRF> needs no authority to what it changes.` for a procedure the slot calls;
-   - `<tool> writes with <INSERT|UPDATE|DELETE|MERGE> (not a CALL): its connection needs access=all, set on the connections add line below. access=all also lifts the read-only gate from every tool on this slot, the built-in free-form SQL included. A procedure that adopts its owner's authority needs neither access=all nor *CHANGE on the file.` for such a write tool;
-   - `GRANT EXECUTE ON <on> fails with SQL0476 when more than one routine has that name: then grant ON SPECIFIC <PROCEDURE|FUNCTION> with the specific name of the one the tool calls.` for each routine grant;
-   - `The built-in IBM i tools (free-form SQL and CL commands, run with confirmation) run on this slot too: <USRPRF>'s authority is their only limit.` on the `tools.profile` slot, or the only slot.
-4. **Next**: the `connections add` and `bind` commands and the rehearsal checklist, as in the examples.
-   - On a one-slot agent the bind line has no slot name: `ixora agents bind <agent-id> <u>@<system>`.
-   - A slot with a write that is not a `CALL` ends its `connections add` line with ` --option access=all`.
-   - The checklist names the manifest's read tools under `explore tool`. `explore tool` does not resolve toolset tools, so a slot with toolsets gets this item too:
-     ```sql
-     --   [ ] Each toolset tool returns the same rows, with the same columns filled, as it does as <conn>:
-     --         ixora agents toolsets get <toolset> | jq -r '.tool_metadata.<tool>.statement' > <tool>.sql
-     --         (then write a value in place of each :<param> in <tool>.sql)
-     --         ixora explore -c <u>@<system> sql -- "$(cat <tool>.sql)"
-     --         ixora explore -c <conn> sql -- "$(cat <tool>.sql)"
-     --       for the tools of <toolsets>.
-     ```
-   - A read tool whose statement is a `CALL` goes in its own item for the verify run, since `explore` does not run `CALL`.
-   - Each write tool gets its own item.
+1. **Profile**: the slot and its description, its special authorities and the tools that need them, the `CRTUSRPRF` line, and a reminder to skip it for an existing profile. With special authorities, add that `CHGUSRPRF SPCAUT` replaces the whole list, so an existing profile's current ones must be named too.
+2. **Grants**, in `requires` order (objects, SQL privileges, function usage): `GRTOBJAUT` (a library `L` is `OBJ(QSYS/L) OBJTYPE(*LIB)`), `GRANT`, and `CHGFCNUSG … USAGE(*ALLOWED)`.
+3. **Notes**, when there are any: each reference `note`; for a procedure the slot calls, that it needs no authority to what it changes when it adopts its owner's authority; for a write that is not a `CALL`, that its connection needs `access=all` and what that lifts; the `SQL0476` fallback for each routine grant; and, on the `tools.profile` slot, that the built-in free-form SQL and CL tools run with this profile's authority.
+4. **Next**: the `connections add` line (ending ` --option access=all` for a non-`CALL` write), the `bind` line (no slot name on a single-slot agent), and a rehearsal checklist: the bind check, each manifest read tool under `explore tool`, toolset tools under `explore sql` (see [Rehearse](#rehearse)), a `CALL` read tool and each write tool as their own verify-run items, and a verify run that shows the new profile `via binding`.
 
 ### Example: `order-holds`, folder `agents/order-holds`
 
@@ -144,6 +144,9 @@ CL: GRTOBJAUT OBJ(ORDLIB/CUSTMAS) OBJTYPE(*FILE) USER(OHINSPECT) AUT(*USE);
 CL: GRTOBJAUT OBJ(ORDLIB/HOLDLOG) OBJTYPE(*FILE) USER(OHINSPECT) AUT(*USE);
 -- list_holds
 CL: GRTOBJAUT OBJ(ORDLIB/ORDHDR) OBJTYPE(*FILE) USER(OHINSPECT) AUT(*USE);
+
+-- Notes:
+--   The built-in IBM i tools (free-form SQL and CL commands, run with confirmation) run on this slot too: OHINSPECT's authority is their only limit.
 
 -- Next, as yourself:
 --   ixora connections add --host <host> --user OHINSPECT
@@ -183,70 +186,28 @@ GRANT EXECUTE ON PROCEDURE ORDLIB.RELEASE_HOLD TO OHRELEASE;
 --   [ ] A verify run shows each tool it calls ran as OHRELEASE@<SYSTEM> via binding.
 ```
 
-`release_hold` is a `CALL`, which passes under the default `access` (`read call`), so its `connections add` line has no `--option access=all`.
+`release_hold` is a `CALL`, which the default `access` (`read call`) allows, so its `connections add` line has no `--option access=all`.
 
-### Example: `msgw-watch` split by authority
+A slot that needs a special authority follows the same pattern. For an agent `msgw-watch` whose `msgw_jobs` tool reads other users' job logs (`*JOBCTL` for `QSYS2.JOBLOG_INFO`) while `qsysopr_pending_replies` needs nothing beyond `*PUBLIC`, the split is a `jobs` slot with `special_authorities: ["*JOBCTL"]` and an `operator` slot with no `requires` that also takes `tools.profile`. `profiles/jobs.sql` then reads `-- Special authorities: *JOBCTL for msgw_jobs (QSYS2.JOBLOG_INFO).` and `SPCAUT(*JOBCTL)`, and has no grant block. A shop that keeps one profile per agent keeps one slot with `*JOBCTL`.
 
-`msgw_jobs` needs `*JOBCTL` for JOBLOG_INFO on other users' jobs. Its ACTIVE_JOB_INFO call uses `DETAILED_INFO => 'NONE'` and needs nothing.
-
-`qsysopr_pending_replies` needs nothing beyond `*PUBLIC`: QSYSOPR is `*PUBLIC *OBJOPR *READ *ADD *EXECUTE`, which includes the `*USE` that MESSAGE_QUEUE_INFO needs.
-
-Two slots follow, and `operator` declares no `requires`. The built-in tools go on `operator`. A shop that keeps one profile per agent keeps one slot with `*JOBCTL`.
-
-```yaml
-profiles:
-  jobs:
-    description: Read the job logs of other users' jobs that wait on a reply
-    requires:
-      special_authorities: ["*JOBCTL"]
-  operator:
-    description: Read the QSYSOPR message queue
-tools:
-  profile: operator            # built-in tools run without *JOBCTL
-  ibmi_files: [tools/messages.yaml]
-# tools/messages.yaml: msgw_jobs gets `profile: jobs`, qsysopr_pending_replies `profile: operator`
-```
-
-`profiles/jobs.sql`, after the header:
-
-```sql
--- Slot 'jobs': Read the job logs of other users' jobs that wait on a reply
--- Special authorities: *JOBCTL for msgw_jobs (QSYS2.JOBLOG_INFO).
--- The profile exists already? Skip CRTUSRPRF. CHGUSRPRF SPCAUT replaces its whole list, so name its current special authorities too.
-CL: CRTUSRPRF USRPRF(MWJOBS) PASSWORD('<choose>') SPCAUT(*JOBCTL) INLMNU(*SIGNOFF) LMTCPB(*YES) TEXT('ixora msgw-watch: jobs');
-
--- Notes:
---   msgw_jobs, QSYS2.JOBLOG_INFO: Needs *JOBCTL to read other users' job logs. A job whose user has *ALLOBJ also needs *ALLOBJ or QIBM_ACCESS_ALLOBJ_JOBLOG.
-
--- Next, as yourself:
---   ixora connections add --host <host> --user MWJOBS
---   ixora agents bind msgw-watch jobs=mwjobs@<system>
--- Rehearse: completeness, not only success.
---   [ ] The bind reports no missing authority, no "could not check", and no *ALLOBJ note for jobs.
---   [ ] Each read tool returns the same rows, with the same columns filled, as it does as <conn>:
---         ixora explore -c mwjobs@<system> tool <tool> agents/msgw-watch --param <name>=<value>
---         ixora explore -c <conn> tool <tool> agents/msgw-watch --param <name>=<value>
---       for msgw_jobs.
---   [ ] A verify run shows each tool it calls ran as MWJOBS@<SYSTEM> via binding.
-```
-
-`profiles/operator.sql` has no grant block. Its notes are the MESSAGE_QUEUE_INFO reference note and the built-in tools note, and its checklist names `qsysopr_pending_replies`.
+Show each script to the user: say what each line grants and which tool needs it, and read out its notes. The user runs it in ACS Run SQL Scripts, typing the password over `<choose>` in the editor (keeping the quotes) without saving it to the file.
 
 ## Rehearse
 
 After the user creates the profiles:
 
-1. `ixora connections add --host <host> --user <USRPRF>` for each (the user types the password).
-2. `ixora agents bind <agent-id> <slot>=<connection> … -o table`: no missing authority, no `could not check`, and no `*ALLOBJ` note. In JSON: no `findings[]` with status `missing` or `unknown`, and `notes[]` empty.
-3. Each read tool as the new profile and as `<conn>`. Compare rows and filled columns. Fewer rows or nulls as the new profile is a gap in `requires`, even when both succeed.
-   - A tool of the manifest: `ixora explore -c <connection> tool <tool> ./<agent-id> --param <name>=<value>`.
-   - A toolset tool on the slot, where services such as `SYSTEM_STATUS` return nulls instead of failing: save its statement, write a value in place of each `:<param>` in the file, and run it with `explore sql`:
+1. `ixora connections add --host <host> --user <USRPRF>` for each profile. The user runs it and types the password.
+2. `ixora agents bind <agent-id> <slot>=<connection> … -o table`: expect no missing authority, no `could not check`, and no `*ALLOBJ` note. In JSON: no `findings[]` with status `missing` or `unknown`, and `notes[]` empty.
+3. Run each read tool as the new profile and as `<conn>`, and compare rows and filled columns. Fewer rows or null columns as the new profile is a gap in `requires`, even when both succeed.
+   - A manifest tool: `ixora explore -c <connection> tool <tool> ./<agent-id> --param <name>=<value>`.
+   - A toolset tool on the slot (`explore tool` does not resolve toolset tools, and services such as `SYSTEM_STATUS` return nulls instead of failing): save its statement, write a value in place of each `:<param>` in the file, and run it with `explore sql`:
 
      ```bash
      ixora agents toolsets get <toolset> | jq -r '.tool_metadata.<tool>.statement' > <tool>.sql
      ixora explore -c <connection> sql -- "$(cat <tool>.sql)"
      ```
-4. A verify run (SKILL.md, Verify): each tool ran as the new profile, `via binding`. A read tool whose statement is a `CALL` is checked here, since `explore` does not run `CALL`. A write tool: run without `--bypass-confirmations`, approve, and check the change.
+
+4. A verify run (SKILL.md, Verify): each tool ran as the new profile, `via binding`. Check a read tool whose statement is a `CALL` here, since `explore` does not run `CALL`. For a write tool, run without `--bypass-confirmations`, let the user approve, and check the change.
 
 ## `*ALLOBJ`
 

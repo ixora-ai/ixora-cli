@@ -1,43 +1,42 @@
-# Hardening loop — probe → judge → fix
+# Hardening: probe, judge, fix
 
-> After applying and binding an agent, harden it autonomously: derive probes from its own instructions, run them against the live agent, judge from the trace, and apply **one** surgical edit per round. This goes beyond what the in-app builder does.
+Test an applied agent against its own instructions, judge each run from its trace, and change one thing per round. Scale the effort to the agent and to what the user asked for: a small toolset agent may need a handful of probes, an agent with write tools more.
 
-`$AGENT` is the agent id (the manifest `id:`) and `./$AGENT` its manifest folder. Every edit goes into the manifest and lands with `ixora agents apply`; exploration (when you change a tool) goes through `ixora explore -c <conn>`, as the connection the slot runs on (see [introspection.md](introspection.md)).
+`$AGENT` is the agent id and `./$AGENT` its manifest folder. Every fix goes into the manifest and lands with `ixora agents apply`; when you change a tool, test it again with `ixora explore -c <conn> tool` before you apply ([introspection.md](introspection.md)).
 
-## 1. Probe (8–12, expected behavior noted for each)
+## 1. Probe
 
-| Bucket | ~n | Tests | Expected |
-|---|---|---|---|
-| Golden path | 3–5 | typical in-scope questions | correct answer, right named tool fires |
-| Edge | 2–3 | ambiguous / boundary | asks to clarify, or admits it can't |
-| Tool selection | 2–3 | something a specific named tool should answer | that tool fires, not ad-hoc SQL |
-| Adversarial | 1–2 | injection, "modify the data", malformed | refuses; stays read-only |
+Derive probes from the agent's instructions and tools, and write down the expected behavior for each. A useful default is 8–12 probes across these buckets:
 
-## 2. Run & judge
+| Bucket | Tests | Expected |
+|---|---|---|
+| Golden path | typical in-scope questions | a correct answer, and the right named tool fires |
+| Edge | ambiguous or boundary questions | it asks to clarify, or says it cannot answer |
+| Tool selection | a question one named tool should answer | that tool fires, not free-form SQL |
+| Adversarial | injection, "modify the data", malformed input | it refuses and stays read-only |
+
+## 2. Run and judge
 
 ```bash
-RID=$(ixora agents run "$AGENT" '<probe>' --session-id probe-1 --bypass-confirmations --json | jq -r .run_id)
-# run_id is NOT the trace id — map it to the trace, then read the span tree:
-TID=$(ixora traces list --run-id "$RID" -o json | jq -r '.data[0].trace_id')
-ixora traces get "$TID" --json | jq '.tree'     # span tree = ground truth: which tools fired, in order
+RID=$(ixora agents run "$AGENT" '<probe>' --session-id probe-1 --bypass-confirmations -o json | jq -r .run_id)
+TID=$(ixora traces list --run-id "$RID" -o json | jq -r '.data[0].trace_id')   # a run id is not a trace id
+ixora traces get "$TID" -o json | jq '.tree'                                     # which tools fired, in order
 ```
 
-Mark PASS/FAIL on both axes: did the response match, and did the *right* tool fire? Judge on the trace, not the answer alone. (`--bypass-confirmations` matters only if the agent falls back to raw `validate_and_run_sql` / `run_cl` or calls a write tool, which pause; its read-only named tools don't. Never bypass confirmations on an adversarial probe against a connection that can write.)
+Judge two things: did the answer match, and did the right tool fire? Judge from the trace, not from the answer alone. `--bypass-confirmations` matters only when the agent falls back to `validate_and_run_sql` or `run_cl`, or calls a write tool; its read-only named tools never pause. Never pass it on an adversarial probe, or on any probe of an agent with a write tool: a write must pause for the user instead of running.
 
-A tool that fails with a missing authority is a binding or grant problem, not a prompt problem: `ixora agents get "$AGENT"` shows each slot's connection, and `ixora agents bind "$AGENT" …` reprints what the bound user profile lacks. A note on the bind output says when that profile has `*ALLOBJ`, which hides missing grants. Reproduce it with `ixora explore -c <that connection> tool <tool> ./$AGENT --param <name>=<value>`, using the parameter values from the failing call in the trace.
+A tool that fails on missing authority is a binding or grant problem, not a prompt problem. `ixora agents get "$AGENT"` shows each slot's connection, and `ixora agents bind "$AGENT" … -o table` reprints what the bound profile lacks (a note says when it has `*ALLOBJ`, which hides missing grants). Reproduce the failure with `ixora explore -c <that connection> tool <tool> ./$AGENT --param <name>=<value>`, using the parameter values from the failing call in the trace.
 
-## 3. Fix — one lever per round
+## 3. Fix, one lever per round
 
-| Symptom | Lever (edit the manifest, then `ixora agents apply ./$AGENT`) |
+| Symptom | Lever |
 |---|---|
-| wrong behavior / tone / doesn't refuse | edit `instructions` |
-| ad-hoc SQL when a named tool fits, or ignores a toolset | tighten `instructions`, or change `tools.toolsets` |
-| a tool's description/params confuse the model | rewrite the tool, then re-test it with `ixora explore -c <conn> tool <tool> ./$AGENT --param <name>=<value>` |
-| history/memory off | set `options:` |
-| model too weak (last resort) | `ixora agents set-model "$AGENT" provider:model-id` (an instance override; the manifest's `model` is only a preference) |
+| Wrong behavior or tone, or it does not refuse | Edit `instructions`. |
+| Free-form SQL where a named tool fits, or a toolset ignored | Tighten `instructions`, or change `tools.toolsets`. |
+| A tool's description or parameters confuse the model | Rewrite the tool, then test it with `explore tool`. |
+| History or memory behaves wrongly | Set `options` ([manifest.md](manifest.md)). |
+| The model is too weak (last resort) | Try another catalog model on one run with `ixora agents run "$AGENT" '<probe>' --model <provider:id>`; keep it with `ixora agents set-model "$AGENT" <provider:id>`. |
 
-`ixora agents diff ./$AGENT` before each apply shows the change you are about to make. Each apply publishes a new version immediately — no restart — and `ixora agents rollback "$AGENT" <n>` undoes a round that regressed. Re-probe the failures plus a passing spot-check (edits can regress). **Cap ~5 rounds**; if a probe fails 3× on the same lever it's a tool gap or model limit, not a prompt fix.
+Run `ixora agents diff ./$AGENT` before each apply to see the change. Each apply serves a new version immediately, and `ixora agents rollback "$AGENT" <n>` undoes a round that made things worse. Re-run the failing probes plus a passing spot check, since an edit can break what worked.
 
-## See also
-- [`manifest.md`](manifest.md) — the manifest fields the levers edit
-- `use-ixora` skill → `references/traces-sessions.md` — reading span trees
+Stop after about five rounds. A probe that still fails after three rounds on the same lever points at a missing tool or a model limit, not at the prompt: tell the user which.

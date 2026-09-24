@@ -1,8 +1,8 @@
 {
   "name": "use-ixora",
-  "description": "Operate the Ixora platform (local stack + AgentOS runtime) from the command line with the ixora CLI — stack lifecycle, multi-instance management, agents, teams, workflows, traces, sessions, memories, knowledge.",
+  "description": "Operate Ixora from the command line with the ixora CLI (the local stack, instances and sign-in, IBM i connections, agent runs and approvals, traces, knowledge, learnings, schedules) and build IBM i agents from manifests.",
   "version": "0.1.1",
   "author": { "name": "ibmi-agi" },
   "license": "MIT",
-  "keywords": ["ixora", "ibm-i", "agentos", "cli", "agent", "trace", "session", "knowledge"]
+  "keywords": ["ixora", "ibm-i", "agentos", "cli", "agent", "connections", "trace", "schedules", "manifest"]
 }
