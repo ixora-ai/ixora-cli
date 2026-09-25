@@ -80,6 +80,7 @@ import {
   cmdInstancesDefault,
   cmdInstancesRemove,
 } from "./commands/instances.js";
+import { cmdInstancesInfo } from "./commands/instances-info.js";
 import { buildWorkspaceCommand } from "./commands/workspace/index.js";
 import { skillsCommand } from "./commands/skills.js";
 import {
@@ -438,7 +439,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   const instancesCmd = program
     .command("instances")
     .description(
-      "List, register, and target AgentOS instances",
+      "List, inspect, register, and target AgentOS instances",
     )
     .configureHelp(commandsFirstHelp);
 
@@ -447,6 +448,16 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     .description("List every configured instance (stopped workspaces are marked)")
     .action(async (_opts: unknown, command: Command) => {
       await cmdInstancesList(command);
+    });
+
+  instancesCmd
+    .command("info")
+    .argument("[id]", "Instance ID; omit it to use --instance, or to choose in a terminal")
+    .description(
+      "Show an instance's URLs, health, sign-in, models, users, agents, teams, workflows, and your connections",
+    )
+    .action(async (id: string | undefined, _opts: unknown, command: Command) => {
+      await cmdInstancesInfo(id, command);
     });
 
   instancesCmd

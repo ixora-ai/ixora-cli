@@ -372,7 +372,7 @@ function currentDefault(): string {
  * Choose one of the configured instances (local config, no instance needed);
  * `extra` choices follow them. No instances: a stack error naming what to add.
  */
-async function chooseInstance<T extends string | null = string>(
+export async function chooseInstance<T extends string | null = string>(
   message: string,
   extra: Array<PickChoice<T>> = [],
 ): Promise<string | T> {
