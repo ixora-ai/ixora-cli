@@ -20,7 +20,7 @@
   - [Install](stack/install.md): `stack install`, what it asks and writes, the bootstrap sign-in key and the vault key.
   - [Register](stack/register.md): `stack register`, the registry token for the private images on `ghcr.io`.
   - [Lifecycle](stack/lifecycle.md): `start`, `stop`, `restart`, `status`, `logs`, `upgrade`, `uninstall`, `version`.
-  - [Instances](stack/systems.md): instances of every kind; `ixora instances` (`list`, `add`, `remove`, `default`) and `stack add`, `remove`, `list`.
+  - [Instances](stack/systems.md): instances of every kind; `ixora instances` (`list`, `info`, `add`, `remove`, `default`) and `stack add`, `remove`, `list`.
   - [Profiles](stack/profiles.md): `--profile full|headless`, packs, database isolation.
   - [Configuration commands](stack/config.md): `stack config` (`show`, `set`, `edit`) and `stack packs` (`list`, `select`).
   - [Keyring secrets](stack/secrets.md): `stack secrets` and `stack config set --secret`, which keep `.env` values in the OS keyring.

@@ -79,7 +79,7 @@ These options belong to the commands listed and go after the command name (`ixor
 
 | Command | Description |
 |---|---|
-| `instances list\|add\|remove\|default` | List, register, and target every instance: stack, external, workspace |
+| `instances list\|info\|add\|remove\|default` | List, inspect, register, and target every instance: stack, external, workspace |
 | `whoami` | Show who the CLI is signed in as: user or service account, role, scopes, default connection |
 | `login` / `logout` | Sign in with a password or one-time code (stores a sign-in key) / revoke the sign-in key |
 | `ui` | Open the web UI signed in as you (single-use link, valid 60 s) |

@@ -14,6 +14,7 @@ Two command groups work on the list:
 # Every kind
 ixora instances                          # same as `instances list`
 ixora instances list
+ixora instances info [id]                # one instance: URLs, health, sign-in, models, agents
 ixora instances add                      # register an external AgentOS
 ixora instances remove [id]
 ixora instances default [id] [--clear]
@@ -69,6 +70,108 @@ Piped output, or `--json`, prints a flat array. `--json id,kind,url` keeps only 
 ```
 
 `user` is `null` when the instance has no credential. `user.kind` is `user` for a sign-in key (`name` and `role` stay `null` until an access token is cached), `service_account` for a service-account token, or `null` for any other value.
+
+---
+
+## `ixora instances info [id]`
+
+Shows one instance at a glance: its URLs, health and build, who you are signed in as, and what it holds. Agents, teams, and workflows are listed by ID, without descriptions.
+
+```bash
+ixora instances info prod
+ixora -i prod instances info       # same
+ixora instances info               # in a terminal: choose the instance
+ixora instances info prod -o json
+```
+
+```text
+$ ixora instances info prod
+
+INSTANCE
+  ID    prod
+  Name  Prod
+  Kind  external
+  API   https://ixora-api.example.com
+  MCP   https://ixora-api.example.com/mcp  streamable HTTP; clients need a service-account token (agno_pat_…)
+
+HEALTH
+  Status  ok  212 ms
+  Uptime  2h 5m
+  Build   1.0.0  (agno 3.0.11, CLI 1.0.0)
+  Auth    jwt
+
+SIGNED IN AS
+  User                alice (member)
+  Default connection  alice@acme
+
+MODELS (2)
+  Default  anthropic:claude-sonnet-4-6 (environment)
+  MODEL                         SOURCE        PROVIDER      DEFAULT
+ ───────────────────────────────────────────────────────────────────
+  anthropic:claude-sonnet-4-6   environment   environment   *
+  openai:gpt-5                  api           api
+
+PROVIDERS
+  admin only
+
+USERS
+  admin only
+
+AGENTS (1)
+  ID           MODEL
+ ────────────────────────────────
+  ibmi-agent   claude-sonnet-4-6
+
+TEAMS (1)
+  ID          MODEL
+ ───────────────────────────────
+  ibmi-team   claude-sonnet-4-6
+
+WORKFLOWS (0)
+  (none)
+
+CONNECTIONS (1)
+  NAME         HOST               USER    DEFAULT
+ ────────────────────────────────────────────────
+  alice@acme   acme.example.com   ALICE   *
+
+OTHER
+  Toolkits          2 (builtin 1, personal 1)
+  Schedules         0
+  Service accounts  1 active
+```
+
+- **Choosing the instance**: the ID, else `-i, --instance`. With neither, a terminal with table output lists the configured instances. Without a terminal, or with `-o json` or `-o compact`, the ID is required: `Error: Give an instance ID, or run in a terminal to be asked (ixora instances list)`.
+- **Instance**: `MCP` is the instance's MCP server (streamable HTTP). MCP clients authenticate with a service-account token; see [Service accounts](../runtime/access.md#service-accounts-sa). `UI` shows for a stack instance whose profile includes the web UI.
+- **Health**: `GET /health` and its round trip, then the server build from `GET /info` beside the CLI's version. When the instance cannot be reached, the command prints the cause (for example `connect ECONNREFUSED 127.0.0.1:18000`, or the command that starts a stopped stack), skips the other sections, and exits `2`.
+- **Users** and **Providers** are for admins. A member sees `admin only`.
+- **Connections** are yours only: `ixora connections list --all` shows every owner's (admin).
+- Each section is read on its own. One that fails shows a short note in place of its content (`admin only`, `not permitted`, `not available on this server`, `no answer within 15 s`), and the command still exits `0`. Requests time out after 15 seconds unless `--timeout` sets another value.
+
+`-o json` prints one object. Each section holds its data, or `{"error": "…"}` when it failed.
+
+```json
+{
+  "instance": { "id": "prod", "name": "Prod", "kind": "external", "url": "https://ixora-api.example.com",
+                "mcp_url": "https://ixora-api.example.com/mcp", "ui_url": null },
+  "health": { "ok": true, "reachable": true, "status": "ok", "latency_ms": 212, "uptime_seconds": 7500 },
+  "cli_version": "1.0.0",
+  "server": { "os_version": "1.0.0", "agno_version": "3.0.11", "auth_mode": "jwt", "mcp": { "enabled": true, "path": "/mcp" } },
+  "signed_in_as": { "user_id": "alice", "name": "alice", "kind": "user", "role": "member", "default_connection": "alice@acme" },
+  "models": { "default": "anthropic:claude-sonnet-4-6", "default_source": "environment", "catalog": [ … ] },
+  "providers": { "error": "admin only" },
+  "users": { "error": "admin only" },
+  "agents": [ { "id": "ibmi-agent", "model": "claude-sonnet-4-6" } ],
+  "teams": [ { "id": "ibmi-team", "model": "claude-sonnet-4-6" } ],
+  "workflows": [],
+  "connections": [ { "name": "alice@acme", "host": "acme.example.com", "port": 8076, "user": "ALICE", "default": true } ],
+  "toolkits": { "count": 2, "by_scope": { "builtin": 1, "personal": 1 } },
+  "schedules": { "count": 0 },
+  "service_accounts": { "active": 1 }
+}
+```
+
+`--json health,server` keeps only those sections.
 
 ---
 

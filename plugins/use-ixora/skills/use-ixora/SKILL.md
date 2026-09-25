@@ -40,6 +40,7 @@ When you do not yet know the user's setup, these answer most first questions:
 ```bash
 ixora --cli-version        # not --version; missing CLI: npm install -g @ibm/ixora (Node 22+)
 ixora instances            # known instances: kind, URL, default, who you are signed in as on each
+ixora instances info <id>  # one instance: API and MCP URLs, health, build, sign-in, models, agents, connections
 ixora whoami               # user, role, scopes and default connection on the target
 ixora stack status         # the local stack's containers, when there is one
 ```

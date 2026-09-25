@@ -21,7 +21,7 @@ ixora help --json            # the whole command tree as JSON, for coding agents
 | `--key <key>` | the instance's stored credential | Credential for this call: a service-account token (`agno_pat_…`) or a sign-in key (`ixp_…`). |
 | `--timeout <seconds>` | `60` | Request timeout. Accepts decimals. |
 
-Every command that talks to an instance uses these flags: the Runtime groups, `explore`, and the access commands (`whoami`, `login`, `logout`, `ui`, `users`, `service-accounts`, `connections`, `toolkits`, `secrets`). `stack`, `instances`, `workspace`, `features`, `skills` and `help` ignore them.
+Every command that talks to an instance uses these flags: the Runtime groups, `explore`, and the access commands (`whoami`, `login`, `logout`, `ui`, `users`, `service-accounts`, `connections`, `toolkits`, `secrets`). `stack`, `instances`, `workspace`, `features`, `skills` and `help` ignore them, except that `instances info` reads `--instance`, `--key` and `--timeout`.
 
 ```bash
 ixora --instance prod agents list
