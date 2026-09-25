@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { CLI_NAME, DEFAULT_COMPOSE_PROJECT } from "../../src/lib/flavor.js";
 import {
   mkdtempSync,
   mkdirSync,
@@ -22,6 +23,9 @@ vi.mock("../../src/lib/constants.js", async () => {
   >("../../src/lib/constants.js");
   return {
     ...actual,
+    // A 0.x CLI leaves the major gate inert, so these flow tests use any tag;
+    // version-gate.test.ts covers the 1.x gate.
+    SCRIPT_VERSION: "0.7.9",
     IXORA_DIR: tmpDir,
     ENV_FILE: join(tmpDir, ".env"),
     COMPOSE_FILE: join(tmpDir, "docker-compose.yml"),
@@ -366,7 +370,7 @@ describe("install command - registry auth error classification", () => {
     const errOutput = consoleErrorSpy.mock.calls
       .map((c) => String(c[0]))
       .join("\n");
-    expect(errOutput).toContain("ixora stack install --image-version <tag>");
+    expect(errOutput).toContain(`${CLI_NAME} stack install --image-version <tag>`);
     expect(existsSync(join(tmpDir, "docker-compose.yml"))).toBe(false);
   });
 });
@@ -461,7 +465,7 @@ describe("install command - database password", () => {
     expect(dbPass()).toMatch(/^[0-9a-f]{48}$/);
     const { execa } = await import("execa");
     expect(vi.mocked(execa).mock.calls.some(
-      (c) => (c[1] as string[]).join(" ") === "volume inspect ixora_pgdata",
+      (c) => (c[1] as string[]).join(" ") === `volume inspect ${DEFAULT_COMPOSE_PROJECT}_pgdata`,
     )).toBe(true);
   });
 

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { DEFAULT_API_PORT } from "../../src/lib/flavor.js";
 import {
   mkdtempSync,
   readFileSync,
@@ -99,7 +100,7 @@ describe("system commands", () => {
       const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
       expect(output).toContain("Local stacks");
       expect(output).toContain("default");
-      expect(output).toContain("http://localhost:18000");
+      expect(output).toContain(`http://localhost:${DEFAULT_API_PORT}`);
       // Points users at the cross-kind directory.
       expect(output).toContain("ixora instances");
     });

@@ -12,6 +12,9 @@ vi.mock("../../src/lib/constants.js", async () => {
   >("../../src/lib/constants.js");
   return {
     ...actual,
+    // A 0.x CLI leaves the major gate inert, so these flow tests use any tag;
+    // version-gate.test.ts covers the 1.x gate.
+    SCRIPT_VERSION: "0.7.9",
     IXORA_DIR: tmpDir,
     ENV_FILE: join(tmpDir, ".env"),
     COMPOSE_FILE: join(tmpDir, "docker-compose.yml"),

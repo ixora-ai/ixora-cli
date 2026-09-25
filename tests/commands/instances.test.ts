@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { DEFAULT_API_PORT } from "../../src/lib/flavor.js";
 import {
   mkdtempSync,
   writeFileSync,
@@ -97,7 +98,7 @@ describe("instances commands", () => {
       expect(table).toMatch(/ID\s+URL\s+KIND\s+USER\s+NOTE\s+DEFAULT/);
       // managed → computed local URL
       expect(output).toContain("local");
-      expect(output).toContain("http://localhost:18000");
+      expect(output).toContain(`http://localhost:${DEFAULT_API_PORT}`);
       // external → verbatim URL
       expect(output).toContain("cloud");
       expect(output).toContain("https://agentos.example.com");
@@ -184,7 +185,7 @@ describe("instances commands", () => {
           expect.objectContaining({
             id: "local",
             kind: "stack",
-            url: "http://localhost:18000",
+            url: `http://localhost:${DEFAULT_API_PORT}`,
           }),
           expect.objectContaining({
             id: "cloud",

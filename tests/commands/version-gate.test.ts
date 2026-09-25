@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { CLI_NAME } from "../../src/lib/flavor.js";
 import {
   existsSync,
   mkdirSync,
@@ -246,5 +247,35 @@ describe("version gate (CLI 1.0.0)", () => {
     expect(prompt.choices.map((c) => c.value)).toEqual(["v1.1.0", "v1.0.0"]);
     expect(prompt.default).toBe("v1.1.0");
     expect(readFileSync(ENV_FILE, "utf-8")).toContain("IXORA_VERSION='v1.1.0'");
+  });
+
+  async function answerInstallPrompts(): Promise<void> {
+    const { select, input, password } = await import("@inquirer/prompts");
+    vi.mocked(select).mockReset().mockResolvedValueOnce("anthropic");
+    vi.mocked(password).mockResolvedValueOnce("sk-ant-test123");
+    vi.mocked(input).mockResolvedValueOnce("default");
+  }
+
+  it("install asks for --image-version, naming this CLI, when no image of its major is published", async () => {
+    const { fetchImageTags } = await import("../../src/lib/registry.js");
+    vi.mocked(fetchImageTags).mockResolvedValueOnce(["v0.0.42"]);
+    await answerInstallPrompts();
+    const { cmdInstall } = await import("../../src/commands/install.js");
+    await expect(cmdInstall({ packs: "all" })).rejects.toThrow("process.exit(1)");
+    expect(errors()).toContain(`${CLI_NAME} stack install --image-version <tag>`);
+    expect(existsSync(COMPOSE_FILE)).toBe(false);
+  });
+
+  it("install and upgrade take a dev-<sha7> image tag as given", async () => {
+    await answerInstallPrompts();
+    const { cmdInstall } = await import("../../src/commands/install.js");
+    await cmdInstall({ packs: "all", imageVersion: "dev-56d9f78" });
+    expect(readFileSync(ENV_FILE, "utf-8")).toContain("IXORA_VERSION='dev-56d9f78'");
+
+    const { cmdUpgrade } = await import("../../src/commands/upgrade.js");
+    await cmdUpgrade({ imageVersion: "dev-0a1b2c3" });
+    const env = readFileSync(ENV_FILE, "utf-8");
+    expect(env).toContain("IXORA_VERSION='dev-0a1b2c3'");
+    expect(env).toContain("IXORA_PREVIOUS_VERSION='dev-56d9f78'");
   });
 });

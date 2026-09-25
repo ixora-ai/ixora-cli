@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { DEFAULT_API_PORT, DEFAULT_DB_PORT, DEFAULT_UI_PORT, IXORA_DIR_NAME } from "../../src/lib/flavor.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -46,9 +47,9 @@ describe("templates", () => {
 
       const content = generateMultiCompose(envFile, configFile);
 
-      expect(content).toContain('"18000:8000"');
-      expect(content).toContain('"18001:8000"');
-      expect(content).toContain('"18002:8000"');
+      expect(content).toContain(`"${DEFAULT_API_PORT}:8000"`);
+      expect(content).toContain(`"${DEFAULT_API_PORT + 1}:8000"`);
+      expect(content).toContain(`"${DEFAULT_API_PORT + 2}:8000"`);
     });
 
     it("includes shared DB service", () => {
@@ -146,7 +147,7 @@ describe("templates", () => {
         const volumes = api.slice(api.indexOf("volumes:"), api.indexOf("depends_on:"));
         expect(volumes).toContain(
           `      - type: bind
-        source: \${HOME}/.ixora/secrets/${id}.vault.key
+        source: \${HOME}/${IXORA_DIR_NAME}/secrets/${id}.vault.key
         target: /run/secrets/ixora-vault.key
         read_only: true`,
         );
@@ -189,12 +190,24 @@ describe("templates", () => {
       expect(content).not.toContain("ixp_");
     });
 
+    it("bind-mounts only from its own config dir, never the released CLI's ~/.ixora", () => {
+      writeFileSync(envFile, SAMPLE_ENV);
+      writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
+      mkdirSync(join(tmpDir, "profiles"), { recursive: true });
+      writeFileSync(join(tmpDir, "profiles", "dev.yaml"), "packs: [core]\n");
+
+      const content = generateMultiCompose(envFile, configFile, join(tmpDir, "profiles"));
+      const sources = content.match(/source: \$\{HOME\}\/[^/]+\//g) ?? [];
+      expect(sources.length).toBeGreaterThan(0);
+      for (const s of sources) expect(s).toBe(`source: \${HOME}/${IXORA_DIR_NAME}/`);
+    });
+
     it("includes user_tools bind mount", () => {
       writeFileSync(envFile, SAMPLE_ENV);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
 
       const content = generateMultiCompose(envFile, configFile);
-      expect(content).toContain("source: ${HOME}/.ixora/user_tools");
+      expect(content).toContain(`source: \${HOME}/${IXORA_DIR_NAME}/user_tools`);
       expect(content).toContain("target: /data/user_tools");
       expect(content).toContain("create_host_path: true");
     });
@@ -223,7 +236,7 @@ describe("templates", () => {
       expect(content).toContain("app/config/deployments/full.yaml");
       // 'dev' has a profile → _user/ path AND a read-only bind mount.
       expect(content).toContain("app/config/deployments/_user/dev.yaml");
-      expect(content).toContain("${HOME}/.ixora/profiles/dev.yaml");
+      expect(content).toContain(`\${HOME}/${IXORA_DIR_NAME}/profiles/dev.yaml`);
       expect(content).toContain("read_only: true");
     });
 
@@ -234,8 +247,8 @@ describe("templates", () => {
       const content = generateMultiCompose(envFile, configFile);
       expect(content).toContain("api-default:");
       expect(content).toContain("ui:");
-      expect(content).toContain('"18000:8000"');
-      expect(content).not.toContain('"18001:8000"');
+      expect(content).toContain(`"${DEFAULT_API_PORT}:8000"`);
+      expect(content).not.toContain(`"${DEFAULT_API_PORT + 1}:8000"`);
     });
 
     it("gives the UI no backend URL (it signs in to any instance at runtime)", () => {
@@ -258,7 +271,7 @@ describe("templates", () => {
 
       const content = generateMultiCompose(envFile, configFile);
       expect(content).toContain('"9000:8000"');
-      expect(content).not.toContain('"18000:8000"');
+      expect(content).not.toContain(`"${DEFAULT_API_PORT}:8000"`);
     });
 
     it("preserves per-system stride above the configured base", () => {
@@ -274,16 +287,16 @@ describe("templates", () => {
       expect(content).toContain('"9002:8000"');
     });
 
-    it("defaults DB host port to 15432 and UI host port to 13000", () => {
+    it("defaults the DB and UI host ports", () => {
       writeFileSync(envFile, SAMPLE_ENV);
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML_SINGLE);
 
       const content = generateMultiCompose(envFile, configFile);
-      // DB host port stays compose-overridable via DB_PORT; default is 15432.
+      // DB host port stays compose-overridable via DB_PORT.
       // Published on loopback only: a database write bypasses sign-in.
-      expect(content).toContain('"127.0.0.1:${DB_PORT:-15432}:5432"');
+      expect(content).toContain(`"127.0.0.1:\${DB_PORT:-${DEFAULT_DB_PORT}}:5432"`);
       // UI host port is fixed in the template
-      expect(content).toContain('"13000:3000"');
+      expect(content).toContain(`"${DEFAULT_UI_PORT}:3000"`);
     });
   });
 
@@ -418,9 +431,8 @@ describe("templates", () => {
       const content = generateMultiCompose(envFile, configFile);
       // One vault table, so one key: a per-instance key would make every other
       // instance refuse to boot on secrets sealed with it.
-      expect(
-        content.match(/^ {8}source: \$\{HOME\}\/\.ixora\/secrets\/shared\.vault\.key$/gm),
-      ).toHaveLength(3);
+      const sharedKey = `        source: \${HOME}/${IXORA_DIR_NAME}/secrets/shared.vault.key`;
+      expect(content.split("\n").filter((l) => l === sharedKey)).toHaveLength(3);
       expect(content).not.toMatch(/secrets\/(default|dev|prod)\.vault\.key/);
     });
   });

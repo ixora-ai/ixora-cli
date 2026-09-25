@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { execa } from "execa";
 import { confirm, password } from "@inquirer/prompts";
-import { COMPOSE_FILE } from "./constants.js";
+import { COMPOSE_FILE, IXORA_DIR_DISPLAY } from "./constants.js";
 import { envGetResolved, removeEnvKey, updateEnvKey } from "./env.js";
 import { isRef, sealIfAvailable } from "./secrets.js";
 import { type ComposeCmd, getRuntimeBin } from "./platform.js";
@@ -197,7 +197,7 @@ export async function performRegistration(
     `  ${bold("Token:")}    ${
       isRef(persisted)
         ? "stored in the OS keyring"
-        : "stored in ~/.ixora/.env (plaintext, file mode 0600)"
+        : `stored in ${IXORA_DIR_DISPLAY}/.env (plaintext, file mode 0600)`
     }`,
   );
   if (expiry) console.log(`  ${bold("Expires:")}  ${expiry}`);

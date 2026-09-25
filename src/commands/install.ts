@@ -24,9 +24,11 @@ import {
 } from "../lib/platform.js";
 import { waitForHealthy, dieUnhealthy } from "../lib/health.js";
 import {
+  CLI_NAME,
   SCRIPT_VERSION,
   COMPOSE_PROJECT,
   IXORA_DIR,
+  IXORA_DIR_DISPLAY,
   COMPOSE_FILE,
   ENV_FILE,
   SYSTEMS_CONFIG,
@@ -179,7 +181,7 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
     } else {
       // Always a concrete tag: `latest` need not be this CLI's major.
       die(
-        `No image version to install. Pass one: ${bold("ixora stack install --image-version <tag>")}`,
+        `No image version to install. Pass one: ${bold(`${CLI_NAME} stack install --image-version <tag>`)}`,
       );
     }
   }
@@ -232,7 +234,7 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
   const applied = applyPackSelection("default", selectedPacks, manifest);
   if (applied === "subset") {
     success(
-      `Enabled ${selectedPacks.length} pack(s) — wrote ~/.ixora/profiles/default.yaml`,
+      `Enabled ${selectedPacks.length} pack(s) — wrote ${IXORA_DIR_DISPLAY}/profiles/default.yaml`,
     );
   } else {
     info("Enabled all packs.");

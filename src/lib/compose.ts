@@ -235,10 +235,13 @@ export function requireComposeFile(): void {
 }
 
 export function resolveService(input: string): string {
-  // Strip "ixora-" prefix and trailing "-N" replica suffix if present.
-  // docker compose v2 separates with dashes (ixora-api-1); podman-compose
-  // uses underscores (ixora_api_1) — accept both.
-  return input.replace(/^ixora[-_]/, "").replace(/[-_]\d+$/, "");
+  // Strip the compose project prefix ("ixora-") and trailing "-N" replica
+  // suffix if present. docker compose v2 separates with dashes (ixora-api-1);
+  // podman-compose uses underscores (ixora_api_1) — accept both.
+  const project = COMPOSE_PROJECT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return input
+    .replace(new RegExp(`^${project}[-_]`), "")
+    .replace(/[-_]\d+$/, "");
 }
 
 /**

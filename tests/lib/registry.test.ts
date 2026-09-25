@@ -131,5 +131,18 @@ describe("registry", () => {
     it("trims whitespace", () => {
       expect(normalizeVersion("  v1.0.0  ")).toBe("v1.0.0");
     });
+
+    it("adds v prefix to a bare prerelease version", () => {
+      expect(normalizeVersion("1.0.0-rc.1")).toBe("v1.0.0-rc.1");
+    });
+
+    it("leaves a dev-<sha7> tag as given", () => {
+      expect(normalizeVersion("dev-56d9f78")).toBe("dev-56d9f78");
+      expect(normalizeVersion(" dev-56d9f78 ")).toBe("dev-56d9f78");
+    });
+
+    it("leaves other non-numeric tags as given", () => {
+      expect(normalizeVersion("latest")).toBe("latest");
+    });
   });
 });

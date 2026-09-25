@@ -93,6 +93,9 @@ describe("`-o json` on list verbs passes raw rows through (full payload)", () =>
 
   beforeEach(() => {
     process.env.IXORA_FEATURE_WORKFLOWS = "1";
+    // Gated like workflows; the env override keeps the test off the
+    // developer's own features config.
+    process.env.IXORA_FEATURE_EVALS = "1";
     resetClient();
     clearAgentOSContext();
     stdoutSpy = vi
@@ -102,6 +105,7 @@ describe("`-o json` on list verbs passes raw rows through (full payload)", () =>
 
   afterEach(() => {
     delete process.env.IXORA_FEATURE_WORKFLOWS;
+    delete process.env.IXORA_FEATURE_EVALS;
   });
 
   it.each(CASES)(

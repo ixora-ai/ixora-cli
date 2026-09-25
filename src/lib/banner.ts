@@ -1,7 +1,7 @@
 import { envGet, getApiPortBase } from "./env.js";
 import { getManagedSystems, readSystems } from "./systems.js";
 import type { StackProfile } from "./constants.js";
-import { VALID_STACK_PROFILES } from "./constants.js";
+import { DEFAULT_UI_PORT, VALID_STACK_PROFILES } from "./constants.js";
 import { info, success, bold, dim } from "./ui.js";
 
 interface BannerOptions {
@@ -61,7 +61,7 @@ export function printRunningBanner(opts: BannerOptions = {}): void {
   console.log(`  ${bold("Stack:")}   ${stackProfile}`);
 
   if (uiRunning) {
-    console.log(`  ${bold("UI:")}      http://localhost:13000   ${dim("(run `ixora ui` to open it signed in)")}`);
+    console.log(`  ${bold("UI:")}      http://localhost:${DEFAULT_UI_PORT}   ${dim("(run `ixora ui` to open it signed in)")}`);
   }
   console.log(`  ${bold("API:")}     http://localhost:${firstSystemPort}`);
 

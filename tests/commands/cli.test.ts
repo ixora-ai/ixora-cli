@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { CLI_NAME } from "../../src/lib/flavor.js";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -7,7 +8,7 @@ import { createProgram } from "../../src/cli.js";
 describe("CLI program", () => {
   it("creates a program with correct name", () => {
     const program = createProgram();
-    expect(program.name()).toBe("ixora");
+    expect(program.name()).toBe(CLI_NAME);
   });
 
   it("exposes the stack group at top level", () => {

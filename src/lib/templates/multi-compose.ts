@@ -1,7 +1,13 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { getManagedSystems, readSystems } from "../systems.js";
-import { ENV_FILE, SYSTEMS_CONFIG } from "../constants.js";
+import {
+  DEFAULT_DB_PORT,
+  DEFAULT_UI_PORT,
+  ENV_FILE,
+  SYSTEMS_CONFIG,
+} from "../constants.js";
+import { IXORA_DIR_NAME } from "../flavor.js";
 import {
   envGetResolved,
   getApiPortBase,
@@ -73,7 +79,7 @@ services:
     restart: unless-stopped
     # Loopback only: a database write would bypass the API's sign-in.
     ports:
-      - "127.0.0.1:\${DB_PORT:-15432}:5432"
+      - "127.0.0.1:\${DB_PORT:-${DEFAULT_DB_PORT}}:5432"
     environment:
       POSTGRES_USER: \${DB_USER:-ai}
       POSTGRES_PASSWORD: \${DB_PASS:-ai}
@@ -159,7 +165,7 @@ ${extensionLines}
     const customProfileMount = hasProfile
       ? `
       - type: bind
-        source: \${HOME}/.ixora/profiles/${sys.id}.yaml
+        source: \${HOME}/${IXORA_DIR_NAME}/profiles/${sys.id}.yaml
         target: /app/app/config/deployments/_user/${sys.id}.yaml
         read_only: true`
       : "";
@@ -210,12 +216,12 @@ ${extensionLines}
     volumes:
       - ${apiDataVolume}:/data
       - type: bind
-        source: \${HOME}/.ixora/user_tools
+        source: \${HOME}/${IXORA_DIR_NAME}/user_tools
         target: /data/user_tools
         bind:
           create_host_path: true
       - type: bind
-        source: \${HOME}/.ixora/secrets/${vaultKeyName(sys.id, envFile)}.vault.key
+        source: \${HOME}/${IXORA_DIR_NAME}/secrets/${vaultKeyName(sys.id, envFile)}.vault.key
         target: /run/secrets/ixora-vault.key
         read_only: true${customProfileMount}
     depends_on:
@@ -242,7 +248,7 @@ ${extensionLines}
     profiles: ["full"]
     restart: unless-stopped
     ports:
-      - "13000:3000"
+      - "${DEFAULT_UI_PORT}:3000"
     depends_on:
       ${firstApi}:
         condition: service_healthy

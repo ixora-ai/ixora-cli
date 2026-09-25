@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { DEFAULT_COMPOSE_PROJECT } from "../../src/lib/flavor.js";
 import {
   existsSync,
   mkdtempSync,
@@ -18,6 +19,9 @@ vi.mock("../../src/lib/constants.js", async () => {
   >("../../src/lib/constants.js");
   return {
     ...actual,
+    // A 0.x CLI leaves the major gate inert, so these flow tests use any tag;
+    // version-gate.test.ts covers the 1.x gate.
+    SCRIPT_VERSION: "0.7.9",
     IXORA_DIR: tmpDir,
     ENV_FILE: join(tmpDir, ".env"),
     COMPOSE_FILE: join(tmpDir, "docker-compose.yml"),
@@ -56,7 +60,6 @@ vi.mock("../../src/lib/registry.js", async () => {
   return {
     ...actual,
     fetchImageTags: vi.fn().mockResolvedValue(["v0.0.11", "v0.0.10", "v0.0.9"]),
-    normalizeVersion: vi.fn((v: string) => (v.startsWith("v") ? v : `v${v}`)),
   };
 });
 
@@ -223,7 +226,9 @@ describe("upgrade command", () => {
     expect(noticeIdx).toBeGreaterThanOrEqual(0);
     // The backup command names the real volume and the detected runtime.
     const hint = logs.join("\n");
-    expect(hint).toContain("ixora stack stop && docker run --rm -v ixora_pgdata:/from");
+    expect(hint).toContain(
+      `ixora stack stop && docker run --rm -v ${DEFAULT_COMPOSE_PROJECT}_pgdata:/from`,
+    );
     expect(hint).toContain("tar czf");
 
     const downIdx = execaMock.mock.calls.findIndex((c: unknown[]) =>
@@ -674,10 +679,10 @@ describe("upgrade command", () => {
         // The rollback only re-pins the tag; the volume may already carry the
         // 3.0 schema, so the message must name it and both ways back.
         expect(output).toContain(
-          "ixora_pgdata volume may already be on v1.0.0's database schema",
+          `${DEFAULT_COMPOSE_PROJECT}_pgdata volume may already be on v1.0.0's database schema`,
         );
         expect(output).toContain(
-          "restore your pre-upgrade backup of ixora_pgdata",
+          `restore your pre-upgrade backup of ${DEFAULT_COMPOSE_PROJECT}_pgdata`,
         );
         expect(output).toContain(
           "ixora databases migrate agentos-db --target-version 2.5.6",

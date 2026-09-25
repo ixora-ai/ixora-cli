@@ -98,7 +98,11 @@ function compareSemver(a: string, b: string): number {
   return 0;
 }
 
+/**
+ * A bare release version gets the tag's `v` (1.2.3 → v1.2.3); any other tag
+ * is used as given (v1.2.3, dev-<sha7>, latest).
+ */
 export function normalizeVersion(version: string): string {
   const v = version.trim();
-  return v.startsWith("v") ? v : `v${v}`;
+  return /^\d+\.\d+\.\d+(?:[-+].*)?$/.test(v) ? `v${v}` : v;
 }

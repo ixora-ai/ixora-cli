@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { DEFAULT_API_PORT, DEFAULT_UI_PORT } from "../../src/lib/flavor.js";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -93,8 +94,8 @@ describe("start command", () => {
 
     const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
     expect(output).toContain("ixora is running");
-    expect(output).toContain("http://localhost:13000");
-    expect(output).toContain("http://localhost:18000");
+    expect(output).toContain(`http://localhost:${DEFAULT_UI_PORT}`);
+    expect(output).toContain(`http://localhost:${DEFAULT_API_PORT}`);
   });
 
   it("waits only on the named api service when starting a single service", async () => {

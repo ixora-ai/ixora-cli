@@ -1,10 +1,22 @@
 import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { DEFAULT_COMPOSE_PROJECT, IXORA_DIR, PACKAGE_NAME } from "./flavor.js";
+
+// The names this build shares with the released CLI (command, config dir,
+// ports) come from the flavor block; see flavor.ts.
+export {
+  CLI_NAME,
+  DEFAULT_API_PORT,
+  DEFAULT_DB_PORT,
+  DEFAULT_UI_PORT,
+  IXORA_DIR,
+  IXORA_DIR_DISPLAY,
+  PACKAGE_NAME,
+} from "./flavor.js";
 
 /**
- * Resolve the `@ibm/ixora` package root at runtime.
+ * Resolve this CLI's package root (PACKAGE_NAME) at runtime.
  *
  * Walks upward from this module's location looking for a package.json whose
  * `name` matches our package. Works in both the bundled dist/ layout
@@ -19,7 +31,7 @@ function findPackageRoot(): string | null {
       const pkg = JSON.parse(
         readFileSync(join(dir, "package.json"), "utf8"),
       ) as { name?: string };
-      if (pkg.name === "@ibm/ixora") return dir;
+      if (pkg.name === PACKAGE_NAME) return dir;
     } catch {
       // not here — keep walking up
     }
@@ -74,15 +86,8 @@ export const UPGRADE_HEALTH_TIMEOUT = 600;
 // from the process environment, not .env: it has to be known before the
 // stack's own config is, and it must never flow into the containers.
 export const COMPOSE_PROJECT =
-  process.env["IXORA_COMPOSE_PROJECT"]?.trim() || "ixora";
-// Host-side defaults sit in the 1xxxx range so the official deployment
-// doesn't collide with dev stacks running ixora on the historical
-// 8000/5432/3000 ports.
-export const DEFAULT_API_PORT = 18000;
-export const DEFAULT_DB_PORT = 15432;
-export const DEFAULT_UI_PORT = 13000;
+  process.env["IXORA_COMPOSE_PROJECT"]?.trim() || DEFAULT_COMPOSE_PROJECT;
 
-export const IXORA_DIR = join(homedir(), ".ixora");
 export const COMPOSE_FILE = join(IXORA_DIR, "docker-compose.yml");
 export const SYSTEMS_CONFIG = join(IXORA_DIR, "ixora-systems.yaml");
 export const ENV_FILE = join(IXORA_DIR, ".env");

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { DEFAULT_API_PORT } from "../../src/lib/flavor.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -113,7 +114,7 @@ describe("resolveAgentOSTarget", () => {
       { discoverRunning: runningOf("prod1") },
     );
     expect(ctx.instanceId).toBe("prod1");
-    expect(ctx.baseUrl).toBe("http://localhost:18000");
+    expect(ctx.baseUrl).toBe(`http://localhost:${DEFAULT_API_PORT}`);
   });
 
   it("picks the only external system implicitly (no docker required)", async () => {
@@ -259,8 +260,8 @@ describe("resolveAgentOSTarget", () => {
       { instance: "sandbox" },
       { discoverRunning: runningOf("sandbox") },
     );
-    // sandbox is the 2nd managed entry → port 18001 (not 18002 by raw index).
-    expect(ctx.baseUrl).toBe("http://localhost:18001");
+    // sandbox is the 2nd managed entry → base + 1 (not base + 2 by raw index).
+    expect(ctx.baseUrl).toBe(`http://localhost:${DEFAULT_API_PORT + 1}`);
   });
 
   it("--key flag overrides SYSTEM_<ID>_AGENTOS_KEY env", async () => {
@@ -657,11 +658,11 @@ describe("resolveAgentOSTarget — choosing an instance at a terminal", () => {
     expect(selectFn.mock.calls[0]![0]).toMatchObject({ message: "Instance" });
     expect(choiceNames()).toEqual([
       "alpha  external  http://alpha.test:9001",
-      "zeta  stack  http://localhost:18000",
+      `zeta  stack  http://localhost:${DEFAULT_API_PORT}`,
     ]);
     const urls = requestedUrls();
     expect(urls).toHaveLength(2);
-    for (const url of urls) expect(url).toMatch(/^http:\/\/localhost:18000\//);
+    for (const url of urls) expect(url.startsWith(`http://localhost:${DEFAULT_API_PORT}/`)).toBe(true);
     expect(stderr).toContain("Tip: set a default with: ixora instances default zeta\n");
   });
 

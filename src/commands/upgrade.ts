@@ -14,6 +14,7 @@ import {
 } from "../lib/platform.js";
 import { waitForHealthy } from "../lib/health.js";
 import {
+  CLI_NAME,
   COMPOSE_PROJECT,
   LAST_AGNO2_IMAGE_VERSION,
   UPGRADE_HEALTH_TIMEOUT,
@@ -201,7 +202,9 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
     // Only this CLI's major, newest first.
     tags = tagsForCli(tags);
     if (tags.length === 0) {
-      die("No release versions found in registry");
+      die(
+        `No release versions found in registry. Pass one: ${bold(`${CLI_NAME} stack upgrade --image-version <tag>`)}`,
+      );
     }
 
     targetVersion = await select<string>({

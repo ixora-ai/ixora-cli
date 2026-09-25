@@ -1,9 +1,9 @@
-import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { InfraApp, type InfraAppOptions } from "../../base/app.js";
 import type { ContainerContext } from "../../base/context.js";
 import { InfraResource, isInfraResource } from "../../base/resource.js";
+import { IXORA_DIR } from "../../../lib/flavor.js";
 import { logger } from "../../logging.js";
 import type { DockerBuildContext } from "../context.js";
 import { DockerResources } from "../resources.js";
@@ -200,7 +200,7 @@ export class DockerApp extends InfraApp {
       };
     }
     if (this.mountConfig) {
-      volumes[join(homedir(), ".ixora")] = {
+      volumes[IXORA_DIR] = {
         bind: `${this.infraDirContainerPath}/.ixora`,
         mode: "ro",
       };

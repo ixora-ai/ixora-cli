@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { DEFAULT_API_PORT, DEFAULT_UI_PORT } from "../../src/lib/flavor.js";
 import {
   mkdtempSync,
   mkdirSync,
@@ -29,6 +30,7 @@ import {
   SAMPLE_ENV,
   SAMPLE_SYSTEMS_YAML_SINGLE,
 } from "../helpers/fixtures.js";
+import { COMPOSE_PROJECT } from "../../src/lib/constants.js";
 
 // Redirect the ~/.ixora paths at a throwaway dir so requireInstalled() never
 // reads the developer's real install. Hoisted so the value exists before
@@ -65,20 +67,23 @@ vi.mock("../../src/lib/ui.js", () => ({
 
 describe("compose", () => {
   describe("resolveService", () => {
+    // The mocked project ("s2up"): the prefix comes from COMPOSE_PROJECT.
+    const P = COMPOSE_PROJECT;
+
     it("returns service name as-is", () => {
       expect(resolveService("api")).toBe("api");
     });
 
-    it("strips ixora- prefix", () => {
-      expect(resolveService("ixora-api")).toBe("api");
+    it("strips the compose project prefix", () => {
+      expect(resolveService(`${P}-api`)).toBe("api");
     });
 
     it("strips trailing replica number", () => {
-      expect(resolveService("ixora-api-1")).toBe("api");
+      expect(resolveService(`${P}-api-1`)).toBe("api");
     });
 
     it("handles container name with just prefix", () => {
-      expect(resolveService("ixora-ui-1")).toBe("ui");
+      expect(resolveService(`${P}-ui-1`)).toBe("ui");
     });
 
     it("preserves multi-part service names", () => {
@@ -86,12 +91,12 @@ describe("compose", () => {
     });
 
     it("strips both prefix and suffix from full container name", () => {
-      expect(resolveService("ixora-api-default-1")).toBe("api-default");
+      expect(resolveService(`${P}-api-default-1`)).toBe("api-default");
     });
 
     it("strips podman-compose underscore prefix and suffix", () => {
-      expect(resolveService("ixora_api-default_1")).toBe("api-default");
-      expect(resolveService("ixora_ui_1")).toBe("ui");
+      expect(resolveService(`${P}_api-default_1`)).toBe("api-default");
+      expect(resolveService(`${P}_ui_1`)).toBe("ui");
     });
   });
 
@@ -206,8 +211,8 @@ describe("compose", () => {
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML_SINGLE);
 
       const content = generateMultiCompose(envFile, configFile);
-      expect(content).toContain("18000:8000");
-      expect(content).toContain("13000:3000");
+      expect(content).toContain(`${DEFAULT_API_PORT}:8000`);
+      expect(content).toContain(`${DEFAULT_UI_PORT}:3000`);
     });
 
     it("includes health checks", () => {

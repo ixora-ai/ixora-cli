@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { DEFAULT_API_PORT } from "../../src/lib/flavor.js";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -69,7 +70,7 @@ describe("config commands", () => {
       expect(output).toContain("IXORA_PROFILE");
       // IXORA_API_PORT is always shown (even at default) so users discover it
       expect(output).toContain("IXORA_API_PORT");
-      expect(output).toContain("18000");
+      expect(output).toContain(String(DEFAULT_API_PORT));
     });
 
     it("reflects a custom IXORA_API_PORT under Deployment", async () => {

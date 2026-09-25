@@ -46,7 +46,7 @@ import {
   type ResolverFlags,
   resolveAgentOSTargetOrExit,
 } from "./lib/agentos-resolver.js";
-import { SCRIPT_VERSION } from "./lib/constants.js";
+import { CLI_NAME, IXORA_DIR_DISPLAY, SCRIPT_VERSION } from "./lib/constants.js";
 import { warnOnServerVersionSkew } from "./lib/version-gate.js";
 import { cmdVersion } from "./commands/version.js";
 import { cmdStatus } from "./commands/status.js";
@@ -281,7 +281,7 @@ function applyOutputConfig(cmd: Command): void {
 
 export function createProgram(opts?: { featureConfigPath?: string }): Command {
   const program = new Command()
-    .name("ixora")
+    .name(CLI_NAME)
     .description("A Multi-Agent Runtime for IBM i")
     .version(SCRIPT_VERSION, "-V, --cli-version", "Show CLI version number")
     .configureHelp(commandsFirstHelp)
@@ -604,7 +604,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   stackCmd
     .command("uninstall")
     .description("Stop services and remove images")
-    .option("--purge", "Also remove volumes, ~/.ixora and its keyring entries")
+    .option("--purge", `Also remove volumes, ${IXORA_DIR_DISPLAY} and its keyring entries`)
     .action(async (opts: { purge?: boolean }) => {
       await cmdUninstall({ ...stackCmd.opts(), ...opts });
     });

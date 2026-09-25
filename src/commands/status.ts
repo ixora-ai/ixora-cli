@@ -12,7 +12,7 @@ import {
   verifyRuntimeRunning,
   detectPlatform,
 } from "../lib/platform.js";
-import { IXORA_DIR } from "../lib/constants.js";
+import { DEFAULT_UI_PORT, IXORA_DIR } from "../lib/constants.js";
 import { GHCR_TOKEN_EXPIRES_KEY } from "../lib/ghcr.js";
 import { die, dim, warn } from "../lib/ui.js";
 import { printRunningBanner } from "../lib/banner.js";
@@ -65,7 +65,7 @@ export async function cmdStatus(opts: StatusOptions): Promise<void> {
   const uiStatus = !uiInProfile
     ? chalk.dim("(not in profile)")
     : runningServices.has("ui")
-      ? chalk.green("http://localhost:13000")
+      ? chalk.green(`http://localhost:${DEFAULT_UI_PORT}`)
       : chalk.yellow("stopped");
 
   warnOnTokenExpiry();

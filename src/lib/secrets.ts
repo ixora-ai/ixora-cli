@@ -1,5 +1,6 @@
 import { execaSync } from "execa";
 import { createRequire } from "node:module";
+import { IXORA_DIR_DISPLAY, KEYRING_SERVICE } from "./flavor.js";
 
 // Native modules can't be static-imported from bundled ESM without making the
 // dependency load-bearing for every command; createRequire keeps it lazy.
@@ -12,18 +13,18 @@ const requireNative = createRequire(import.meta.url);
  * Backends:
  *   ref+keyring://<account>   OS credential store (macOS Keychain, Windows
  *                             Credential Manager, Linux Secret Service) via
- *                             @napi-rs/keyring. Service is always "ixora";
+ *                             @napi-rs/keyring. Service is KEYRING_SERVICE;
  *                             the account is conventionally the env key name.
  *   ref+cmd://<command>       Run <command> via the shell; trimmed stdout is
  *                             the secret. NOT URI-parsed — everything after
  *                             the scheme is the raw command line. Covers
  *                             1Password (`op read`), Vault, SOPS, etc.
  *
- * This module is import-free within lib/ (no env.ts dependency) so env.ts
- * can depend on it without a cycle.
+ * Within lib/ this module imports only flavor.ts (no env.ts dependency) so
+ * env.ts can depend on it without a cycle.
  */
 
-export const KEYRING_SERVICE = "ixora";
+export { KEYRING_SERVICE };
 
 const REF_PREFIX = "ref+";
 
@@ -147,7 +148,7 @@ function keyringGet(account: string): string {
   }
   if (value == null) {
     throw new Error(
-      `entry '${account}' not found in the OS keyring — was ~/.ixora copied from another machine? ` +
+      `entry '${account}' not found in the OS keyring — was ${IXORA_DIR_DISPLAY} copied from another machine? ` +
         `Re-store with: ixora stack config set ${account} '<value>' --secret`,
     );
   }

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { DEFAULT_API_PORT, DEFAULT_COMPOSE_PROJECT } from "../../src/lib/flavor.js";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -67,7 +68,7 @@ describe("restart command", () => {
 
     const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
     expect(output).toContain("ixora is running!");
-    expect(output).toContain("http://localhost:18000/mcp");
+    expect(output).toContain(`http://localhost:${DEFAULT_API_PORT}/mcp`);
   });
 
   it("exits 2 with an error instead of the running banner when the stack does not become healthy", async () => {
@@ -105,7 +106,7 @@ describe("restart command", () => {
 
   it("resolves container names to service names", async () => {
     const { cmdRestart } = await import("../../src/commands/restart.js");
-    await cmdRestart({ runtime: undefined }, "ixora-api-1");
+    await cmdRestart({ runtime: undefined }, `${DEFAULT_COMPOSE_PROJECT}-api-1`);
 
     const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
     expect(output).toContain("Restarted api");

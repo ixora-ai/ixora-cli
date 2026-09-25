@@ -32,7 +32,7 @@ import {
   writeSuccess,
   writeWarning,
 } from "../lib/agentos-output.js";
-import { DEFAULT_UI_PORT, ENV_FILE } from "../lib/constants.js";
+import { DEFAULT_UI_PORT, ENV_FILE, IXORA_DIR_DISPLAY } from "../lib/constants.js";
 import { removeEnvKey, updateEnvKey } from "../lib/env.js";
 import { adminTokenKey } from "../lib/stack-keys.js";
 
@@ -208,7 +208,7 @@ export const loginCommand = new Command("login")
   });
 
 export const logoutCommand = new Command("logout")
-  .description("Sign out: revoke the instance's sign-in key and remove it from ~/.ixora/.env")
+  .description(`Sign out: revoke the instance's sign-in key and remove it from ${IXORA_DIR_DISPLAY}/.env`)
   .action(async (_options, cmd: Command) => {
     try {
       const label = instanceLabel(cmd);

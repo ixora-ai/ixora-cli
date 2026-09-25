@@ -11,6 +11,7 @@ import {
   type SystemConfig,
 } from "../lib/systems.js";
 import { envGet, getApiPortBase } from "../lib/env.js";
+import { DEFAULT_API_PORT } from "../lib/constants.js";
 import {
   requireInstalled,
   writeComposeFile,
@@ -340,7 +341,7 @@ export function cmdSystemList(): void {
 
   if (managed.length > 1) {
     console.log(
-      `  ${dim("Stack instances run on incremental ports (18000, 18001, ...)")}`,
+      `  ${dim(`Stack instances run on incremental ports (${DEFAULT_API_PORT}, ${DEFAULT_API_PORT + 1}, ...)`)}`,
     );
   }
   console.log(

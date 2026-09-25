@@ -7,6 +7,7 @@ import { fmt, outputList } from "../lib/agentos-output.js";
 import {
   bundledSkillsDir,
   IXORA_SKILLS,
+  PACKAGE_NAME,
   SKILLS_CLI_VERSION,
 } from "../lib/constants.js";
 import { die, dim, error, info, success } from "../lib/ui.js";
@@ -96,11 +97,11 @@ async function runSkillsInstall(opts: SkillsInstallOptions): Promise<void> {
   if (!existsSync(skillsDir)) {
     die(
       `Bundled Ixora skills not found at ${skillsDir}. ` +
-        "Reinstall @ibm/ixora and try again.",
+        `Reinstall ${PACKAGE_NAME} and try again.`,
     );
   }
 
-  info("Installing Ixora skills from the bundled @ibm/ixora package …");
+  info(`Installing Ixora skills from the bundled ${PACKAGE_NAME} package …`);
 
   try {
     await execa("npx", buildSkillsArgv(opts), { stdio: "inherit" });
@@ -207,7 +208,7 @@ async function runSkillsUpdate(opts: SkillsUpdateOptions): Promise<void> {
   if (!existsSync(skillsDir)) {
     die(
       `Bundled Ixora skills not found at ${skillsDir}. ` +
-        "Reinstall @ibm/ixora and try again.",
+        `Reinstall ${PACKAGE_NAME} and try again.`,
     );
   }
 
@@ -303,7 +304,7 @@ skillsCommand
 skillsCommand
   .command("update")
   .alias("upgrade")
-  .description("Re-sync installed Ixora skills from the bundled @ibm/ixora package")
+  .description(`Re-sync installed Ixora skills from the bundled ${PACKAGE_NAME} package`)
   .option(
     "-g, --global",
     "Update skills in your user directory instead of the current project",

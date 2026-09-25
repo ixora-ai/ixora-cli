@@ -17,6 +17,7 @@ import {
   urlContext,
 } from "../lib/agentos-client.js";
 import { handleError, isNotFoundError } from "../lib/agentos-errors.js";
+import { IXORA_DIR_DISPLAY } from "../lib/constants.js";
 import {
   ManifestError,
   bundlePaths,
@@ -618,7 +619,7 @@ agentsCommand
       });
       if (rows.length === 0) {
         process.stderr.write(
-          `${chalk.dim("No paused runs. The cache lives at ~/.ixora/agentos-paused-runs/ (24h TTL).")}\n`,
+          `${chalk.dim(`No paused runs. The cache lives at ${IXORA_DIR_DISPLAY}/agentos-paused-runs/ (24h TTL).`)}\n`,
         );
       } else {
         process.stderr.write(

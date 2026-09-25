@@ -11,7 +11,7 @@ import {
 import { GHCR_TOKEN_KEY, hasGhcrCredential } from "../lib/ghcr.js";
 import { readEnvEntries } from "../lib/env.js";
 import { keyringDelete, parseRef, refBackend } from "../lib/secrets.js";
-import { IXORA_DIR, COMPOSE_FILE } from "../lib/constants.js";
+import { CLI_NAME, IXORA_DIR, COMPOSE_FILE } from "../lib/constants.js";
 import { info, success, die, bold, dim } from "../lib/ui.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -114,10 +114,10 @@ export async function cmdUninstall(opts: UninstallOptions): Promise<void> {
     );
   }
 
-  const binPath = join(homedir(), ".local", "bin", "ixora");
+  const binPath = join(homedir(), ".local", "bin", CLI_NAME);
   if (existsSync(binPath)) {
     console.log(
-      `  The ${bold("ixora")} command is still available at ${dim(binPath)}`,
+      `  The ${bold(CLI_NAME)} command is still available at ${dim(binPath)}`,
     );
     console.log(`  To remove it: ${bold(`rm ${binPath}`)}`);
   }

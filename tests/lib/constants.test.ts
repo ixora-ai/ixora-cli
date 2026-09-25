@@ -5,7 +5,13 @@ import {
   UPGRADE_HEALTH_TIMEOUT,
   LAST_AGNO2_IMAGE_VERSION,
   COMPOSE_PROJECT,
+  CLI_NAME,
+  DEFAULT_API_PORT,
+  DEFAULT_DB_PORT,
+  DEFAULT_UI_PORT,
   IXORA_DIR,
+  IXORA_DIR_DISPLAY,
+  PACKAGE_NAME,
   COMPOSE_FILE,
   SYSTEMS_CONFIG,
   ENV_FILE,
@@ -15,6 +21,7 @@ import {
   DEFAULT_DB_ISOLATION,
   PROVIDERS,
 } from "../../src/lib/constants.js";
+import { KEYRING_SERVICE } from "../../src/lib/secrets.js";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -25,7 +32,7 @@ const pkg = JSON.parse(
     join(fileURLToPath(import.meta.url), "..", "..", "..", "package.json"),
     "utf8",
   ),
-) as { version: string };
+) as { name: string; version: string; bin: Record<string, string> };
 
 describe("constants", () => {
   it("matches the version in package.json", () => {
@@ -47,7 +54,8 @@ describe("constants", () => {
   });
 
   it("names the compose project every container and volume is prefixed with", () => {
-    expect(COMPOSE_PROJECT).toBe("ixora");
+    // v1-dev flavor: never the released CLI's `ixora` project.
+    expect(COMPOSE_PROJECT).toBe("ixora-v1");
   });
 
   it("lets IXORA_COMPOSE_PROJECT rename the compose project for an isolated stack", async () => {
@@ -67,19 +75,39 @@ describe("constants", () => {
     vi.resetModules();
     try {
       const fresh = await import("../../src/lib/constants.js");
-      expect(fresh.COMPOSE_PROJECT).toBe("ixora");
+      expect(fresh.COMPOSE_PROJECT).toBe("ixora-v1");
     } finally {
       vi.unstubAllEnvs();
       vi.resetModules();
     }
   });
 
-  it("sets correct paths under ~/.ixora", () => {
-    const expected = join(homedir(), ".ixora");
+  it("sets correct paths under ~/.ixora-v1", () => {
+    const expected = join(homedir(), ".ixora-v1");
     expect(IXORA_DIR).toBe(expected);
+    expect(IXORA_DIR_DISPLAY).toBe("~/.ixora-v1");
     expect(COMPOSE_FILE).toBe(join(expected, "docker-compose.yml"));
     expect(SYSTEMS_CONFIG).toBe(join(expected, "ixora-systems.yaml"));
     expect(ENV_FILE).toBe(join(expected, ".env"));
+  });
+
+  // The v1-dev flavor runs beside the released @ibm/ixora 0.7.x, whose values
+  // are ixora / ~/.ixora / 18000 / 15432 / 13000; none may collide.
+  it("names the v1-dev command and package, apart from the released ixora", () => {
+    expect(CLI_NAME).toBe("ixora-v1");
+    expect(PACKAGE_NAME).toBe("@ibm/ixora-v1");
+    expect(PACKAGE_NAME).toBe(pkg.name);
+    expect(Object.keys(pkg.bin)).toEqual([CLI_NAME]);
+  });
+
+  it("defaults the host ports away from the released stack's", () => {
+    expect([DEFAULT_API_PORT, DEFAULT_DB_PORT, DEFAULT_UI_PORT]).toEqual([
+      28000, 25432, 23000,
+    ]);
+  });
+
+  it("uses its own keyring service", () => {
+    expect(KEYRING_SERVICE).toBe("ixora-v1");
   });
 
   it("defines stack profiles full and headless", () => {
