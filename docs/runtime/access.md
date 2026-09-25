@@ -17,6 +17,7 @@ ixora users role [name] [member|admin]
 ixora users disable [name] [--yes]
 ixora users enable [name]
 ixora users reset [name] [--expires-in-hours <n>]
+ixora users remove [name] [--yes]
 
 ixora service-accounts scopes            # alias: ixora sa
 ixora sa create [name] [--scope <scope>]... [--allow-privileged] [--expires-in-days <n> | --never-expires] [--yes]
@@ -293,6 +294,45 @@ Success: Reset code for bob, expires 2026-09-24 15:20 UTC:
 - A disabled user fails with `409 user_disabled`.
 - With no name, a terminal lists the disabled users for `enable` and the other users for `reset`.
 
+### `users remove [name]`
+
+```text
+Remove bob (member, active) from prod? This deletes, for good:
+  Connections:       bob@acmedev
+  Service accounts:  ci-nightly
+  Toolkits:          github
+  Agents:            order-holds
+  Bindings:          order-holds/default (bob@acmedev)
+  Rows:              41 rows in 11 tables
+    ai.agno_memories          6
+    ai.agno_runs              12
+    ai.agno_service_accounts  1
+    ai.agno_sessions          12
+    …
+Continue? (y/N) y
+Success: Removed bob. The name is free for a new invite.
+  …
+```
+
+- Deletes the user and everything stored for them. This cannot be undone. To keep their data, disable them instead.
+- What goes:
+  - their sign-in keys, one-time codes, and service accounts;
+  - their connections, their default among them, and the sealed passwords;
+  - their personal toolkits and header values;
+  - the agents, teams, and workflows they or their service accounts own;
+  - everything stored under their name or `sa:<account>`: sessions, runs, memories, learnings, traces, schedules, approvals, personal skills, and knowledge they added.
+- Bindings on their connections are deleted: those agents' slots become unbound until someone binds them again. Other users' schedules aimed at the removed agents are disabled.
+- What stays:
+  - instance toolkits they added, which become yours (their header values are sealed again under you);
+  - instance skills they pushed;
+  - the vault audit trail.
+- The preview is a dry run of the same removal. `--yes` skips it and is required without a terminal. `-o json` prints the result.
+- With no name, a terminal lists every user except you.
+- Refusals:
+  - yourself: `409 cannot_remove_self`;
+  - the last active admin: `409 last_admin`;
+  - `admin` while the stack's bootstrap key is configured (`IXORA_ADMIN_TOKEN_SHA256`): `409 bootstrap_admin`, because the next start would re-create it. Unset the variable and restart first.
+
 ---
 
 ## `service-accounts` (`sa`)
@@ -311,7 +351,7 @@ config            ✓     ·      -       -
 connections       ✓     ✓      ✓       ✓
 skills            ✓     ✓      ✓       -
 toolkits          ✓     ✓      ✓       -
-users             ·     ·      -       -
+users             ·     ·      ·       -
 vault             ·     ·      ·       -
 ✓ you can grant   · you cannot grant   - not a scope
 WRITE, DELETE and every service_accounts scope are privileged: grant them with --allow-privileged.

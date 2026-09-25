@@ -83,7 +83,7 @@ These options belong to the commands listed and go after the command name (`ixor
 | `whoami` | Show who the CLI is signed in as: user or service account, role, scopes, default connection |
 | `login` / `logout` | Sign in with a password or one-time code (stores a sign-in key) / revoke the sign-in key |
 | `ui` | Open the web UI signed in as you (single-use link, valid 60 s) |
-| `users list\|invite\|role\|disable\|enable\|reset` | Manage the people who sign in (admin) |
+| `users list\|invite\|role\|disable\|enable\|reset\|remove` | Manage the people who sign in (admin) |
 | `service-accounts` (`sa`) `scopes\|create\|list\|revoke\|rotate` | Manage service accounts: scoped `agno_pat_` tokens for scripts, CI, and products |
 | `connections add\|list\|get\|check\|update\|remove\|default` | Stored IBM i sign-ons that agents run under; the TLS certificate is pinned and the password kept in the instance vault |
 | `toolkits add\|list\|get\|update\|remove\|test` | External MCP servers agents call (data leaves the instance), in personal or instance scope; header values kept in the instance vault |
