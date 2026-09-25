@@ -24,7 +24,6 @@
   - [Profiles](stack/profiles.md): `--profile full|headless`, packs, database isolation.
   - [Configuration commands](stack/config.md): `stack config` (`show`, `set`, `edit`) and `stack packs` (`list`, `select`).
   - [Keyring secrets](stack/secrets.md): `stack secrets` and `stack config set --secret`, which keep `.env` values in the OS keyring.
-  - [Model registry](stack/models.md): `stack models` (`list`, `show`, `add`, `set`, `discover`, `endpoint`).
 - [Access](runtime/access.md): `login`, `logout`, `whoami`, `ui`, `users` (admin), `service-accounts` (alias `sa`).
 - [Connections](runtime/connections.md): `connections` (`add`, `list`, `get`, `check`, `update`, `remove`, `default`), the stored IBM i sign-ons agents run under.
 - [Toolkits](runtime/toolkits.md): `toolkits` (`add`, `list`, `get`, `update`, `remove`, `test`), the external MCP servers agents call, in personal or instance scope; header values are kept in the instance's vault.
@@ -58,7 +57,7 @@ Custom agents are built with `agents init`, `diff`, `apply` and `bind`; see [`ag
 - [`databases`](runtime/databases.md): `migrate`.
 - [`registries`](runtime/registries.md): `list`.
 - [`components`](runtime/components.md): `list`, `get`, `create`, `update`, `delete`, `restore`, `config`.
-- [`models`](runtime/models.md): `list`, `add`, `remove`, the model catalog; `providers` (`list`, `add`, `update`, `check`, `remove`), the model providers (admin).
+- [`models`](runtime/models.md): `list`, `add`, `remove`, the model catalog; `default`, the instance's default model; `providers` (`list`, `add`, `update`, `check`, `remove`), the model providers (admin).
 - [`status`](runtime/status.md): the instance's resources at a glance.
 - [`health`](runtime/health.md): ping `/health` and report status, uptime and latency.
 - [`docs`](runtime/docs.md): read the instance's HTTP API from `/openapi.json`.

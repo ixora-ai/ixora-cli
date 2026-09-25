@@ -11,7 +11,6 @@
 - [Profiles and deployment shapes](profiles.md): `--profile full|headless`, pack selection, database isolation
 - [Configuration](config.md): `stack config show|set|edit`, `stack packs list|select`
 - [Secrets](secrets.md): `stack secrets status`, `.env` values kept in the OS keyring
-- [Model registry](models.md): `stack models list|add|set|show`, named endpoints
 
 ## Commands
 
@@ -26,12 +25,11 @@
 | `ixora stack logs [service]` | Follow container logs |
 | `ixora stack upgrade [version]` | Move to another image version |
 | `ixora stack uninstall` | Remove containers and images (`--purge` also deletes data, `~/.ixora`, and its keyring entries) |
-| `ixora stack version` | CLI version, image version, base model, running images |
+| `ixora stack version` | CLI version, image version, running images |
 | `ixora stack config show\|set\|edit` | Read or change `~/.ixora/.env` |
 | `ixora stack secrets status` | Keyring availability and which `.env` keys are keyring references |
 | `ixora stack packs list\|select [instance]` | List packs; choose which ones an instance loads |
 | `ixora stack add\|remove\|list` | Manage stack instances |
-| `ixora stack models ...` | Model registry: catalog, base model, team overrides, named endpoints |
 
 ## Stack options
 

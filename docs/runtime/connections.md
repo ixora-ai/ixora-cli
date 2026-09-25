@@ -28,10 +28,10 @@ Rules that apply to every command:
 ixora connections add [--host <host>] [--user <USER>] [--port 8076] [--name <name>] [--option key=value]... [--password-stdin] [--trust <sha256:…> | --yes]
 ixora connections list [--all]
 ixora connections get <name>
-ixora connections check [<name>]
-ixora connections update [<name>] [--option key=value]... [--unset-option key]... [--password-stdin] [--trust-new-certificate [--trust <sha256:…> | --yes]]
-ixora connections remove [<name>...]
-ixora connections default [<name> | --clear]
+ixora connections check [name]
+ixora connections update [name] [--option key=value]... [--unset-option key]... [--password-stdin] [--trust-new-certificate [--trust <sha256:…> | --yes]]
+ixora connections remove [name...]
+ixora connections default [name | --clear]
 ```
 
 To read the IBM i as one of your connections while you build an agent, see [`ixora explore`](explore.md).
@@ -193,7 +193,7 @@ Last used:            never
 
 ---
 
-## `check [<name>]`
+## `check [name]`
 
 Signs on again with the stored password and refreshes the release, special authorities, and group profile. Run it after a change on the IBM i (a grant, a new group profile) or to confirm the stored password still works.
 
@@ -208,7 +208,7 @@ ixora connections check                        # in a terminal: choose the conne
 
 ---
 
-## `update [<name>]`
+## `update [name]`
 
 Changes the stored password, JDBC options, or pinned certificate.
 
@@ -248,7 +248,7 @@ With no name and flags, you choose only the connection.
 
 ---
 
-## `remove [<name>...]`
+## `remove [name...]`
 
 ```bash
 ixora connections remove devuser-ro
@@ -266,7 +266,7 @@ Success: Removed connection devuser-ro on default
 
 ---
 
-## `default [<name>] | --clear`
+## `default [name] | --clear`
 
 Your default connection runs the unbound profile slots of built-in agents and of agents you applied (the version that runs was applied by you), and any agent's slot whose binding allows [override](agents.md#override). It never runs a scheduled run, and it runs another user's agent or an agent built in Studio only through such a binding.
 

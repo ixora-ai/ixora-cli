@@ -39,12 +39,11 @@ The first rule that applies wins. Every failure prints `Error: …` and exits `1
 3. `--instance <id>` is set: use that instance. A stack instance must be running, or the error is `Instance '<id>' is not running. Start it with: ixora stack start <id>`.
 4. Otherwise the CLI collects the available instances: running stack instances, every external instance (never checked), and running workspace instances.
    - One is available: use it.
-   - Two or more: use the default instance if it is one of them. If not: `Multiple instances are available. Specify --instance <name>.`
+   - Two or more: use the default instance if it is one of them. If not, a terminal with table output asks which instance to use, then suggests `ixora instances default <id>`. Without a terminal, or with `-o json`, `-o compact` or `--json`, the error is `Multiple instances are available. Specify --instance <name>.`
    - None: `No instances are available. Start a stack with ixora stack start <id> or register an external one with ixora instances add.`
 
 The default instance is the `IXORA_DEFAULT_INSTANCE` key in `~/.ixora/.env`. The CLI reads it from that file, not from your shell environment. Set it with `ixora instances default <id>` and clear it with `ixora instances default --clear`.
 
-[`ixora chat`](runtime/chat.md) follows the same rules, with one difference: when two or more instances are available and none is the default, it asks you to pick one.
 
 ### Credentials
 

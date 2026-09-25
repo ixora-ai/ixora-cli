@@ -22,6 +22,10 @@ An argument in `[…]` can be omitted in a terminal with table output:
 
 - `add` prompts for the name and the URL, then for each `--header` value.
 - `update` and `remove` list the toolkits you can change: your personal ones, and the instance's if you are an admin. `--scope` and `--owner` narrow the list. `remove` then asks to confirm (default no); a no prints `Nothing changed.` and exits `0`.
+- `update` with no flags either then asks what to change:
+  - **Server URL**: type the new URL. The CLI then prompts for every stored header value, as `--server-url` does.
+  - **Tool filters**: type the tools to offer, never to offer, and to pause for approval, separated by commas. Each list defaults to the current one: Enter keeps it, Backspace clears it. A blank list of tools to offer means every tool. Only the lists you change are sent; if none changed, the CLI prints `Nothing changed.` and exits `0`.
+  - **Headers**: type the header names to set or replace (the CLI then prompts for each value, masked) and the stored ones to stop sending.
 - `test` lists every toolkit you can use, the built-in ones included.
 - The chosen toolkit is addressed by its scope, so a personal and an instance toolkit with the same name stay apart. With none to list, the CLI says to add one with `ixora toolkits add`.
 
@@ -225,7 +229,7 @@ Success: Updated toolkit github on prod
 - `--include`, `--exclude`, and `--confirm` replace their lists. `--all-tools` clears the include list, so the toolkit offers every tool again. You cannot pass it together with `--include`.
 - `--header` sets or replaces one value (prompted). `--remove-header` stops sending a header and deletes its value.
 - Header values are tied to the URL. With `--server-url` on a toolkit that has headers, the CLI prompts for every stored header that you do not pass or remove. With `--header-stdin`, pipe a value for every one of them. Otherwise the instance refuses with `400 toolkit_headers_required` and names the missing headers.
-- With no flags, `update` exits `1` with `Nothing to update`.
+- With a name and no flags, `update` exits `1` with `Nothing to update`. With neither, in a terminal, it asks for the toolkit and the change (see above).
 - `--dry-run` checks that the toolkit exists and prints the request, with header names only.
 
 ---
@@ -238,6 +242,7 @@ Success: Removed toolkit github on prod
 
 - Removes each toolkit and its stored header values. A personal toolkit: its owner or an admin. An instance toolkit: an admin.
 - A toolkit given by name is removed without a prompt. One chosen in a terminal is confirmed first.
+- When another toolkit has the same name, for example your personal `github` and the instance's `github`, the confirmation and the success line name the scope, and the owner of a personal toolkit: `Removed toolkit github (personal: devuser) on prod`, `Removed toolkit github (instance) on prod`.
 - A toolkit that an agent's current version uses is not removed. The error names the agents. Apply those agents without the toolkit, or delete them, first.
 - `remove` continues past a failure and exits `1` if any name failed.
 - `-o json` prints `{"removed": [...], "failed": [{"name", "error"}]}`.

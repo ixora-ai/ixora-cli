@@ -90,7 +90,7 @@ On an existing install it asks `Reconfigure` or `Cancel`. `Reconfigure` runs the
 
 ### `Multiple instances are available. Specify --instance <name>.`
 
-Two or more instances are available and none is the default. Pick one per command, or set a default:
+Two or more instances are available and none is the default, and the command could not ask: it ran without a terminal, or with `-o json`, `-o compact` or `--json`. In a terminal with table output the CLI asks which instance to use instead. Pick one per command, or set a default:
 
 ```bash
 ixora --instance <id> agents list     # this command only

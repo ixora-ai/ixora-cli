@@ -7,7 +7,7 @@ Runtime commands talk to the AgentOS server of one instance. Each is a top-level
 ## Targeting an instance
 
 - When one instance is available (a running stack or workspace, or any external instance), commands use it.
-- When several are, pass `-i, --instance <id>`, or set a default with `ixora instances default <id>`.
+- When several are, commands use the default set with `ixora instances default <id>`. With no default among them, a command run in a terminal asks which instance to use. Without a terminal, or with `-o json` or `-o compact`, pass `-i, --instance <id>`.
 - `--url <url>` targets an endpoint directly. `--key <key>` sends a credential for one command: a service-account token (`agno_pat_…`) or a sign-in key (`ixp_…`).
 
 The full resolution order is in [`global-options.md`](../global-options.md).

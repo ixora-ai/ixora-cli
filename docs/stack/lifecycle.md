@@ -81,7 +81,7 @@ ixora stack restart prod             # the prod instance
 ixora stack restart api-default      # one container
 ```
 
-Regenerates `docker-compose.yml` and `api.env` first, so changes from `ixora stack config set`, `ixora stack packs select` or `ixora stack models add` take effect. Then:
+Regenerates `docker-compose.yml` and `api.env` first, so changes from `ixora stack config set` or `ixora stack packs select` take effect. Then:
 
 - whole stack: recreates every container (`up -d --force-recreate --remove-orphans`), waits for the API, prints the banner;
 - an instance: recreates `api-<id>` and waits for it;
@@ -229,7 +229,6 @@ Back up first if you need the data; see [Database migration](#database-migration
 $ ixora stack version
 ixora 0.7.9
   images:  v1.2.0
-  model:   anthropic:claude-sonnet-4-6
 
   Running containers:
     ixora-agentos-db-1     agnohq/pgvector:18 (sha256:2e016)
@@ -239,7 +238,6 @@ ixora 0.7.9
 
 - `ixora 0.7.9` is the CLI version, the same number `ixora --cli-version` prints.
 - `images` is the pinned image tag (`IXORA_VERSION`). The CLI and the images are versioned separately.
-- `model` is the base model (`IXORA_AGENT_MODEL`).
 - `Running containers` lists each stack container and its image, so you can spot one left on an older tag. The section is left out when no stack containers exist.
 
 ## Services and ports

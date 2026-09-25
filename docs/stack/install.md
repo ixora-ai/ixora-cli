@@ -1,6 +1,6 @@
 # `ixora stack install`
 
-First-time setup of a local stack. It asks a few questions, writes `~/.ixora/`, creates the instance's vault key and bootstrap admin sign-in key, pulls the images, and starts the stack. It does not ask for IBM i credentials: add an IBM i connection after the stack is up.
+First-time setup of a local stack. It asks a few questions, writes `~/.ixora/`, creates the instance's vault key and bootstrap admin sign-in key, pulls the images, starts the stack, and sets up the model provider and default model through the instance's API. It does not ask for IBM i credentials: add an IBM i connection after the stack is up.
 
 ```bash
 ixora stack install
@@ -9,7 +9,7 @@ ixora stack install
 ## Before you run it
 
 - Docker or Podman is installed and running. Check with `docker info` or `podman info`.
-- You have an API key for your model provider. Ollama needs none.
+- You have an API key for your model provider. Ollama needs none; an OpenAI-compatible server needs one only when it requires auth.
 - If the images on `ghcr.io` need a registry token, have it ready. Install asks for it when it is missing; see [register.md](register.md).
 
 ## Options
@@ -38,21 +38,41 @@ The container engine is detected, not asked. The order is: `--runtime`, then `IX
 
 ### Model provider
 
-Install sets one **base model** (`IXORA_AGENT_MODEL`). Every agent, team member and team leader inherits it. Set team-member or team-leader overrides later with `ixora stack models set --team-member` or `--team-leader`; see [models.md](models.md).
+Install sets up one model provider and makes one model the instance's **default model**: every agent, team member and team leader runs it unless something names another. Nothing of it goes to `~/.ixora/.env` except Ollama's URL. Once the stack is healthy, install signs in as `admin` and applies the choice through the instance's API, as these commands would:
 
-| Provider | Base model | Install also asks for |
+1. `ixora models providers add`: the provider and its key. The instance tests the key and keeps it encrypted in its vault.
+2. `ixora models add`: the model, into the catalog.
+3. `ixora models default`: the model, as the default.
+
+| Provider | Default model | Install also asks for |
 |---|---|---|
-| Anthropic (recommended) | `anthropic:claude-sonnet-4-6` | `ANTHROPIC_API_KEY` |
-| OpenAI | `openai:gpt-4o` | `OPENAI_API_KEY` |
-| OpenAI-compatible | `<endpoint name>:<model name you enter>` | Endpoint name (default `local`), base URL, model name, `IXORA_EP_<NAME>_API_KEY` (optional) |
-| Google | `google:gemini-2.5-pro` | `GOOGLE_API_KEY` |
+| Anthropic (recommended) | `anthropic:claude-sonnet-4-6` | The API key |
+| OpenAI | `openai:gpt-4o` | The API key |
+| OpenAI-compatible | `<provider name>:<model name you enter>` | Provider name (default `local`), base URL, model name, API key (optional) |
+| Google | `google:gemini-2.5-pro` | The API key |
 | Ollama | `ollama:llama3.1` | Ollama URL, model name. No key. |
-| Custom | the `provider:model` you enter | Name of the API key variable, then its value |
 
-- **Ollama**: the URL defaults to `http://host.docker.internal:11434`. On Linux, use the host's IP address, for example `http://172.17.0.1:11434`.
-- **OpenAI-compatible**: the base URL defaults to `http://host.docker.internal:8000/v1`. Install saves the server as a [named endpoint](models.md#named-endpoints) in `IXORA_ENDPOINTS`, with its key in `IXORA_EP_<NAME>_API_KEY`. Manage it later with `ixora stack models endpoint`.
-- The provider key goes into `~/.ixora/.env`, so the instance treats it as an [environment provider](../runtime/models.md#environment-providers): a new key applies after `ixora stack restart`.
+- **OpenAI-compatible**: the base URL defaults to `http://host.docker.internal:8000/v1`. The name is the model-ID prefix and follows the [provider name rules](../runtime/models.md#names): an agno provider name such as `vllm` or `ollama` is refused.
+- **Ollama**: the URL defaults to `http://host.docker.internal:11434`. On Linux, use the host's IP address, for example `http://172.17.0.1:11434`. Install writes it to `.env` as `OLLAMA_HOST`; agno reaches Ollama through it. No provider is stored.
 - Install checks that an Ollama or OpenAI-compatible URL answers. A failed check prints a warning; the install continues.
+- If the instance refuses a step (a rejected key, an unreachable server), install prints the reason and the commands that finish the job, then exits `0`: the stack is up. For example:
+
+  ```text
+  Warning: The stack is up, but its model is not set: Provider 'anthropic' refused the key (authentication_error)
+    Finish with:
+      ixora models providers add anthropic
+      ixora models default anthropic:claude-sonnet-4-6
+  ```
+
+- Change the provider, the model or the default later with [`ixora models`](../runtime/models.md), with no restart.
+- **Another agno provider** (Groq, Mistral, …): install does not offer one. After install, put its key in `.env` (the variable agno's provider class reads), restart, then add the model and make it the default. `ixora models providers` cannot store these keys.
+
+  ```bash
+  ixora stack config set GROQ_API_KEY <key> --secret
+  ixora stack restart
+  ixora models add groq:<model-id>
+  ixora models default groq:<model-id>
+  ```
 
 ### Packs
 
@@ -68,8 +88,8 @@ Pack selection chooses what the API *loads*. The stack profile (`--profile full|
 
 ```text
 ~/.ixora/
-  .env                        model settings, IXORA_PROFILE, IXORA_VERSION, IXORA_RUNTIME,
-                              DB_PASS, and the bootstrap sign-in key (mode 0600)
+  .env                        IXORA_PROFILE, IXORA_VERSION, IXORA_RUNTIME, DB_PASS, OLLAMA_HOST
+                              (Ollama only), and the bootstrap sign-in key (mode 0600)
   ixora-systems.yaml          the `default` stack instance
   docker-compose.yml          generated from the settings above
   api.env                     generated from .env
@@ -109,7 +129,9 @@ Every stack instance runs with token auth (`IXORA_AUTH=token`). The generated co
 10. Pull the images, unless `--no-pull`.
 11. Start the `full` profile with `compose up -d --remove-orphans`.
 12. Wait up to 30 seconds for `api-default` to report healthy.
-13. Print the running banner and the next step.
+13. Print the running banner.
+14. Store the model provider, add the model and make it the default, through the instance's API with the bootstrap sign-in key (above).
+15. Print the next step.
 
 If the API does not become healthy, install prints the cause and `Error: ixora is not running — the API container did not become healthy`, then exits `2`. The files from steps 6 to 9 stay in place. Fix the cause (`ixora stack logs api-default` shows it), then run `ixora stack start`.
 
@@ -127,6 +149,10 @@ Output on success:
   Talk to AgentOS: ixora agents|teams|workflows|traces|sessions|knowledge ...
 
   Config dir:      /Users/<you>/.ixora
+
+==> Setting up the model...
+==> Added model provider anthropic
+==> Default model: anthropic:claude-sonnet-4-6
 
 ==> Next, add an IBM i connection:
   ixora connections add --host <host> --user <USER>
@@ -154,10 +180,11 @@ Output on success:
 
 ## Reconfigure or start over
 
-Run `ixora stack install` again and pick **Reconfigure**. The prompts default to the current provider, display name and URLs. Press Enter at the API key prompt to keep the current key.
+Run `ixora stack install` again and pick **Reconfigure**. The display name defaults to the current one. For a built-in provider, press Enter at the API key prompt to keep the key the instance has.
 
-- Kept: the bootstrap sign-in key, the vault key, the stored connections, the API keys of providers you did not choose, `IXORA_API_PORT`, the `IXORA_TEAM_MODEL`, `IXORA_LEADER_MODEL` and `IXORA_CONTEXT_PROVIDER_MODEL` overrides, and every other `.env` key that install does not manage.
-- Rewritten: the base model, the chosen provider's key and URL, and `IXORA_VERSION`. `IXORA_PROFILE` goes back to `full`.
+- Kept: the bootstrap sign-in key, the vault key, the stored connections and providers, `IXORA_API_PORT`, and every `.env` key that install does not manage. That includes provider keys and model settings an earlier install wrote to `.env` (`ANTHROPIC_API_KEY`, `IXORA_AGENT_MODEL`, `IXORA_ENDPOINTS`, …): the instance still reads them as [environment providers](../runtime/models.md#environment-providers) and its environment default. A default set through the API wins over `IXORA_AGENT_MODEL`.
+- Rewritten: `IXORA_VERSION`, and `OLLAMA_HOST` when you choose Ollama. `IXORA_PROFILE` goes back to `full`.
+- Applied through the API: the chosen provider (added, or updated when it is already stored; used as is when the instance environment sets it), the model and the default. A key typed for a provider the environment sets is not stored: install warns and prints how to change the key in `.env`, or how to move the provider to the API.
 
 To start over, delete everything, then install again:
 

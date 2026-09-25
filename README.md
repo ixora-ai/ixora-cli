@@ -23,7 +23,7 @@ Requirements:
 ## Quick start
 
 ```sh
-ixora stack install                                          # interactive: model provider, packs; starts the stack
+ixora stack install                                          # interactive: model provider, packs; starts the stack, sets the default model
 ixora whoami                                                 # you are signed in as admin on a local stack
 ixora connections add --host acmedev.example.com --user DEVUSER   # store an IBM i sign-on; the first becomes your default
 ixora agents list                                            # built-in ids end in --default on the first stack
@@ -55,7 +55,6 @@ Manage the local stack. These commands do not take `--instance`; they target an 
 | `stack secrets status` | Show OS keyring availability and which keys are keyring references |
 | `stack packs list\|select [instance]` | List packs and choose which are enabled on an instance |
 | `stack add` / `stack remove <id>` / `stack list` | Add, remove, or list local stack instances |
-| `stack models list\|show\|add\|set\|discover\|endpoint` | Manage the local stack's model catalog, the base model, team-member and team-leader overrides, and OpenAI-compatible endpoints (applied after a restart) |
 
 Options on `ixora stack` (for example `ixora stack start --profile headless` or `ixora stack install --runtime podman`):
 
@@ -119,6 +118,7 @@ These options belong to the commands listed and go after the command name (`ixor
 | `registries list` | List registry items |
 | `components list\|get\|create\|update\|delete\|restore\|config` | Manage components (`delete` archives; `restore` undoes it) |
 | `models list\|add\|remove` | List the instance's model catalog; add and remove models with no restart (`add`, `remove`: admin) |
+| `models default [model]` | Show or set the instance's default model; `--clear` goes back to the environment default (setting: admin) |
 | `models providers list\|add\|update\|check\|remove` | Manage the model providers (API keys, OpenAI-compatible servers) models run on, with no restart (admin) |
 | `status` | Show the AgentOS server status and resources |
 | `health` | Ping `/health` and report status, uptime, and latency |

@@ -27,10 +27,6 @@ IBM i connections, users, and instance secrets are not here. They live in each i
 `KEY='value'` lines. `ixora stack install` creates the file. Change it with `ixora stack config set KEY VALUE` or `ixora stack config edit`, then run `ixora stack restart`.
 
 ```env
-# Model provider
-IXORA_AGENT_MODEL='anthropic:claude-sonnet-4-6'
-ANTHROPIC_API_KEY='sk-ant-...'
-
 # Deployment
 IXORA_PROFILE='full'
 IXORA_VERSION='v1.2.0'
@@ -43,11 +39,12 @@ SYSTEM_DEFAULT_AGENTOS_KEY='ixp_…'
 
 | Key | Meaning | Written by |
 |---|---|---|
-| `IXORA_AGENT_MODEL` | Base model (`provider:model-id`) for every agent, team member, and team leader | `stack install`, `stack models set` |
-| `IXORA_TEAM_MODEL`, `IXORA_LEADER_MODEL` | Optional overrides for team members and team leaders; unset means the base | `stack models set --team-member`, `--team-leader` |
-| `IXORA_MODELS` | Extra catalog entries, comma-separated | `stack models add` |
-| `IXORA_ENDPOINTS`, `IXORA_EP_<NAME>_API_KEY` | Named OpenAI-compatible endpoints (JSON) and each one's key | `stack install` (OpenAI-compatible), `stack models endpoint add` |
-| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY`, `OLLAMA_HOST` | Provider credentials and the Ollama URL | `stack install`, `stack models` |
+| `OLLAMA_HOST` | The Ollama URL, for models `ollama:<id>` | `stack install` (Ollama) |
+| `IXORA_AGENT_MODEL` | The environment default model (`provider:model-id`). A default set with `ixora models default` wins over it | you |
+| `IXORA_TEAM_MODEL`, `IXORA_LEADER_MODEL` | Pin team members' and team leaders' model; unset means the default model | you |
+| `IXORA_MODELS` | Extra environment catalog entries, comma-separated | you |
+| `IXORA_ENDPOINTS`, `IXORA_EP_<NAME>_API_KEY` | OpenAI-compatible servers as environment providers (JSON) and each one's key | you |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY` | Built-in providers as environment providers | you |
 | `IXORA_PROFILE` | Stack shape: `full` or `headless` | `--profile` |
 | `IXORA_VERSION`, `IXORA_PREVIOUS_VERSION` | Image tag, and the tag before the last upgrade | `stack install`, `stack upgrade` |
 | `IXORA_RUNTIME` | The container engine: `docker` or `podman` | `stack install`, `start`, `restart`, `upgrade` |
@@ -60,7 +57,9 @@ SYSTEM_DEFAULT_AGENTOS_KEY='ixp_…'
 | `IXORA_DEFAULT_INSTANCE` | The default target | `instances default` |
 | `GHCR_TOKEN`, `GHCR_TOKEN_EXPIRES` | Registry token for the private images | `stack register` |
 
-Any other key you set reaches the API containers too (next section). [`stack/models.md`](stack/models.md) explains the model keys.
+Any other key you set reaches the API containers too (next section).
+
+`stack install` writes no provider key or model setting: it stores the provider and sets the default model through the instance's API, and [`ixora models`](runtime/models.md) changes them with no restart. The model keys above are for an operator who pins them in the environment; they apply at restart, and an environment provider wins over a stored one of the same name ([environment providers](runtime/models.md#environment-providers)).
 
 ### Instance credentials
 

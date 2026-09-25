@@ -30,10 +30,8 @@ $ ixora stack config show
   Configuration  /Users/devuser/.ixora/.env
 
   ── Model ────────────────────────────────────────────
-  IXORA_AGENT_MODEL      anthropic:claude-sonnet-4-6
-  IXORA_TEAM_MODEL       (inherits IXORA_AGENT_MODEL)
-  IXORA_LEADER_MODEL     (inherits IXORA_AGENT_MODEL)
-  ANTHROPIC_API_KEY      sk-a****
+  IXORA_TEAM_MODEL       (follows the default model: ixora models default)
+  IXORA_LEADER_MODEL     (follows the default model: ixora models default)
 
   ── Instances ────────────────────────────────────────
   default  Development
@@ -145,17 +143,17 @@ ixora stack packs select prod --packs all         # every pack; removes the prof
 
 | Key | Purpose |
 |---|---|
-| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY` | Model provider keys. `OPENAI_API_KEY` is also needed for knowledge embeddings. |
-| `IXORA_AGENT_MODEL` | The base model (`provider:model-id`). Every agent, team member, and team leader inherits it. |
-| `IXORA_TEAM_MODEL`, `IXORA_LEADER_MODEL` | Optional overrides for team members and team leaders. Unset means inherit the base. |
-| `IXORA_MODELS`, `IXORA_ENDPOINTS` | The model catalog and named endpoints. Manage them with [`ixora stack models`](models.md). |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY` | Model providers pinned in the environment ([environment providers](../runtime/models.md#environment-providers)). `OPENAI_API_KEY` is also needed for knowledge embeddings. |
+| `IXORA_AGENT_MODEL` | The environment default model (`provider:model-id`). A default set with `ixora models default` wins over it. |
+| `IXORA_TEAM_MODEL`, `IXORA_LEADER_MODEL` | Pin team members' and team leaders' model. Unset means the default model. |
+| `IXORA_MODELS`, `IXORA_ENDPOINTS` | Extra environment catalog entries, and OpenAI-compatible servers as environment providers. |
 | `OLLAMA_HOST` | Ollama URL (default in the container: `http://host.docker.internal:11434`). |
 | `IXORA_PROFILE` | Stack shape, `full` or `headless`. Set by `--profile` ([`profiles.md`](profiles.md)). |
 | `IXORA_VERSION` | Image tag. Set by `ixora stack upgrade <version>`. |
 | `IXORA_DB_ISOLATION` | `shared` puts every instance in one database. Unset means one database per instance. |
 | `IXORA_API_PORT`, `DB_PORT` | Host ports for the first instance's API (default `18000`) and Postgres (default `15432`, on `127.0.0.1` only). |
 
-`ixora stack models`, `ixora instances`, and `ixora login` write their own keys; you do not set those by hand. [`../configuration.md`](../configuration.md) lists every key.
+`ixora instances` and `ixora login` write their own keys; you do not set those by hand. The model keys above apply at restart; [`ixora models`](../runtime/models.md) changes providers, the catalog and the default model with no restart. [`../configuration.md`](../configuration.md) lists every key.
 
 ---
 

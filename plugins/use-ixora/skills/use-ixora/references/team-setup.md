@@ -14,6 +14,7 @@ ixora models providers add openai -i prod
 ixora models providers add vllm-lab --base-url https://vllm.lab.example.com/v1 -i prod   # an OpenAI-compatible server
 ixora models providers list -i prod -o table
 ixora models add vllm-lab:meta-llama/Llama-3.1-8B -i prod                              # a model beyond the defaults
+ixora models default vllm-lab:meta-llama/Llama-3.1-8B -i prod                          # the model agents run unless they name another
 ```
 
 A provider the operator set in the instance environment is listed with source `environment` and changes only there, with a restart. Provider keys cannot be instance secrets.

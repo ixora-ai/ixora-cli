@@ -7,19 +7,19 @@ the stack. An agent you build is a **manifest** that you apply to an instance.
 ixora agents list
 ixora agents get <agent_id>
 ixora agents run <agent_id> '<message>' [--stream | --background] [--bypass-confirmations] [--model <provider:model-id>]
-ixora agents runs [<run_id>] [--watch]
+ixora agents runs [run_id] [--watch]
 ixora agents continue <run_id> [--confirm | --reject [note] | <tool_results>]
-ixora agents continue <agent_id> <run_id> [<tool_results>]   # legacy 2-argument form
-ixora agents pending [<run_id>]
+ixora agents continue <agent_id> <run_id> [tool_results]   # legacy 2-argument form
+ixora agents pending [run_id]
 ixora agents resume <agent_id> <run_id>
 ixora agents cancel <agent_id> <run_id>
 ixora agents init <dir> [--name <name>]
 ixora agents apply <manifest|dir> [--dry-run] [--expect-version <n>]
 ixora agents diff <manifest|dir>
-ixora agents bind [<agent_id> [[<slot>=]<connection> ...]] [--allow-override]
+ixora agents bind [agent_id [[slot=]<connection> ...]] [--allow-override]
 ixora agents versions <agent_id>
 ixora agents rollback <agent_id> <version>
-ixora agents set-model [<agent_id> [<provider:model-id>]] [--clear]
+ixora agents set-model [agent_id [provider:model-id]] [--clear]
 ixora agents delete <agent_id> [--dry-run]
 ixora agents skills push|list|get|delete …
 ixora agents toolsets list|get …
@@ -235,7 +235,7 @@ Resolve it one of two ways:
 
 ---
 
-## `runs [<run_id>]`
+## `runs [run_id]`
 
 List background runs, or poll or watch one. A background run is one started
 with `run --background`. The CLI tracks it at
@@ -287,7 +287,7 @@ nohup ixora agents runs <run_id> --watch > <run_id>.log 2>&1 &
 
 ---
 
-## `continue [<agent_id>] <run_id> [tool_results]`
+## `continue [agent_id] <run_id> [tool_results]`
 
 Resume a paused or interrupted run.
 
@@ -339,7 +339,7 @@ Pass the agent id and the tool results JSON instead.
 
 ---
 
-## `pending [<run_id>]`
+## `pending [run_id]`
 
 List or show runs paused for tool confirmation. Reads the local cache only; no
 network call.
@@ -741,7 +741,7 @@ returns them when it writes.
 
 ---
 
-## `bind [<agent_id>] [<slot>=]<connection>...`
+## `bind [agent_id] [slot=]<connection>...`
 
 Fill an agent's profile slots with [connections](connections.md). Bindings are
 wiring: every `apply` keeps them, and they reference the connection by id, so
@@ -784,8 +784,9 @@ whether to allow override (unless you passed `--allow-override`), defaulting
 to the current setting.
 
 With no `agent_id` in a terminal, `bind` first lists the instance's agents
-(`ixora agents list`) to choose from. With no agents, it says to create one
-(`ixora agents init`, then `ixora agents apply`).
+that have profile slots (the agents with IBM i tools) to choose from. With
+none, it says so and to create one (`ixora agents init`, then
+`ixora agents apply`).
 
 Outside a terminal, or with `-o json` or `-o compact`, `bind` never prompts:
 pass the agent id and the bindings. A missing one is an error (exit `1`).
@@ -877,7 +878,7 @@ Success: Agent 'order-holds' now runs version 3 (v1.0.0@9a1b2c3) on prod.
 
 ---
 
-## `set-model [<agent_id>] [<model>] | --clear`
+## `set-model [agent_id] [model] | --clear`
 
 Set an agent's default model. This **override** is wiring on the instance: it
 persists across `apply` and restarts.
@@ -918,7 +919,7 @@ ixora agents set-model order-holds --clear     # back to the manifest preference
   error (exit `1`).
 
 Add models to the catalog, and set the instance default, with
-[`ixora stack models`](../stack/models.md).
+[`ixora models`](models.md).
 
 ---
 

@@ -1,30 +1,32 @@
 # `ixora models`
 
-Manage the model catalog of the targeted instance and the model providers its models use. Changes made here apply without a restart.
+Manage the model catalog of the targeted instance, its default model, and the model providers its models use. Changes made here apply without a restart.
 
 - **Catalog.** The models `agents run --model`, `agents set-model` and a manifest's `model:` accept. It has two sources:
-  - `environment`: the instance defaults (`IXORA_AGENT_MODEL`, `IXORA_TEAM_MODEL`, `IXORA_LEADER_MODEL`) and `IXORA_MODELS`. Only a restart changes them. On a local stack, [`ixora stack models`](../stack/models.md) edits them.
+  - `environment`: the instance's environment defaults (`IXORA_AGENT_MODEL`, `IXORA_TEAM_MODEL`, `IXORA_LEADER_MODEL`) and `IXORA_MODELS`. Only a restart changes them.
   - `api`: models an admin adds with `ixora models add`. They apply on the next request.
+- **Default model.** The model every agent, team member and team leader runs when nothing else names one. An admin sets it with `ixora models default`, and it wins over the environment default (`IXORA_AGENT_MODEL`). Agents on the default use a new one on their next request; a run in progress finishes on its model. `IXORA_TEAM_MODEL` and `IXORA_LEADER_MODEL`, when the environment sets them, still pin team members and team leaders.
 - **Provider.** A named sign-on to a model API. Its name is the model-ID prefix: `vllm-lab:meta-llama/Llama-3.1-8B` runs on the provider `vllm-lab`.
   - `anthropic`, `openai` and `google` are built in: fixed URL, key required.
   - Any other name is an OpenAI-compatible server (vLLM, LiteLLM, LocalAI, …): a base URL, and a key only when the server needs one.
   - The instance tests the key before it stores it, and keeps it encrypted in its vault. Agents use a new or changed provider on their next model call.
-- **Who.** `models list` is open to every signed-in user. `models add`, `models remove` and every `models providers` command need the admin role (`config:write`); a member gets `403`.
+- **Who.** `models list` and `models default` with no model are open to every signed-in user. `models add`, `models remove`, setting or clearing the default, and every `models providers` command need the admin role (`config:write`); a member gets `403`.
 
-`ixora stack models` is different: it edits the local stack's environment, which applies after a restart.
+`ixora stack install` sets up the first provider, model and default through these same endpoints once the stack is healthy.
 
 ```bash
 ixora models list [--limit <n>] [--page <n>]
-ixora models add [<provider:model-id>]
-ixora models remove [<provider:model-id>]
+ixora models add [provider:model-id]
+ixora models remove [provider:model-id]
+ixora models default [provider:model-id] [--clear]
 ixora models providers list
-ixora models providers add [<name>] [--base-url <url>] [--key-stdin | --no-key] [--discover]
-ixora models providers update [<name>] [--base-url <url>] [--new-key | --key-stdin]
-ixora models providers check [<name>]
-ixora models providers remove [<name>]
+ixora models providers add [name] [--base-url <url>] [--key-stdin | --no-key] [--discover]
+ixora models providers update [name] [--base-url <url>] [--new-key | --key-stdin]
+ixora models providers check [name]
+ixora models providers remove [name]
 ```
 
-An argument in `[<…>]` can be omitted in a terminal with table output: the CLI lists the choices. Without a terminal, or with `-o json` or `-o compact`, it is required and the command fails before any request.
+An argument in `[…]` can be omitted in a terminal with table output: the CLI lists the choices. Without a terminal, or with `-o json` or `-o compact`, it is required and the command fails before any request. `default` is the exception: with no argument there, it shows the current default.
 
 `update` prompts for a key with `--new-key`: `--key` is the [global option](../global-options.md) that passes a credential for the request.
 
@@ -44,21 +46,22 @@ ixora models list -o json
 | `--page <n>` | `1` | Page number. |
 
 ```text
-  MODEL                              SOURCE        PROVIDER      ADDED BY
- ─────────────────────────────────────────────────────────────────────────
+  MODEL                              SOURCE        PROVIDER      ADDED BY   DEFAULT
+ ───────────────────────────────────────────────────────────────────────────────────
   anthropic:claude-sonnet-4-6        environment   environment
-  vllm-lab:meta-llama/Llama-3.1-8B   api           api           admin
+  vllm-lab:meta-llama/Llama-3.1-8B   api           api           admin      *
   openai:gpt-4.1                     api           missing       admin
 ```
 
 - `MODEL` is the `provider:model-id` value the other commands take.
 - `SOURCE` is `environment` or `api` (see above). A model in both is listed once, as `environment`.
 - `PROVIDER` says where the prefix's provider comes from: `api` (stored with `models providers add`), `environment` (set in the instance environment), `agno` (a provider agno builds from its own environment variables, such as `ollama`), or `missing`. A run on a model whose provider is `missing` fails until an admin adds the provider.
+- `DEFAULT` marks the instance's default model with `*`: exactly one entry.
 - `-o json` prints `{data: [CatalogModel], meta}`. Pagination happens in the CLI.
 
 ---
 
-## `add [<provider:model-id>]`
+## `add [provider:model-id]`
 
 Adds a model to the catalog. Admin only.
 
@@ -80,7 +83,7 @@ With no argument, a terminal lists the instance's providers (stored and environm
 
 ---
 
-## `remove [<provider:model-id>]`
+## `remove [provider:model-id]`
 
 Removes a model added with `models add`. Admin only.
 
@@ -97,8 +100,40 @@ With no argument, a terminal lists the catalog's `api` models. After you choose 
 
 - A model from the instance environment cannot be removed here (`409 model_from_environment`): change the variable and restart.
 - A model that agents have as their `set-model` override is refused (`409 model_in_use`). The CLI prints `ixora agents set-model <id> --clear` for each agent.
+- The default model set with `models default` is refused too (`409 model_in_use`): change the default or clear it first.
 - Manifest agents that prefer a removed model run the instance default on their next load.
 - `-o json` prints `{"removed": "<model>"}`.
+
+---
+
+## `default [provider:model-id]`
+
+Shows, sets or clears the instance's default model. Setting and clearing are admin only.
+
+```bash
+ixora models default vllm-lab:meta-llama/Llama-3.1-8B -i prod
+ixora models default -i prod            # in a terminal: choose from the catalog
+ixora models default -i prod -o json    # show the default and its source
+ixora models default --clear -i prod    # back to the environment default
+```
+
+| Flag | Purpose |
+|---|---|
+| `--clear` | Remove the default set here. The instance goes back to its environment default. |
+
+- With a model, the CLI sets it. A model outside the catalog is added first, as `models add` does; a model that does not build is refused (`400 model_unavailable`).
+- With no model, a terminal with table output lists the catalog for an admin, starting on the current default, which is marked `(current default)`. A member, a run without a terminal, and `-o json` or `-o compact` get the default instead: `Default model on prod: anthropic:claude-sonnet-4-6 (environment)`.
+- The source is `api` for a default set here, `environment` for the instance's environment default (`IXORA_AGENT_MODEL`, the deployment YAML, or the built-in fallback).
+- A stored default whose model left the catalog or no longer builds is ignored: the instance runs the environment default and logs a warning.
+- `--clear` succeeds when no default was set, too.
+
+```text
+✓ Default model on prod is now vllm-lab:meta-llama/Llama-3.1-8B. Agents on the default use it on their next request.
+```
+
+- Setting the model that is already the default stores nothing and prints `<model> is already the default model on prod (<source>).` An `environment` default stays one, so a later `IXORA_AGENT_MODEL` change still applies.
+- Agents with their own model are not affected: a `set-model` override, a per-agent model in the deployment YAML, or a manifest `model:` preference the catalog has.
+- `-o json` prints the server's response: `{"model", "source": "api", "previous"}` when setting; `{"model", "source"}` when showing, when the model is already the default, and after `--clear`.
 
 ---
 
@@ -124,7 +159,7 @@ A refusal is `400 provider_url_refused`, with the reason.
 
 ### Environment providers
 
-An operator can set a provider in the instance environment instead: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_BASE_URL` for `anthropic`; `OPENAI_API_KEY` or `OPENAI_BASE_URL` for `openai`; `GOOGLE_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_GENAI_USE_VERTEXAI` or `GOOGLE_GEMINI_BASE_URL` for `google`; and each named endpoint in `IXORA_ENDPOINTS` (on a local stack, [`ixora stack models endpoint`](../stack/models.md#named-endpoints)).
+An operator can set a provider in the instance environment instead: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_BASE_URL` for `anthropic`; `OPENAI_API_KEY` or `OPENAI_BASE_URL` for `openai`; `GOOGLE_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_GENAI_USE_VERTEXAI` or `GOOGLE_GEMINI_BASE_URL` for `google`; and each named endpoint in `IXORA_ENDPOINTS`. On a local stack these are `~/.ixora/.env` keys, set with [`ixora stack config set`](../stack/config.md) and applied at restart.
 
 - The environment wins. `providers list` shows such a provider with `SOURCE` `environment`.
 - `add`, `update` and `check` of its name are refused (`409 provider_from_environment`): change the variable and restart the instance.
@@ -146,7 +181,7 @@ $ ixora models providers list -i prod
 - `KEY` is `set` or `none`; the key itself is never shown. `VERSION` goes up on every `update`. `CHECKED` is the last `check`.
 - `-o json` prints `{data: [ModelProvider]}`.
 
-### `providers add [<name>]`
+### `providers add [name]`
 
 The instance tests the key against the provider, then stores it. Nothing is stored when the test fails.
 
@@ -186,7 +221,7 @@ It then prints `✓ Added <k> of <n> models to the catalog`, and `✗ <model>: <
 
 `-o json` prints the `ProviderResult`. With `--discover` it adds `catalog_added` (the models added) and `catalog_failed` (`[{model, error}]`). JSON output never prompts for a selection.
 
-### `providers update [<name>]`
+### `providers update [name]`
 
 Changes a stored provider's key or URL. Agents use the change on their next model call; a run in progress finishes its current model call on the old key.
 
@@ -213,7 +248,7 @@ ixora models providers update vllm-lab --base-url https://vllm2.lab.example.com/
 
 `-o json` prints the `ProviderResult`.
 
-### `providers check [<name>]`
+### `providers check [name]`
 
 Tests a stored provider's key and URL again, and records when. With no name, a terminal lists the stored providers, as for `update`.
 
@@ -224,7 +259,7 @@ Tests a stored provider's key and URL again, and records when. With no name, a t
 
 An OpenAI-compatible server's served IDs follow, the first 20. `-o json` prints the `ProviderResult`.
 
-### `providers remove [<name>]`
+### `providers remove [name]`
 
 Removes a stored provider and its key. With no name, a terminal lists the stored providers, as for `update`, then asks to confirm (default no); a no prints `Nothing changed.` and exits `0`. A provider given by name is removed without a prompt.
 
@@ -248,9 +283,9 @@ Commands that take a model want `provider:model-id`: the provider name, a colon,
 | `ixora agents set-model <agent_id> <provider:model-id>` | The agent's default model. Persists. Owner or admin. |
 | `model:` in an agent manifest | A preference, used when the catalog has it. |
 | `ixora teams set-model <team_id> <provider:model-id>` | A team's (or member's) model until the instance restarts. |
-| `ixora stack models set <provider:model-id>` | The local stack default (`IXORA_AGENT_MODEL`; `--team-member` sets `IXORA_TEAM_MODEL`, `--team-leader` sets `IXORA_LEADER_MODEL`). Applies after a restart. |
+| `ixora models default <provider:model-id>` | The instance's default model, for every agent, member and leader with no model of its own. Applies on the next request. |
 
-`run --model` and `set-model` refuse a model outside the catalog (`400 model_not_in_catalog`). The `set-model` picker lists the catalog. See [`agents.md`](agents.md#set-model-agent_id-model----clear) for how an agent's model is resolved.
+`run --model` and `set-model` refuse a model outside the catalog (`400 model_not_in_catalog`); `models default` adds it first. The `set-model` picker lists the catalog. See [`agents.md`](agents.md#set-model-agent_id-model----clear) for how an agent's model is resolved.
 
 ---
 
@@ -260,10 +295,11 @@ Commands that take a model want `provider:model-id`: the provider name, a colon,
 
 ```json
 {"model": "vllm-lab:meta-llama/Llama-3.1-8B", "provider": "vllm-lab", "id": "meta-llama/Llama-3.1-8B",
- "source": "api", "provider_source": "api", "added_by": "admin", "added_at": "2026-09-24T18:02:11Z"}
+ "source": "api", "provider_source": "api", "added_by": "admin", "added_at": "2026-09-24T18:02:11Z",
+ "default": true}
 ```
 
-`provider_source` is `api`, `environment`, `agno` or `null`. `added_by` and `added_at` are null for `environment` entries.
+`provider_source` is `api`, `environment`, `agno` or `null`. `added_by` and `added_at` are null for `environment` entries. `default` is true on the instance's default model only (`models list`).
 
 `ModelProvider` (`providers list`):
 
@@ -291,10 +327,10 @@ Refusals print the instance's message and exit `1`.
 
 | Error id | Status | Meaning |
 |---|---|---|
-| `model_unavailable` | 400 | `add`: the model does not build. Its prefix names no provider on the instance, or the image lacks the provider's package |
+| `model_unavailable` | 400 | `add`, `default`: the model does not build. Its prefix names no provider on the instance, or the image lacks the provider's package |
 | `model_not_found` | 404 | `remove`: the model was not added with `models add` |
 | `model_from_environment` | 409 | `remove`: the model comes from the instance environment. The message names the variable |
-| `model_in_use` | 409 | `remove`: agents have the model as their `set-model` override. The message names them |
+| `model_in_use` | 409 | `remove`: agents have the model as their `set-model` override, or it is the default set with `models default`. The message names them |
 | `invalid_provider` | 422 | A bad name; `--base-url` on a built-in provider; no URL for an OpenAI-compatible one; no key for a built-in one |
 | `provider_not_found` | 404 | `update`, `check` or `remove` of a name that is not stored |
 | `provider_name_reserved` | 409 | See [Names](#names) |
@@ -312,7 +348,7 @@ Refusals print the instance's message and exit `1`.
 
 ## See also
 
-- [`../stack/models.md`](../stack/models.md): the local stack's models, defaults and named endpoints (applied after a restart)
+- [`../stack/install.md`](../stack/install.md#model-provider): the provider, model and default install sets up
 - [`secrets.md`](secrets.md): instance secrets; provider settings are refused there
 - [`agents.md`](agents.md): `run --model` and `set-model`
 - [`teams.md`](teams.md): `teams set-model`
