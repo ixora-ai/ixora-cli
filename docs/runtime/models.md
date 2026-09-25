@@ -16,13 +16,15 @@ Manage the model catalog of the targeted instance and the model providers its mo
 ```bash
 ixora models list [--limit <n>] [--page <n>]
 ixora models add [<provider:model-id>]
-ixora models remove <provider:model-id>
+ixora models remove [<provider:model-id>]
 ixora models providers list
 ixora models providers add [<name>] [--base-url <url>] [--key-stdin | --no-key] [--discover]
-ixora models providers update <name> [--base-url <url>] [--new-key | --key-stdin]
-ixora models providers check <name>
-ixora models providers remove <name>
+ixora models providers update [<name>] [--base-url <url>] [--new-key | --key-stdin]
+ixora models providers check [<name>]
+ixora models providers remove [<name>]
 ```
+
+An argument in `[<…>]` can be omitted in a terminal with table output: the CLI lists the choices. Without a terminal, or with `-o json` or `-o compact`, it is required and the command fails before any request.
 
 `update` prompts for a key with `--new-key`: `--key` is the [global option](../global-options.md) that passes a credential for the request.
 
@@ -65,7 +67,7 @@ ixora models add vllm-lab:meta-llama/Llama-3.1-8B -i prod
 ixora models add -i prod        # choose a provider, then type the model ID
 ```
 
-With no argument, a terminal lists the instance's providers (stored and environment). After you choose one, you type the model ID, the part after `<provider>:`. Without a terminal, the model argument is required.
+With no argument, a terminal lists the instance's providers (stored and environment). After you choose one, you type the model ID, the part after `<provider>:`. Without a terminal, or with `-o json` or `-o compact`, the model argument is required.
 
 ```text
 ✓ Added vllm-lab:meta-llama/Llama-3.1-8B to the catalog on prod. Agents can use it now.
@@ -78,13 +80,16 @@ With no argument, a terminal lists the instance's providers (stored and environm
 
 ---
 
-## `remove <provider:model-id>`
+## `remove [<provider:model-id>]`
 
 Removes a model added with `models add`. Admin only.
 
 ```bash
 ixora models remove vllm-lab:meta-llama/Llama-3.1-8B -i prod
+ixora models remove -i prod        # choose from the models added with `models add`, then confirm
 ```
+
+With no argument, a terminal lists the catalog's `api` models. After you choose one, the CLI asks to confirm (default no); a no prints `Nothing changed.` and exits `0`. With no `api` models, it says to add one with `ixora models add`. A model given by name is removed without a prompt.
 
 ```text
 ✓ Removed vllm-lab:meta-llama/Llama-3.1-8B from the catalog on prod
@@ -160,8 +165,8 @@ ixora models providers add vllm-lab --base-url https://vllm.lab.example.com/v1 -
 | `--no-key` | An OpenAI-compatible server without auth. Built-in providers refuse it. |
 | `--discover` | Add every model the server serves to the catalog. OpenAI-compatible only. |
 
-- With no name, a terminal lists `anthropic`, `openai`, `google` and `OpenAI-compatible server`. A built-in the instance already has is shown disabled, with the reason. A built-in then asks for its key. A server asks for its name, its base URL, and an optional key. Without a terminal, the name is required.
-- A named OpenAI-compatible server with no `--base-url` asks for the URL in a terminal.
+- With no name, a terminal lists `anthropic`, `openai`, `google` and `OpenAI-compatible server`. A built-in the instance already has is shown disabled, with the reason. A built-in then asks for its key. A server asks for its name, its base URL, and an optional key. Without a terminal, or with `-o json` or `-o compact`, the name is required.
+- A named OpenAI-compatible server with no `--base-url` asks for the URL in a terminal with table output. Without one, or with `-o json` or `-o compact`, give `--base-url`.
 - Without `--key-stdin` or `--no-key`, a terminal prompts for the key, masked. For an OpenAI-compatible server the prompt is optional: Enter sends no key. Without a terminal, the CLI stops before any request.
 - No flag takes the key on the command line, where it would end up in shell history.
 - The test for a built-in provider lists its models with the key. For an OpenAI-compatible server it reads `GET <base_url>/models`; a server that answers `404` or `405` is stored with a warning that the key was not checked.
@@ -181,11 +186,12 @@ It then prints `✓ Added <k> of <n> models to the catalog`, and `✗ <model>: <
 
 `-o json` prints the `ProviderResult`. With `--discover` it adds `catalog_added` (the models added) and `catalog_failed` (`[{model, error}]`). JSON output never prompts for a selection.
 
-### `providers update <name>`
+### `providers update [<name>]`
 
 Changes a stored provider's key or URL. Agents use the change on their next model call; a run in progress finishes its current model call on the old key.
 
 ```bash
+ixora models providers update -i prod                                   # choose the provider, then what to change
 ixora models providers update openai --new-key -i prod                  # masked prompt
 printf '%s' "$KEY" | ixora models providers update openai --key-stdin -i prod
 ixora models providers update vllm-lab --base-url https://vllm2.lab.example.com/v1 -i prod
@@ -197,7 +203,8 @@ ixora models providers update vllm-lab --base-url https://vllm2.lab.example.com/
 | `--new-key` | Prompt for a new key, masked. |
 | `--key-stdin` | Read the new key from stdin. |
 
-- The key is bound to the URL. With `--base-url` and no key flag, the CLI reads the provider first; if it has a key, a terminal prompts for it again, and without a terminal the CLI asks for `--key-stdin`. The instance refuses a new URL without the key (`400 provider_key_required`).
+- With no name, a terminal lists the stored providers (`SOURCE` `api`); with none, the CLI says to add one with `ixora models providers add`. With no flag, it then asks what to change: a new key, or, for an OpenAI-compatible server, a new URL. A built-in provider goes straight to the key prompt. With a name, give at least one flag.
+- The key is bound to the URL. With `--base-url` and no key flag, the CLI reads the provider first; if it has a key, a terminal prompts for it again, and without a terminal the CLI asks for `--key-stdin`. A new URL chosen in the terminal follows the same rule. The instance refuses a new URL without the key (`400 provider_key_required`).
 - The instance tests the new key or URL before it stores anything.
 
 ```text
@@ -206,9 +213,9 @@ ixora models providers update vllm-lab --base-url https://vllm2.lab.example.com/
 
 `-o json` prints the `ProviderResult`.
 
-### `providers check <name>`
+### `providers check [<name>]`
 
-Tests a stored provider's key and URL again, and records when.
+Tests a stored provider's key and URL again, and records when. With no name, a terminal lists the stored providers, as for `update`.
 
 ```text
 ✓ Provider openai on prod: key accepted
@@ -217,9 +224,9 @@ Tests a stored provider's key and URL again, and records when.
 
 An OpenAI-compatible server's served IDs follow, the first 20. `-o json` prints the `ProviderResult`.
 
-### `providers remove <name>`
+### `providers remove [<name>]`
 
-Removes a stored provider and its key.
+Removes a stored provider and its key. With no name, a terminal lists the stored providers, as for `update`, then asks to confirm (default no); a no prints `Nothing changed.` and exits `0`. A provider given by name is removed without a prompt.
 
 ```text
 ✓ Removed provider vllm-lab on prod

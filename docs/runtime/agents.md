@@ -16,10 +16,10 @@ ixora agents cancel <agent_id> <run_id>
 ixora agents init <dir> [--name <name>]
 ixora agents apply <manifest|dir> [--dry-run] [--expect-version <n>]
 ixora agents diff <manifest|dir>
-ixora agents bind <agent_id> [[<slot>=]<connection> ...] [--allow-override]
+ixora agents bind [<agent_id> [[<slot>=]<connection> ...]] [--allow-override]
 ixora agents versions <agent_id>
 ixora agents rollback <agent_id> <version>
-ixora agents set-model <agent_id> [<provider:model-id>] | --clear
+ixora agents set-model [<agent_id> [<provider:model-id>]] [--clear]
 ixora agents delete <agent_id> [--dry-run]
 ixora agents skills push|list|get|delete …
 ixora agents toolsets list|get …
@@ -741,7 +741,7 @@ returns them when it writes.
 
 ---
 
-## `bind <agent_id> [<slot>=]<connection>...`
+## `bind [<agent_id>] [<slot>=]<connection>...`
 
 Fill an agent's profile slots with [connections](connections.md). Bindings are
 wiring: every `apply` keeps them, and they reference the connection by id, so
@@ -774,13 +774,21 @@ ixora agents bind jobs-monitor devuser@acmedev              # a single-slot agen
 ixora agents bind order-holds release=ohrelease@acmedev     # move one slot; the others stay
 ixora agents bind jobs-monitor ops@acmeprod --allow-override  # people run on their own default
 ixora agents bind order-holds                               # in a terminal: prompt per slot
+ixora agents bind                                           # in a terminal: choose the agent, then prompt per slot
 ```
 
 With no bindings in a terminal, `bind` prompts for each slot (with its
 description) and lists your connections with their system, user, and special
 authorities. The current binding is the default choice. It then asks once
 whether to allow override (unless you passed `--allow-override`), defaulting
-to the current setting. Outside a terminal, pass the bindings.
+to the current setting.
+
+With no `agent_id` in a terminal, `bind` first lists the instance's agents
+(`ixora agents list`) to choose from. With no agents, it says to create one
+(`ixora agents init`, then `ixora agents apply`).
+
+Outside a terminal, or with `-o json` or `-o compact`, `bind` never prompts:
+pass the agent id and the bindings. A missing one is an error (exit `1`).
 
 The output names the instance and lists every slot with the connection it runs
 on for you, as [`get`](#get-agent_id) does; a slot that allows override shows
@@ -869,7 +877,7 @@ Success: Agent 'order-holds' now runs version 3 (v1.0.0@9a1b2c3) on prod.
 
 ---
 
-## `set-model <agent_id> [<model>] | --clear`
+## `set-model [<agent_id>] [<model>] | --clear`
 
 Set an agent's default model. This **override** is wiring on the instance: it
 persists across `apply` and restarts.
@@ -886,13 +894,14 @@ another model for one run only, pass [`run --model`](#run-agent_id-message).
 ```bash
 ixora agents set-model order-holds anthropic:claude-opus-4-6
 ixora agents set-model order-holds             # in a terminal: pick from GET /models
+ixora agents set-model                         # in a terminal: choose the agent, then the model
 ixora agents set-model order-holds --clear     # back to the manifest preference or instance default
 ```
 
 | Argument / flag | Purpose |
 |---|---|
-| `<agent_id>` | An agent applied from a manifest, or a built-in agent. An agent built in Studio keeps its model in its definition and is refused (`409 model_not_overridable`). |
-| `[model]` | `provider:model-id` from the instance catalog (`ixora models list`). Omitted in a terminal: a picker. Required outside a terminal. |
+| `[agent_id]` | An agent applied from a manifest, or a built-in agent. An agent built in Studio keeps its model in its definition and is refused (`409 model_not_overridable`). Omit it in a terminal to choose from the instance's agents. |
+| `[model]` | `provider:model-id` from the instance catalog (`ixora models list`). Omit it in a terminal to choose from the catalog. An empty catalog is an error that says to run `ixora models add`. |
 | `--clear` | Remove the override (sends `{"model": null}`). Cannot be combined with a model. |
 
 - Only the agent's owner or an admin may change it (`403 not_agent_owner`). A
@@ -904,6 +913,9 @@ ixora agents set-model order-holds --clear     # back to the manifest preference
   `Success: Agent 'order-holds' model set to anthropic:claude-opus-4-6 (override) on prod.`
 - `-o json` prints `{agent_id, model, rule}`. `rule` is `override`,
   `manifest`, or `default`.
+- Outside a terminal, or with `-o json` or `-o compact`, `set-model` never
+  prompts: pass the agent id and the model (or `--clear`). A missing one is an
+  error (exit `1`).
 
 Add models to the catalog, and set the instance default, with
 [`ixora stack models`](../stack/models.md).

@@ -308,8 +308,8 @@ Valid JSON can still be refused by the instance. For example, a trace filter wit
 ### Which instance is the default?
 
 ```bash
-ixora instances default     # prints the default, or "No default instance set."
 ixora instances             # the DEFAULT column marks it with *
+ixora instances default     # in a script: prints the default, or "No default instance set." (a terminal offers to change it)
 ```
 
 ---

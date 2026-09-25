@@ -25,16 +25,35 @@ Rules that apply to every command:
 - Commands that change something name the instance in their output (`… on <instance>`).
 
 ```bash
-ixora connections add --host <host> --user <USER> [--port 8076] [--name <name>] [--option key=value]... [--password-stdin] [--trust <sha256:…> | --yes]
+ixora connections add [--host <host>] [--user <USER>] [--port 8076] [--name <name>] [--option key=value]... [--password-stdin] [--trust <sha256:…> | --yes]
 ixora connections list [--all]
 ixora connections get <name>
-ixora connections check <name>
-ixora connections update <name> [--option key=value]... [--unset-option key]... [--password-stdin] [--trust-new-certificate [--trust <sha256:…> | --yes]]
-ixora connections remove <name>...
+ixora connections check [<name>]
+ixora connections update [<name>] [--option key=value]... [--unset-option key]... [--password-stdin] [--trust-new-certificate [--trust <sha256:…> | --yes]]
+ixora connections remove [<name>...]
 ixora connections default [<name> | --clear]
 ```
 
 To read the IBM i as one of your connections while you build an agent, see [`ixora explore`](explore.md).
+
+---
+
+## In a terminal
+
+With a terminal and table output, you can leave out what a command needs:
+
+| Command | Left out | What happens |
+|---|---|---|
+| `add` | `--host`, `--user` | Asked for, then the certificate and password steps run as usual |
+| `check` | `<name>` | Choose one of your connections |
+| `update` | `<name>` | Choose one of your connections. With no flags, then choose what to change: stored password, JDBC options, or pinned certificate |
+| `remove` | `<name>...` | Choose one of your connections, then confirm (default no) |
+| `default` | `<name>` | Choose one of your connections, or clear the default. Your current default is marked |
+
+- Prompts write to stderr. Ctrl-C stops the command and changes nothing.
+- With no connections, the command exits `1` and says to run `ixora connections add` first.
+- A removal by an explicit name does not ask for confirmation.
+- Without a terminal, or with `-o json` or `-o compact`, nothing is asked. A missing name or `--host`/`--user` exits `1` with an error that names it. `default` without a name shows your default.
 
 ---
 
@@ -71,8 +90,8 @@ A failed sign-on (wrong password, disabled profile, unreachable host) prints the
 
 | Flag | Default | Purpose |
 |---|---|---|
-| `--host <host>` | required | Host running the Mapepire daemon |
-| `--user <USER>` | required | IBM i user profile: up to 10 letters, digits, `$`, `#`, `@`, or `_`, starting with a letter, `$`, `#`, or `@`; upper-cased |
+| `--host <host>` | required; asked for in a terminal | Host running the Mapepire daemon |
+| `--user <USER>` | required; asked for in a terminal | IBM i user profile: up to 10 letters, digits, `$`, `#`, `@`, or `_`, starting with a letter, `$`, `#`, or `@`; upper-cased |
 | `--port <port>` | `8076` | Mapepire daemon port |
 | `--name <name>` | `<user>@<system>` | Connection name, lower case, from the system name the IBM i reports (`devuser@acmedev`) |
 | `--option key=value` | `access=read call` | JDBC option, repeatable ([below](#jdbc-options)) |
@@ -87,6 +106,7 @@ A failed sign-on (wrong password, disabled profile, unreachable host) prints the
 
 Without a terminal:
 
+- `--host` and `--user` are required.
 - The password must come from `--password-stdin`.
 - The certificate needs `--trust` or `--yes`, because stdin carries the password and cannot answer a prompt.
 - Without either, `add` prints the certificate to stderr, stores nothing, and exits `1` with the `--trust sha256:…` value to pass.
@@ -173,12 +193,13 @@ Last used:            never
 
 ---
 
-## `check <name>`
+## `check [<name>]`
 
 Signs on again with the stored password and refreshes the release, special authorities, and group profile. Run it after a change on the IBM i (a grant, a new group profile) or to confirm the stored password still works.
 
 ```bash
 ixora connections check devuser@acmedev
+ixora connections check                        # in a terminal: choose the connection
 ```
 
 - Prints the same summary as `add`, then `Checked connection <name>`.
@@ -187,7 +208,7 @@ ixora connections check devuser@acmedev
 
 ---
 
-## `update <name>`
+## `update [<name>]`
 
 Changes the stored password, JDBC options, or pinned certificate.
 
@@ -196,6 +217,7 @@ ixora connections update devuser@acmedev                          # prompt for t
 printf '%s' "$NEW" | ixora connections update devuser@acmedev --password-stdin
 ixora connections update devuser@acmedev --option libraries=ORDLIB,QGPL --unset-option naming
 ixora connections update devuser@acmedev --trust-new-certificate  # show the new certificate, confirm, pin it
+ixora connections update                                          # in a terminal: choose the connection, then what to change
 ```
 
 ```text
@@ -203,6 +225,14 @@ Success: Updated connection devuser@acmedev on default: stored password
 ```
 
 With no flags, `update` prompts for a new stored password. Run it after the password changes on the IBM i. With flags, it changes only what they name and does not ask for a password.
+
+With no name and no flags, in a terminal, you choose the connection and then what to change:
+
+- **Stored password:** the masked prompt, as with no flags.
+- **JDBC options:** type the options to set (`key=value`, separated by `;`) and the keys to remove (separated by `;`). They are checked like `--option` and `--unset-option`.
+- **Pinned certificate:** as `--trust-new-certificate`: the certificate is shown and pinned after you confirm.
+
+With no name and flags, you choose only the connection.
 
 | Flag | Purpose |
 |---|---|
@@ -218,10 +248,11 @@ With no flags, `update` prompts for a new stored password. Run it after the pass
 
 ---
 
-## `remove <name>...`
+## `remove [<name>...]`
 
 ```bash
 ixora connections remove devuser-ro
+ixora connections remove                       # in a terminal: choose one, then confirm
 ```
 
 ```text
@@ -240,14 +271,17 @@ Success: Removed connection devuser-ro on default
 Your default connection runs the unbound profile slots of built-in agents and of agents you applied (the version that runs was applied by you), and any agent's slot whose binding allows [override](agents.md#override). It never runs a scheduled run, and it runs another user's agent or an agent built in Studio only through such a binding.
 
 ```bash
-ixora connections default                     # show it
+ixora connections default                     # in a terminal: choose one, or clear it; otherwise show it
 ixora connections default devuser@acmedev     # set it
 ixora connections default --clear             # remove it
+ixora connections default -o json             # show it
 ```
 
 ```text
 Default connection on default: devuser@acmedev (DEVUSER on ACMEDEV)
 ```
+
+- In a terminal, `default` with no name lists your connections, with the current default marked, and a choice to clear it. Choosing the current default changes nothing.
 
 - Only your own connection can be your default. An admin who names another user's connection gets `403 connection_not_owned`.
 - With no default, `default` exits `1` and says how to set one.

@@ -15,7 +15,7 @@ Two command groups work on the list:
 ixora instances                          # same as `instances list`
 ixora instances list
 ixora instances add                      # register an external AgentOS
-ixora instances remove <id>
+ixora instances remove [id]
 ixora instances default [id] [--clear]
 
 # Stack instances only
@@ -109,17 +109,20 @@ Invited as bob (member) on prod.
 
 ---
 
-## `ixora instances remove <id>`
+## `ixora instances remove [id]`
 
 Removes an instance of any kind and deletes its `SYSTEM_<ID>_AGENTOS_KEY` from `.env` (and from the OS keyring, if the value is a keyring reference). `ixora stack remove <id>` does the same for a stack instance. It refuses an external or workspace instance with `Remove it with: ixora instances remove <id>`.
 
 ```bash
 ixora instances remove ci
+ixora instances remove        # in a terminal: choose the instance, then confirm
 ```
 
 - **stack**: the compose file is regenerated. The instance's container goes away on the next `ixora stack restart`, which also moves later instances to their new ports. Its database, data volume, and vault key file (`~/.ixora/secrets/<id>.vault.key`) are kept: the database holds passwords encrypted with that key.
 - **workspace**: only the entry is removed. The files and the workspace record remain; remove the record with `ixora workspace delete`.
 - **external**: only the entry is removed.
+- With no ID, a terminal with table output lists the instances. After you choose one, the CLI asks to confirm (default no); a no prints `Nothing changed.` and exits `0`. An instance given by ID is removed without a prompt.
+- Without a terminal, or with `-o json` or `-o compact`, the ID is required: `Error: Give an instance ID, or run in a terminal to be asked (ixora instances list)`.
 
 ---
 
@@ -128,10 +131,14 @@ ixora instances remove ci
 Sets, shows, or clears the default instance: the one a command uses when two or more are available and you pass no `--instance`.
 
 ```bash
-ixora instances default                # show the default
+ixora instances default                # in a terminal: choose the instance, or clear the default
 ixora instances default prod           # set it
 ixora instances default --clear        # clear it
 ```
+
+- With no ID, a terminal with table output lists the instances, with the current default marked, and `Clear the default` when one is set. Choosing the current default changes nothing.
+- Without a terminal, or with `-o json` or `-o compact`, `ixora instances default` with no ID prints the default, or `No default instance set.`. `ixora instances` marks it with `*` in the `DEFAULT` column.
+- With no instances configured, a terminal says to add one first with `ixora instances add` or `ixora stack install`.
 
 The default is stored in `~/.ixora/.env` as `IXORA_DEFAULT_INSTANCE`. The older key `IXORA_DEFAULT_SYSTEM` is still read, and is cleared when you set or clear the default.
 

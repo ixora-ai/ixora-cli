@@ -10,13 +10,22 @@ Two manifest keys give an agent tools. They are different things:
 | `tools.toolkits` | External MCP servers stored on the instance (`ixora toolkits list`) | On the toolkit's host, outside the instance |
 
 ```bash
-ixora toolkits add <name> <url> [--scope personal|instance] [--transport streamable-http|sse] [--include <tool>]... [--exclude <tool>]... [--confirm <tool>]... [--prefix <p>] [--call-timeout <s>] [--header <Name>... | --header-stdin] [--dry-run]
+ixora toolkits add [name] [url] [--scope personal|instance] [--transport streamable-http|sse] [--include <tool>]... [--exclude <tool>]... [--confirm <tool>]... [--prefix <p>] [--call-timeout <s>] [--header <Name>... | --header-stdin] [--dry-run]
 ixora toolkits list [--scope <scope>] [--all]
 ixora toolkits get <name> [--scope <scope>] [--owner <user>]
-ixora toolkits update <name> [--scope <scope>] [--owner <user>] [--server-url <url>] [--transport …] [--include <tool>... | --all-tools] [--exclude <tool>]... [--confirm <tool>]... [--prefix <p>] [--call-timeout <s>] [--header <Name>... | --header-stdin] [--remove-header <Name>]... [--dry-run]
-ixora toolkits remove <name>... [--scope <scope>] [--owner <user>]
-ixora toolkits test <name> [--scope <scope>] [--owner <user>]
+ixora toolkits update [name] [--scope <scope>] [--owner <user>] [--server-url <url>] [--transport …] [--include <tool>... | --all-tools] [--exclude <tool>]... [--confirm <tool>]... [--prefix <p>] [--call-timeout <s>] [--header <Name>... | --header-stdin] [--remove-header <Name>]... [--dry-run]
+ixora toolkits remove [name...] [--scope <scope>] [--owner <user>]
+ixora toolkits test [name] [--scope <scope>] [--owner <user>]
 ```
+
+An argument in `[…]` can be omitted in a terminal with table output:
+
+- `add` prompts for the name and the URL, then for each `--header` value.
+- `update` and `remove` list the toolkits you can change: your personal ones, and the instance's if you are an admin. `--scope` and `--owner` narrow the list. `remove` then asks to confirm (default no); a no prints `Nothing changed.` and exits `0`.
+- `test` lists every toolkit you can use, the built-in ones included.
+- The chosen toolkit is addressed by its scope, so a personal and an instance toolkit with the same name stay apart. With none to list, the CLI says to add one with `ixora toolkits add`.
+
+Without a terminal, or with `-o json` or `-o compact`, the arguments are required and the command fails before any request, for example `Error: Give a toolkit name, or run in a terminal to be asked (ixora toolkits list)`.
 
 The server URL is the second argument of `add` and `--server-url` on `update`. The per-call timeout is `--call-timeout`. `--url` and `--timeout` are [global options](../global-options.md): they pick the instance and set the request timeout.
 
@@ -113,7 +122,7 @@ ixora secrets set SLACK_TOKEN     # prompts for the xoxb-… token
 
 ---
 
-## `add <name> <url>`
+## `add [name] [url]`
 
 ```bash
 ixora toolkits add github https://api.githubcopilot.com/mcp/ --header Authorization \
@@ -130,8 +139,8 @@ An admin adds a toolkit every agent can use with `--scope instance`. Its `Test i
 
 | Flag | Default | Purpose |
 |---|---|---|
-| `<name>` | required | A lower-case letter, then up to 31 lower-case letters, digits, or `_` |
-| `<url>` | required | The MCP server's URL. See [Which URLs a toolkit can use](#which-urls-a-toolkit-can-use) |
+| `name` | prompted in a terminal | A lower-case letter, then up to 31 lower-case letters, digits, or `_` |
+| `url` | prompted in a terminal | The MCP server's URL. See [Which URLs a toolkit can use](#which-urls-a-toolkit-can-use) |
 | `--scope` | `personal` | `personal` (yours) or `instance` (every agent's; admin only) |
 | `--transport` | `streamable-http` | `streamable-http` or `sse` |
 | `--include <tool>` | all tools | Offer only these tools (repeatable) |
@@ -197,7 +206,7 @@ Agents:     triage-bot
 
 ---
 
-## `update <name>`
+## `update [name]`
 
 ```bash
 ixora toolkits update github --header Authorization             # replace the value (prompted)
@@ -221,20 +230,21 @@ Success: Updated toolkit github on prod
 
 ---
 
-## `remove <name>...`
+## `remove [name...]`
 
 ```text
 Success: Removed toolkit github on prod
 ```
 
 - Removes each toolkit and its stored header values. A personal toolkit: its owner or an admin. An instance toolkit: an admin.
+- A toolkit given by name is removed without a prompt. One chosen in a terminal is confirmed first.
 - A toolkit that an agent's current version uses is not removed. The error names the agents. Apply those agents without the toolkit, or delete them, first.
 - `remove` continues past a failure and exits `1` if any name failed.
 - `-o json` prints `{"removed": [...], "failed": [{"name", "error"}]}`.
 
 ---
 
-## `test <name>`
+## `test [name]`
 
 Connects to the MCP server as a run would, with the toolkit's header values (the owner's, or the instance's), and lists the tools agents get after the toolkit's filters:
 

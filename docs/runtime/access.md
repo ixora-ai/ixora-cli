@@ -12,20 +12,22 @@ ixora whoami
 ixora ui [--ui-url <url>]
 
 ixora users list
-ixora users invite <name> [--role member|admin] [--expires-in-hours <n>]
-ixora users role <name> <member|admin>
-ixora users disable <name> [--yes]
-ixora users enable <name>
-ixora users reset <name> [--expires-in-hours <n>]
+ixora users invite [name] [--role member|admin] [--expires-in-hours <n>]
+ixora users role [name] [member|admin]
+ixora users disable [name] [--yes]
+ixora users enable [name]
+ixora users reset [name] [--expires-in-hours <n>]
 
 ixora service-accounts scopes            # alias: ixora sa
-ixora sa create <name> [--scope <scope>]... [--allow-privileged] [--expires-in-days <n> | --never-expires] [--yes]
+ixora sa create [name] [--scope <scope>]... [--allow-privileged] [--expires-in-days <n> | --never-expires] [--yes]
 ixora sa list [--all] [--mine]
-ixora sa revoke <name|id>
-ixora sa rotate <name>
+ixora sa revoke [name|id]
+ixora sa rotate [name]
 ```
 
 `users` needs the admin role. Members can run every other command.
+
+**Omitted arguments.** In a terminal with table output, omit the name and the CLI asks for it: you type a new name (`users invite`, `sa create`) or choose an existing user or service account from a list. Each command lists only the users or accounts it applies to. Without a terminal, or with `-o json` or `-o compact`, the argument is required and the command fails with `Give <argument>, or run in a terminal to be asked`. Prompts write to stderr.
 
 ---
 
@@ -203,11 +205,12 @@ Admins invite people and manage their access.
 - A user name is up to 64 lowercase letters, digits, `.`, `_`, or `-`, starting with a letter or digit.
 - The last active admin cannot be demoted or disabled (`409 last_admin`).
 
-### `users invite <name>`
+### `users invite [name]`
 
 ```bash
 ixora users invite bob -i prod
 ixora users invite alice --role admin --expires-in-hours 24 -i prod
+ixora users invite -i prod                 # type the name, choose the role
 ```
 
 ```text
@@ -219,7 +222,7 @@ Success: Invited bob (member) to prod. One-time code, expires 2026-09-26 14:05 U
 ```
 
 - The code goes to stdout alone; everything else goes to stderr.
-- `--role` defaults to `member`.
+- `--role` defaults to `member`. With no name, a terminal asks for the name, then the role, unless `--role` is given.
 - `--expires-in-hours` is 1 to 720; the default is 72.
 - An existing name fails with `409 user_exists`. Use `users reset`, or `users enable` for a disabled user.
 
@@ -236,16 +239,17 @@ Success: Invited bob (member) to prod. One-time code, expires 2026-09-26 14:05 U
 
 `SERVICE ACCOUNTS` counts the user's active service accounts.
 
-### `users role <name> <role>`
+### `users role [name] [role]`
 
 ```text
 Success: alice is now member. Revoked 1 service account whose scopes exceed the member role: deploy-bot.
   alice's open sessions pick up the new scopes on their next request.
 ```
 
-A demotion to `member` revokes the user's service accounts that hold scopes the member role does not.
+- A demotion to `member` revokes the user's service accounts that hold scopes the member role does not.
+- With no name, a terminal lists every user with their role and status. With no role, it lists the roles and shows the current one, disabled.
 
-### `users disable <name>`
+### `users disable [name]`
 
 ```text
 Disable bob on prod? This will:
@@ -269,8 +273,9 @@ Success: Disabled bob.
 - The user's connections and passwords stay. A binding on one of them refuses until the agent is bound to another connection.
 - The user's personal toolkits and header values stay, but the toolkits stop working: agents run without them, and `ixora toolkits test` fails with `409 toolkit_owner_disabled`. Instance toolkits the user added keep working. See [Whose credentials a run uses](toolkits.md#whose-credentials-a-run-uses).
 - The confirmation lists what will change. `--yes` skips it and is required without a terminal.
+- With no name, a terminal lists the users not yet disabled, except you, then confirms as above. To disable yourself, give your name.
 
-### `users enable <name>` and `users reset <name>`
+### `users enable [name]` and `users reset [name]`
 
 ```bash
 ixora users enable bob -i prod && ixora users reset bob -i prod
@@ -286,6 +291,7 @@ Success: Reset code for bob, expires 2026-09-24 15:20 UTC:
 - `reset` issues a new one-time code and voids the user's unused codes. A user who never signed in gets an invite code (72 h); anyone else gets a reset code (24 h), which also revokes the user's sign-in keys when redeemed.
 - `--expires-in-hours` overrides the lifetime (1 to 720).
 - A disabled user fails with `409 user_disabled`.
+- With no name, a terminal lists the disabled users for `enable` and the other users for `reset`.
 
 ---
 
@@ -316,7 +322,7 @@ One agent: agents:<agent-id>:run or agents:<agent-id>:read (teams and workflows 
 - `agents:<agent-id>:run` grants one agent only. `teams:<team-id>:run`, `workflows:<workflow-id>:run`, and the `:read` forms work the same way.
 - `-o json` prints the `/auth/scopes` payload.
 
-### `sa create <name>`
+### `sa create [name]`
 
 ```bash
 ixora sa create ci-nightly --scope agents:run --scope sessions:read --expires-in-days 30 -i prod
@@ -339,7 +345,7 @@ default connection for agents bob applied.
 | `--never-expires` | The token never expires |
 | `--yes` | Without `--scope`, grant the default scopes instead of prompting |
 
-- The name is a lowercase slug: up to 63 letters, digits, `_`, or `-`, starting with a letter or digit.
+- The name is a lowercase slug: up to 63 letters, digits, `_`, or `-`, starting with a letter or digit. With no name, a terminal asks for it.
 - A name belongs to the first person who used it, including after revocation (`409 service_account_name_taken`).
 - Only people mint service accounts.
 - Without `--scope`, a terminal shows the scopes you can grant as a checklist. Privileged scopes appear only with `--allow-privileged`.
@@ -370,15 +376,16 @@ Error: The name 'ci' belongs to another user's service account. Choose another n
 - `TOKEN` is the token's first 16 characters. Tokens are never listed.
 - `-o wide` shows full IDs and timestamps.
 
-### `sa revoke <name|id>`
+### `sa revoke [name|id]`
 
 ```text
 Success: Revoked ci-nightly (sa:ci-nightly). Its token is refused from now on; schedules it created stop firing.
 ```
 
-The next call with the token fails with `Invalid or expired service account token (401)`. The account's sessions, memories, and traces stay under `sa:ci-nightly`.
+- The next call with the token fails with `Invalid or expired service account token (401)`. The account's sessions, memories, and traces stay under `sa:ci-nightly`.
+- With no name, a terminal lists the active accounts you can see, with their owner and expiry, and asks `Revoke ci-nightly (sa:ci-nightly)? Its token stops working.` (default no). Revoking by name does not ask.
 
-### `sa rotate <name>`
+### `sa rotate [name]`
 
 ```text
 Success: Rotated ci-nightly (still sa:ci-nightly, owner bob), expires 2026-10-23 15:02 UTC.
@@ -390,6 +397,7 @@ Token (shown once):
 - The new account keeps the identity `sa:ci-nightly` and its history.
 - Only the owner can rotate an account, because a re-minted account belongs to whoever mints it. An admin can revoke it instead.
 - If the re-mint fails after the revoke, the CLI prints the `ixora sa create` command that restores it.
+- With no name, a terminal lists your own active accounts.
 
 ---
 

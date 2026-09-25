@@ -5,7 +5,7 @@ A team is a group of agents led by a coordinating model. `ixora teams` lists tea
 ```bash
 ixora teams list
 ixora teams get <team_id>
-ixora teams set-model <team_id> [<provider:model-id>] [--member <member_id>]
+ixora teams set-model [<team_id> [<provider:model-id>]] [--member <member_id>]
 ixora teams run <team_id> '<message>' [--stream | --background] [--bypass-confirmations]
 ixora teams runs [<run_id>] [--watch]
 ixora teams continue <team_id> <run_id> ['<message>'] [--requirements <json>]
@@ -53,7 +53,7 @@ The table shows `ID`, `Name`, `Mode`, `Description`, `Model`, and `Members`: the
 
 ---
 
-## `set-model <team_id> [<model>]`
+## `set-model [<team_id>] [<model>]`
 
 Switch a running team's leader model, or one member's model with `--member`. The change applies from the next run and lasts until the instance restarts. Admin only: it needs the `teams:write` scope, which members do not hold.
 
@@ -61,9 +61,12 @@ Switch a running team's leader model, or one member's model with `--member`. The
 ixora teams set-model ibmi-team--default anthropic:claude-opus-4-6
 ixora teams get ibmi-team--default     # the Members row lists member IDs
 ixora teams set-model ibmi-team--default anthropic:claude-opus-4-6 --member <member_id>
+ixora teams set-model                  # in a terminal: choose the team, then the model
 ```
 
-- `<model>` is `provider:model-id`. Omit it in a terminal to pick from the instance's catalog (`ixora models list`). Outside a terminal it is required.
+- `[team_id]`: omit it in a terminal to choose from the instance's teams (`ixora teams list`). With no teams, it says to create one (`ixora components create --type team`).
+- `[model]` is `provider:model-id`. Omit it in a terminal to choose from the instance's catalog (`ixora models list`).
+- Outside a terminal, or with `-o json` or `-o compact`, `set-model` never prompts: pass the team id and the model. A missing one is an error (exit `1`).
 - `--member <member_id>` targets a member, nested members included. Run `ixora teams get <team>` to see member IDs. They are not the ids `ixora agents list` shows. An empty value is rejected, and an unknown member fails with ``Team '<team>' or member '<member>' not found. Run `ixora teams get <team>` to see member IDs.``
 - A model the instance cannot build is refused with `Invalid request: Cannot resolve model '<model>'` (exit `1`).
 - To change the default for every team leader or every team member on a local stack, use `ixora stack models set --team-leader` or `--team-member`. See [`stack/models.md`](../stack/models.md).
