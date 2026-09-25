@@ -86,7 +86,7 @@ async function chooseModel(client: AgentOSClient, instance: string): Promise<str
         value: p.name,
       })),
       {
-        name: `Add a provider… ${chalk.dim("(anthropic, openai, google or an OpenAI-compatible server)")}`,
+        name: `Add a provider… ${chalk.dim("(anthropic, openai, google, a custom API provider or an OpenAI-compatible server)")}`,
         value: ADD_PROVIDER,
       },
     ],

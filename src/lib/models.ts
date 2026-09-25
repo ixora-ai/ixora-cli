@@ -5,6 +5,7 @@ import { describeError } from "./agentos-errors.js";
 import {
   AGNO_PROVIDER_PREFIXES,
   BUILT_IN_MODEL_PROVIDERS,
+  CUSTOM_MODEL_PROVIDERS,
   PROVIDERS,
 } from "./constants.js";
 import { envGet } from "./env.js";
@@ -30,7 +31,8 @@ export function parseModelId(
 export interface ModelChoice {
   /** `provider:model-id`: added to the catalog and made the default. */
   model: string;
-  /** The model provider to store; none for Ollama, which agno reaches through OLLAMA_HOST. */
+  /** The model provider to store: a built-in, a custom API provider or an
+   * OpenAI-compatible server; none for Ollama, which agno reaches through OLLAMA_HOST. */
   provider?: {
     name: string;
     /** An OpenAI-compatible server's URL. */
@@ -50,6 +52,7 @@ function providerNameError(name: string): string | null {
     return "Lower-case letters, digits, - and _; start with a letter; at most 32";
   }
   if (BUILT_IN_MODEL_PROVIDERS.includes(name)) return `${name} is built in: choose it from the list`;
+  if (CUSTOM_MODEL_PROVIDERS[name]) return `${name} is a custom API provider: choose Custom`;
   if (name === "custom" || name === "openai-compatible" || AGNO_PROVIDER_PREFIXES.includes(name)) {
     return `${name} is a reserved provider name. Choose another, e.g. vllm-lab`;
   }
@@ -68,9 +71,19 @@ async function probe(url: string): Promise<number | undefined> {
   }
 }
 
+/** The key prompt of a provider that needs one; on a reconfigure, Enter keeps the stored key. */
+async function promptKey(label: string, reconfigure: boolean): Promise<string> {
+  return password({
+    message: reconfigure ? `API key for ${label} (Enter to keep the current key)` : `API key for ${label}`,
+    mask: "*",
+    validate: (value) => (value || reconfigure ? true : "An API key is required"),
+  });
+}
+
 /**
- * Install's model prompts: the provider, then its key, URL or model. On a
- * reconfigure, an empty key keeps the key the instance has.
+ * Install's model prompts: the provider, then its key, URL or model. A custom
+ * API provider comes from `CUSTOM_MODEL_PROVIDERS`: install asks before the
+ * stack is up. On a reconfigure, an empty key keeps the key the instance has.
  */
 export async function promptModelChoice(opts: { reconfigure: boolean }): Promise<ModelChoice> {
   const provider = await select<string>({
@@ -164,15 +177,26 @@ export async function promptModelChoice(opts: { reconfigure: boolean }): Promise
       );
     }
     choice = { model: `ollama:${modelName}`, ollamaHost };
+  } else if (provider === "custom") {
+    // One of agno's providers that takes one API key: the model is agno's `<name>:<id>`.
+    const name = await select<string>({
+      message: "Custom API provider",
+      choices: Object.entries(CUSTOM_MODEL_PROVIDERS).map(([value, variable]) => ({
+        name: `${value.padEnd(16)}${dim(variable)}`,
+        value,
+      })),
+    });
+    const modelName = (
+      await input({
+        message: "Model name",
+        validate: (v) => (v.trim() ? true : "Model name is required"),
+      })
+    ).trim();
+    const apiKey = await promptKey(`${name} (${CUSTOM_MODEL_PROVIDERS[name]})`, opts.reconfigure);
+    choice = { model: `${name}:${modelName}`, provider: { name, ...(apiKey ? { apiKey } : {}) } };
   } else {
     // A built-in provider: its default model and its key.
-    const apiKey = await password({
-      message: opts.reconfigure
-        ? `API key for ${provider} (Enter to keep the current key)`
-        : `API key for ${provider}`,
-      mask: "*",
-      validate: (value) => (value || opts.reconfigure ? true : "An API key is required"),
-    });
+    const apiKey = await promptKey(provider, opts.reconfigure);
     choice = {
       model: PROVIDERS[provider]!.agentModel,
       provider: { name: provider, ...(apiKey ? { apiKey } : {}) },
@@ -233,7 +257,7 @@ export async function applyModelChoice(
           // The typed key would be dropped silently while .env keeps serving the old one.
           const variable = BUILT_IN_MODEL_PROVIDERS.includes(store.name)
             ? `${store.name.toUpperCase()}_API_KEY`
-            : "<variable>";
+            : (CUSTOM_MODEL_PROVIDERS[store.name] ?? "<variable>");
           warn(`The key you entered for ${store.name} was not stored. ${reasonOf(err)}`);
           console.log("  To use the new key, set it in the environment:");
           console.log(`    ixora stack config set ${variable} <key> --secret && ixora stack restart`);

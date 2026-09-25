@@ -265,6 +265,7 @@ describe("models commands", () => {
       requestFn
         .mockResolvedValueOnce([]) // models add: GET /model-providers
         .mockResolvedValueOnce([]) // providers flow: GET /model-providers
+        .mockResolvedValueOnce([]) // providers flow: GET /model-providers/supported
         .mockResolvedValueOnce({ ...OPENAI_PROVIDER, served_models: null, warning: null })
         .mockResolvedValueOnce({ ...GPT, action: "created" });
       selectFn.mockResolvedValueOnce("\u0000add-provider").mockResolvedValueOnce("openai");
@@ -279,8 +280,8 @@ describe("models commands", () => {
 
       const first = selectFn.mock.calls[0]?.[0].choices as Array<{ value: string }>;
       expect(first.map((c) => c.value)).toEqual(["\u0000add-provider"]);
-      expect(requestFn.mock.calls[2]?.[0]).toBe("POST");
-      expect(requestFn.mock.calls[2]?.[1]).toBe("/model-providers");
+      expect(requestFn.mock.calls[3]?.[0]).toBe("POST");
+      expect(requestFn.mock.calls[3]?.[1]).toBe("/model-providers");
       expect(requestFn).toHaveBeenLastCalledWith(
         "POST",
         "/models",
@@ -293,6 +294,7 @@ describe("models commands", () => {
     it("offers the models a newly added server lists", async () => {
       setStdinTTY(true);
       requestFn
+        .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce({ ...LAB_PROVIDER, served_models: ["m1", "m2"], warning: null })
@@ -317,6 +319,50 @@ describe("models commands", () => {
         "/models",
         expect.objectContaining({ body: { model: "lab-gw:m2" } }),
       );
+    });
+
+    it("adds a custom API provider from the picker, then takes the typed model ID", async () => {
+      setStdinTTY(true);
+      const deepseek = {
+        name: "deepseek",
+        kind: "custom",
+        key_variable: "DEEPSEEK_API_KEY",
+        checks_key: true,
+        base_url: "https://api.deepseek.com",
+      };
+      requestFn
+        .mockResolvedValueOnce([]) // models add: GET /model-providers
+        .mockResolvedValueOnce([]) // providers flow: GET /model-providers
+        .mockResolvedValueOnce([deepseek]) // GET /model-providers/supported
+        .mockResolvedValueOnce({ ...OPENAI_PROVIDER, name: "deepseek", kind: "custom", served_models: null, warning: null })
+        .mockResolvedValueOnce({ ...GPT, model: "deepseek:deepseek-chat", action: "created" });
+      selectFn
+        .mockResolvedValueOnce("\u0000add-provider")
+        .mockResolvedValueOnce("custom")
+        .mockResolvedValueOnce(deepseek);
+      passwordFn.mockResolvedValueOnce("sk-notarealkeybutlongenoughtolookreal0001");
+      inputFn.mockResolvedValueOnce("deepseek-chat");
+
+      try {
+        await run(["add", "-o", "table"]);
+      } finally {
+        setStdinTTY(false);
+      }
+
+      const addLabel = (selectFn.mock.calls[0]?.[0].choices as Array<{ name: string }>)[0]?.name;
+      expect(strip(addLabel ?? "")).toContain("a custom API provider");
+      expect(passwordFn.mock.calls[0]?.[0].message).toBe("API key for deepseek (DEEPSEEK_API_KEY)");
+      expect(requestFn.mock.calls[3]?.[2]).toEqual(
+        expect.objectContaining({
+          body: { name: "deepseek", api_key: "sk-notarealkeybutlongenoughtolookreal0001" },
+        }),
+      );
+      expect(requestFn).toHaveBeenLastCalledWith(
+        "POST",
+        "/models",
+        expect.objectContaining({ body: { model: "deepseek:deepseek-chat" } }),
+      );
+      expect(stdout()).toContain("Added provider deepseek on test (key accepted)");
     });
 
     it("with no model and no terminal, asks for provider:model-id", async () => {

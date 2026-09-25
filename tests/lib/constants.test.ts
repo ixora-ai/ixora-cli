@@ -97,7 +97,7 @@ describe("constants", () => {
   });
 
   it("defines the providers install offers", () => {
-    const providerNames = ["anthropic", "openai", "openai-compatible", "google", "ollama"];
+    const providerNames = ["anthropic", "openai", "openai-compatible", "google", "custom", "ollama"];
     for (const p of providerNames) {
       expect(PROVIDERS[p]).toBeDefined();
       expect(PROVIDERS[p].name).toBe(p);

@@ -196,6 +196,12 @@ export const PROVIDERS: Record<string, ProviderDef> = {
     agentModel: "google:gemini-2.5-pro",
     description: "Gemini 2.5 Pro",
   },
+  custom: {
+    name: "custom",
+    label: "Custom",
+    agentModel: "",
+    description: "Another API provider with one key (DeepSeek, xAI, Together, ...)",
+  },
   ollama: {
     name: "ollama",
     label: "Ollama",
@@ -207,8 +213,46 @@ export const PROVIDERS: Record<string, ProviderDef> = {
 /** The built-in model providers an instance stores with `ixora models providers add`. */
 export const BUILT_IN_MODEL_PROVIDERS = ["anthropic", "openai", "google"];
 
+/** The custom API providers (agno's providers that take one API key) and the
+ * variable each reads its key from, as the platform's image lists them at
+ * `GET /model-providers/supported`. `stack install` asks before the stack is
+ * up, so it offers this copy; the runtime commands ask the instance. Sync it
+ * with the platform's `tests/unit/test_provider_kinds.py` (CUSTOM) when agno
+ * or the image's SDKs change. */
+export const CUSTOM_MODEL_PROVIDERS: Record<string, string> = {
+  aimlapi: "AIMLAPI_API_KEY",
+  cometapi: "COMETAPI_KEY",
+  dashscope: "DASHSCOPE_API_KEY",
+  deepinfra: "DEEPINFRA_API_KEY",
+  deepseek: "DEEPSEEK_API_KEY",
+  fireworks: "FIREWORKS_API_KEY",
+  inception: "INCEPTION_API_KEY",
+  internlm: "INTERNLM_API_KEY",
+  minimax: "MINIMAX_API_KEY",
+  moonshot: "MOONSHOT_API_KEY",
+  n1n: "N1N_API_KEY",
+  nebius: "NEBIUS_API_KEY",
+  neosantara: "NEOSANTARA_API_KEY",
+  nvidia: "NVIDIA_API_KEY",
+  openrouter: "OPENROUTER_API_KEY",
+  perplexity: "PERPLEXITY_API_KEY",
+  ramp: "RAMP_ROUTER_API_KEY",
+  requesty: "REQUESTY_API_KEY",
+  sambanova: "SAMBANOVA_API_KEY",
+  siliconflow: "SILICONFLOW_API_KEY",
+  synthorai: "SYNTHORAI_API_KEY",
+  together: "TOGETHER_API_KEY",
+  tokenlab: "TOKENLAB_API_KEY",
+  trustedrouter: "TRUSTEDROUTER_API_KEY",
+  vercel: "V0_API_KEY",
+  xai: "XAI_API_KEY",
+  xiaomi: "MIMO_API_KEY",
+  yapi: "YAPI_API_KEY",
+};
+
 /** Model provider settings `ixora secrets set` refuses, and the provider each
- * belongs to. The instance refuses them too; it is authoritative for every
+ * belongs to: the built-ins' SDK variables and each custom provider's key
+ * variable. The instance refuses them too; it is authoritative for every
  * other name. */
 export const PROVIDER_SETTING_NAMES: Record<string, string> = {
   ANTHROPIC_API_KEY: "anthropic",
@@ -222,6 +266,9 @@ export const PROVIDER_SETTING_NAMES: Record<string, string> = {
   GEMINI_API_KEY: "google",
   GOOGLE_GENAI_USE_VERTEXAI: "google",
   GOOGLE_GEMINI_BASE_URL: "google",
+  ...Object.fromEntries(
+    Object.entries(CUSTOM_MODEL_PROVIDERS).map(([name, variable]) => [variable, name]),
+  ),
 };
 
 /** agno's model-factory prefixes (vendored from agno.models.utils). The

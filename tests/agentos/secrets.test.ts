@@ -207,6 +207,8 @@ describe("secrets commands", () => {
       ["ANTHROPIC_API_KEY", "anthropic"],
       ["OPENAI_BASE_URL", "openai"],
       ["GEMINI_API_KEY", "google"],
+      ["DEEPSEEK_API_KEY", "deepseek"],
+      ["V0_API_KEY", "vercel"],
     ])("refuses the model provider setting %s before the prompt", async (name, provider) => {
       setStdinTTY(true);
 

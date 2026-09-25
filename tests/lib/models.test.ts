@@ -8,6 +8,9 @@ import { tmpdir } from "node:os";
 //   * a built-in provider: POST /model-providers {name, api_key}, POST /models,
 //     PUT /models/default; nothing else
 //   * an OpenAI-compatible server: its base_url, and no key when none was typed
+//   * a custom API provider: chosen from the CLI's copy of the platform's list
+//     (install asks before the stack is up), its model typed, its key prompt
+//     naming the variable; stored like a built-in
 //   * Ollama: no provider, only the catalog entry and the default
 //   * a stored provider is updated (PATCH), an environment provider used as is
 //     (a typed key for it is not stored: a warning says how to change it),
@@ -84,7 +87,7 @@ describe("install model step", () => {
       expect(validate("")).not.toBe(true);
     });
 
-    it("offers no custom provider: its key could only go to .env", async () => {
+    it("offers the built-ins, an OpenAI-compatible server, Custom and Ollama", async () => {
       selectFn.mockResolvedValueOnce("anthropic");
       passwordFn.mockResolvedValueOnce("sk-ant-test");
 
@@ -93,7 +96,26 @@ describe("install model step", () => {
       const values = (selectFn.mock.calls[0]?.[0].choices as Array<{ value: string }>).map(
         (c) => c.value,
       );
-      expect(values).toEqual(["anthropic", "openai", "openai-compatible", "google", "ollama"]);
+      expect(values).toEqual(["anthropic", "openai", "openai-compatible", "google", "custom", "ollama"]);
+    });
+
+    it("Custom: which API provider, its model, and its key by variable", async () => {
+      selectFn.mockResolvedValueOnce("custom").mockResolvedValueOnce("deepseek");
+      inputFn.mockResolvedValueOnce(" deepseek-chat ");
+      passwordFn.mockResolvedValueOnce("sk-ds-test");
+
+      expect(await promptModelChoice({ reconfigure: false })).toEqual({
+        model: "deepseek:deepseek-chat",
+        provider: { name: "deepseek", apiKey: "sk-ds-test" },
+      });
+      const custom = selectFn.mock.calls[1]?.[0];
+      expect(custom.message).toBe("Custom API provider");
+      const choices = custom.choices as Array<{ name: string; value: string }>;
+      expect(choices.map((c) => c.value)).toContain("xai");
+      expect(strip(choices.find((c) => c.value === "vercel")?.name ?? "")).toMatch(/^vercel\s+V0_API_KEY$/);
+      expect(passwordFn.mock.calls[0]?.[0].message).toBe("API key for deepseek (DEEPSEEK_API_KEY)");
+      const validate = passwordFn.mock.calls[0]?.[0].validate as (v: string) => true | string;
+      expect(validate("")).not.toBe(true);
     });
 
     it("on a reconfigure, an empty key keeps the one the instance has", async () => {
@@ -125,6 +147,7 @@ describe("install model step", () => {
       expect(nameCheck("vllm-lab")).toBe(true);
       expect(nameCheck("openai")).toContain("built in");
       expect(nameCheck("vllm")).toContain("reserved");
+      expect(nameCheck("deepseek")).toBe("deepseek is a custom API provider: choose Custom");
       expect(nameCheck("Bad Name")).not.toBe(true);
     });
 
@@ -161,6 +184,34 @@ describe("install model step", () => {
         ["PUT", "/models/default", expect.objectContaining({ body: { model: "anthropic:claude-sonnet-4-6" } })],
       ]);
       expect(output()).toContain("Default model: anthropic:claude-sonnet-4-6");
+    });
+
+    it("stores a custom API provider with its key and no URL", async () => {
+      const ok = await applyModelChoice(connect, {
+        model: "deepseek:deepseek-chat",
+        provider: { name: "deepseek", apiKey: "sk-ds-test" },
+      });
+
+      expect(ok).toBe(true);
+      expect(request.mock.calls).toEqual([
+        ["POST", "/model-providers", expect.objectContaining({ body: { name: "deepseek", api_key: "sk-ds-test" } })],
+        ["POST", "/models", expect.objectContaining({ body: { model: "deepseek:deepseek-chat" } })],
+        ["PUT", "/models/default", expect.objectContaining({ body: { model: "deepseek:deepseek-chat" } })],
+      ]);
+    });
+
+    it("names a custom provider's variable when the instance environment sets it", async () => {
+      request.mockRejectedValueOnce(refusal(409, "provider_from_environment", "env"));
+
+      await applyModelChoice(connect, {
+        model: "deepseek:deepseek-chat",
+        provider: { name: "deepseek", apiKey: "sk-ds-test" },
+      });
+
+      expect(output()).toContain(
+        "    ixora stack config set DEEPSEEK_API_KEY <key> --secret && ixora stack restart",
+      );
+      expect(output()).toContain("    ixora models providers add deepseek\n");
     });
 
     it("stores an OpenAI-compatible server with its URL and no key", async () => {

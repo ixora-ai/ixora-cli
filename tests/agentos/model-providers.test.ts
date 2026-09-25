@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // through client.request. Asserts:
 //   * list: NAME / KIND / SOURCE / BASE URL / KEY / VERSION / CHECKED and JSON
 //   * add: the key from a masked prompt or --key-stdin (never argv, never
-//     printed), --no-key, the local checks before any request, discovery
+//     printed), --no-key, the local checks before any write, a custom API
+//     provider (from the picker or by name: the key prompt names its
+//     variable, from GET /model-providers/supported), discovery
 //     (--discover, the TTY checkbox, the non-TTY hint), the warning line, and
 //     refusals printed as the server words them
 //   * update: the key again for a new URL (GET first), --new-key, "nothing to
@@ -130,6 +132,21 @@ const VLLM = {
   last_checked_at: "2026-09-24T19:00:00.123456Z",
 };
 const SHADOWED = { ...ANTHROPIC_ENV, id: "5f0b8a52-0000-4a0c-9d5e-2f1c0d9e8a71", source: "api", active: false, credential_version: 1 };
+const supported = (name: string, keyVariable: string, baseUrl: string) => ({
+  name,
+  kind: "custom",
+  key_variable: keyVariable,
+  checks_key: true,
+  base_url: baseUrl,
+});
+const SUPPORTED = [
+  supported("deepseek", "DEEPSEEK_API_KEY", "https://api.deepseek.com"),
+  supported("fireworks", "FIREWORKS_API_KEY", "https://api.fireworks.ai/inference/v1"),
+  supported("together", "TOGETHER_API_KEY", "https://api.together.xyz/v1"),
+  supported("xai", "XAI_API_KEY", "https://api.x.ai/v1"),
+];
+const DEEPSEEK = { ...OPENAI, id: "9a1f2b3c-4d5e-4f60-8a71-b2c3d4e5f607", name: "deepseek", kind: "custom" };
+const XAI_ENV = { ...ANTHROPIC_ENV, name: "xai", kind: "custom" };
 
 const result = (provider: object, served: string[] | null = null, warning: string | null = null) => ({
   ...provider,
@@ -264,25 +281,33 @@ describe("models providers commands", () => {
 
     it("with no name, offers the built-ins (disabling configured ones) and prompts for the key", async () => {
       setStdinTTY(true);
-      requestFn.mockResolvedValueOnce([ANTHROPIC_ENV, VLLM]).mockResolvedValueOnce(result(OPENAI));
+      requestFn
+        .mockResolvedValueOnce([ANTHROPIC_ENV, VLLM])
+        .mockResolvedValueOnce(SUPPORTED)
+        .mockResolvedValueOnce(result(OPENAI));
       selectFn.mockResolvedValueOnce("openai");
       passwordFn.mockResolvedValueOnce(KEY);
 
       await run(["add", "-o", "table"]);
 
       expect(requestFn.mock.calls[0]).toEqual(["GET", "/model-providers"]);
-      const choices = selectFn.mock.calls[0]?.[0].choices as Array<{ value: string; disabled: unknown }>;
-      expect(choices.map((c) => c.value)).toEqual(["anthropic", "openai", "google", "openai-compatible"]);
+      expect(requestFn.mock.calls[1]).toEqual(["GET", "/model-providers/supported"]);
+      const choices = selectFn.mock.calls[0]?.[0].choices as Array<{ name: string; value: string; disabled: unknown }>;
+      expect(choices.map((c) => c.value)).toEqual(["anthropic", "openai", "google", "custom", "openai-compatible"]);
       expect(choices[0]?.disabled).toBe("set in the instance environment");
       expect(choices[1]?.disabled).toBe(false);
-      expect(bodyOf(1)).toEqual({ name: "openai", api_key: KEY });
+      expect(choices[3]?.name).toBe("Custom API provider (deepseek, xai, together, …)");
+      expect(bodyOf(2)).toEqual({ name: "openai", api_key: KEY });
       expect(stdout()).toBe("✓ Added provider openai on test (key accepted)\n");
       expectNoKeyPrinted();
     });
 
     it("with no name, asks an OpenAI-compatible server's name, URL and optional key", async () => {
       setStdinTTY(true);
-      requestFn.mockResolvedValueOnce([VLLM]).mockResolvedValueOnce(result({ ...VLLM, name: "lab-gw", has_key: false }, []));
+      requestFn
+        .mockResolvedValueOnce([VLLM])
+        .mockResolvedValueOnce(SUPPORTED)
+        .mockResolvedValueOnce(result({ ...VLLM, name: "lab-gw", has_key: false }, []));
       selectFn.mockResolvedValueOnce("openai-compatible");
       inputFn.mockResolvedValueOnce(" lab-gw ").mockResolvedValueOnce("https://gw.example.com/v1 ");
       passwordFn.mockResolvedValueOnce("");
@@ -292,20 +317,105 @@ describe("models providers commands", () => {
       const nameCheck = inputFn.mock.calls[0]?.[0].validate as (v: string) => true | string;
       expect(nameCheck("vllm-lab")).toBe("vllm-lab is already a provider on this instance");
       expect(nameCheck("openai")).toBe("openai is built in: choose it from the list");
+      expect(nameCheck("deepseek")).toBe("deepseek is a custom API provider: choose it from the list");
       expect(nameCheck("Bad Name")).not.toBe(true);
       expect(nameCheck("lab-gw")).toBe(true);
-      expect(bodyOf(1)).toEqual({ name: "lab-gw", base_url: "https://gw.example.com/v1" });
+      expect(bodyOf(2)).toEqual({ name: "lab-gw", base_url: "https://gw.example.com/v1" });
+    });
+
+    it("with no name, a custom API provider: then which one (disabling configured ones), and its key by variable", async () => {
+      setStdinTTY(true);
+      requestFn
+        .mockResolvedValueOnce([XAI_ENV, VLLM])
+        .mockResolvedValueOnce(SUPPORTED)
+        .mockResolvedValueOnce(result(DEEPSEEK));
+      selectFn.mockResolvedValueOnce("custom").mockResolvedValueOnce(SUPPORTED[0]);
+      passwordFn.mockResolvedValueOnce(KEY);
+
+      await run(["add", "-o", "table"]);
+
+      expect(selectFn.mock.calls[1]?.[0].message).toBe("Custom API provider");
+      const choices = selectFn.mock.calls[1]?.[0].choices as Array<{ name: string; disabled: unknown }>;
+      expect(choices.map((c) => strip(c.name))).toEqual([
+        "deepseek  DEEPSEEK_API_KEY",
+        "fireworks  FIREWORKS_API_KEY",
+        "together  TOGETHER_API_KEY",
+        "xai  XAI_API_KEY",
+      ]);
+      expect(choices.map((c) => c.disabled)).toEqual([false, false, false, "set in the instance environment"]);
+      expect(passwordFn).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "API key for deepseek (DEEPSEEK_API_KEY)", mask: "*" }),
+        { output: process.stderr },
+      );
+      expect(bodyOf(2)).toEqual({ name: "deepseek", api_key: KEY });
+      expect(stdout()).toBe("✓ Added provider deepseek on test (key accepted)\n");
+      expectNoKeyPrinted();
+    });
+
+    it("adds a custom API provider by name: no URL, the key prompt names its variable", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce(SUPPORTED).mockResolvedValueOnce(result(DEEPSEEK));
+      passwordFn.mockResolvedValueOnce(KEY);
+
+      await run(["add", "deepseek", "-o", "table"]);
+
+      expect(requestFn.mock.calls[0]).toEqual(["GET", "/model-providers/supported"]);
+      expect(inputFn).not.toHaveBeenCalled();
+      expect(passwordFn.mock.calls[0]?.[0].message).toBe("API key for deepseek (DEEPSEEK_API_KEY)");
+      expect(bodyOf(1)).toEqual({ name: "deepseek", api_key: KEY });
+      expect(stdout()).toBe("✓ Added provider deepseek on test (key accepted)\n");
+    });
+
+    it("reads a custom API provider's key from --key-stdin", async () => {
+      pipeStdin(`${KEY}\n`);
+      requestFn.mockResolvedValueOnce(SUPPORTED).mockResolvedValueOnce(result(DEEPSEEK));
+
+      await run(["add", "deepseek", "--key-stdin", "-o", "json"]);
+
+      expect(passwordFn).not.toHaveBeenCalled();
+      expect(bodyOf(1)).toEqual({ name: "deepseek", api_key: KEY });
+      expect(JSON.parse(stdout())).toEqual(result(DEEPSEEK));
+      expectNoKeyPrinted();
+    });
+
+    it.each([
+      [["--no-key"], "deepseek needs an API key"],
+      [["--discover"], "--discover applies to OpenAI-compatible servers only"],
+    ])("refuses %j on a custom API provider before any write", async (flags, message) => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce(SUPPORTED);
+
+      await run(["add", "deepseek", ...flags]);
+
+      expect(passwordFn).not.toHaveBeenCalled();
+      expect(requestFn.mock.calls).toEqual([["GET", "/model-providers/supported"]]);
+      expect(stderr()).toContain(message);
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("with a warning, does not say a custom provider's key was accepted", async () => {
+      const warning = "https://api.perplexity.ai/models answered HTTP 404: the server does not list its models, so the key was not checked";
+      pipeStdin(`${KEY}\n`);
+      requestFn
+        .mockResolvedValueOnce([supported("perplexity", "PERPLEXITY_API_KEY", "https://api.perplexity.ai")])
+        .mockResolvedValueOnce(result({ ...DEEPSEEK, name: "perplexity" }, null, warning));
+
+      await run(["add", "perplexity", "--key-stdin", "-o", "table"]);
+
+      expect(stdout()).toBe("✓ Added provider perplexity on test\n");
+      expect(stderr()).toBe(`Warning: ${warning}\n`);
     });
 
     it("prompts for the URL of a named server in a terminal", async () => {
       setStdinTTY(true);
       inputFn.mockResolvedValueOnce(VLLM.base_url);
       passwordFn.mockResolvedValueOnce(KEY);
-      requestFn.mockResolvedValueOnce(result(VLLM, []));
+      requestFn.mockResolvedValueOnce(SUPPORTED).mockResolvedValueOnce(result(VLLM, []));
 
       await run(["add", "vllm-lab", "-o", "table"]);
 
-      expect(bodyOf(0)).toEqual({ name: "vllm-lab", base_url: VLLM.base_url, api_key: KEY });
+      expect(requestFn.mock.calls[0]).toEqual(["GET", "/model-providers/supported"]);
+      expect(bodyOf(1)).toEqual({ name: "vllm-lab", base_url: VLLM.base_url, api_key: KEY });
     });
 
     it("with no name and no terminal, says to give one", async () => {
@@ -329,11 +439,12 @@ describe("models providers commands", () => {
 
     it("with -o json needs --base-url for a named server even in a terminal", async () => {
       setStdinTTY(true);
+      requestFn.mockResolvedValueOnce(SUPPORTED);
 
       await run(["add", "vllm-lab", "--no-key", "-o", "json"]);
 
       expect(inputFn).not.toHaveBeenCalled();
-      expect(requestFn).not.toHaveBeenCalled();
+      expect(requestFn.mock.calls).toEqual([["GET", "/model-providers/supported"]]);
       expect(stderr()).toContain("give --base-url <url> (include /v1)");
       expect(process.exitCode).toBe(1);
     });
@@ -387,9 +498,11 @@ describe("models providers commands", () => {
     });
 
     it("needs --base-url for any other name without a terminal", async () => {
+      requestFn.mockResolvedValueOnce(SUPPORTED);
+
       await run(["add", "vllm-lab", "--no-key"]);
 
-      expect(requestFn).not.toHaveBeenCalled();
+      expect(requestFn.mock.calls).toEqual([["GET", "/model-providers/supported"]]);
       expect(stderr()).toContain(
         "A provider named vllm-lab is an OpenAI-compatible server: give --base-url <url> (include /v1)",
       );
@@ -753,6 +866,17 @@ describe("models providers commands", () => {
 
       expect(requestFn).toHaveBeenCalledWith("POST", "/model-providers/openai/check");
       expect(stdout()).toBe("✓ Provider openai on test: key accepted\n");
+    });
+
+    it("says a custom provider's key was accepted, unless the warning says it was not checked", async () => {
+      const warning = "https://api.deepseek.com/models answered HTTP 405: the server does not list its models, so the key was not checked";
+      requestFn.mockResolvedValueOnce(result(DEEPSEEK)).mockResolvedValueOnce(result(DEEPSEEK, null, warning));
+
+      await run(["check", "deepseek", "-o", "table"]);
+      await run(["check", "deepseek", "-o", "table"]);
+
+      expect(stdout()).toBe("✓ Provider deepseek on test: key accepted\n✓ Provider deepseek on test\n");
+      expect(stderr()).toBe(`Warning: ${warning}\n`);
     });
 
     it("lists what an OpenAI-compatible server serves", async () => {

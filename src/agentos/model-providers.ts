@@ -31,8 +31,11 @@ import { BUILT_IN_MODEL_PROVIDERS } from "../lib/constants.js";
 // `ixora models providers` (admin) — model providers stored on the instance
 // (`/model-providers`): named sign-ons to model APIs whose name is the model-ID
 // prefix. `anthropic`, `openai` and `google` are built in (fixed URL, key
-// required); any other name is an OpenAI-compatible server (`--base-url`, key
-// optional). The instance tests the key before it stores it, seals it in its
+// required); a custom API provider is one of agno's providers that takes one
+// key (`deepseek`, `xai`, ...; the instance lists them at
+// `/model-providers/supported`, with the variable agno reads the key from);
+// any other name is an OpenAI-compatible server (`--base-url`, key optional).
+// The instance tests the key before it stores it, seals it in its
 // vault, and agents use a change on their next model call. Providers set in
 // the instance environment are listed read-only. The key goes from a masked
 // prompt or stdin to the instance: never on argv, never in output.
@@ -46,7 +49,7 @@ type JsonObject = Record<string, unknown>;
 export interface ModelProvider {
   id: string | null;
   name: string;
-  kind: "anthropic" | "openai" | "google" | "openai-compatible";
+  kind: "anthropic" | "openai" | "google" | "custom" | "openai-compatible";
   /** `api`: stored on the instance; `environment`: set in its environment (read-only). */
   source: "api" | "environment";
   /** False only for a stored row an environment provider shadows. */
@@ -65,6 +68,17 @@ export interface ProviderResult extends ModelProvider {
   /** The model IDs an OpenAI-compatible server lists; null when unknown or built in. */
   served_models: string[] | null;
   warning: string | null;
+}
+
+/** A custom API provider the instance can add (`GET /model-providers/supported`). */
+export interface SupportedProvider {
+  name: string;
+  kind: "custom";
+  /** The variable agno reads the key from; set in the instance environment, it makes an environment provider. */
+  key_variable: string;
+  /** Whether adding it tests the key. */
+  checks_key: boolean;
+  base_url: string | null;
 }
 
 export const providersCommand = new Command("providers").description(
@@ -135,10 +149,14 @@ function needTerminal(): ConfigError {
 
 /** The select value for "an OpenAI-compatible server" (never a built-in name). */
 export const OPENAI_COMPATIBLE_CHOICE = "openai-compatible";
+/** The select value for "a custom API provider" (a reserved provider name). */
+const CUSTOM_CHOICE = "custom";
+/** The custom providers the picker's label names first, when the instance has them. */
+const FEATURED_CUSTOM = ["deepseek", "xai", "together"];
 
 const NAME_RE = /^[a-z][a-z0-9_-]{0,31}$/;
 
-/** Why a built-in cannot be added again, or undefined when it can. */
+/** Why a built-in or custom provider cannot be added again, or undefined when it can. */
 function takenReason(provider: ModelProvider | undefined): string | undefined {
   if (!provider) return undefined;
   return provider.source === "environment"
@@ -184,22 +202,46 @@ async function chooseChange(p: ModelProvider): Promise<"key" | "url"> {
   );
 }
 
+async function fetchSupported(client: AgentOSClient): Promise<SupportedProvider[]> {
+  return client.request<SupportedProvider[]>("GET", "/model-providers/supported");
+}
+
+/** The picker's label for the custom choice, naming a few of the instance's. */
+function customLabel(supported: SupportedProvider[]): string {
+  const names = supported.map((p) => p.name);
+  if (names.length === 0) return "Custom API provider";
+  let shown = FEATURED_CUSTOM.filter((n) => names.includes(n));
+  if (shown.length === 0) shown = names.slice(0, 3);
+  return shown.length < names.length
+    ? `Custom API provider (${[...shown, "…"].join(", ")})`
+    : `Custom API provider (${shown.join(", ")})`;
+}
+
 async function promptBaseUrl(): Promise<string> {
   return askText("Base URL, including /v1 (e.g. https://vllm.example.com/v1)", {
     validate: (v) => /^https?:\/\/[^\s/]+/.test(v) || "Enter an http:// or https:// URL",
   });
 }
 
+/** A provider chosen or named for `add`: a custom one carries its supported entry. */
+interface Chosen {
+  name: string;
+  baseUrl?: string;
+  custom?: SupportedProvider;
+}
+
 /**
- * `models providers add` with no name: choose a built-in provider or an
- * OpenAI-compatible server, then (for a server) its name and URL. Built-ins
- * the instance already has are shown disabled with the reason.
+ * `models providers add` with no name: choose a built-in provider, a custom
+ * API provider (then which one) or an OpenAI-compatible server (then its name
+ * and URL). Providers the instance already has are shown disabled with the
+ * reason.
  */
-async function chooseProvider(client: AgentOSClient): Promise<{ name: string; baseUrl?: string }> {
-  const active = (await client.request<ModelProvider[]>("GET", "/model-providers")).filter(
-    (p) => p.active,
-  );
-  const byName = new Map(active.map((p) => [p.name, p]));
+async function chooseProvider(client: AgentOSClient): Promise<Chosen> {
+  const [providers, supported] = await Promise.all([
+    client.request<ModelProvider[]>("GET", "/model-providers"),
+    fetchSupported(client),
+  ]);
+  const byName = new Map(providers.filter((p) => p.active).map((p) => [p.name, p]));
   // The OpenAI-compatible choice is always enabled, so `empty` never shows.
   const choice = await pickOne(
     "Provider",
@@ -210,17 +252,37 @@ async function chooseProvider(client: AgentOSClient): Promise<{ name: string; ba
         disabled: takenReason(byName.get(name)) ?? false,
       })),
       {
+        name: customLabel(supported),
+        value: CUSTOM_CHOICE,
+        disabled: supported.length === 0 ? "none on this instance" : false,
+      },
+      {
         name: "OpenAI-compatible server (vLLM, LiteLLM, Ollama, LM Studio, ...)",
         value: OPENAI_COMPATIBLE_CHOICE,
       },
     ],
     { empty: "No provider to add" },
   );
+  if (choice === CUSTOM_CHOICE) {
+    const custom = await pickOne(
+      "Custom API provider",
+      supported.map((p) => ({
+        name: `${p.name}  ${chalk.dim(p.key_variable)}`,
+        value: p,
+        disabled: takenReason(byName.get(p.name)) ?? false,
+      })),
+      { empty: "Every custom API provider is already set up on this instance" },
+    );
+    return { name: custom.name, custom };
+  }
   if (choice !== OPENAI_COMPATIBLE_CHOICE) return { name: choice };
   const name = await askText("Name (the model-ID prefix, e.g. vllm-lab)", {
     validate: (n) => {
       if (!NAME_RE.test(n)) return "Lower-case letters, digits, - and _; start with a letter; at most 32";
       if (BUILT_IN_MODEL_PROVIDERS.includes(n)) return `${n} is built in: choose it from the list`;
+      if (supported.some((p) => p.name === n)) {
+        return `${n} is a custom API provider: choose it from the list`;
+      }
       if (byName.has(n)) return `${n} is already a provider on this instance`;
       return true;
     },
@@ -231,9 +293,12 @@ async function chooseProvider(client: AgentOSClient): Promise<{ name: string; ba
 /** The "Added provider …" line (and the probe's warning) for table output. */
 function writeAdded(result: ProviderResult, instance: string): void {
   const served = result.served_models ?? [];
+  // A warning says the key was not checked.
   const suffix =
     result.kind !== "openai-compatible"
-      ? " (key accepted)"
+      ? result.warning
+        ? ""
+        : " (key accepted)"
       : served.length > 0
         ? `: ${servedCount(served)}`
         : "";
@@ -243,15 +308,17 @@ function writeAdded(result: ProviderResult, instance: string): void {
 
 /**
  * The terminal flow of `models providers add` with no name, for `models add`:
- * choose a built-in provider or an OpenAI-compatible server, give its key, and
- * store it. Prints the added line; returns what the instance answered.
+ * choose a built-in provider, a custom API provider or an OpenAI-compatible
+ * server, give its key, and store it. Prints the added line; returns what the
+ * instance answered.
  */
 export async function addProviderInteractively(
   client: AgentOSClient,
   instance: string,
 ): Promise<ProviderResult> {
-  const { name, baseUrl } = await chooseProvider(client);
-  const apiKey = await addKey(name, BUILT_IN_MODEL_PROVIDERS.includes(name), { key: true });
+  const { name, baseUrl, custom } = await chooseProvider(client);
+  const required = BUILT_IN_MODEL_PROVIDERS.includes(name) || custom !== undefined;
+  const apiKey = await addKey(name, required, { key: true }, custom?.key_variable);
   const body: JsonObject = { name };
   if (baseUrl !== undefined) body.base_url = baseUrl;
   if (apiKey !== undefined) body.api_key = apiKey;
@@ -324,11 +391,21 @@ interface AddOptions {
   discover?: boolean;
 }
 
-async function addKey(name: string, builtIn: boolean, opts: AddOptions): Promise<string | undefined> {
+/**
+ * The key to send: from stdin, none (--no-key), or prompted. A built-in or
+ * custom provider's key is required; `variable` names where agno reads a
+ * custom provider's key.
+ */
+async function addKey(
+  name: string,
+  required: boolean,
+  opts: AddOptions,
+  variable?: string,
+): Promise<string | undefined> {
   if (opts.keyStdin) return readStdinSecret("--key-stdin");
   if (!opts.key) return undefined;
   if (!process.stdin.isTTY) throw needTerminal();
-  if (builtIn) return promptSecret(`API key for ${name}`);
+  if (required) return promptSecret(variable ? `API key for ${name} (${variable})` : `API key for ${name}`);
   const key = await password(
     { message: `API key for ${name} (Enter for none)`, mask: "*" },
     { output: process.stderr },
@@ -340,7 +417,7 @@ providersCommand
   .command("add")
   .argument(
     "[name]",
-    "anthropic, openai or google; any other name is an OpenAI-compatible server (the model-ID prefix); omit it to choose in a terminal",
+    "anthropic, openai, google, a custom API provider such as deepseek, or an OpenAI-compatible server's name (the model-ID prefix); omit it to choose in a terminal",
   )
   .description("Test an API key and store the provider on the instance (key prompted, or --key-stdin)")
   .option("--base-url <url>", "An OpenAI-compatible server's URL, including /v1")
@@ -354,20 +431,27 @@ providersCommand
       const client = getClient(cmd);
       let name = nameArg;
       let baseUrl = opts.baseUrl;
+      let custom: SupportedProvider | undefined;
       if (name === undefined) {
         if (!canPick(cmd)) {
           throw needArgument(
-            "a provider name (anthropic, openai, google, or a server name with --base-url)",
+            "a provider name (anthropic, openai, google, a custom API provider, or a server name with --base-url)",
           );
         }
         const chosen = await chooseProvider(client);
         name = chosen.name;
         baseUrl = chosen.baseUrl ?? baseUrl;
+        custom = chosen.custom;
       }
       const builtIn = BUILT_IN_MODEL_PROVIDERS.includes(name);
-      if (builtIn) {
+      if (!builtIn && custom === undefined && baseUrl === undefined) {
+        // With no URL, the instance says whether the name is a custom API provider.
+        custom = (await fetchSupported(client)).find((p) => p.name === name);
+      }
+      if (builtIn || custom) {
         if (baseUrl !== undefined) {
-          throw new ConfigError(`${name} is a built-in provider and takes no --base-url`);
+          const what = builtIn ? "a built-in provider" : "a custom API provider";
+          throw new ConfigError(`${name} is ${what} and takes no --base-url`);
         }
         if (!opts.key) throw new ConfigError(`${name} needs an API key`);
         if (opts.discover) {
@@ -382,7 +466,7 @@ providersCommand
         baseUrl = await promptBaseUrl();
       }
       if (opts.keyStdin && !opts.key) throw new ConfigError("Pass --key-stdin or --no-key, not both.");
-      const apiKey = await addKey(name, builtIn, opts);
+      const apiKey = await addKey(name, builtIn || custom !== undefined, opts, custom?.key_variable);
 
       const body: JsonObject = { name };
       if (baseUrl !== undefined) body.base_url = baseUrl;
@@ -523,7 +607,8 @@ providersCommand
       }
       const where = `Provider ${result.name} on ${instanceLabel(cmd)}`;
       if (result.kind !== "openai-compatible") {
-        writeDone(`${where}: key accepted`);
+        // A warning says the key was not checked.
+        writeDone(result.warning ? where : `${where}: key accepted`);
       } else if (result.served_models === null) {
         writeDone(where);
       } else {
