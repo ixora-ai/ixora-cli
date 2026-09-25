@@ -70,6 +70,8 @@ const AUTH_ERROR_IDS: ReadonlySet<string> = new Set([
   "user_exists",
   "user_disabled",
   "last_admin",
+  "cannot_remove_self",
+  "bootstrap_admin",
   "service_account_name_taken",
   "auth_disabled",
   "rate_limited",

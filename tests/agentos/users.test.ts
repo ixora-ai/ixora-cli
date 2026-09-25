@@ -366,6 +366,148 @@ describe("users commands", () => {
     expect(stderr()).toContain("from 1 to 720");
   });
 
+  describe("remove", () => {
+    const removal = (dryRun: boolean) => ({
+      name: "bob",
+      role: "member",
+      status: "active",
+      dry_run: dryRun,
+      connections: ["dev", "prod-ro"],
+      service_accounts: ["ci-nightly"],
+      toolkits: ["github"],
+      agents: ["order-status"],
+      bindings: [{ agent_id: "ibmi-sysadmin", slot: "default", connection: "prod-ro" }],
+      reassigned_toolkits: ["jira"],
+      disabled_schedules: 1,
+      rows: { "ai.agno_sessions": 12, "ixora.connections": 2, "ixora.principals": 1 },
+    });
+    const PREVIEW = [
+      "Remove bob (member, active) from test? This deletes, for good:",
+      "  Connections:       dev, prod-ro",
+      "  Service accounts:  ci-nightly",
+      "  Toolkits:          github",
+      "  Agents:            order-status",
+      "  Bindings:          ibmi-sysadmin/default (prod-ro)",
+      "  Kept as yours:     instance toolkits jira",
+      "  Schedules:         1 schedule of other users aimed at these agents is disabled",
+      "  Rows:              15 rows in 3 tables",
+      "    ai.agno_sessions   12",
+      "    ixora.connections  2",
+      "    ixora.principals   1",
+    ].join("\n");
+
+    it("previews with a dry run, confirms, then removes", async () => {
+      setTTY(true);
+      confirmFn.mockResolvedValueOnce(true);
+      requestFn.mockImplementation(async (method: string, path: string) => {
+        if (method === "DELETE" && path === "/auth/users/bob?dry_run=true") return removal(true);
+        if (method === "DELETE" && path === "/auth/users/bob") return removal(false);
+        throw new Error(`unexpected ${method} ${path}`);
+      });
+
+      await run("users", "remove", "bob", "-o", "table");
+
+      expect(stderr()).toContain(PREVIEW);
+      expect(confirmFn).toHaveBeenCalledTimes(1);
+      expect(requestFn).toHaveBeenLastCalledWith("DELETE", "/auth/users/bob");
+      expect(stderr()).toContain("Success: Removed bob. The name is free for a new invite.\n  Connections:       dev, prod-ro");
+      expect(stderr()).toContain(
+        "  Slots those bindings filled are unbound: ixora-v1 agents bind <agent> <slot>=<connection>",
+      );
+    });
+
+    it("stops when the confirmation is declined", async () => {
+      setTTY(true);
+      confirmFn.mockResolvedValueOnce(false);
+      requestFn.mockResolvedValueOnce(removal(true));
+
+      await run("users", "remove", "bob");
+
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(requestFn).toHaveBeenCalledWith("DELETE", "/auth/users/bob?dry_run=true");
+      expect(stderr()).toContain("Nothing changed.");
+    });
+
+    it("--yes removes without a preview or prompt", async () => {
+      setTTY(true);
+      requestFn.mockResolvedValueOnce(removal(false));
+
+      await run("users", "remove", "bob", "--yes", "-o", "table");
+
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(requestFn).toHaveBeenCalledWith("DELETE", "/auth/users/bob");
+      expect(confirmFn).not.toHaveBeenCalled();
+      expect(stderr()).not.toContain("This deletes");
+    });
+
+    it("without a terminal needs --yes and sends nothing", async () => {
+      setTTY(false);
+
+      await run("users", "remove", "bob");
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toBe("Error: No terminal to confirm in. Pass --yes to remove without a prompt.\n");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("-o json prints the removal", async () => {
+      requestFn.mockResolvedValueOnce(removal(false));
+
+      await run("users", "remove", "bob", "--yes", "-o", "json");
+
+      expect(JSON.parse(stdout())).toEqual(removal(false));
+    });
+
+    it("a refusal prints with its status and id", async () => {
+      requestFn.mockRejectedValueOnce(
+        new APIError(409, "You cannot remove yourself. Ask another admin to remove you.", undefined, undefined, {
+          errorId: "cannot_remove_self",
+        }),
+      );
+
+      await run("users", "remove", "admin", "--yes");
+
+      expect(stderr()).toBe(
+        "Error: You cannot remove yourself. Ask another admin to remove you. (409 cannot_remove_self)\n",
+      );
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("in a terminal with no name, offers every user but you", async () => {
+      setTTY(true);
+      selectFn.mockImplementationOnce(choose("carol"));
+      confirmFn.mockResolvedValueOnce(true);
+      requestFn.mockImplementation(async (method: string, path: string) => {
+        if (path === "/auth/me") return { name: "admin" };
+        if (path === "/auth/users") return USERS;
+        if (method === "DELETE") return { ...removal(path.endsWith("dry_run=true")), name: "carol" };
+        throw new Error(`unexpected ${method} ${path}`);
+      });
+
+      await run("users", "remove", "-o", "table");
+
+      expect(offered().map((c) => c.name)).toEqual([
+        "alice  member, active",
+        "bob  member, invited",
+        "carol  member, disabled",
+      ]);
+      expect(requestFn).toHaveBeenLastCalledWith("DELETE", "/auth/users/carol");
+    });
+
+    it("with no name off a terminal, or with -o json, asks for the name", async () => {
+      setTTY(false);
+      await run("users", "remove");
+      setTTY(true);
+      await run("users", "remove", "-o", "json");
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(stderr()).toBe(
+        "Error: Give a user name, or run in a terminal to be asked (ixora users list)\n".repeat(2),
+      );
+    });
+  });
+
   describe("in a terminal, a missing argument is chosen or typed", () => {
     it("invite types the name and chooses the role", async () => {
       setTTY(true);

@@ -17,14 +17,16 @@ import {
   reportMutation,
   writeSuccess,
 } from "../lib/agentos-output.js";
-import { askText, canPick, needArgument, pickOne } from "../lib/agentos-pick.js";
+import { askText, canPick, confirmAction, needArgument, pickOne } from "../lib/agentos-pick.js";
+import { CLI_NAME } from "../lib/constants.js";
 import { listServiceAccounts, type ServiceAccount } from "./service-accounts.js";
 
-// `ixora users` (admin: users:read / users:write): the people who sign in to
-// the instance. An admin invites a user with a role and hands them the
-// one-time code; the user redeems it with a new password (`ixora login
-// --invite`, `ixora instances add --invite`, or the UI sign-in page).
-// Service accounts are not users: see `ixora service-accounts`.
+// `ixora users` (admin: users:read / users:write / users:delete): the people
+// who sign in to the instance. An admin invites a user with a role and hands
+// them the one-time code; the user redeems it with a new password (`ixora
+// login --invite`, `ixora instances add --invite`, or the UI sign-in page).
+// `users remove` deletes a user and all their data for good. Service accounts
+// are not users: see `ixora service-accounts`.
 
 const PRINCIPAL_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const NAME_RULE =
@@ -63,6 +65,25 @@ interface DisableResult {
   bindings: { agent_id: string; slot: string; connection: string }[];
   connections: string[];
   schedule_owners: string[];
+}
+
+/** `DELETE /auth/users/{name}` 200, for a dry run or a removal. */
+interface RemoveResult {
+  name: string;
+  role: string;
+  status: string;
+  dry_run: boolean;
+  connections: string[];
+  service_accounts: string[];
+  toolkits: string[];
+  agents: string[];
+  bindings: { agent_id: string; slot: string; connection: string }[];
+  /** Instance toolkits the user added, recorded as the caller's from now on. */
+  reassigned_toolkits: string[];
+  /** Other users' schedules aimed at the user's agents, disabled. */
+  disabled_schedules: number;
+  /** Rows per table (`schema.table`). */
+  rows: Record<string, number>;
 }
 
 function parseUserName(value: string): string {
@@ -406,6 +427,82 @@ usersCommand
           : `Reset code for ${issued.name}, expires ${utc(issued.expires_at)}:`,
         issued.code,
       );
+    } catch (err) {
+      if (isPromptCancellation(err)) throw err;
+      handleError(err, urlContext(cmd));
+    }
+  });
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+/** What a removal deletes (or deleted), one line per kind, then the rows per table. */
+function removalLines(result: RemoveResult): string[] {
+  const pad = (label: string) => `  ${label.padEnd(19)}`;
+  const list = (items: string[]) => (items.length ? items.join(", ") : "none");
+  const lines = [
+    `${pad("Connections:")}${list(result.connections)}`,
+    `${pad("Service accounts:")}${list(result.service_accounts)}`,
+    `${pad("Toolkits:")}${list(result.toolkits)}`,
+    `${pad("Agents:")}${list(result.agents)}`,
+    `${pad("Bindings:")}${list(result.bindings.map((b) => `${b.agent_id}/${b.slot} (${b.connection})`))}`,
+  ];
+  if (result.reassigned_toolkits.length) {
+    lines.push(`${pad("Kept as yours:")}instance toolkits ${result.reassigned_toolkits.join(", ")}`);
+  }
+  if (result.disabled_schedules) {
+    lines.push(
+      `${pad("Schedules:")}${plural(result.disabled_schedules, "schedule")} of other users aimed at these agents ${result.disabled_schedules === 1 ? "is" : "are"} disabled`,
+    );
+  }
+  const tables = Object.entries(result.rows);
+  const width = Math.max(0, ...tables.map(([table]) => table.length));
+  lines.push(`${pad("Rows:")}${plural(tables.reduce((n, [, rows]) => n + rows, 0), "row")} in ${plural(tables.length, "table")}`);
+  for (const [table, rows] of tables) lines.push(`    ${table.padEnd(width)}  ${rows}`);
+  return lines;
+}
+
+usersCommand
+  .command("remove")
+  .argument("[name]", "User name; omit it to choose in a terminal", parseUserName)
+  .description(
+    "Remove a user and all their data for good: keys, service accounts, connections, agents, sessions, memories",
+  )
+  .option("--yes", "Remove without the preview and confirmation prompt")
+  .action(async (nameArg: string | undefined, _options, cmd: Command) => {
+    try {
+      const client = getClient(cmd);
+      // The picker leaves out the caller: nobody removes themselves.
+      const me =
+        nameArg === undefined && canPick(cmd)
+          ? (await client.request<{ name?: string }>("GET", "/auth/me")).name
+          : undefined;
+      const name = await resolveUser(
+        cmd,
+        nameArg,
+        (u) => u.name !== me,
+        `No other users on ${instanceLabel(cmd)}. \`${CLI_NAME} users list\` shows the users.`,
+      );
+      if (!cmd.opts().yes) {
+        if (!process.stdin.isTTY) {
+          throw new ConfigError("No terminal to confirm in. Pass --yes to remove without a prompt.");
+        }
+        const preview = await client.request<RemoveResult>("DELETE", `${userPath(name)}?dry_run=true`);
+        process.stderr.write(
+          `Remove ${name} (${preview.role}, ${preview.status}) from ${instanceLabel(cmd)}? This deletes, for good:\n${removalLines(preview).join("\n")}\n`,
+        );
+        if (!(await confirmAction("Continue?"))) {
+          process.stderr.write("Nothing changed.\n");
+          return;
+        }
+      }
+      const result = await client.request<RemoveResult>("DELETE", userPath(name));
+      const report = [`Removed ${name}. The name is free for a new invite.`, ...removalLines(result)];
+      if (result.bindings.length) {
+        report.push(`  Slots those bindings filled are unbound: ${CLI_NAME} agents bind <agent> <slot>=<connection>`);
+      }
+      reportMutation(cmd, result as unknown as JsonObject, report.join("\n"));
     } catch (err) {
       if (isPromptCancellation(err)) throw err;
       handleError(err, urlContext(cmd));
