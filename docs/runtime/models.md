@@ -8,6 +8,7 @@ Manage the model catalog of the targeted instance, its default model, and the mo
 - **Default model.** The model every agent, team member and team leader runs when nothing else names one. An admin sets it with `ixora models default`, and it wins over the environment default (`IXORA_AGENT_MODEL`). Agents on the default use a new one on their next request; a run in progress finishes on its model. `IXORA_TEAM_MODEL` and `IXORA_LEADER_MODEL`, when the environment sets them, still pin team members and team leaders.
 - **Provider.** A named sign-on to a model API. Its name is the model-ID prefix: `vllm-lab:meta-llama/Llama-3.1-8B` runs on the provider `vllm-lab`.
   - `anthropic`, `openai` and `google` are built in: fixed URL, key required.
+  - A custom API provider is one of agno's other providers that takes one API key, such as `deepseek`, `xai` or `together`: agno's URL, key required. See [Custom API providers](#custom-api-providers).
   - Any other name is an OpenAI-compatible server (vLLM, LiteLLM, LocalAI, …): a base URL, and a key only when the server needs one.
   - The instance tests the key before it stores it, and keeps it encrypted in its vault. Agents use a new or changed provider on their next model call.
 - **Who.** `models list` and `models default` with no model are open to every signed-in user. `models add`, `models remove`, setting or clearing the default, and every `models providers` command need the admin role (`config:write`); a member gets `403`.
@@ -70,7 +71,7 @@ ixora models add vllm-lab:meta-llama/Llama-3.1-8B -i prod
 ixora models add -i prod        # choose a provider, then type the model ID
 ```
 
-With no argument, a terminal lists the instance's providers (stored and environment), then **Add a provider…**. After you choose a provider, you type the model ID, the part after `<provider>:`. **Add a provider…** runs the `providers add` prompts first (a built-in and its key, or an OpenAI-compatible server's name, URL and optional key). A server that lists its models then offers them, with **Type another model ID** as the last choice. Without a terminal, or with `-o json` or `-o compact`, the model argument is required.
+With no argument, a terminal lists the instance's providers (stored and environment), then **Add a provider…**. After you choose a provider, you type the model ID, the part after `<provider>:`. **Add a provider…** runs the `providers add` prompts first (a built-in and its key, a custom API provider and its key, or an OpenAI-compatible server's name, URL and optional key). A server that lists its models then offers them, with **Type another model ID** as the last choice. Without a terminal, or with `-o json` or `-o compact`, the model argument is required.
 
 ```text
 ✓ Added vllm-lab:meta-llama/Llama-3.1-8B to the catalog on prod. Agents can use it now.
@@ -78,7 +79,7 @@ With no argument, a terminal lists the instance's providers (stored and environm
 
 - A model already in the catalog is left as is: `openai:gpt-4.1 is already in the catalog on prod (api).`
 - The instance builds the model first. A prefix that is not a built-in provider, an environment provider, an agno provider or a stored provider fails with `400 model_unavailable`, which names the `models providers add` command to run.
-- A built-in prefix with no provider yet is accepted. The CLI then prints `No 'openai' provider on prod yet. Add it: ixora models providers add openai`.
+- A built-in or custom prefix with no provider yet is accepted. The CLI then prints `No 'openai' provider on prod yet. Add it: ixora models providers add openai`.
 - `-o json` prints the server's response: the `CatalogModel` plus `"action": "created"` or `"unchanged"`.
 
 ---
@@ -142,10 +143,25 @@ ixora models default --clear -i prod    # back to the environment default
 ### Names
 
 - `anthropic`, `openai` and `google` are the built-in providers. They take no `--base-url` and need a key.
+- The [custom API providers](#custom-api-providers) (`deepseek`, `xai`, `together`, …) take no `--base-url` and need a key.
 - Any other name is an OpenAI-compatible provider: a lower-case letter, then up to 31 lower-case letters, digits, `_` or `-`. It needs `--base-url`, including the `/v1` path.
-- Reserved names are refused (`409 provider_name_reserved`): `custom`, `openai-compatible`, and every agno provider name other than the three built-ins, such as `ollama`, `vllm`, `lmstudio`, `litellm`, `openrouter`, `azure` and `ibm`. Models with those prefixes use agno's own class and environment variables. To reach such a server through the API, add it under another name at its `/v1` URL, for example `vllm-lab`.
+- Reserved names are refused (`409 provider_name_reserved`): `custom`, `openai-compatible`, and every other agno provider name, such as `ollama`, `vllm`, `lmstudio`, `litellm`, `azure` and `ibm`. Models with those prefixes use agno's own class and environment variables. To reach such a server through the API, add it under another name at its `/v1` URL, for example `vllm-lab`.
 - A provider cannot be renamed.
 - Knowledge search and learned knowledge need the `openai` provider for embeddings.
+
+### Custom API providers
+
+A custom API provider is one of agno's own model providers that authenticates with one API key. Its name is agno's prefix, so its models are `<name>:<model-id>`, such as `deepseek:deepseek-chat`, and agno's class for the provider builds them.
+
+```bash
+ixora models providers add deepseek -i prod           # prompts: API key for deepseek (DEEPSEEK_API_KEY)
+ixora models add deepseek:deepseek-chat -i prod
+```
+
+- The instance lists the ones its image supports: `providers add` in a terminal, then **Custom API provider**, shows each with the variable agno reads its key from. They include `deepseek`, `xai`, `together`, `fireworks`, `openrouter`, `perplexity` and `nvidia`. Providers that need more than a key (AWS, Azure, Vertex AI), local servers (Ollama, vLLM, LM Studio) and gateways (LiteLLM, Portkey) are not custom providers: add them as an OpenAI-compatible server.
+- The key variable is `<NAME>_API_KEY` (`DEEPSEEK_API_KEY`, `XAI_API_KEY`), or agno's own name where it differs (`V0_API_KEY` for `vercel`, `MIMO_API_KEY` for `xiaomi`).
+- The instance tests the key against the provider's model list and stores it. A provider that does not list its models is stored with a warning that the key was not checked.
+- Set in the instance environment instead, the key variable makes the provider an [environment provider](#environment-providers).
 
 ### URLs
 
@@ -159,7 +175,7 @@ A refusal is `400 provider_url_refused`, with the reason.
 
 ### Environment providers
 
-An operator can set a provider in the instance environment instead: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_BASE_URL` for `anthropic`; `OPENAI_API_KEY` or `OPENAI_BASE_URL` for `openai`; `GOOGLE_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_GENAI_USE_VERTEXAI` or `GOOGLE_GEMINI_BASE_URL` for `google`; and each named endpoint in `IXORA_ENDPOINTS`. On a local stack these are `~/.ixora/.env` keys, set with [`ixora stack config set`](../stack/config.md) and applied at restart.
+An operator can set a provider in the instance environment instead: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_BASE_URL` for `anthropic`; `OPENAI_API_KEY` or `OPENAI_BASE_URL` for `openai`; `GOOGLE_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_GENAI_USE_VERTEXAI` or `GOOGLE_GEMINI_BASE_URL` for `google`; a custom API provider's key variable, such as `DEEPSEEK_API_KEY` for `deepseek`; and each named endpoint in `IXORA_ENDPOINTS`. On a local stack these are `~/.ixora/.env` keys, set with [`ixora stack config set`](../stack/config.md) and applied at restart.
 
 - The environment wins. `providers list` shows such a provider with `SOURCE` `environment`.
 - `add`, `update` and `check` of its name are refused (`409 provider_from_environment`): change the variable and restart the instance.
@@ -189,25 +205,27 @@ The instance tests the key against the provider, then stores it. Nothing is stor
 ixora models providers add -i prod                                      # choose from a list
 ixora models providers add openai -i prod                               # masked prompt
 printf '%s' "$KEY" | ixora models providers add anthropic --key-stdin -i prod
+printf '%s' "$KEY" | ixora models providers add deepseek --key-stdin -i prod
 ixora models providers add vllm-lab --base-url https://vllm.lab.example.com/v1 --no-key -i prod
 ixora models providers add vllm-lab --base-url https://vllm.lab.example.com/v1 --discover -i prod
 ```
 
 | Flag | Purpose |
 |---|---|
-| `--base-url <url>` | The OpenAI-compatible server's URL, including `/v1`. Required for any name but `anthropic`, `openai` and `google`, which refuse it. |
+| `--base-url <url>` | The OpenAI-compatible server's URL, including `/v1`. Required for an OpenAI-compatible server; built-in and custom API providers refuse it. |
 | `--key-stdin` | Read the key from stdin. One trailing newline is dropped. |
-| `--no-key` | An OpenAI-compatible server without auth. Built-in providers refuse it. |
+| `--no-key` | An OpenAI-compatible server without auth. Built-in and custom API providers refuse it. |
 | `--discover` | Add every model the server serves to the catalog. OpenAI-compatible only. |
 
-- With no name, a terminal lists `anthropic`, `openai`, `google` and `OpenAI-compatible server`. A built-in the instance already has is shown disabled, with the reason. A built-in then asks for its key. A server asks for its name, its base URL, and an optional key. Without a terminal, or with `-o json` or `-o compact`, the name is required.
-- A named OpenAI-compatible server with no `--base-url` asks for the URL in a terminal with table output. Without one, or with `-o json` or `-o compact`, give `--base-url`.
-- Without `--key-stdin` or `--no-key`, a terminal prompts for the key, masked. For an OpenAI-compatible server the prompt is optional: Enter sends no key. Without a terminal, the CLI stops before any request.
+- With no name, a terminal lists `anthropic`, `openai`, `google`, `Custom API provider (deepseek, xai, together, …)` and `OpenAI-compatible server`. A provider the instance already has is shown disabled, with the reason. A built-in then asks for its key. **Custom API provider** lists the instance's custom providers, each with its key variable, then asks for the key: `API key for deepseek (DEEPSEEK_API_KEY)`. A server asks for its name, its base URL, and an optional key. Without a terminal, or with `-o json` or `-o compact`, the name is required.
+- Any other name without `--base-url`: the CLI asks the instance whether it is a custom API provider. If not, it is an OpenAI-compatible server, and a terminal with table output asks for the URL. Without one, or with `-o json` or `-o compact`, give `--base-url`.
+- Without `--key-stdin` or `--no-key`, a terminal prompts for the key, masked. For an OpenAI-compatible server the prompt is optional: Enter sends no key. Without a terminal, the CLI stops before it stores anything.
 - No flag takes the key on the command line, where it would end up in shell history.
-- The test for a built-in provider lists its models with the key. For an OpenAI-compatible server it reads `GET <base_url>/models`; a server that answers `404` or `405` is stored with a warning that the key was not checked.
+- The test for a built-in provider lists its models with the key. For a custom API provider or an OpenAI-compatible server it reads `GET <base_url>/models`; one that answers `404` or `405` is stored with a warning that the key was not checked.
 
 ```text
 ✓ Added provider openai on prod (key accepted)
+✓ Added provider deepseek on prod (key accepted)
 ✓ Added provider vllm-lab on prod: 12 models served
 ```
 
@@ -238,7 +256,7 @@ ixora models providers update vllm-lab --base-url https://vllm2.lab.example.com/
 | `--new-key` | Prompt for a new key, masked. |
 | `--key-stdin` | Read the new key from stdin. |
 
-- With no name, a terminal lists the stored providers (`SOURCE` `api`); with none, the CLI says to add one with `ixora models providers add`. With no flag, it then asks what to change: a new key, or, for an OpenAI-compatible server, a new URL. A built-in provider goes straight to the key prompt. With a name, give at least one flag.
+- With no name, a terminal lists the stored providers (`SOURCE` `api`); with none, the CLI says to add one with `ixora models providers add`. With no flag, it then asks what to change: a new key, or, for an OpenAI-compatible server, a new URL. A built-in or custom API provider goes straight to the key prompt. With a name, give at least one flag.
 - The key is bound to the URL. With `--base-url` and no key flag, the CLI reads the provider first; if it has a key, a terminal prompts for it again, and without a terminal the CLI asks for `--key-stdin`. A new URL chosen in the terminal follows the same rule. The instance refuses a new URL without the key (`400 provider_key_required`).
 - The instance tests the new key or URL before it stores anything.
 
@@ -256,6 +274,8 @@ Tests a stored provider's key and URL again, and records when. With no name, a t
 ✓ Provider openai on prod: key accepted
 ✓ Provider vllm-lab on prod: 12 models served
 ```
+
+A built-in or custom API provider's line says `key accepted` unless a warning says the key was not checked.
 
 An OpenAI-compatible server's served IDs follow, the first 20. `-o json` prints the `ProviderResult`.
 
@@ -310,14 +330,21 @@ Commands that take a model want `provider:model-id`: the provider name, a colon,
  "last_checked_at": null}
 ```
 
-- `kind` is `anthropic`, `openai`, `google` or `openai-compatible`; `source` is `api` or `environment`.
+- `kind` is `anthropic`, `openai`, `google`, `custom` or `openai-compatible`; `source` is `api` or `environment`.
 - `active` is false only for a stored provider an environment provider shadows.
 - An environment provider has `id`, `credential_version`, `added_by` and the timestamps null.
 
 `ProviderResult` (`providers add`, `update` and `check`) is a `ModelProvider` plus:
 
-- `served_models`: the model IDs an OpenAI-compatible server lists, sorted; null for a built-in provider, or when the server does not list them;
+- `served_models`: the model IDs an OpenAI-compatible server lists, sorted; null for a built-in or custom API provider, or when the server does not list them;
 - `warning`: a string or null.
+
+`SupportedProvider` (`GET /model-providers/supported`, the custom API providers the instance can add; admin only):
+
+```json
+{"name": "deepseek", "kind": "custom", "key_variable": "DEEPSEEK_API_KEY", "checks_key": true,
+ "base_url": "https://api.deepseek.com"}
+```
 
 ---
 
@@ -331,7 +358,7 @@ Refusals print the instance's message and exit `1`.
 | `model_not_found` | 404 | `remove`: the model was not added with `models add` |
 | `model_from_environment` | 409 | `remove`: the model comes from the instance environment. The message names the variable |
 | `model_in_use` | 409 | `remove`: agents have the model as their `set-model` override, or it is the default set with `models default`. The message names them |
-| `invalid_provider` | 422 | A bad name; `--base-url` on a built-in provider; no URL for an OpenAI-compatible one; no key for a built-in one |
+| `invalid_provider` | 422 | A bad name; `--base-url` on a built-in or custom API provider; no URL for an OpenAI-compatible one; no key for a built-in or custom one |
 | `provider_not_found` | 404 | `update`, `check` or `remove` of a name that is not stored |
 | `provider_name_reserved` | 409 | See [Names](#names) |
 | `provider_name_taken` | 409 | `add` of a name already stored. Use `update` |

@@ -240,6 +240,7 @@ The run's model is `<name>:<model-id>`, and the instance has no provider of that
 
 ```bash
 ixora models providers add openai                                        # a built-in provider: anthropic, openai, google
+ixora models providers add deepseek                                      # a custom API provider (deepseek, xai, together, ...)
 ixora models providers add vllm-lab --base-url https://vllm.lab.example.com/v1   # an OpenAI-compatible server
 ```
 

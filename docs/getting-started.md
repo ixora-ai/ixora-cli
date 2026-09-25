@@ -8,7 +8,7 @@ Install the CLI, start a local stack, add an IBM i connection, and run an agent.
 
 - **Node.js 22 or later.** Check: `node --version`.
 - **Docker or Podman, with Compose, running.** Check: `docker info` (must not error) and `docker compose version`, or the `podman` equivalents.
-- **A model provider API key.** Anthropic (recommended), OpenAI, or Google. Ollama and OpenAI-compatible servers need none. Knowledge search and agent learning also need an `OPENAI_API_KEY` for embeddings.
+- **A model provider API key.** Anthropic (recommended), OpenAI, Google, or a custom API provider such as DeepSeek or xAI. Ollama and OpenAI-compatible servers need none. Knowledge search and agent learning also need an `OPENAI_API_KEY` for embeddings.
 - **An IBM i running the Mapepire server** (default port `8076`), reachable from this machine. Check: `nc -vz <host> 8076`. You also need a user profile and password for agents to run as.
 
 ---

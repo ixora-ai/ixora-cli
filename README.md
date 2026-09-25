@@ -17,7 +17,7 @@ Requirements:
 
 - Node.js 22 or later
 - Docker or Podman, with Compose, running
-- An API key for a model provider: Anthropic, OpenAI, or Google. Ollama and OpenAI-compatible servers need none.
+- An API key for a model provider: Anthropic, OpenAI, Google, or a custom API provider such as DeepSeek or xAI. Ollama and OpenAI-compatible servers need none.
 - An IBM i running the [Mapepire](https://mapepire-ibmi.github.io/) server (port 8076), and a user profile for agents to run as
 
 ## Quick start
@@ -119,7 +119,7 @@ These options belong to the commands listed and go after the command name (`ixor
 | `components list\|get\|create\|update\|delete\|restore\|config` | Manage components (`delete` archives; `restore` undoes it) |
 | `models list\|add\|remove` | List the instance's model catalog; add and remove models with no restart (`add`, `remove`: admin) |
 | `models default [model]` | Show or set the instance's default model; `--clear` goes back to the environment default (setting: admin) |
-| `models providers list\|add\|update\|check\|remove` | Manage the model providers (API keys, OpenAI-compatible servers) models run on, with no restart (admin) |
+| `models providers list\|add\|update\|check\|remove` | Manage the model providers (API keys, custom API providers, OpenAI-compatible servers) models run on, with no restart (admin) |
 | `status` | Show the AgentOS server status and resources |
 | `health` | Ping `/health` and report status, uptime, and latency |
 | `docs` | Inspect the raw HTTP API through `/openapi.json` |

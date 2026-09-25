@@ -11,6 +11,7 @@ An admin stores each model provider on the instance. The instance tests the key 
 ```bash
 ixora models providers add anthropic -i prod
 ixora models providers add openai -i prod
+ixora models providers add deepseek -i prod                                             # a custom API provider: agno's, one key
 ixora models providers add vllm-lab --base-url https://vllm.lab.example.com/v1 -i prod   # an OpenAI-compatible server
 ixora models providers list -i prod -o table
 ixora models add vllm-lab:meta-llama/Llama-3.1-8B -i prod                              # a model beyond the defaults

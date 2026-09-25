@@ -31,7 +31,7 @@ Error: Give a secret name, or run in a terminal to be asked (ixora secrets list)
 
 - names starting with `IXORA_`, `DB_`, or `DATABASE_`;
 - `JWT_VERIFICATION_KEY`, `JWT_JWKS_FILE`, and `OS_SECURITY_KEY`;
-- model provider settings: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`, `GOOGLE_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_GENAI_USE_VERTEXAI` and `GOOGLE_GEMINI_BASE_URL`. The CLI refuses these before it prompts, with the `ixora models providers add` command to run instead;
+- model provider settings: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`, `GOOGLE_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_GENAI_USE_VERTEXAI` and `GOOGLE_GEMINI_BASE_URL`, and each [custom API provider](models.md#custom-api-providers)'s key variable, such as `DEEPSEEK_API_KEY`. The CLI refuses these before it prompts, with the `ixora models providers add` command to run instead;
 - network settings, which change where the instance sends requests: `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR` and `REQUESTS_CA_BUNDLE`. Set them in the instance environment.
 
 ---

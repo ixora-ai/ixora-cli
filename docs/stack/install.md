@@ -50,9 +50,11 @@ Install sets up one model provider and makes one model the instance's **default 
 | OpenAI | `openai:gpt-4o` | The API key |
 | OpenAI-compatible | `<provider name>:<model name you enter>` | Provider name (default `local`), base URL, model name, API key (optional) |
 | Google | `google:gemini-2.5-pro` | The API key |
+| Custom | `<provider>:<model name you enter>` | The provider (DeepSeek, xAI, Together, …), model name, API key |
 | Ollama | `ollama:llama3.1` | Ollama URL, model name. No key. |
 
 - **OpenAI-compatible**: the base URL defaults to `http://host.docker.internal:8000/v1`. The name is the model-ID prefix and follows the [provider name rules](../runtime/models.md#names): an agno provider name such as `vllm` or `ollama` is refused.
+- **Custom**: one of agno's providers that takes one API key, a [custom API provider](../runtime/models.md#custom-api-providers). Choose it from the list, type the model ID, then the key; the prompt names the variable agno reads it from: `API key for deepseek (DEEPSEEK_API_KEY)`. Install asks before the stack is up, so the list is the CLI's copy of the platform's; `ixora models providers add` lists the instance's own.
 - **Ollama**: the URL defaults to `http://host.docker.internal:11434`. On Linux, use the host's IP address, for example `http://172.17.0.1:11434`. Install writes it to `.env` as `OLLAMA_HOST`; agno reaches Ollama through it. No provider is stored.
 - Install checks that an Ollama or OpenAI-compatible URL answers. A failed check prints a warning; the install continues.
 - If the instance refuses a step (a rejected key, an unreachable server), install prints the reason and the commands that finish the job, then exits `0`: the stack is up. For example:
@@ -65,14 +67,7 @@ Install sets up one model provider and makes one model the instance's **default 
   ```
 
 - Change the provider, the model or the default later with [`ixora models`](../runtime/models.md), with no restart.
-- **Another agno provider** (Groq, Mistral, …): install does not offer one. After install, put its key in `.env` (the variable agno's provider class reads), restart, then add the model and make it the default. `ixora models providers` cannot store these keys.
-
-  ```bash
-  ixora stack config set GROQ_API_KEY <key> --secret
-  ixora stack restart
-  ixora models add groq:<model-id>
-  ixora models default groq:<model-id>
-  ```
+- A provider that needs more than a key (AWS Bedrock, Azure OpenAI, Vertex AI): reach it through an OpenAI-compatible server, such as a LiteLLM proxy, and choose **OpenAI-compatible**.
 
 ### Packs
 
@@ -180,7 +175,7 @@ Output on success:
 
 ## Reconfigure or start over
 
-Run `ixora stack install` again and pick **Reconfigure**. The display name defaults to the current one. For a built-in provider, press Enter at the API key prompt to keep the key the instance has.
+Run `ixora stack install` again and pick **Reconfigure**. The display name defaults to the current one. For a built-in or custom provider, press Enter at the API key prompt to keep the key the instance has.
 
 - Kept: the bootstrap sign-in key, the vault key, the stored connections and providers, `IXORA_API_PORT`, and every `.env` key that install does not manage. That includes provider keys and model settings an earlier install wrote to `.env` (`ANTHROPIC_API_KEY`, `IXORA_AGENT_MODEL`, `IXORA_ENDPOINTS`, …): the instance still reads them as [environment providers](../runtime/models.md#environment-providers) and its environment default. A default set through the API wins over `IXORA_AGENT_MODEL`.
 - Rewritten: `IXORA_VERSION`, and `OLLAMA_HOST` when you choose Ollama. `IXORA_PROFILE` goes back to `full`.
