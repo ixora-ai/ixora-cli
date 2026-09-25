@@ -21,11 +21,12 @@ const requestFn = vi.fn();
 const selectFn = vi.fn();
 const inputFn = vi.fn();
 const confirmFn = vi.fn();
+const passwordFn = vi.fn();
 
 vi.mock("@inquirer/prompts", async () => {
   const actual =
     await vi.importActual<typeof import("@inquirer/prompts")>("@inquirer/prompts");
-  return { ...actual, select: selectFn, input: inputFn, confirm: confirmFn };
+  return { ...actual, select: selectFn, input: inputFn, confirm: confirmFn, password: passwordFn };
 });
 
 vi.mock("@worksofadam/agentos-sdk", () => {
@@ -129,6 +130,9 @@ async function run(args: string[]): Promise<void> {
     if (!(err instanceof Error && err.message === "__exit__")) throw err;
   }
 }
+
+const OPENAI_PROVIDER = { id: "0c8e7d1a-2b3c-4d5e-8f90-1a2b3c4d5e6f", name: "openai", kind: "openai", source: "api", active: true, base_url: null, has_key: true, credential_version: 1, added_by: "admin", created_at: null, updated_at: null, last_checked_at: null };
+const LAB_PROVIDER = { ...OPENAI_PROVIDER, name: "lab-gw", kind: "openai-compatible", base_url: "https://gw.example.com/v1", has_key: false };
 
 describe("models commands", () => {
   let outSpy: ReturnType<typeof vi.spyOn>;
@@ -246,7 +250,7 @@ describe("models commands", () => {
       }
 
       const choices = selectFn.mock.calls[0]?.[0].choices as Array<{ value: string }>;
-      expect(choices.map((c) => c.value)).toEqual(["vllm-lab"]);
+      expect(choices.map((c) => c.value)).toEqual(["vllm-lab", "\u0000add-provider"]);
       const idCheck = inputFn.mock.calls[0]?.[0].validate as (v: string) => true | string;
       expect(idCheck("has space")).not.toBe(true);
       expect(requestFn).toHaveBeenLastCalledWith(
@@ -256,9 +260,16 @@ describe("models commands", () => {
       );
     });
 
-    it("with no model and no providers, says to add one first", async () => {
+    it("with no providers, offers to add one, then takes the typed model ID", async () => {
       setStdinTTY(true);
-      requestFn.mockResolvedValueOnce([]);
+      requestFn
+        .mockResolvedValueOnce([]) // models add: GET /model-providers
+        .mockResolvedValueOnce([]) // providers flow: GET /model-providers
+        .mockResolvedValueOnce({ ...OPENAI_PROVIDER, served_models: null, warning: null })
+        .mockResolvedValueOnce({ ...GPT, action: "created" });
+      selectFn.mockResolvedValueOnce("\u0000add-provider").mockResolvedValueOnce("openai");
+      passwordFn.mockResolvedValueOnce("sk-notarealkeybutlongenoughtolookreal0001");
+      inputFn.mockResolvedValueOnce("gpt-4.1");
 
       try {
         await run(["add", "-o", "table"]);
@@ -266,8 +277,46 @@ describe("models commands", () => {
         setStdinTTY(false);
       }
 
-      expect(selectFn).not.toHaveBeenCalled();
-      expect(stderr()).toContain("Add one first: ixora models providers add");
+      const first = selectFn.mock.calls[0]?.[0].choices as Array<{ value: string }>;
+      expect(first.map((c) => c.value)).toEqual(["\u0000add-provider"]);
+      expect(requestFn.mock.calls[2]?.[0]).toBe("POST");
+      expect(requestFn.mock.calls[2]?.[1]).toBe("/model-providers");
+      expect(requestFn).toHaveBeenLastCalledWith(
+        "POST",
+        "/models",
+        expect.objectContaining({ body: { model: "openai:gpt-4.1" } }),
+      );
+      expect(stdout()).toContain("Added provider openai on test (key accepted)");
+      expect(stdout()).not.toContain("sk-notarealkey");
+    });
+
+    it("offers the models a newly added server lists", async () => {
+      setStdinTTY(true);
+      requestFn
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce({ ...LAB_PROVIDER, served_models: ["m1", "m2"], warning: null })
+        .mockResolvedValueOnce({ ...LLAMA, model: "lab-gw:m2", action: "created" });
+      selectFn
+        .mockResolvedValueOnce("\u0000add-provider")
+        .mockResolvedValueOnce("openai-compatible")
+        .mockResolvedValueOnce("m2");
+      inputFn.mockResolvedValueOnce("lab-gw").mockResolvedValueOnce("https://gw.example.com/v1");
+      passwordFn.mockResolvedValueOnce("");
+
+      try {
+        await run(["add", "-o", "table"]);
+      } finally {
+        setStdinTTY(false);
+      }
+
+      const models = selectFn.mock.calls[2]?.[0].choices as Array<{ value: string }>;
+      expect(models.map((c) => c.value)).toEqual(["m1", "m2", "\u0000type-id"]);
+      expect(requestFn).toHaveBeenLastCalledWith(
+        "POST",
+        "/models",
+        expect.objectContaining({ body: { model: "lab-gw:m2" } }),
+      );
     });
 
     it("with no model and no terminal, asks for provider:model-id", async () => {

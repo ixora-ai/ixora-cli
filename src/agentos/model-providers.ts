@@ -87,7 +87,7 @@ const REFUSALS: ReadonlySet<string> = new Set([
   "provider_unreachable",
 ]);
 
-function reportRefusal(err: unknown): boolean {
+export function reportRefusal(err: unknown): boolean {
   if (!(err instanceof APIError) || !REFUSALS.has(err.errorId ?? "")) return false;
   writeError(err.message);
   process.exitCode = 1;
@@ -226,6 +226,38 @@ async function chooseProvider(client: AgentOSClient): Promise<{ name: string; ba
     },
   });
   return { name, baseUrl: await promptBaseUrl() };
+}
+
+/** The "Added provider …" line (and the probe's warning) for table output. */
+function writeAdded(result: ProviderResult, instance: string): void {
+  const served = result.served_models ?? [];
+  const suffix =
+    result.kind !== "openai-compatible"
+      ? " (key accepted)"
+      : served.length > 0
+        ? `: ${servedCount(served)}`
+        : "";
+  writeDone(`Added provider ${result.name} on ${instance}${suffix}`);
+  if (result.warning) writeWarning(result.warning);
+}
+
+/**
+ * The terminal flow of `models providers add` with no name, for `models add`:
+ * choose a built-in provider or an OpenAI-compatible server, give its key, and
+ * store it. Prints the added line; returns what the instance answered.
+ */
+export async function addProviderInteractively(
+  client: AgentOSClient,
+  instance: string,
+): Promise<ProviderResult> {
+  const { name, baseUrl } = await chooseProvider(client);
+  const apiKey = await addKey(name, BUILT_IN_MODEL_PROVIDERS.includes(name), { key: true });
+  const body: JsonObject = { name };
+  if (baseUrl !== undefined) body.base_url = baseUrl;
+  if (apiKey !== undefined) body.api_key = apiKey;
+  const result = await client.request<ProviderResult>("POST", "/model-providers", jsonBody(body));
+  writeAdded(result, instance);
+  return result;
 }
 
 /** `POST /models` for each served ID; a refusal is recorded, not thrown. */
@@ -369,14 +401,7 @@ providersCommand
         return;
       }
 
-      const suffix =
-        result.kind !== "openai-compatible"
-          ? " (key accepted)"
-          : served.length > 0
-            ? `: ${servedCount(served)}`
-            : "";
-      writeDone(`Added provider ${result.name} on ${instanceLabel(cmd)}${suffix}`);
-      if (result.warning) writeWarning(result.warning);
+      writeAdded(result, instanceLabel(cmd));
       if (served.length === 0) return;
 
       let chosen: string[];

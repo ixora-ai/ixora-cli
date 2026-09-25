@@ -20,7 +20,13 @@ import {
 } from "../lib/agentos-output.js";
 import type { CatalogModel } from "../lib/agentos-set-model.js";
 import { parseModelId } from "../lib/models.js";
-import { type ModelProvider, providerHint, providersCommand } from "./model-providers.js";
+import {
+  addProviderInteractively,
+  type ModelProvider,
+  providerHint,
+  providersCommand,
+  reportRefusal,
+} from "./model-providers.js";
 
 // `ixora models` — the instance's model catalog (`/models`): the environment
 // entries (the instance defaults and IXORA_MODELS), which only a restart
@@ -72,18 +78,49 @@ async function chooseModel(client: AgentOSClient, instance: string): Promise<str
   const providers = (await client.request<ModelProvider[]>("GET", "/model-providers")).filter(
     (p) => p.active,
   );
-  const provider = await pickOne(
+  let provider = await pickOne(
     "Provider",
-    providers.map((p) => ({
-      name: `${p.name}  ${chalk.dim(providerHint(p))}`,
-      value: p.name,
-    })),
+    [
+      ...providers.map((p) => ({
+        name: `${p.name}  ${chalk.dim(providerHint(p))}`,
+        value: p.name,
+      })),
+      {
+        name: `Add a provider… ${chalk.dim("(anthropic, openai, google or an OpenAI-compatible server)")}`,
+        value: ADD_PROVIDER,
+      },
+    ],
     { empty: `No model providers on ${instance}. Add one first: ixora models providers add` },
   );
-  const id = await askText(`Model ID (the part after '${provider}:')`, {
+  let served: string[] = [];
+  if (provider === ADD_PROVIDER) {
+    const added = await addProviderInteractively(client, instance);
+    provider = added.name;
+    served = added.served_models ?? [];
+  }
+  // A server that lists its models offers them; typing another ID stays possible.
+  let id: string;
+  if (served.length > 0) {
+    const picked = await pickOne(
+      "Model",
+      [...served.map((s) => ({ name: s, value: s })), { name: "Type another model ID", value: TYPE_ID }],
+      { empty: "No models" },
+    );
+    id = picked === TYPE_ID ? await askModelId(provider) : picked;
+  } else {
+    id = await askModelId(provider);
+  }
+  return parseModel(`${provider}:${id}`);
+}
+
+/** Picker values that are never provider names or model IDs (both refuse NUL). */
+const ADD_PROVIDER = "\u0000add-provider";
+const TYPE_ID = "\u0000type-id";
+
+async function askModelId(provider: string): Promise<string> {
+  return askText(`Model ID (the part after '${provider}:')`, {
     validate: (v) => MODEL_ID_RE.test(v) || "Letters, digits and . _ : / @ + - only, at most 200",
   });
-  return parseModel(`${provider}:${id}`);
 }
 
 /**
@@ -207,6 +244,8 @@ modelsCommand
       }
     } catch (err) {
       if (isPromptCancellation(err)) throw err;
+      // A provider added on the way (chooseModel) was refused.
+      if (reportRefusal(err)) return;
       if (err instanceof APIError && err.errorId === "model_unavailable") {
         writeError(err.message);
         process.exitCode = 1;
