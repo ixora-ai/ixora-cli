@@ -70,7 +70,7 @@ ixora models add vllm-lab:meta-llama/Llama-3.1-8B -i prod
 ixora models add -i prod        # choose a provider, then type the model ID
 ```
 
-With no argument, a terminal lists the instance's providers (stored and environment). After you choose one, you type the model ID, the part after `<provider>:`. Without a terminal, or with `-o json` or `-o compact`, the model argument is required.
+With no argument, a terminal lists the instance's providers (stored and environment), then **Add a provider…**. After you choose a provider, you type the model ID, the part after `<provider>:`. **Add a provider…** runs the `providers add` prompts first (a built-in and its key, or an OpenAI-compatible server's name, URL and optional key). A server that lists its models then offers them, with **Type another model ID** as the last choice. Without a terminal, or with `-o json` or `-o compact`, the model argument is required.
 
 ```text
 ✓ Added vllm-lab:meta-llama/Llama-3.1-8B to the catalog on prod. Agents can use it now.
