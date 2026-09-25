@@ -7,6 +7,7 @@ import {
 } from "node:fs";
 import { dirname } from "node:path";
 import {
+  CLI_NAME,
   API_ENV_FILE,
   DEFAULT_API_PORT,
   ENV_FILE,
@@ -295,7 +296,7 @@ export function writeApiEnvFile(
 
   const content = `# Auto-generated from .env on every start — do not edit.
 # App-level config for api-<id> containers. Change values with
-# \`ixora stack config set <KEY> <value>\` and restart.
+# \`${CLI_NAME} stack config set <KEY> <value>\` and restart.
 ${passthrough.join("\n")}${passthrough.length > 0 ? "\n" : ""}`;
 
   mkdirSync(dirname(outFile), { recursive: true });

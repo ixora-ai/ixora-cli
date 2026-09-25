@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { execa } from "execa";
 import chalk from "chalk";
 import { envGet, getApiPortBase, updateEnvKey } from "../lib/env.js";
-import { DEFAULT_DB_ISOLATION, ENV_FILE } from "../lib/constants.js";
+import { CLI_NAME, DEFAULT_DB_ISOLATION, ENV_FILE } from "../lib/constants.js";
 import {
   isRef,
   keyringStatus,
@@ -33,7 +33,7 @@ function displaySecret(value: string | undefined): string {
 
 export function cmdConfigShow(): void {
   if (!existsSync(ENV_FILE)) {
-    die("ixora is not installed. Run: ixora stack install");
+    die(`ixora is not installed. Run: ${CLI_NAME} stack install`);
   }
 
   console.log();
@@ -73,7 +73,7 @@ export function cmdConfigShow(): void {
   const systems = readSystems();
   if (systems.length === 0) {
     console.log(
-      `  ${dim("(no instances configured — run `ixora stack install` or `ixora instances add`)")}`,
+      `  ${dim(`(no instances configured — run \`${CLI_NAME} stack install\` or \`ixora instances add\`)`)}`,
     );
   } else {
     for (const sys of systems) {
@@ -159,9 +159,9 @@ export function cmdConfigShow(): void {
     console.log();
   }
 
-  console.log(`  ${dim("Edit with: ixora stack config edit")}`);
-  console.log(`  ${dim("Set a value: ixora stack config set KEY VALUE")}`);
-  console.log(`  ${dim("Manage packs: ixora stack packs list / select")}`);
+  console.log(`  ${dim(`Edit with: ${CLI_NAME} stack config edit`)}`);
+  console.log(`  ${dim(`Set a value: ${CLI_NAME} stack config set KEY VALUE`)}`);
+  console.log(`  ${dim(`Manage packs: ${CLI_NAME} stack packs list / select`)}`);
   console.log();
 }
 
@@ -171,7 +171,7 @@ export function cmdConfigSet(
   opts: { secret?: boolean } = {},
 ): void {
   if (!existsSync(ENV_FILE)) {
-    die("ixora is not installed. Run: ixora stack install");
+    die(`ixora is not installed. Run: ${CLI_NAME} stack install`);
   }
 
   // Explicit opt-in only — nothing is auto-routed to the keyring here.
@@ -180,24 +180,24 @@ export function cmdConfigSet(
     if (!status.available) {
       die(
         `Keyring unavailable — cannot store ${key} as a secret. ${status.reason ?? ""}\n` +
-          `  Store as plaintext instead: ixora stack config set ${key} '<value>'`,
+          `  Store as plaintext instead: ${CLI_NAME} stack config set ${key} '<value>'`,
       );
     }
     const ref = sealSecret(key, value);
     updateEnvKey(key, ref);
     success(`Set ${key} ${dim(`(value in OS keyring — .env holds ${ref})`)}`);
-    console.log(`  Restart to apply: ${bold("ixora stack restart")}`);
+    console.log(`  Restart to apply: ${bold(`${CLI_NAME} stack restart`)}`);
     return;
   }
 
   updateEnvKey(key, value);
   success(`Set ${key}`);
-  console.log(`  Restart to apply: ${bold("ixora stack restart")}`);
+  console.log(`  Restart to apply: ${bold(`${CLI_NAME} stack restart`)}`);
 }
 
 export async function cmdConfigEdit(): Promise<void> {
   if (!existsSync(ENV_FILE)) {
-    die("ixora is not installed. Run: ixora stack install");
+    die(`ixora is not installed. Run: ${CLI_NAME} stack install`);
   }
 
   const editor = process.env["EDITOR"] ?? process.env["VISUAL"] ?? "";
@@ -225,7 +225,7 @@ export async function cmdConfigEdit(): Promise<void> {
 
   console.log();
   success("Config saved");
-  console.log(`  Restart to apply: ${bold("ixora stack restart")}`);
+  console.log(`  Restart to apply: ${bold(`${CLI_NAME} stack restart`)}`);
 }
 
 

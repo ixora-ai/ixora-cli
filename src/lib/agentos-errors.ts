@@ -8,6 +8,7 @@ import {
   UnprocessableEntityError,
 } from "@worksofadam/agentos-sdk";
 import chalk from "chalk";
+import { CLI_NAME } from "./constants.js";
 
 // Error handling ported from agno-cli/src/lib/errors.ts.
 // Diagnostic messages adjusted to point at ixora's CLI surface.
@@ -235,7 +236,7 @@ function formatConnectionError(ctx?: ErrorContext): string {
   if (ctx?.instanceKind === "workspace") {
     return `Cannot connect${target} -- is the workspace up? Run \`ixora workspace up\` from its directory, or check \`ixora instances list\`.`;
   }
-  return `Cannot connect${target} -- is the instance running? Try \`ixora stack status\`.`;
+  return `Cannot connect${target} -- is the instance running? Try \`${CLI_NAME} stack status\`.`;
 }
 
 /**
@@ -334,7 +335,7 @@ export function describeError(err: unknown, ctx?: ErrorContext): DescribedError 
       return { message: reclassified.message, exitCode: reclassified.exitCode };
     }
     return {
-      message: `Server error: ${err.message}\nRun \`ixora stack status\` for diagnostics.`,
+      message: `Server error: ${err.message}\nRun \`${CLI_NAME} stack status\` for diagnostics.`,
       exitCode: 2,
     };
   }
@@ -347,7 +348,7 @@ export function describeError(err: unknown, ctx?: ErrorContext): DescribedError 
     return {
       message: detail
         ? `Server unavailable: ${detail}`
-        : "Server unavailable. Is the instance running? `ixora stack status`",
+        : `Server unavailable. Is the instance running? \`${CLI_NAME} stack status\``,
       exitCode: 2,
     };
   }

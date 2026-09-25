@@ -6,6 +6,7 @@ import type {
   ManifestPack,
   ManifestPackComponent,
 } from "../../src/lib/manifest.js";
+import { CLI_NAME } from "../../src/lib/constants.js";
 
 const execaMock = vi.fn();
 vi.mock("execa", () => ({
@@ -130,7 +131,7 @@ describe("fetchManifest", () => {
 
     await expect(
       fetchManifest("ghcr.io/ibmi-agi/ixora-api:v1", "docker compose"),
-    ).rejects.toThrow("ixora stack register");
+    ).rejects.toThrow(`${CLI_NAME} stack register`);
   });
 
   it("propagates a non-registry engine error unchanged", async () => {

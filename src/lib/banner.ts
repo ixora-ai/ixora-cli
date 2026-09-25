@@ -1,7 +1,7 @@
 import { envGet, getApiPortBase } from "./env.js";
 import { getManagedSystems, readSystems } from "./systems.js";
 import type { StackProfile } from "./constants.js";
-import { DEFAULT_UI_PORT, VALID_STACK_PROFILES } from "./constants.js";
+import { CLI_NAME, DEFAULT_UI_PORT, VALID_STACK_PROFILES } from "./constants.js";
 import { info, success, bold, dim } from "./ui.js";
 
 interface BannerOptions {
@@ -112,7 +112,7 @@ export function printRunningBanner(opts: BannerOptions = {}): void {
 
 export function printUsageBanner(): void {
   info("ixora CLI usage:");
-  console.log(`  ${bold("Manage with:")}     ixora stack ...`);
+  console.log(`  ${bold("Manage with:")}     ${CLI_NAME} stack ...`);
   console.log(
     `  ${bold("Talk to AgentOS:")} ixora agents|teams|workflows|traces|sessions|knowledge ...`,
   );

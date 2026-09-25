@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_COMPOSE_PROJECT, IXORA_DIR, PACKAGE_NAME } from "./flavor.js";
+import {
+  COMPOSE_PROJECT_ENV,
+  DEFAULT_COMPOSE_PROJECT,
+  IXORA_DIR,
+  PACKAGE_NAME,
+} from "./flavor.js";
 
 // The names this build shares with the released CLI (command, config dir,
 // ports) come from the flavor block; see flavor.ts.
@@ -79,14 +84,14 @@ export const LAST_AGNO2_IMAGE_VERSION = "v0.0.42";
 // docs/stack/lifecycle.md#database-migration.
 export const UPGRADE_HEALTH_TIMEOUT = 600;
 // Compose project name: prefixes every container (`ixora-api-default-1`),
-// network and volume (`ixora_pgdata`) the stack creates. IXORA_COMPOSE_PROJECT
+// network and volume (`ixora_pgdata`) the stack creates. COMPOSE_PROJECT_ENV
 // overrides it so a second, isolated stack (verification, CI) can run on the
 // same engine without touching the real `ixora-*` containers — pair it with a
 // separate HOME so the two stacks also keep separate ~/.ixora config. Read
 // from the process environment, not .env: it has to be known before the
 // stack's own config is, and it must never flow into the containers.
 export const COMPOSE_PROJECT =
-  process.env["IXORA_COMPOSE_PROJECT"]?.trim() || DEFAULT_COMPOSE_PROJECT;
+  process.env[COMPOSE_PROJECT_ENV]?.trim() || DEFAULT_COMPOSE_PROJECT;
 
 export const COMPOSE_FILE = join(IXORA_DIR, "docker-compose.yml");
 export const SYSTEMS_CONFIG = join(IXORA_DIR, "ixora-systems.yaml");

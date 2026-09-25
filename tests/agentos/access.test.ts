@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CLI_NAME } from "../../src/lib/constants.js";
 
 // `ixora login`, `logout`, `whoami` and `ui` against the real SDK with fetch
 // stubbed, on an external instance `prod` registered in a temp ~/.ixora.
@@ -358,7 +359,7 @@ describe("access commands", () => {
 
       expect(readFileSync(ENV_FILE, "utf-8")).not.toContain("SYSTEM_DEFAULT_AGENTOS_KEY");
       expect(stderr()).toBe(
-        `Success: Signed out of default: sign-in key revoked and removed from ${ENV_FILE}. \`ixora stack restart\` issues a new admin sign-in key.\n`,
+        `Success: Signed out of default: sign-in key revoked and removed from ${ENV_FILE}. \`${CLI_NAME} stack restart\` issues a new admin sign-in key.\n`,
       );
     });
 

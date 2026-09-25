@@ -12,7 +12,7 @@ import {
   verifyRuntimeRunning,
   detectPlatform,
 } from "../lib/platform.js";
-import { DEFAULT_UI_PORT, IXORA_DIR } from "../lib/constants.js";
+import { CLI_NAME, DEFAULT_UI_PORT, IXORA_DIR } from "../lib/constants.js";
 import { GHCR_TOKEN_EXPIRES_KEY } from "../lib/ghcr.js";
 import { die, dim, warn } from "../lib/ui.js";
 import { printRunningBanner } from "../lib/banner.js";
@@ -128,11 +128,11 @@ function warnOnTokenExpiry(): void {
   const daysLeft = Math.floor((expires.getTime() - Date.now()) / 86_400_000);
   if (daysLeft < 0) {
     warn(
-      `Registry token expired on ${day} — image pulls will fail. Get a current token, then run: ixora stack register`,
+      `Registry token expired on ${day} — image pulls will fail. Get a current token, then run: ${CLI_NAME} stack register`,
     );
   } else if (daysLeft <= 14) {
     warn(
-      `Registry token expires in ${daysLeft} day(s) (${day}). Request a renewal, then run: ixora stack register`,
+      `Registry token expires in ${daysLeft} day(s) (${day}). Request a renewal, then run: ${CLI_NAME} stack register`,
     );
   }
 }

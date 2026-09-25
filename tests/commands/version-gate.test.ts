@@ -162,7 +162,7 @@ describe("version gate (CLI 1.0.0)", () => {
   });
 
   it("start runs a tag of the CLI's major, and a non-semver tag", async () => {
-    for (const tag of ["v1.1.0", "latest"]) {
+    for (const tag of ["v1.1.0", "dev-56d9f78"]) {
       await previewInstall();
       writeFileSync(ENV_FILE, PREVIEW_ENV.replace("v0.0.42", tag));
       const { cmdStart } = await import("../../src/commands/start.js");

@@ -22,6 +22,7 @@ import {
   PROVIDERS,
 } from "../../src/lib/constants.js";
 import { KEYRING_SERVICE } from "../../src/lib/secrets.js";
+import { COMPOSE_PROJECT_ENV } from "../../src/lib/flavor.js";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -58,8 +59,8 @@ describe("constants", () => {
     expect(COMPOSE_PROJECT).toBe("ixora-v1");
   });
 
-  it("lets IXORA_COMPOSE_PROJECT rename the compose project for an isolated stack", async () => {
-    vi.stubEnv("IXORA_COMPOSE_PROJECT", "s2up");
+  it("lets COMPOSE_PROJECT_ENV rename the compose project for an isolated stack", async () => {
+    vi.stubEnv(COMPOSE_PROJECT_ENV, "s2up");
     vi.resetModules();
     try {
       const fresh = await import("../../src/lib/constants.js");
@@ -70,8 +71,8 @@ describe("constants", () => {
     }
   });
 
-  it("ignores an empty IXORA_COMPOSE_PROJECT", async () => {
-    vi.stubEnv("IXORA_COMPOSE_PROJECT", "  ");
+  it("ignores an empty COMPOSE_PROJECT_ENV", async () => {
+    vi.stubEnv(COMPOSE_PROJECT_ENV, "  ");
     vi.resetModules();
     try {
       const fresh = await import("../../src/lib/constants.js");
@@ -100,9 +101,22 @@ describe("constants", () => {
     expect(Object.keys(pkg.bin)).toEqual([CLI_NAME]);
   });
 
+  it("ignores the released CLI's IXORA_COMPOSE_PROJECT", async () => {
+    expect(COMPOSE_PROJECT_ENV).toBe("IXORA_V1_COMPOSE_PROJECT");
+    vi.stubEnv("IXORA_COMPOSE_PROJECT", "ixora-test");
+    vi.resetModules();
+    try {
+      const fresh = await import("../../src/lib/constants.js");
+      expect(fresh.COMPOSE_PROJECT).toBe("ixora-v1");
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+
   it("defaults the host ports away from the released stack's", () => {
     expect([DEFAULT_API_PORT, DEFAULT_DB_PORT, DEFAULT_UI_PORT]).toEqual([
-      28000, 25432, 23000,
+      38000, 35432, 33000,
     ]);
   });
 

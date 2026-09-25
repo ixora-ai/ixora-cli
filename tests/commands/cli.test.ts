@@ -196,8 +196,8 @@ describe("CLI program", () => {
     }
     expect(exitCode).toBe(1);
     const stderr = errSpy.mock.calls.map((c) => c.join(" ")).join("\n");
-    expect(stderr).toContain("ixora stack restart");
-    expect(stderr).toContain("ixora stack --help");
+    expect(stderr).toContain(`${CLI_NAME} stack restart`);
+    expect(stderr).toContain(`${CLI_NAME} stack --help`);
     errSpy.mockRestore();
     exitSpy.mockRestore();
   });

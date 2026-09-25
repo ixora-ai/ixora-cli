@@ -13,6 +13,7 @@ import {
 } from "../lib/profiles.js";
 import { getManagedSystems, readSystems } from "../lib/systems.js";
 import { bold, cyan, die, dim, info, success, warn } from "../lib/ui.js";
+import { CLI_NAME } from "../lib/constants.js";
 
 function resolveImageRef(override?: string): string {
   if (override) return override;
@@ -28,14 +29,14 @@ async function resolveManagedSystem(
   const systems = getManagedSystems(readSystems());
   if (systems.length === 0) {
     die(
-      "No stack instances configured. Run `ixora stack install` first, or " +
-        "`ixora stack add` to register one.",
+      `No stack instances configured. Run \`${CLI_NAME} stack install\` first, or ` +
+        `\`${CLI_NAME} stack add\` to register one.`,
     );
   }
   if (systemId) {
     if (!systems.some((s) => s.id === systemId)) {
       die(
-        `Instance '${systemId}' not found. Run \`ixora stack list\` to see configured stack instances.`,
+        `Instance '${systemId}' not found. Run \`${CLI_NAME} stack list\` to see configured stack instances.`,
       );
     }
     return systemId;
@@ -108,7 +109,7 @@ export async function cmdPacksList(
   }
   if (enabled) {
     console.log(
-      `  ${dim("Change with:")} ixora stack packs select ${resolved ?? ""}`.trimEnd(),
+      `  ${dim("Change with:")} ${CLI_NAME} stack packs select ${resolved ?? ""}`.trimEnd(),
     );
     console.log();
   }
@@ -162,7 +163,7 @@ export async function cmdPacksSelect(
       : `${selected.length} pack(s): ${selected.join(", ")}`;
   success(
     `Instance '${resolvedId}' set to ${summary}. Restart to apply: ${bold(
-      `ixora stack restart ${resolvedId}`,
+      `${CLI_NAME} stack restart ${resolvedId}`,
     )}`,
   );
 }

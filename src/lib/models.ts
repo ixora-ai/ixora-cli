@@ -3,6 +3,7 @@ import type { AgentOSClient } from "@worksofadam/agentos-sdk";
 import { jsonBody } from "./agentos-admin.js";
 import { describeError } from "./agentos-errors.js";
 import {
+  CLI_NAME,
   AGNO_PROVIDER_PREFIXES,
   BUILT_IN_MODEL_PROVIDERS,
   CUSTOM_MODEL_PROVIDERS,
@@ -260,8 +261,8 @@ export async function applyModelChoice(
             : (CUSTOM_MODEL_PROVIDERS[store.name] ?? "<variable>");
           warn(`The key you entered for ${store.name} was not stored. ${reasonOf(err)}`);
           console.log("  To use the new key, set it in the environment:");
-          console.log(`    ixora stack config set ${variable} <key> --secret && ixora stack restart`);
-          console.log("  Or remove it from .env (ixora stack config edit), run ixora stack restart, then:");
+          console.log(`    ${CLI_NAME} stack config set ${variable} <key> --secret && ${CLI_NAME} stack restart`);
+          console.log(`  Or remove it from .env (${CLI_NAME} stack config edit), run ${CLI_NAME} stack restart, then:`);
           console.log(`    ixora models providers add ${store.name}${url}${target}`);
         } else if (id === "provider_from_environment") {
           info(`Model provider ${store.name} is set in the instance environment; using it`);

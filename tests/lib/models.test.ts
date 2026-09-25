@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { CLI_NAME } from "../../src/lib/constants.js";
 
 // lib/models: the model-ID shape, install's model prompts, and the install
 // step that applies the choice through the instance's API (client mocked):
@@ -209,7 +210,7 @@ describe("install model step", () => {
       });
 
       expect(output()).toContain(
-        "    ixora stack config set DEEPSEEK_API_KEY <key> --secret && ixora stack restart",
+        `    ${CLI_NAME} stack config set DEEPSEEK_API_KEY <key> --secret && ${CLI_NAME} stack restart`,
       );
       expect(output()).toContain("    ixora models providers add deepseek\n");
     });
@@ -314,7 +315,7 @@ describe("install model step", () => {
       expect(ok).toBe(true);
       expect(output()).toContain(`Warning: The key you entered for anthropic was not stored. ${detail}`);
       expect(output()).toContain(
-        "    ixora stack config set ANTHROPIC_API_KEY <key> --secret && ixora stack restart",
+        `    ${CLI_NAME} stack config set ANTHROPIC_API_KEY <key> --secret && ${CLI_NAME} stack restart`,
       );
       expect(output()).toContain("    ixora models providers add anthropic --instance default");
       expect(output()).not.toContain("using it");

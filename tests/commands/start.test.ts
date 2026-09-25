@@ -10,6 +10,8 @@ import {
 } from "../helpers/fixtures.js";
 
 const tmpDir = mkdtempSync(join(tmpdir(), "ixora-start-"));
+// A 1.x CLI refuses `latest` (the preview image); pin a tag it runs.
+const V1_ENV = SAMPLE_ENV.replace("IXORA_VERSION='latest'", "IXORA_VERSION='v1.0.0'");
 
 vi.mock("../../src/lib/constants.js", async () => {
   const actual = await vi.importActual<
@@ -83,7 +85,7 @@ describe("start command", () => {
   });
 
   it("writes compose file and starts services", async () => {
-    writeFileSync(ENV_FILE, SAMPLE_ENV);
+    writeFileSync(ENV_FILE, V1_ENV);
     writeFileSync(
       join(tmpDir, "ixora-systems.yaml"),
       SAMPLE_SYSTEMS_YAML_SINGLE,
@@ -99,7 +101,7 @@ describe("start command", () => {
   });
 
   it("waits only on the named api service when starting a single service", async () => {
-    writeFileSync(ENV_FILE, SAMPLE_ENV);
+    writeFileSync(ENV_FILE, V1_ENV);
     writeFileSync(
       join(tmpDir, "ixora-systems.yaml"),
       SAMPLE_SYSTEMS_YAML_SINGLE,
@@ -121,7 +123,7 @@ describe("start command", () => {
   });
 
   it("exits 2 with an error instead of the running banner when the stack does not become healthy", async () => {
-    writeFileSync(ENV_FILE, SAMPLE_ENV);
+    writeFileSync(ENV_FILE, V1_ENV);
     writeFileSync(
       join(tmpDir, "ixora-systems.yaml"),
       SAMPLE_SYSTEMS_YAML_SINGLE,
@@ -161,7 +163,7 @@ describe("start command", () => {
   });
 
   it("persists the detected runtime", async () => {
-    writeFileSync(ENV_FILE, SAMPLE_ENV);
+    writeFileSync(ENV_FILE, V1_ENV);
     writeFileSync(
       join(tmpDir, "ixora-systems.yaml"),
       SAMPLE_SYSTEMS_YAML_SINGLE,
@@ -177,7 +179,7 @@ describe("start command", () => {
   it("shows multi-instance info when multiple instances configured", async () => {
     writeFileSync(
       ENV_FILE,
-      SAMPLE_ENV +
+      V1_ENV +
         "SYSTEM_DEV_HOST='dev.ibmi.com'\nSYSTEM_PROD_HOST='prod.ibmi.com'\n",
     );
     writeFileSync(join(tmpDir, "ixora-systems.yaml"), SAMPLE_SYSTEMS_YAML);

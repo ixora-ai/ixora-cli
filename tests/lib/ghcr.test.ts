@@ -62,6 +62,7 @@ vi.mock("@inquirer/prompts", () => ({
 }));
 
 import { RegistryAuthError } from "../../src/lib/registry.js";
+import { CLI_NAME } from "../../src/lib/flavor.js";
 
 describe("ghcr", () => {
   let consoleSpy: ReturnType<typeof vi.spyOn>;
@@ -331,7 +332,7 @@ describe("ghcr", () => {
         const errOutput = consoleErrorSpy.mock.calls
           .map((c) => String(c[0]))
           .join("\n");
-        expect(errOutput).toContain("ixora stack register");
+        expect(errOutput).toContain(`${CLI_NAME} stack register`);
       } finally {
         if (original) Object.defineProperty(process.stdin, "isTTY", original);
       }
@@ -383,7 +384,7 @@ describe("ghcr", () => {
         const errOutput = consoleErrorSpy.mock.calls
           .map((c) => String(c[0]))
           .join("\n");
-        expect(errOutput).toContain("ixora stack register");
+        expect(errOutput).toContain(`${CLI_NAME} stack register`);
       } finally {
         if (original) Object.defineProperty(process.stdin, "isTTY", original);
       }

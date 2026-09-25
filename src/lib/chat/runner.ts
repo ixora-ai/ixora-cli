@@ -50,6 +50,7 @@ import {
 } from "./components/pickers.js";
 import { promptPauseDecision } from "./components/pause-prompt.js";
 import { TurnView, userMessageLine } from "./components/transcript-view.js";
+import { CLI_NAME } from "../constants.js";
 
 interface EntitySummary {
   id: string;
@@ -616,7 +617,7 @@ export class ChatController {
       const systems = readSystems();
       if (systems.length === 0) {
         this.addError(
-          "no instances configured. Run `ixora stack install` or `ixora instances add`.",
+          `no instances configured. Run \`${CLI_NAME} stack install\` or \`ixora instances add\`.`,
         );
         return;
       }

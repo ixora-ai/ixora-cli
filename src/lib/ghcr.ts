@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { execa } from "execa";
 import { confirm, password } from "@inquirer/prompts";
-import { COMPOSE_FILE, IXORA_DIR_DISPLAY } from "./constants.js";
+import { CLI_NAME, COMPOSE_FILE, IXORA_DIR_DISPLAY } from "./constants.js";
 import { envGetResolved, removeEnvKey, updateEnvKey } from "./env.js";
 import { isRef, sealIfAvailable } from "./secrets.js";
 import { type ComposeCmd, getRuntimeBin } from "./platform.js";
@@ -165,11 +165,11 @@ export async function performRegistration(
   } catch (err) {
     if (err instanceof RegistryAuthError) {
       die(
-        `ghcr.io rejected the token (HTTP ${err.status}). Check that the token is current, then re-run: ${bold("ixora stack register")}`,
+        `ghcr.io rejected the token (HTTP ${err.status}). Check that the token is current, then re-run: ${bold(`${CLI_NAME} stack register`)}`,
       );
     }
     error(
-      `Could not reach ghcr.io (${firstLine(err)}). Check your network and retry: ${bold("ixora stack register")}`,
+      `Could not reach ghcr.io (${firstLine(err)}). Check your network and retry: ${bold(`${CLI_NAME} stack register`)}`,
     );
     process.exit(2);
   }
@@ -186,7 +186,7 @@ export async function performRegistration(
   } catch (err) {
     error(`${runtime} login ${GHCR_REGISTRY} failed: ${firstStderrLine(err)}`);
     console.error(
-      `  The token was verified and stored — retry the login with: ${bold("ixora stack register")}`,
+      `  The token was verified and stored — retry the login with: ${bold(`${CLI_NAME} stack register`)}`,
     );
     process.exit(2);
   }
@@ -202,7 +202,7 @@ export async function performRegistration(
   );
   if (expiry) console.log(`  ${bold("Expires:")}  ${expiry}`);
   if (!existsSync(COMPOSE_FILE)) {
-    console.log(`  Next: ${bold("ixora stack install")}`);
+    console.log(`  Next: ${bold(`${CLI_NAME} stack install`)}`);
   }
   console.log();
 }
@@ -224,7 +224,7 @@ export async function ensureRegistryAuth(
     token = getStoredGhcrToken();
   } catch (err) {
     die(
-      `${firstLine(err)}\n  Re-register with: ${bold("ixora stack register")}`,
+      `${firstLine(err)}\n  Re-register with: ${bold(`${CLI_NAME} stack register`)}`,
     );
   }
 
@@ -239,7 +239,7 @@ export async function ensureRegistryAuth(
         return token;
       }
       die(
-        `ghcr.io login failed — the stored registry token may have expired or been revoked.\n  Get a current token, then run: ${bold("ixora stack register")}`,
+        `ghcr.io login failed — the stored registry token may have expired or been revoked.\n  Get a current token, then run: ${bold(`${CLI_NAME} stack register`)}`,
       );
     }
     return token;
@@ -256,7 +256,7 @@ export async function ensureRegistryAuth(
 
   if (!process.stdin.isTTY) {
     die(
-      `The Ixora images are private; a registry token is required to pull them.\n  Run: ${bold("ixora stack register")}`,
+      `The Ixora images are private; a registry token is required to pull them.\n  Run: ${bold(`${CLI_NAME} stack register`)}`,
     );
   }
 
@@ -272,7 +272,7 @@ export async function ensureRegistryAuth(
     const proceed = await confirm({ message: "Replace it?", default: true });
     if (!proceed) {
       die(
-        `The images can't be pulled without registering. Run ${bold("ixora stack register")} when ready.`,
+        `The images can't be pulled without registering. Run ${bold(`${CLI_NAME} stack register`)} when ready.`,
       );
     }
   }

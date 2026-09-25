@@ -4,6 +4,7 @@ import { writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
+  CLI_NAME,
   COMPOSE_FILE,
   COMPOSE_PROJECT,
   ENV_FILE,
@@ -60,9 +61,9 @@ function resolveSecretEnv(args: string[]): Record<string, string> {
     if (args.includes("up")) {
       error(`Cannot resolve ${failures.length} secret reference(s):`);
       for (const line of lines) console.error(line);
-      console.error(`\n  Diagnose with: ${bold("ixora stack secrets status")}`);
+      console.error(`\n  Diagnose with: ${bold(`${CLI_NAME} stack secrets status`)}`);
       console.error(
-        `  Or revert a key to plaintext: ${bold("ixora stack config set <KEY> '<value>'")}`,
+        `  Or revert a key to plaintext: ${bold(`${CLI_NAME} stack config set <KEY> '<value>'`)}`,
       );
       process.exit(1);
     }
@@ -167,11 +168,11 @@ export async function runCompose(
     const subcommand = args[0];
     error(`${composeCmd} ${subcommand} failed (exit ${exitCode})`);
     if (subcommand !== "logs") {
-      console.log(`  Check ${bold("ixora stack logs")} for details.`);
+      console.log(`  Check ${bold(`${CLI_NAME} stack logs`)} for details.`);
     }
     if (args.includes("pull") || args.includes("up")) {
       console.log(
-        `  If images failed to pull ("denied"/"unauthorized"): registry auth is missing or expired — run ${bold("ixora stack register")}`,
+        `  If images failed to pull ("denied"/"unauthorized"): registry auth is missing or expired — run ${bold(`${CLI_NAME} stack register`)}`,
       );
     }
     process.exit(exitCode);
@@ -224,13 +225,13 @@ export function requireInstalled(): void {
   // not mean "installed" — a configured system does. (The compose file is
   // NOT required: start/restart regenerate it from these two files.)
   if (!existsSync(ENV_FILE) || !existsSync(SYSTEMS_CONFIG)) {
-    throw new Error("ixora is not installed. Run: ixora stack install");
+    throw new Error(`ixora is not installed. Run: ${CLI_NAME} stack install`);
   }
 }
 
 export function requireComposeFile(): void {
   if (!existsSync(COMPOSE_FILE)) {
-    throw new Error("ixora is not installed. Run: ixora stack install");
+    throw new Error(`ixora is not installed. Run: ${CLI_NAME} stack install`);
   }
 }
 

@@ -32,7 +32,7 @@ import {
   runComposeCapture,
   type WorkspaceEndpoint,
 } from "./compose.js";
-import { COMPOSE_FILE } from "./constants.js";
+import { CLI_NAME, COMPOSE_FILE } from "./constants.js";
 import { envGet, envGetResolved, getApiPortBase } from "./env.js";
 import { detectComposeCmd } from "./platform.js";
 import { adminTokenKey } from "./stack-keys.js";
@@ -196,7 +196,7 @@ export async function resolveAgentOSTarget(
   if (systems.length === 0) {
     fail(
       "no-systems",
-      "No instances configured. Provision a stack with `ixora stack install`, or register an external AgentOS with `ixora instances add`.",
+      `No instances configured. Provision a stack with \`${CLI_NAME} stack install\`, or register an external AgentOS with \`ixora instances add\`.`,
     );
   }
 
@@ -257,7 +257,7 @@ export async function resolveAgentOSTarget(
     if (sys.kind === "stack" && !running.has(sys.id)) {
       fail(
         "not-running",
-        `Instance '${sys.id}' is not running. Start it with: ixora stack start ${sys.id}`,
+        `Instance '${sys.id}' is not running. Start it with: ${CLI_NAME} stack start ${sys.id}`,
       );
     }
     if (sys.kind === "workspace") {
@@ -299,7 +299,7 @@ export async function resolveAgentOSTarget(
           : "";
       fail(
         "none-available",
-        `No instances are available. Start a stack with \`ixora stack start <id>\` or register an external one with \`ixora instances add\`.\nConfigured: ${describeSystems(systems)}${tplHint}`,
+        `No instances are available. Start a stack with \`${CLI_NAME} stack start <id>\` or register an external one with \`ixora instances add\`.\nConfigured: ${describeSystems(systems)}${tplHint}`,
       );
     } else if (available.length === 1) {
       target = available[0]!;
@@ -350,7 +350,7 @@ export async function resolveAgentOSTarget(
   } catch (err) {
     fail(
       "internal",
-      `${err instanceof Error ? err.message : String(err)}. Diagnose with: ixora stack secrets status`,
+      `${err instanceof Error ? err.message : String(err)}. Diagnose with: ${CLI_NAME} stack secrets status`,
     );
   }
   const flagKey = flags.key;

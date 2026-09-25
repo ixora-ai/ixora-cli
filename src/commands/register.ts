@@ -7,6 +7,7 @@ import {
 } from "../lib/ghcr.js";
 import { detectComposeCmd, verifyRuntimeRunning } from "../lib/platform.js";
 import { bold, die, info, warn } from "../lib/ui.js";
+import { CLI_NAME } from "../lib/constants.js";
 
 interface RegisterOptions {
   runtime?: string;
@@ -41,13 +42,13 @@ export async function cmdRegister(opts: RegisterOptions): Promise<void> {
     if (process.stdin.isTTY) {
       // Reading a TTY stdin would block forever waiting for Ctrl-D.
       die(
-        `--with-token reads the token from stdin. Pipe it: ${bold("ixora stack register --with-token < token.txt")}`,
+        `--with-token reads the token from stdin. Pipe it: ${bold(`${CLI_NAME} stack register --with-token < token.txt`)}`,
       );
     }
     token = await readStdinToken();
     if (!token) {
       die(
-        `No token on stdin. Usage: ${bold("ixora stack register --with-token < token.txt")}`,
+        `No token on stdin. Usage: ${bold(`${CLI_NAME} stack register --with-token < token.txt`)}`,
       );
     }
   } else if (process.stdin.isTTY) {
@@ -60,7 +61,7 @@ export async function cmdRegister(opts: RegisterOptions): Promise<void> {
     ).trim();
   } else {
     die(
-      `No terminal to prompt for the token. Pipe it instead: ${bold("ixora stack register --with-token < token.txt")}`,
+      `No terminal to prompt for the token. Pipe it instead: ${bold(`${CLI_NAME} stack register --with-token < token.txt`)}`,
     );
   }
 

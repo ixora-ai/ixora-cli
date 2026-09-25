@@ -3,7 +3,7 @@ import ora from "ora";
 import { type ComposeCmd, getRuntimeBin } from "./platform.js";
 import { parseComposePs, runComposeCapture } from "./compose.js";
 import { success, warn, error, bold } from "./ui.js";
-import { HEALTH_TIMEOUT } from "./constants.js";
+import { CLI_NAME, HEALTH_TIMEOUT } from "./constants.js";
 
 export interface WaitForHealthyOptions {
   timeout?: number;
@@ -48,7 +48,7 @@ function printBootFailureHints(oomKilled: boolean, service: string): void {
       `\n  The engine reports the container was ${bold("OOM-killed")}: it ran out of memory during boot (a database migration on a large volume needs headroom) — free memory or raise the engine's memory limit.`,
     );
   }
-  console.log(`\n  Run ${bold(`ixora stack logs ${service}`)} to investigate.`);
+  console.log(`\n  Run ${bold(`${CLI_NAME} stack logs ${service}`)} to investigate.`);
 }
 
 /**
@@ -175,7 +175,7 @@ export async function waitForHealthy(
     `Services did not become healthy within ${timeout}s — they may still be starting`,
   );
   console.log(
-    `  Run ${bold(`ixora stack logs ${api.service}`)} to investigate.`,
+    `  Run ${bold(`${CLI_NAME} stack logs ${api.service}`)} to investigate.`,
   );
   return false;
 }

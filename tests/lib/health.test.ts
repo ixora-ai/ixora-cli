@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { HEALTH_TIMEOUT } from "../../src/lib/constants.js";
+import { CLI_NAME, HEALTH_TIMEOUT } from "../../src/lib/constants.js";
 import { findApiContainer, waitForHealthy } from "../../src/lib/health.js";
 import { runComposeCapture } from "../../src/lib/compose.js";
 import { DOCKER_PS_NDJSON, PODMAN_PS_JSON } from "../helpers/fixtures.js";
@@ -131,7 +131,7 @@ describe("health", () => {
       // `api` service for `ixora stack logs` to tail.
       const output = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
       logSpy.mockRestore();
-      expect(output).toContain("ixora stack logs api-default");
+      expect(output).toContain(`${CLI_NAME} stack logs api-default`);
     });
 
     it("points the failure hint at the api service it was asked to wait on", async () => {
@@ -149,7 +149,7 @@ describe("health", () => {
       expect(execaMock.mock.calls[0]?.[1]).toContain("ixora-api-dev-1");
       const output = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
       logSpy.mockRestore();
-      expect(output).toContain("ixora stack logs api-dev");
+      expect(output).toContain(`${CLI_NAME} stack logs api-dev`);
     });
 
     it("fails immediately when the container has exited", async () => {
@@ -219,7 +219,7 @@ describe("health", () => {
       const output = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
       logSpy.mockRestore();
       expect(output).toContain("OOM-killed");
-      expect(output).toContain("ixora stack logs api-default");
+      expect(output).toContain(`${CLI_NAME} stack logs api-default`);
     });
 
     it("never fails on the OOMKilled flag alone", async () => {

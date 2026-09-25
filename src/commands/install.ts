@@ -157,8 +157,8 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
       if (err instanceof RegistryAuthError && opts.pull !== false) {
         die(
           ghcrToken
-            ? `Registry denied access — the registry token may have expired or been revoked. Get a current token, then run: ${bold("ixora stack register")}`
-            : `The Ixora images are private; a registry token is required. Register it first: ${bold("ixora stack register")}`,
+            ? `Registry denied access — the registry token may have expired or been revoked. Get a current token, then run: ${bold(`${CLI_NAME} stack register`)}`
+            : `The Ixora images are private; a registry token is required. Register it first: ${bold(`${CLI_NAME} stack register`)}`,
         );
       }
       warn("Could not fetch available versions from registry");

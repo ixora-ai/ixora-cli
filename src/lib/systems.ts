@@ -6,7 +6,7 @@ import {
   chmodSync,
 } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { SYSTEMS_CONFIG } from "./constants.js";
+import { CLI_NAME, SYSTEMS_CONFIG } from "./constants.js";
 import { readEnvEntries, updateEnvKey } from "./env.js";
 import { ENV_FILE } from "./constants.js";
 import { isRef, keyringDelete, parseRef } from "./secrets.js";
@@ -298,7 +298,7 @@ export function addSystem(
   if (!existsSync(configFile) || systemCount(configFile) === 0) {
     const content = `# yaml-language-server: $schema=
 # Ixora Systems Configuration
-# Manage with: ixora instances (list/add/remove/default) · ixora stack add (stack) · ixora workspace (templates)
+# Manage with: ixora instances (list/add/remove/default) · ${CLI_NAME} stack add (stack) · ixora workspace (templates)
 # AgentOS keys stored in .env (SYSTEM_<ID>_AGENTOS_KEY)
 systems:
 ${entry}`;

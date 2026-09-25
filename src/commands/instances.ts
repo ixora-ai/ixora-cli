@@ -36,6 +36,7 @@ import {
   pickOne,
   type PickChoice,
 } from "../lib/agentos-pick.js";
+import { CLI_NAME } from "../lib/constants.js";
 
 export interface AgentosAddOptions {
   /** Pre-fill the system ID. */
@@ -287,8 +288,8 @@ export async function cmdInstancesList(cmd?: Command): Promise<void> {
   if (systems.length === 0) {
     console.log(`  ${dim("No AgentOS configured.")}`);
     const provision = workspaceEnabled
-      ? `Provision a stack: ${bold("ixora stack install")}  |  New workspace: ${bold("ixora workspace create")}`
-      : `Provision a stack: ${bold("ixora stack install")}`;
+      ? `Provision a stack: ${bold(`${CLI_NAME} stack install`)}  |  New workspace: ${bold("ixora workspace create")}`
+      : `Provision a stack: ${bold(`${CLI_NAME} stack install`)}`;
     console.log(`  ${dim(provision)}`);
     console.log(
       `  ${dim(`Register external: ${bold("ixora instances add")}`)}`,
@@ -343,7 +344,7 @@ export async function cmdInstancesList(cmd?: Command): Promise<void> {
   const row = (label: string, command: string, note = "") =>
     console.log(`  ${dim(label.padEnd(9))}${dim(command.padEnd(33))}${note}`);
   row("Add", "ixora instances add", chalk.magenta("external"));
-  row("", "ixora stack add", chalk.cyan("stack"));
+  row("", `${CLI_NAME} stack add`, chalk.cyan("stack"));
   if (workspaceEnabled) {
     row("", "ixora workspace create", chalk.yellow("workspace"));
   }
@@ -382,7 +383,7 @@ async function chooseInstance<T extends string | null = string>(
   }));
   try {
     return await pickOne(message, choices.length > 0 ? [...choices, ...extra] : [], {
-      empty: "No instances configured. Add one first: ixora instances add (or ixora stack install)",
+      empty: `No instances configured. Add one first: ixora instances add (or ${CLI_NAME} stack install)`,
     });
   } catch (err) {
     if (err instanceof ConfigError) die(err.message);

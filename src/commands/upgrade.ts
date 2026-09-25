@@ -87,7 +87,7 @@ async function confirmMigrationNotice(runtime: string): Promise<boolean> {
   );
   console.log(
     `  To keep a way back, back up the data volume first:\n` +
-      `    ${bold(`ixora stack stop && ${runtime} run --rm -v ${PGDATA_VOLUME}:/from -v "$PWD":/to alpine tar czf /to/ixora-pgdata.tgz -C /from .`)}`,
+      `    ${bold(`${CLI_NAME} stack stop && ${runtime} run --rm -v ${PGDATA_VOLUME}:/from -v "$PWD":/to alpine tar czf /to/ixora-pgdata.tgz -C /from .`)}`,
   );
   return confirmYesNo("Continue with the upgrade?", true);
 }
@@ -191,12 +191,12 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
       if (err instanceof RegistryAuthError && opts.pull !== false) {
         die(
           ghcrToken
-            ? `Registry denied access — the registry token may have expired or been revoked. Get a current token, then run: ${bold("ixora stack register")}`
-            : `The Ixora images are private; a registry token is required. Register it first: ${bold("ixora stack register")}`,
+            ? `Registry denied access — the registry token may have expired or been revoked. Get a current token, then run: ${bold(`${CLI_NAME} stack register`)}`
+            : `The Ixora images are private; a registry token is required. Register it first: ${bold(`${CLI_NAME} stack register`)}`,
         );
       }
       warn("Could not fetch available versions from registry");
-      die("Specify a version: ixora stack upgrade <version>");
+      die(`Specify a version: ${CLI_NAME} stack upgrade <version>`);
     }
 
     // Only this CLI's major, newest first.
@@ -243,7 +243,7 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
       rollback(previousVersion);
       error((err as Error).message);
       info(
-        `The running stack was left untouched. If images failed to pull ("denied"/"unauthorized"), run ${bold("ixora stack register")}, then retry with ${bold(`ixora stack upgrade ${targetVersion}`)}`,
+        `The running stack was left untouched. If images failed to pull ("denied"/"unauthorized"), run ${bold(`${CLI_NAME} stack register`)}, then retry with ${bold(`${CLI_NAME} stack upgrade ${targetVersion}`)}`,
       );
       process.exit(1);
     }
@@ -264,7 +264,7 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
     rollback(previousVersion);
     error((err as Error).message);
     info(
-      `Could not stop the running stack — the version change was rolled back. Check ${bold("ixora stack status")}, then retry.`,
+      `Could not stop the running stack — the version change was rolled back. Check ${bold(`${CLI_NAME} stack status`)}, then retry.`,
     );
     process.exit(1);
   }
@@ -330,7 +330,7 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
     error((err as Error).message);
     printForwardMigratedHint(previousVersion, targetVersion);
     info(
-      `Run ${bold("ixora stack logs")} to investigate, then retry with ${bold(`ixora stack upgrade ${targetVersion}`)}`,
+      `Run ${bold(`${CLI_NAME} stack logs`)} to investigate, then retry with ${bold(`${CLI_NAME} stack upgrade ${targetVersion}`)}`,
     );
     process.exit(1);
   }

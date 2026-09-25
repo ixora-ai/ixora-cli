@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { DEFAULT_API_PORT, DEFAULT_UI_PORT } from "../../src/lib/flavor.js";
+import { CLI_NAME, DEFAULT_API_PORT, DEFAULT_UI_PORT } from "../../src/lib/flavor.js";
 import {
   mkdtempSync,
   mkdirSync,
@@ -345,8 +345,8 @@ describe("compose", () => {
       await runCompose("docker compose", ["pull"]);
 
       const output = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
-      expect(output).toContain("ixora stack register");
-      expect(output).toContain("ixora stack logs");
+      expect(output).toContain(`${CLI_NAME} stack register`);
+      expect(output).toContain(`${CLI_NAME} stack logs`);
     });
 
     it("reports a failure as one Error line without the compose command line", async () => {
@@ -364,7 +364,7 @@ describe("compose", () => {
       expect(uiError).toHaveBeenCalledWith("podman compose logs failed (exit 1)");
       // A failed `stack logs` must not recommend `stack logs`.
       const output = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
-      expect(output).not.toContain("ixora stack logs");
+      expect(output).not.toContain(`${CLI_NAME} stack logs`);
       expect(exitSpy).toHaveBeenCalledWith(1);
     });
 
@@ -435,7 +435,7 @@ describe("compose", () => {
       );
       rmSync(CONSTANTS_DIR, { recursive: true, force: true });
       mkdirSync(CONSTANTS_DIR, { recursive: true });
-      writeFileSync(ENV_FILE, "IXORA_VERSION='latest'\n");
+      writeFileSync(ENV_FILE, "IXORA_VERSION='v1.0.0'\n");
       writeFileSync(SYSTEMS_CONFIG, SAMPLE_SYSTEMS_YAML_SINGLE);
 
       writeComposeFile();
@@ -467,7 +467,7 @@ describe("compose", () => {
       );
       rmSync(CONSTANTS_DIR, { recursive: true, force: true });
       mkdirSync(CONSTANTS_DIR, { recursive: true });
-      writeFileSync(ENV_FILE, "IXORA_VERSION='latest'\nIXORA_DB_ISOLATION='shared'\n");
+      writeFileSync(ENV_FILE, "IXORA_VERSION='v1.0.0'\nIXORA_DB_ISOLATION='shared'\n");
       writeFileSync(
         SYSTEMS_CONFIG,
         "systems:\n  - id: default\n    name: 'A'\n  - id: dev\n    name: 'B'\n",

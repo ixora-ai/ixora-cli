@@ -11,7 +11,7 @@ import {
   type SystemConfig,
 } from "../lib/systems.js";
 import { envGet, getApiPortBase } from "../lib/env.js";
-import { DEFAULT_API_PORT } from "../lib/constants.js";
+import { CLI_NAME, DEFAULT_API_PORT } from "../lib/constants.js";
 import {
   requireInstalled,
   writeComposeFile,
@@ -71,7 +71,7 @@ async function addManaged(opts: SystemAddOptions): Promise<void> {
   }
   if (systemIdExists(cleanId)) {
     die(
-      `Instance '${cleanId}' already exists. Run \`ixora stack list\` to see configured instances.`,
+      `Instance '${cleanId}' already exists. Run \`${CLI_NAME} stack list\` to see configured instances.`,
     );
   }
 
@@ -91,7 +91,7 @@ async function addManaged(opts: SystemAddOptions): Promise<void> {
   success(`Added instance '${cleanId}'`);
   console.log(`  Instances: ${systemCount()}`);
   console.log(
-    `  ${dim(`Choose packs: ixora stack packs select ${cleanId}`)}`,
+    `  ${dim(`Choose packs: ${CLI_NAME} stack packs select ${cleanId}`)}`,
   );
   console.log();
 
@@ -104,7 +104,7 @@ async function addManaged(opts: SystemAddOptions): Promise<void> {
     const { cmdRestart } = await import("./restart.js");
     await cmdRestart({});
   } else {
-    console.log(`  Restart to apply: ${bold("ixora stack restart")}`);
+    console.log(`  Restart to apply: ${bold(`${CLI_NAME} stack restart`)}`);
     console.log();
   }
   info("Next, add an IBM i connection to it:");
@@ -136,7 +136,7 @@ export function cmdSystemRemove(id: string): void {
   if (removed?.kind === "stack") {
     writeComposeFile();
     warn(
-      "Compose file regenerated. Run `ixora stack restart` to apply port changes to any running instances.",
+      `Compose file regenerated. Run \`${CLI_NAME} stack restart\` to apply port changes to any running instances.`,
     );
   } else if (removed?.kind === "workspace") {
     console.log(
@@ -308,7 +308,7 @@ export function cmdSystemList(): void {
 
   if (managed.length === 0) {
     console.log(
-      `  ${dim(`No local stacks. Run: ${bold("ixora stack install")}`)}`,
+      `  ${dim(`No local stacks. Run: ${bold(`${CLI_NAME} stack install`)}`)}`,
     );
     console.log();
     console.log(
@@ -345,7 +345,7 @@ export function cmdSystemList(): void {
     );
   }
   console.log(
-    `  ${dim("Add: ixora stack add  |  Remove: ixora stack remove <id>")}`,
+    `  ${dim(`Add: ${CLI_NAME} stack add  |  Remove: ${CLI_NAME} stack remove <id>`)}`,
   );
   console.log(
     `  ${dim(`See all instances (external/workspace too): ${bold("ixora instances")}`)}`,

@@ -7,7 +7,7 @@ import {
   chmodSync,
 } from "node:fs";
 import { join } from "node:path";
-import { IXORA_DIR } from "./constants.js";
+import { CLI_NAME, IXORA_DIR } from "./constants.js";
 import type { Manifest } from "./manifest.js";
 import { manifestPackIds } from "./manifest.js";
 
@@ -126,7 +126,7 @@ function renderProfileYaml(systemId: string, profile: UserProfile): string {
     `# Pack selection for instance '${systemId}' — managed by ixora-cli.`,
     `# Bind-mounted into the API container as`,
     `# /app/app/config/deployments/_user/${systemId}.yaml and read by app/packs.`,
-    `# Edit via 'ixora stack packs select ${systemId}'.`,
+    `# Edit via '${CLI_NAME} stack packs select ${systemId}'.`,
   ];
   if (profile.packs.length === 0) {
     lines.push(`packs: []`);

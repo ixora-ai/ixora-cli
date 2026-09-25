@@ -5,8 +5,9 @@ import { SCRIPT_VERSION, UPGRADE_GUIDE_URL } from "./constants.js";
  * An Ixora CLI pairs with images and servers of its own major only: a 1.x CLI
  * writes a compose file a 0.x image cannot run, and speaks an auth protocol a
  * 0.x server does not have. The gate is inert while the CLI itself is 0.x (the
- * preview never enforced it), and a tag that is not semver (`latest`, a scratch
- * build) is let through.
+ * preview never enforced it), and a tag that is not semver (a `dev-<sha7>` or
+ * scratch build) is let through. `latest` is refused: it stays at the last
+ * preview image (v0.0.42), and a 1.x CLI always pins a concrete tag.
  */
 
 const INFO_TIMEOUT_MS = 2_000;
@@ -17,12 +18,16 @@ export function semverMajor(version: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
-/** False only when both versions are semver and the CLI's major (≥ 1) differs. */
+/**
+ * False when the CLI is ≥ 1 and the version is `latest` or a semver of
+ * another major.
+ */
 export function inCliMajor(
   version: string,
   cliVersion: string = SCRIPT_VERSION,
 ): boolean {
   const cli = semverMajor(cliVersion);
+  if (cli && version.trim() === "latest") return false;
   const other = semverMajor(version);
   if (!cli || other === null) return true;
   return other === cli;

@@ -24,9 +24,12 @@ describe("version gate", () => {
     expect(inCliMajor("v2.0.0", "1.3.1")).toBe(false);
   });
 
-  it("lets non-semver tags pass", () => {
-    expect(inCliMajor("latest", "1.0.0")).toBe(true);
+  it("lets non-semver tags pass, except latest (the preview image)", () => {
     expect(inCliMajor("m2-scratch", "1.0.0")).toBe(true);
+    expect(inCliMajor("dev-56d9f78", "1.0.0")).toBe(true);
+    expect(inCliMajor("latest", "1.0.0")).toBe(false);
+    expect(inCliMajor("latest", "0.7.9")).toBe(true);
+    expect(imageVersionRefusal("latest", "1.0.0")).toContain("1.x images only");
   });
 
   it("is inert while the CLI is 0.x or its version is unknown", () => {

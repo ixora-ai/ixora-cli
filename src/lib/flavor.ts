@@ -9,16 +9,25 @@ import { join } from "node:path";
 //
 // At the v1 cutover these are renamed back to the released values:
 //   @ibm/ixora · ixora · ~/.ixora · compose project ixora · keyring "ixora" ·
-//   ports 18000 (API) / 15432 (DB) / 13000 (UI)
-// Keep package.json's name and bin in step with PACKAGE_NAME and CLI_NAME.
+//   env IXORA_COMPOSE_PROJECT · ports 18000 (API) / 15432 (DB) / 13000 (UI)
+// The same cutover also:
+//   - package.json: name and bin back to @ibm/ixora / ixora, drop
+//     "private": true, set the release version;
+//   - package-lock.json: the root package's name, version and bin to match;
+//   - tests/lib/constants.test.ts: the literal v1 values it asserts;
+//   - deletes docs/v1-dev.md and the v1-dev banner at the top of README.md.
+// The v1 ports are ones no released doc suggests (its troubleshooting page
+// moves a conflicting stack to 28000 / 25432).
 export const PACKAGE_NAME = "@ibm/ixora-v1";
 export const CLI_NAME = "ixora-v1";
 export const IXORA_DIR_NAME = ".ixora-v1";
 export const DEFAULT_COMPOSE_PROJECT = "ixora-v1";
+/** The shell variable that overrides DEFAULT_COMPOSE_PROJECT. */
+export const COMPOSE_PROJECT_ENV = "IXORA_V1_COMPOSE_PROJECT";
 export const KEYRING_SERVICE = "ixora-v1";
-export const DEFAULT_API_PORT = 28000;
-export const DEFAULT_DB_PORT = 25432;
-export const DEFAULT_UI_PORT = 23000;
+export const DEFAULT_API_PORT = 38000;
+export const DEFAULT_DB_PORT = 35432;
+export const DEFAULT_UI_PORT = 33000;
 
 /** The CLI's config dir (~/.ixora-v1). */
 export const IXORA_DIR = join(homedir(), IXORA_DIR_NAME);

@@ -1,5 +1,6 @@
 import type { Command } from "commander";
 import chalk from "chalk";
+import { CLI_NAME } from "./constants.js";
 
 /**
  * Stack-management command names that live under `ixora stack`. If a user
@@ -41,10 +42,10 @@ function printStackHint(name: string): never {
     process.exit(1);
   }
   console.error(
-    `${chalk.yellow("Hint:")} stack commands live under ${chalk.bold("ixora stack")}.`,
+    `${chalk.yellow("Hint:")} stack commands live under ${chalk.bold(`${CLI_NAME} stack`)}.`,
   );
-  console.error(`  Try: ${chalk.bold(`ixora stack ${name}`)}`);
-  console.error(`  See: ${chalk.bold("ixora stack --help")}`);
+  console.error(`  Try: ${chalk.bold(`${CLI_NAME} stack ${name}`)}`);
+  console.error(`  See: ${chalk.bold(`${CLI_NAME} stack --help`)}`);
   process.exit(1);
 }
 

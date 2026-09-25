@@ -2,7 +2,7 @@ import { execa } from "execa";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { renderTable, terminalWidth } from "./agentos-output.js";
-import { IXORA_DIR } from "./constants.js";
+import { CLI_NAME, IXORA_DIR } from "./constants.js";
 import {
   type ComposeCmd,
   detectComposeCmd,
@@ -83,7 +83,7 @@ export async function fetchManifest(
     const stderr = typeof e.stderr === "string" ? e.stderr : "";
     if (/denied|unauthorized|authentication required/i.test(stderr)) {
       throw new Error(
-        `pulling ${image} was denied by the registry — the registry token is missing or expired. Run: ixora stack register`,
+        `pulling ${image} was denied by the registry — the registry token is missing or expired. Run: ${CLI_NAME} stack register`,
       );
     }
     throw err;
@@ -97,7 +97,7 @@ function parseManifest(raw: string): Manifest {
   if (parsed && parsed.components && !parsed.packs) {
     throw new Error(
       "This image ships a component-based (v1) manifest. This CLI needs a " +
-        "pack-based (v2+) manifest — upgrade the image with `ixora stack upgrade`.",
+        `pack-based (v2+) manifest — upgrade the image with \`${CLI_NAME} stack upgrade\`.`,
     );
   }
   if (

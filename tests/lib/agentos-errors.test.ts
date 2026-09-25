@@ -8,6 +8,7 @@ import {
 } from "@worksofadam/agentos-sdk";
 import { AuthRequestError } from "../../src/lib/agentos-auth.js";
 import { handleError } from "../../src/lib/agentos-errors.js";
+import { CLI_NAME } from "../../src/lib/constants.js";
 
 // Regression: a 503 from AgentOS carries an actionable backend detail (e.g.
 // "`croniter` not installed ...") in err.message. handleError must surface it
@@ -100,7 +101,7 @@ describe("handleError — connection errors branch the hint on instanceKind", ()
     ).toThrow("__exit__");
     const out = stderr();
     expect(out).toContain("is the instance running?");
-    expect(out).toContain("ixora stack status");
+    expect(out).toContain(`${CLI_NAME} stack status`);
     expect(process.exitCode).toBe(2);
   });
 
@@ -112,7 +113,7 @@ describe("handleError — connection errors branch the hint on instanceKind", ()
       }),
     ).toThrow("__exit__");
     const out = stderr();
-    expect(out).not.toContain("ixora stack status");
+    expect(out).not.toContain(`${CLI_NAME} stack status`);
     expect(out).toContain("external");
     expect(out).toContain("curl http://localhost:8001/health");
     expect(process.exitCode).toBe(2);
@@ -126,7 +127,7 @@ describe("handleError — connection errors branch the hint on instanceKind", ()
       }),
     ).toThrow("__exit__");
     const out = stderr();
-    expect(out).not.toContain("ixora stack status");
+    expect(out).not.toContain(`${CLI_NAME} stack status`);
     expect(out).toContain("ixora workspace up");
     expect(process.exitCode).toBe(2);
   });
@@ -139,7 +140,7 @@ describe("handleError — connection errors branch the hint on instanceKind", ()
       }),
     ).toThrow("__exit__");
     const out = stderr();
-    expect(out).not.toContain("ixora stack status");
+    expect(out).not.toContain(`${CLI_NAME} stack status`);
     expect(out).toContain("curl http://example.com:9999/health");
     expect(process.exitCode).toBe(2);
   });
@@ -202,7 +203,7 @@ describe("handleError — migration_required_error (agno 3.0 stale schema)", () 
     expect(out).toContain("Database schema is behind this AgentOS version");
     expect(out).toContain("agno_metrics");
     expect(out).toContain("ixora databases migrate --all");
-    expect(out).not.toContain("ixora stack status");
+    expect(out).not.toContain(`${CLI_NAME} stack status`);
     expect(out).not.toContain("MigrationManager"); // no Python advice leaks
     expect(process.exitCode).toBe(2);
   });
@@ -220,7 +221,7 @@ describe("handleError — migration_required_error (agno 3.0 stale schema)", () 
     const out = stderr();
     expect(out).toContain("Database schema is behind this AgentOS version");
     expect(out).toContain("ixora databases migrate --all");
-    expect(out).not.toContain("ixora stack status");
+    expect(out).not.toContain(`${CLI_NAME} stack status`);
     expect(process.exitCode).toBe(2);
   });
 
@@ -234,7 +235,7 @@ describe("handleError — migration_required_error (agno 3.0 stale schema)", () 
 
     const out = stderr();
     expect(out).toContain("Server error: Internal Server Error");
-    expect(out).toContain("ixora stack status");
+    expect(out).toContain(`${CLI_NAME} stack status`);
     expect(out).not.toContain("ixora databases migrate");
     expect(process.exitCode).toBe(2);
   });
@@ -249,7 +250,7 @@ describe("handleError — migration_required_error (agno 3.0 stale schema)", () 
 
     const out = stderr();
     expect(out).toContain("Server error:");
-    expect(out).toContain("ixora stack status");
+    expect(out).toContain(`${CLI_NAME} stack status`);
     expect(out).not.toContain("ixora databases migrate");
     expect(process.exitCode).toBe(2);
   });

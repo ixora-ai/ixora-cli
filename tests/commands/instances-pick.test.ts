@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CLI_NAME } from "../../src/lib/constants.js";
 
 // `ixora instances default` and `remove` with no ID. In a terminal with table
 // output: `default` chooses an instance or clears the default, `remove`
@@ -174,7 +175,7 @@ describe("instances default/remove with no ID", () => {
 
       expect(selectFn).not.toHaveBeenCalled();
       expect(errors()).toContain(
-        "Error: No instances configured. Add one first: ixora instances add (or ixora stack install)",
+        `Error: No instances configured. Add one first: ixora instances add (or ${CLI_NAME} stack install)`,
       );
       expect(exitSpy).toHaveBeenCalledWith(1);
     });

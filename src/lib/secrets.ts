@@ -1,6 +1,6 @@
 import { execaSync } from "execa";
 import { createRequire } from "node:module";
-import { IXORA_DIR_DISPLAY, KEYRING_SERVICE } from "./flavor.js";
+import { CLI_NAME, IXORA_DIR_DISPLAY, KEYRING_SERVICE } from "./flavor.js";
 
 // Native modules can't be static-imported from bundled ESM without making the
 // dependency load-bearing for every command; createRequire keeps it lazy.
@@ -135,7 +135,7 @@ function keyringGet(account: string): string {
   const Entry = loadKeyring();
   if (!Entry) {
     throw new Error(
-      `keyring backend unavailable (${loadError}). Revert to plaintext with: ixora stack config set ${account} '<value>'`,
+      `keyring backend unavailable (${loadError}). Revert to plaintext with: ${CLI_NAME} stack config set ${account} '<value>'`,
     );
   }
   let value: string | undefined | null;
@@ -149,7 +149,7 @@ function keyringGet(account: string): string {
   if (value == null) {
     throw new Error(
       `entry '${account}' not found in the OS keyring — was ${IXORA_DIR_DISPLAY} copied from another machine? ` +
-        `Re-store with: ixora stack config set ${account} '<value>' --secret`,
+        `Re-store with: ${CLI_NAME} stack config set ${account} '<value>' --secret`,
     );
   }
   return value;

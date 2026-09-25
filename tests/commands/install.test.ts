@@ -309,7 +309,7 @@ describe("install command - registry auth error classification", () => {
       .join("\n");
     expect(errOutput).toContain("The Ixora images are private");
     expect(errOutput).toContain("Register it first");
-    expect(errOutput).toContain("ixora stack register");
+    expect(errOutput).toContain(`${CLI_NAME} stack register`);
   });
 
   it("dies with the registry-denied message when a stored token is rejected", async () => {

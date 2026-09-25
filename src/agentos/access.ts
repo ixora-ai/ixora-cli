@@ -32,7 +32,7 @@ import {
   writeSuccess,
   writeWarning,
 } from "../lib/agentos-output.js";
-import { DEFAULT_UI_PORT, ENV_FILE, IXORA_DIR_DISPLAY } from "../lib/constants.js";
+import { CLI_NAME, DEFAULT_UI_PORT, ENV_FILE, IXORA_DIR_DISPLAY } from "../lib/constants.js";
 import { removeEnvKey, updateEnvKey } from "../lib/env.js";
 import { adminTokenKey } from "../lib/stack-keys.js";
 
@@ -227,7 +227,7 @@ export const logoutCommand = new Command("logout")
       if (fromEnv) removeEnvKey(adminTokenKey(instanceId));
       // A stack's admin has no password; a restart generates a new bootstrap key.
       const recovery =
-        fromEnv && kind === "stack" ? " `ixora stack restart` issues a new admin sign-in key." : "";
+        fromEnv && kind === "stack" ? ` \`${CLI_NAME} stack restart\` issues a new admin sign-in key.` : "";
       reportMutation(
         cmd,
         { instance: label, action: "signed_out", env_key_removed: fromEnv },

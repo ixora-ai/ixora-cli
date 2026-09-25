@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { DEFAULT_COMPOSE_PROJECT } from "../../src/lib/flavor.js";
+import { CLI_NAME, DEFAULT_COMPOSE_PROJECT } from "../../src/lib/flavor.js";
 import {
   existsSync,
   mkdtempSync,
@@ -227,7 +227,7 @@ describe("upgrade command", () => {
     // The backup command names the real volume and the detected runtime.
     const hint = logs.join("\n");
     expect(hint).toContain(
-      `ixora stack stop && docker run --rm -v ${DEFAULT_COMPOSE_PROJECT}_pgdata:/from`,
+      `${CLI_NAME} stack stop && docker run --rm -v ${DEFAULT_COMPOSE_PROJECT}_pgdata:/from`,
     );
     expect(hint).toContain("tar czf");
 
@@ -447,7 +447,7 @@ describe("upgrade command", () => {
         .join("\n");
       expect(errOutput).not.toContain("images are private");
       expect(errOutput).not.toContain("Registry denied access");
-      expect(errOutput).toContain("Specify a version: ixora stack upgrade");
+      expect(errOutput).toContain(`Specify a version: ${CLI_NAME} stack upgrade`);
 
       const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
       expect(output).toContain("Could not fetch available versions");
@@ -690,7 +690,7 @@ describe("upgrade command", () => {
         // One AgentOS reverts one `ai_<id>` database.
         expect(output).toContain("once per stack instance");
         expect(output).toContain("-i <id>");
-        expect(output).toContain("ixora stack logs");
+        expect(output).toContain(`${CLI_NAME} stack logs`);
         expect(readFileSync(ENV_FILE, "utf-8")).toContain(
           "IXORA_VERSION='v0.0.42'",
         );
@@ -706,7 +706,7 @@ describe("upgrade command", () => {
           const output = await failHealthWait(target);
 
           expect(output).toContain("Services did not become healthy");
-          expect(output).toContain("ixora stack logs");
+          expect(output).toContain(`${CLI_NAME} stack logs`);
           expect(output).not.toContain("--target-version 2.5.6");
           expect(output).not.toContain("may already be on");
           expect(readFileSync(ENV_FILE, "utf-8")).toContain(

@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { getManagedSystems, readSystems } from "../systems.js";
 import {
+  CLI_NAME,
   DEFAULT_DB_PORT,
   DEFAULT_UI_PORT,
   ENV_FILE,
@@ -185,7 +186,7 @@ ${extensionLines}
     ports:
       - "${apiPort}:8000"
     # App-level config (API keys, IXORA_* settings, anything set via
-    # \`ixora stack config set\`) flows in generically via api.env — regenerated
+    # \`${CLI_NAME} stack config set\`) flows in generically via api.env — regenerated
     # from .env on every start, minus the CLI's SYSTEM_* keys. Unset keys fall
     # back to the backend's own defaults.
     env_file:
@@ -210,7 +211,7 @@ ${extensionLines}
       # \`ixora connections add\` are encrypted with the mounted vault key.
       IXORA_AUTH: token${adminTokenHashLine}
       IXORA_VAULT_KEY_FILE: /run/secrets/ixora-vault.key
-      # Schedules fire on a CLI-installed stack; \`ixora stack config set
+      # Schedules fire on a CLI-installed stack; \`${CLI_NAME} stack config set
       # IXORA_SCHEDULER false\` turns them off.
       IXORA_SCHEDULER: \${IXORA_SCHEDULER:-true}${secretEnvBlock}
     volumes:

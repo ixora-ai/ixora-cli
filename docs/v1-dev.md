@@ -8,10 +8,10 @@ The `v1-dev` branch builds `ixora-v1`, a development build of the Ixora 1.0 CLI 
 | npm package | `@ibm/ixora` | `@ibm/ixora-v1` (private, never published) |
 | Config dir | `~/.ixora` | `~/.ixora-v1` |
 | Compose project (containers, network, volumes) | `ixora` | `ixora-v1` |
-| Host ports: API / DB / UI | 18000 / 15432 / 13000 | 28000 / 25432 / 23000 |
+| Host ports: API / DB / UI | 18000 / 15432 / 13000 | 38000 / 35432 / 33000 |
 | OS keyring service | `ixora` | `ixora-v1` |
 
-The build's version is `1.0.0-dev.0`. It runs 1.x images and `dev-<sha7>` images, and refuses 0.x images.
+The build's version is `1.0.0-dev.0`. It runs 1.x images and `dev-<sha7>` images, and refuses 0.x images and `latest` (which stays at the last preview image).
 
 ## Install
 
@@ -78,7 +78,13 @@ With more than one instance configured, add `-i railway` to a command or set a d
 
 ## Local v1 stack
 
-The images are private on `ghcr.io`. v1 images are development builds tagged `dev-<sha7>`: the ixora repo's `docker-images.yml` workflow, run on its `v1-dev` branch, builds them. No `v1.x.y` release tag exists yet, so the version picker has nothing to offer; pass the tag.
+The images are private on `ghcr.io`. v1 images are development builds tagged `dev-<sha7>`: the ixora repo's `docker-images.yml` workflow, run on its `v1-dev` branch, builds them. A push does not start the workflow; someone with write access to `ibmi-agi/ixora` dispatches it:
+
+```sh
+gh workflow run docker-images.yml --repo ibmi-agi/ixora --ref v1-dev
+```
+
+No `v1.x.y` release tag exists yet, so the version picker has nothing to offer; pass the tag.
 
 1. Register a registry token, once. `stack register` also logs your container engine in to `ghcr.io`; the released CLI uses the same login.
 
@@ -86,7 +92,7 @@ The images are private on `ghcr.io`. v1 images are development builds tagged `de
    ixora-v1 stack register
    ```
 
-2. Find the newest dev tag:
+2. Find the newest dev tag (the newest successful dispatched build, which can be older than the branch head):
 
    ```sh
    gh run list --repo ibmi-agi/ixora --workflow docker-images.yml --branch v1-dev \
@@ -99,7 +105,7 @@ The images are private on `ghcr.io`. v1 images are development builds tagged `de
    ixora-v1 stack install --image-version dev-<sha7>
    ```
 
-The API listens on `http://localhost:28000`, the UI on `http://localhost:23000`, and Postgres on `127.0.0.1:25432`.
+The API listens on `http://localhost:38000`, the UI on `http://localhost:33000`, and Postgres on `127.0.0.1:35432`.
 
 Move to a newer dev build:
 
@@ -113,15 +119,15 @@ Remove the v1 stack:
 ixora-v1 stack uninstall --purge
 ```
 
-This removes the `ixora-v1` containers, volumes and images, `~/.ixora-v1`, and the `ixora-v1` keyring entries. It leaves the released stack and the `ghcr.io` login in place. An image the released stack also uses (the Postgres image) is not removed while a released-stack container uses it.
+This removes the `ixora-v1` containers, volumes and images, `~/.ixora-v1`, and the `ixora-v1` keyring entries. It leaves the released stack and the `ghcr.io` login in place. An image the released stack also uses (the Postgres image) is removed unless a released-stack container still exists (`ixora stack stop` removes them); the released stack's next start pulls it again.
 
 ## Differences from the release
 
-- Most messages the CLI prints name commands as `ixora …` (for example `Run: ixora stack install`). On this build, run them as `ixora-v1 …`. Usage lines and `--help` say `ixora-v1`.
+- Usage lines, `--help`, and the `stack` commands the CLI's messages name say `ixora-v1`. Other commands its messages name are still `ixora …` (for example the `ixora instances add … --invite` line `users invite` prints); run them as `ixora-v1 …`.
 - `ixora-v1 skills install` installs the same skills as the released CLI (`use-ixora`, `build-ibmi-agent`, under the same names), and their text says `ixora`.
 - Workspace resource files import `@ibm/ixora/infra`, which resolves to the released package; this build's library is `@ibm/ixora-v1/infra`.
-- `IXORA_COMPOSE_PROJECT` still overrides the compose project name.
+- `IXORA_V1_COMPOSE_PROJECT` overrides the compose project name. The released CLI's `IXORA_COMPOSE_PROJECT` is ignored.
 
 ## Cutover
 
-At the 1.0 release, the values in `src/lib/flavor.ts` are renamed back to the released ones (`ixora`, `@ibm/ixora`, `~/.ixora`, compose project `ixora`, keyring `ixora`, ports 18000 / 15432 / 13000), the release replaces 0.7.9 as `@ibm/ixora`, and this page is removed. The released CLI reads `~/.ixora`, not `~/.ixora-v1`.
+At the 1.0 release, the values in `src/lib/flavor.ts` are renamed back to the released ones (`ixora`, `@ibm/ixora`, `~/.ixora`, compose project `ixora`, `IXORA_COMPOSE_PROJECT`, keyring `ixora`, ports 18000 / 15432 / 13000; its header lists the other files the cutover edits), the release replaces 0.7.9 as `@ibm/ixora`, and this page is removed. The released CLI reads `~/.ixora`, not `~/.ixora-v1`.

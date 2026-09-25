@@ -1,13 +1,13 @@
 import { existsSync } from "node:fs";
 import chalk from "chalk";
-import { ENV_FILE } from "../lib/constants.js";
+import { CLI_NAME, ENV_FILE } from "../lib/constants.js";
 import { readEnvEntries } from "../lib/env.js";
 import { isRef, keyringStatus, refBackend } from "../lib/secrets.js";
 import { cyan, die, dim, section } from "../lib/ui.js";
 
 export function cmdSecretsStatus(): void {
   if (!existsSync(ENV_FILE)) {
-    die("ixora is not installed. Run: ixora stack install");
+    die(`ixora is not installed. Run: ${CLI_NAME} stack install`);
   }
 
   console.log();
