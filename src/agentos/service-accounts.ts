@@ -1,8 +1,9 @@
 import { checkbox } from "@inquirer/prompts";
 import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import chalk from "chalk";
 import { Command, InvalidArgumentError, Option } from "commander";
 import { formatMinute, isPromptCancellation, jsonBody } from "../lib/agentos-admin.js";
-import { getClient, urlContext } from "../lib/agentos-client.js";
+import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { ConfigError, handleError } from "../lib/agentos-errors.js";
 import {
   fmt,
@@ -13,6 +14,7 @@ import {
   writeError,
   writeSuccess,
 } from "../lib/agentos-output.js";
+import { askText, canPick, confirmAction, needArgument, pickOne } from "../lib/agentos-pick.js";
 
 // `ixora service-accounts` (alias `sa`): agno service accounts, the machine
 // identities a product, CI job, or business process calls the instance with.
@@ -24,6 +26,7 @@ import {
 const ADMIN_SCOPE = "agent_os:admin";
 /** agno's name rule: a lowercase slug, so `sa:<name>` cannot spoof another principal. */
 const ACCOUNT_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+const NAME_RULE = "Use up to 63 lowercase letters, digits, '_' or '-', starting with a letter or digit.";
 const ACTIONS = ["read", "write", "delete", "run"] as const;
 /** Resources agno scopes per id: `agents:<agent-id>:run`. */
 const PER_RESOURCE = new Set(["agents", "teams", "workflows"]);
@@ -76,11 +79,7 @@ interface CreateOptions {
 }
 
 function parseAccountName(value: string): string {
-  if (!ACCOUNT_NAME.test(value)) {
-    throw new InvalidArgumentError(
-      "Use up to 63 lowercase letters, digits, '_' or '-', starting with a letter or digit.",
-    );
-  }
+  if (!ACCOUNT_NAME.test(value)) throw new InvalidArgumentError(NAME_RULE);
   return value;
 }
 
@@ -154,6 +153,29 @@ async function findActive(client: AgentOSClient, ref: string): Promise<ServiceAc
   return match;
 }
 
+/**
+ * Choose one of the caller's active accounts that `keep` admits, each shown
+ * with its owner and expiry; `empty` is the error when there are none.
+ */
+async function pickActive(
+  client: AgentOSClient,
+  keep: (a: ServiceAccount) => boolean,
+  empty: string,
+): Promise<ServiceAccount> {
+  const now = Date.now() / 1000;
+  const accounts = (await listServiceAccounts(client, { includeRevoked: false })).filter(
+    (a) => status(a, now) === "active" && keep(a),
+  );
+  return pickOne(
+    "Service account",
+    accounts.map((a) => ({
+      name: `${a.name}  ${chalk.dim(`owner ${a.user_id ?? "none"}, ${expiresText(a.expires_at)}`)}`,
+      value: a,
+    })),
+    { empty },
+  );
+}
+
 /** Print a new token: alone on stdout, what it is on stderr. */
 function printToken(headline: string, intro: string, account: CreatedServiceAccount, after: string[]): void {
   writeSuccess(headline);
@@ -215,7 +237,11 @@ serviceAccountsCommand
 
 serviceAccountsCommand
   .command("create")
-  .argument("<name>", "Account name (a lowercase slug); it runs as sa:<name>", parseAccountName)
+  .argument(
+    "[name]",
+    "Account name (a lowercase slug); it runs as sa:<name>; omit it to type it in a terminal",
+    parseAccountName,
+  )
   .description("Mint a service account; its token is shown once")
   .option("--scope <scope>", "Scope to grant, repeatable (see `ixora sa scopes`)", collect, [])
   .option("--allow-privileged", "Allow write, delete and service_accounts scopes")
@@ -226,10 +252,17 @@ serviceAccountsCommand
   )
   .option("--never-expires", "The token never expires")
   .option("--yes", "Without --scope, grant agno's default scopes instead of prompting")
-  .action(async (name: string, _options, cmd: Command) => {
+  .action(async (nameArg: string | undefined, _options, cmd: Command) => {
     try {
       const opts = cmd.opts<CreateOptions>();
       const client = getClient(cmd);
+      let name = nameArg;
+      if (name === undefined) {
+        if (!canPick(cmd)) throw needArgument("an account name");
+        name = await askText("Account name (it runs as sa:<name>)", {
+          validate: (v) => ACCOUNT_NAME.test(v) || NAME_RULE,
+        });
+      }
       let scopes = opts.scope;
       const prompt = scopes.length === 0 && !opts.yes && Boolean(process.stdin.isTTY);
       if (scopes.length > 0 || prompt) {
@@ -347,12 +380,26 @@ serviceAccountsCommand
 
 serviceAccountsCommand
   .command("revoke")
-  .argument("<name|id>", "Account name or ID")
+  .argument("[name|id]", "Account name or ID; omit it to choose in a terminal")
   .description("Revoke a service account: its token is refused from then on")
-  .action(async (ref: string, _options, cmd: Command) => {
+  .action(async (ref: string | undefined, _options, cmd: Command) => {
     try {
       const client = getClient(cmd);
-      const account = await findActive(client, ref);
+      let account: ServiceAccount;
+      if (ref !== undefined) {
+        account = await findActive(client, ref);
+      } else {
+        if (!canPick(cmd)) throw needArgument("an account name or ID", "ixora sa list");
+        account = await pickActive(
+          client,
+          () => true,
+          `No active service accounts on ${instanceLabel(cmd)}. Create one first: ixora sa create`,
+        );
+        if (!(await confirmAction(`Revoke ${account.name} (${account.principal})? Its token stops working.`))) {
+          process.stderr.write("Nothing changed.\n");
+          return;
+        }
+      }
       await client.request("DELETE", `/service-accounts/${encodeURIComponent(account.id)}`);
       reportMutation(
         cmd,
@@ -360,21 +407,36 @@ serviceAccountsCommand
         `Revoked ${account.name} (${account.principal}). Its token is refused from now on; schedules it created stop firing.`,
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, urlContext(cmd));
     }
   });
 
 serviceAccountsCommand
   .command("rotate")
-  .argument("<name>", "Account name", parseAccountName)
+  .argument("[name]", "Account name; omit it to choose one of yours in a terminal", parseAccountName)
   .description("Replace a service account's token: same name, scopes and lifetime; the old token stops working")
-  .action(async (name: string, _options, cmd: Command) => {
+  .action(async (nameArg: string | undefined, _options, cmd: Command) => {
     try {
       const client = getClient(cmd);
-      const [me, account] = await Promise.all([
-        client.request<Me>("GET", "/auth/me"),
-        findActive(client, name),
-      ]);
+      let me: Me;
+      let account: ServiceAccount;
+      if (nameArg !== undefined) {
+        [me, account] = await Promise.all([
+          client.request<Me>("GET", "/auth/me"),
+          findActive(client, nameArg),
+        ]);
+      } else {
+        if (!canPick(cmd)) throw needArgument("an account name", "ixora sa list --mine");
+        me = await client.request<Me>("GET", "/auth/me");
+        const owner = me.name;
+        account = await pickActive(
+          client,
+          (a) => a.user_id === owner,
+          `You have no active service accounts on ${instanceLabel(cmd)}. Create one first: ixora sa create`,
+        );
+      }
+      const name = account.name;
       // A re-mint belongs to whoever mints it, and a name stays with its first owner.
       if (account.user_id !== me.name) {
         throw new ConfigError(
@@ -421,6 +483,7 @@ serviceAccountsCommand
         [],
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, urlContext(cmd));
     }
   });

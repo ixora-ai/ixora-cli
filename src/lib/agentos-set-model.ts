@@ -1,7 +1,10 @@
-import { select } from "@inquirer/prompts";
 import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import chalk from "chalk";
+import type { Command } from "commander";
 import { parseModelId } from "./models.js";
+import { instanceLabel } from "./agentos-client.js";
 import { writeError } from "./agentos-output.js";
+import { canPick, needArgument, pickOne, type PickChoice } from "./agentos-pick.js";
 
 /** Response shape of PATCH /teams/{id}/model (a live, in-memory switch). */
 export interface SetModelResponse {
@@ -41,11 +44,12 @@ export interface CatalogModel {
 
 /**
  * Resolve the model argument for a set-model command. With an argument it's
- * validated as `provider:model-id`; without one a TTY gets a picker over the
- * instance's GET /models catalog. Returns null (with the error already
- * written and exitCode set) when resolution fails.
+ * validated as `provider:model-id` (returns null, error written and exit 1,
+ * when it is not). Without one, a terminal with table output picks from the
+ * instance's GET /models catalog; otherwise it throws `needArgument`.
  */
 export async function resolveModelChoice(
+  cmd: Command,
   client: AgentOSClient,
   modelArg: string | undefined,
 ): Promise<string | null> {
@@ -60,26 +64,28 @@ export async function resolveModelChoice(
     }
     return arg;
   }
-
-  if (!process.stdin.isTTY) {
-    writeError(
-      "Model required in non-interactive mode (e.g. anthropic:claude-sonnet-4-6).",
-    );
-    process.exitCode = 1;
-    return null;
-  }
+  if (!canPick(cmd)) throw needArgument("a model as provider:model-id", "ixora models list");
 
   const models = await client.request<CatalogModel[]>("GET", "/models");
-  if (!models.length) {
-    writeError(
-      "No models reported by this instance. Pass a model explicitly (provider:model-id).",
-    );
-    process.exitCode = 1;
-    return null;
-  }
+  return pickOne(
+    "Model",
+    models.map((m) => ({ name: m.model, value: m.model })),
+    { empty: `No models in the catalog on ${instanceLabel(cmd)}. Add one first: ixora models add` },
+  );
+}
 
-  return await select<string>({
-    message: "Select a model",
-    choices: models.map((m) => ({ name: m.model, value: m.model })),
-  });
+/** Picker choices for agents or teams from their list endpoint: the id, with the name dimmed when it differs. */
+export function componentChoices(
+  items: Array<{ id?: string | null; name?: string | null }>,
+): Array<PickChoice<string>> {
+  return items.flatMap((item) =>
+    item.id
+      ? [
+          {
+            name: item.name && item.name !== item.id ? `${item.id}  ${chalk.dim(item.name)}` : item.id,
+            value: item.id,
+          },
+        ]
+      : [],
+  );
 }

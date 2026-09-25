@@ -1,4 +1,5 @@
 import { APIError } from "@worksofadam/agentos-sdk";
+import chalk from "chalk";
 import { Command, InvalidArgumentError, Option } from "commander";
 import {
   isPromptCancellation,
@@ -9,6 +10,13 @@ import {
 import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import type { Scope } from "../lib/agent-manifest.js";
 import { ConfigError, handleError } from "../lib/agentos-errors.js";
+import {
+  askText,
+  canPick,
+  confirmAction,
+  needArgument,
+  pickOne,
+} from "../lib/agentos-pick.js";
 import {
   WRITE_SCOPES,
   parsePositiveInt,
@@ -47,6 +55,9 @@ import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 // they appear on the command line.
 
 const TRANSPORTS = ["streamable-http", "sse"];
+/** The instance's rule for a toolkit name. */
+const TOOLKIT_NAME = /^[a-z][a-z0-9_]{0,31}$/;
+const ADMIN_SCOPE = "agent_os:admin";
 /** An RFC 7230 token: what an HTTP header name may be. */
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
@@ -180,13 +191,67 @@ function addressFlags(cmd: Command): ScopeFlags {
   return { scope, owner };
 }
 
-function notFoundContext(cmd: Command, name: string) {
+function notFoundContext(cmd: Command, name: string | undefined) {
   return {
     resource: "Toolkit",
     identifier: name,
     listCommand: "ixora toolkits list",
     ...urlContext(cmd),
   };
+}
+
+/** True unless `/auth/me` shows a caller without the admin scope. */
+async function callerIsAdmin(cmd: Command): Promise<boolean> {
+  try {
+    const me = await getClient(cmd).request<{ scopes?: string[] }>("GET", "/auth/me");
+    return me.scopes?.includes(ADMIN_SCOPE) ?? true;
+  } catch {
+    return true; // no /auth/me: the instance decides
+  }
+}
+
+/**
+ * A missing toolkit name in a terminal: one of the toolkits `--scope` and
+ * `--owner` list. `manage` (update, remove) leaves out the built-ins, and
+ * offers instance toolkits to admins only. The result addresses the chosen
+ * toolkit by its own scope, so a personal and an instance toolkit of one
+ * name stay apart.
+ */
+async function chooseToolkit(
+  cmd: Command,
+  message: string,
+  manage: boolean,
+): Promise<{ name: string; flags: ScopeFlags }> {
+  const flags = addressFlags(cmd);
+  const [toolkits, admin] = await Promise.all([
+    getClient(cmd).request<Toolkit[]>("GET", withScope("/toolkits", flags)),
+    manage ? callerIsAdmin(cmd) : true,
+  ]);
+  const choices = toolkits
+    .filter((t) => !manage || t.scope !== "builtin")
+    .map((t) => ({
+      name: `${t.name}  ${chalk.dim(`${t.scope}, ${t.host}`)}`,
+      value: t,
+      disabled: manage && t.scope === "instance" && !admin ? "(admin only)" : false,
+    }));
+  const toolkit = await pickOne(message, choices, {
+    empty: `No toolkits you can ${manage ? "change" : "test"} on ${instanceLabel(cmd)}. Add one first: ixora toolkits add`,
+  });
+  return { name: toolkit.name, flags: { scope: toolkit.scope, owner: flags.owner } };
+}
+
+function validToolkitName(value: string): true | string {
+  return TOOLKIT_NAME.test(value) || "A lower-case letter, then up to 31 lower-case letters, digits, or _";
+}
+
+function validServerUrl(value: string): true | string {
+  try {
+    const { protocol } = new URL(value);
+    if (protocol === "https:" || protocol === "http:") return true;
+  } catch {
+    // not a URL
+  }
+  return "An http or https URL, such as https://mcp.acmedev.example.com/mcp";
 }
 
 /**
@@ -287,8 +352,14 @@ interface AddOptions extends DefinitionOptions {
 
 toolkitsCommand
   .command("add")
-  .argument("<name>", "Toolkit name: lower case, digits, underscores (agents' tools become <name>_<tool>)")
-  .argument("<url>", "The MCP server's URL (https; members only reach public hosts)")
+  .argument(
+    "[name]",
+    "Toolkit name: lower case, digits, underscores (agents' tools become <name>_<tool>); omit it to type it in a terminal",
+  )
+  .argument(
+    "[url]",
+    "The MCP server's URL (https; members only reach public hosts); omit it to type it in a terminal",
+  )
   .description("Store an external MCP server as a toolkit (header values are prompted)")
   .addOption(
     scopeOption("personal (yours; the default) or instance (everyone's; admin only)", WRITE_SCOPES),
@@ -302,10 +373,15 @@ toolkitsCommand
   .option("--header <name>", "HTTP header sent with every request; its value is prompted (repeatable)", collectHeaderName)
   .option("--header-stdin", "Read header values from stdin as 'Name: value' lines")
   .option("--dry-run", "Show the request without storing anything (header names only)")
-  .action(async (name: string, url: string, _options, cmd: Command) => {
+  .action(async (nameArg: string | undefined, urlArg: string | undefined, _options, cmd: Command) => {
     const opts = cmd.optsWithGlobals<AddOptions>();
     try {
       checkHeaderOptions(opts);
+      if ((nameArg === undefined || urlArg === undefined) && !canPick(cmd)) {
+        throw needArgument(nameArg === undefined ? "a toolkit name and URL" : "an MCP server URL");
+      }
+      const name = nameArg ?? (await askText("Toolkit name", { validate: validToolkitName }));
+      const url = urlArg ?? (await askText("MCP server URL", { validate: validServerUrl }));
       const dryRun = isDryRun(cmd);
       if (opts.header && !dryRun && !process.stdin.isTTY) throw needTerminal();
       const body: JsonObject = { name, ...definitionBody({ ...opts, serverUrl: url }) };
@@ -490,7 +566,7 @@ async function updateHeaders(
 
 toolkitsCommand
   .command("update")
-  .argument("<name>", "Toolkit name")
+  .argument("[name]", "Toolkit name; omit it to choose in a terminal")
   .description("Change a toolkit's URL, tool filters, or header values (personal: its owner; instance: an admin)")
   .addOption(scopeOption(SCOPE_TEXT))
   .option("--owner <user>", OWNER_TEXT)
@@ -506,8 +582,9 @@ toolkitsCommand
   .option("--remove-header <name>", "Stop sending a header (repeatable)", collectHeaderName)
   .option("--header-stdin", "Read header values from stdin as 'Name: value' lines")
   .option("--dry-run", "Show the request without changing anything (header names only)")
-  .action(async (name: string, _options, cmd: Command) => {
+  .action(async (nameArg: string | undefined, _options, cmd: Command) => {
     const opts = cmd.optsWithGlobals<UpdateOptions>();
+    let name = nameArg;
     try {
       checkHeaderOptions(opts);
       if (opts.include && opts.allTools) {
@@ -522,9 +599,15 @@ toolkitsCommand
         );
       }
 
+      let flags = addressFlags(cmd);
+      if (name === undefined) {
+        if (!canPick(cmd)) throw needArgument("a toolkit name", "ixora toolkits list");
+        ({ name, flags } = await chooseToolkit(cmd, "Toolkit to update", true));
+      }
+
       const dryRun = isDryRun(cmd);
       const client = getClient(cmd);
-      const path = toolkitPath(name, addressFlags(cmd));
+      const path = toolkitPath(name, flags);
       // A url change needs the stored header names; a dry run checks the toolkit exists.
       const current =
         opts.serverUrl || dryRun ? await client.request<Toolkit>("GET", path) : undefined;
@@ -554,14 +637,25 @@ toolkitsCommand
 
 toolkitsCommand
   .command("remove")
-  .argument("<name...>", "Toolkit names")
+  .argument("[name...]", "Toolkit names; omit them to choose one in a terminal")
   .description("Remove toolkits and their stored header values (refused while an agent uses one)")
   .addOption(scopeOption(SCOPE_TEXT))
   .option("--owner <user>", OWNER_TEXT)
-  .action(async (names: string[], _options, cmd: Command) => {
+  .action(async (nameArgs: string[], _options, cmd: Command) => {
     try {
       const client = getClient(cmd);
-      const flags = addressFlags(cmd);
+      let names = nameArgs;
+      let flags = addressFlags(cmd);
+      if (names.length === 0) {
+        if (!canPick(cmd)) throw needArgument("one or more toolkit names", "ixora toolkits list");
+        const picked = await chooseToolkit(cmd, "Toolkit to remove", true);
+        if (!(await confirmAction(`Remove toolkit ${picked.name} and its header values on ${instanceLabel(cmd)}?`))) {
+          process.stderr.write("Nothing changed.\n");
+          return;
+        }
+        names = [picked.name];
+        flags = picked.flags;
+      }
       const removed: string[] = [];
       const failed: { name: string; error: string }[] = [];
       for (const name of names) {
@@ -593,20 +687,26 @@ toolkitsCommand
       for (const { error } of failed) writeError(error);
       if (failed.length) process.exitCode = 1;
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, urlContext(cmd));
     }
   });
 
 toolkitsCommand
   .command("test")
-  .argument("<name>", "Toolkit name")
+  .argument("[name]", "Toolkit name; omit it to choose in a terminal")
   .description("Connect to a toolkit's MCP server and list the tools agents get (after its filters)")
   .addOption(scopeOption(SCOPE_TEXT))
   .option("--owner <user>", OWNER_TEXT)
-  .action(async (name: string, _options, cmd: Command) => {
+  .action(async (nameArg: string | undefined, _options, cmd: Command) => {
+    let name = nameArg;
     try {
       const client = getClient(cmd);
-      const flags = addressFlags(cmd);
+      let flags = addressFlags(cmd);
+      if (name === undefined) {
+        if (!canPick(cmd)) throw needArgument("a toolkit name", "ixora toolkits list");
+        ({ name, flags } = await chooseToolkit(cmd, "Toolkit to test", false));
+      }
       const result = await client.request<ToolkitTestResult>("POST", toolkitPath(name, flags, "/test"));
       if (getOutputFormat(cmd) !== "table") {
         printJson(result);
@@ -636,6 +736,7 @@ toolkitsCommand
         writeWarning(missingToolWarning(result.name, missing, toolkit));
       }
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       if (reportRefusal(err)) return;
       handleError(err, notFoundContext(cmd, name));
     }

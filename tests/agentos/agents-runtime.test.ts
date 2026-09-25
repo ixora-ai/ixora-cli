@@ -14,6 +14,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const requestFn = vi.fn();
 const agentsGetFn = vi.fn();
+const agentsListFn = vi.fn();
 const selectFn = vi.fn();
 const confirmFn = vi.fn();
 
@@ -25,7 +26,7 @@ vi.mock("@inquirer/prompts", async () => {
 vi.mock("@worksofadam/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
-    agents = { get: agentsGetFn };
+    agents = { get: agentsGetFn, list: agentsListFn };
   }
   class StubError extends Error {}
   // The real SDK's signature: (status, message, requestId, headers, {errorId}).
@@ -66,6 +67,16 @@ const refusal = (status: number, message: string, errorId: string) =>
   new APIError(status, message, undefined, undefined, { errorId });
 
 const BASE = ["--url", "http://test"];
+/** A terminal on stdin and on stderr, where prompts draw; no identity line on exit. */
+function setTTY(isTTY: boolean): void {
+  for (const stream of [process.stdin, process.stderr]) {
+    Object.defineProperty(stream, "isTTY", { value: isTTY ? true : undefined, configurable: true });
+  }
+  if (isTTY) process.env.IXORA_NO_IDENTITY = "1";
+  else delete process.env.IXORA_NO_IDENTITY;
+}
+const NEED_BINDINGS =
+  "Error: Give [<slot>=]<connection>... bindings for 'order-holds', or run in a terminal to be asked (ixora agents get order-holds)";
 
 const ADAM = {
   name: "adam@acmedev",
@@ -114,9 +125,10 @@ describe("agents bind/get/versions/rollback", () => {
     process.exitCode = 0;
     requestFn.mockReset();
     agentsGetFn.mockReset();
+    agentsListFn.mockReset();
     selectFn.mockReset();
     confirmFn.mockReset();
-    Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+    setTTY(true);
     stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     vi.spyOn(process, "exit").mockImplementation((() => {
@@ -126,6 +138,7 @@ describe("agents bind/get/versions/rollback", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    setTTY(false);
   });
 
   const stderr = () => stderrSpy.mock.calls.map((c) => String(c[0])).join("");
@@ -290,7 +303,10 @@ describe("agents bind/get/versions/rollback", () => {
     await run("bind", "order-holds");
 
     expect(selectFn).toHaveBeenCalledTimes(2);
-    expect(confirmFn).toHaveBeenCalledWith(expect.objectContaining({ default: false }));
+    expect(confirmFn).toHaveBeenCalledWith(expect.objectContaining({ default: false }), {
+      output: process.stderr,
+    });
+    expect(selectFn.mock.calls[0]?.[1]).toEqual({ output: process.stderr });
     expect(selectFn.mock.calls[0]?.[0]).toMatchObject({
       message: "inspect — Read orders",
       default: undefined,
@@ -340,11 +356,86 @@ describe("agents bind/get/versions/rollback", () => {
   });
 
   it("bind with no arguments outside a terminal asks for them instead of prompting", async () => {
-    Object.defineProperty(process.stdin, "isTTY", { value: undefined, configurable: true });
-    await run("bind", "order-holds");
+    setTTY(false);
+    await expect(run("bind", "order-holds")).rejects.toThrow("__exit__");
     expect(requestFn).not.toHaveBeenCalled();
-    expect(stderr()).toContain("Pass [<slot>=]<connection>... to bind 'order-holds'");
+    expect(stderr()).toContain(NEED_BINDINGS);
     expect(process.exitCode).toBe(1);
+  });
+
+  it("bind with no agent_id in a terminal chooses the agent, then prompts per slot", async () => {
+    agentsListFn.mockResolvedValueOnce([
+      { id: "order-holds", name: "Order holds" },
+      { id: "jobs", name: "jobs" },
+    ]);
+    requestFn.mockImplementation(async (method: string, path: string) => {
+      if (method === "GET" && path === "/agents/jobs/bindings") return [slot("default", null)];
+      if (method === "GET" && path === "/connections") return [ADAM];
+      return { bindings: [slot("default", ADAM)], findings: [], notes: [] };
+    });
+    selectFn.mockResolvedValueOnce("jobs").mockResolvedValueOnce("adam@acmedev");
+    confirmFn.mockResolvedValueOnce(false);
+
+    await run("bind");
+
+    expect(selectFn.mock.calls[0]).toEqual([
+      {
+        message: "Agent",
+        choices: [
+          { name: expect.stringContaining("Order holds"), value: "order-holds" },
+          { name: "jobs", value: "jobs" },
+        ],
+      },
+      { output: process.stderr },
+    ]);
+    expect(requestFn).toHaveBeenLastCalledWith(
+      "PUT",
+      "/agents/jobs/bindings",
+      expect.objectContaining({ body: { bindings: { default: "adam@acmedev" } } }),
+    );
+    expect(stdout()).toContain("Bound jobs on test");
+  });
+
+  it.each([
+    ["outside a terminal", false, []],
+    ["with -o json", true, ["-o", "json"]],
+    ["with -o compact", true, ["-o", "compact"]],
+  ])("bind with no agent_id %s names the argument instead of prompting", async (_label, tty, fmt) => {
+    setTTY(tty);
+    await expect(run("bind", ...fmt)).rejects.toThrow("__exit__");
+    expect(agentsListFn).not.toHaveBeenCalled();
+    expect(requestFn).not.toHaveBeenCalled();
+    expect(selectFn).not.toHaveBeenCalled();
+    expect(stderr()).toContain("Error: Give an agent ID, or run in a terminal to be asked (ixora agents list)");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("bind with -o json in a terminal and no bindings asks for them instead of prompting", async () => {
+    await expect(run("bind", "order-holds", "-o", "json")).rejects.toThrow("__exit__");
+    expect(requestFn).not.toHaveBeenCalled();
+    expect(selectFn).not.toHaveBeenCalled();
+    expect(stderr()).toContain(NEED_BINDINGS);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("bind with no agent_id and no agents on the instance says to create one", async () => {
+    agentsListFn.mockResolvedValueOnce([]);
+    await expect(run("bind")).rejects.toThrow("__exit__");
+    expect(selectFn).not.toHaveBeenCalled();
+    expect(requestFn).not.toHaveBeenCalled();
+    expect(stderr()).toContain(
+      "Error: No agents on test. Create one first: ixora agents init <dir>, then ixora agents apply <dir>",
+    );
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("bind propagates Ctrl-C at the agent picker without an error or a request", async () => {
+    agentsListFn.mockResolvedValueOnce([{ id: "jobs", name: "jobs" }]);
+    const cancel = Object.assign(new Error("User force closed the prompt"), { name: "ExitPromptError" });
+    selectFn.mockRejectedValueOnce(cancel);
+    await expect(run("bind")).rejects.toBe(cancel);
+    expect(requestFn).not.toHaveBeenCalled();
+    expect(stderr()).toBe("");
   });
 
   it("bind with no connections points at connections add", async () => {

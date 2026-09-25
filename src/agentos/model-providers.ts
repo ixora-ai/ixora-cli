@@ -1,4 +1,4 @@
-import { checkbox, input, password, select } from "@inquirer/prompts";
+import { checkbox, password } from "@inquirer/prompts";
 import { type AgentOSClient, APIError } from "@worksofadam/agentos-sdk";
 import chalk from "chalk";
 import { Command } from "commander";
@@ -18,6 +18,13 @@ import {
   writeError,
   writeWarning,
 } from "../lib/agentos-output.js";
+import {
+  askText,
+  canPick,
+  confirmAction,
+  needArgument,
+  pickOne,
+} from "../lib/agentos-pick.js";
 import type { CatalogModel } from "../lib/agentos-set-model.js";
 import { BUILT_IN_MODEL_PROVIDERS } from "../lib/constants.js";
 
@@ -139,15 +146,48 @@ function takenReason(provider: ModelProvider | undefined): string | undefined {
     : "already added: change it with models providers update";
 }
 
-async function promptBaseUrl(): Promise<string> {
-  const url = await input(
-    {
-      message: "Base URL, including /v1 (e.g. https://vllm.example.com/v1)",
-      validate: (v) => /^https?:\/\/[^\s/]+/.test(v.trim()) || "Enter an http:// or https:// URL",
-    },
-    { output: process.stderr },
+/** What a provider row shows in a picker: its kind, and its URL or source. */
+export function providerHint(p: ModelProvider): string {
+  const where = p.base_url ?? (p.source === "environment" ? "instance environment" : "stored");
+  return `${p.kind}, ${where}${p.active ? "" : ", shadowed by the environment"}`;
+}
+
+/**
+ * `update`, `check` and `remove` with no name: choose one of the stored
+ * providers (source api), the only ones they act on. Without a terminal and
+ * table output, the name stays required.
+ */
+async function chooseStored(cmd: Command, client: AgentOSClient): Promise<ModelProvider> {
+  if (!canPick(cmd)) throw needArgument("a provider name", "ixora models providers list");
+  const stored = (await client.request<ModelProvider[]>("GET", "/model-providers")).filter(
+    (p) => p.source === "api",
   );
-  return url.trim();
+  return pickOne(
+    "Provider",
+    stored.map((p) => ({ name: `${p.name}  ${chalk.dim(providerHint(p))}`, value: p })),
+    {
+      empty: `No stored model providers on ${instanceLabel(cmd)}. Add one first: ixora models providers add`,
+    },
+  );
+}
+
+/** What `update` changes on a chosen provider. A built-in's URL is fixed: only its key. */
+async function chooseChange(p: ModelProvider): Promise<"key" | "url"> {
+  if (p.kind !== "openai-compatible") return "key";
+  return pickOne<"key" | "url">(
+    "Change",
+    [
+      { name: "A new API key", value: "key" },
+      { name: p.has_key ? "A new URL (asks for the key again)" : "A new URL", value: "url" },
+    ],
+    { empty: "Nothing to change" },
+  );
+}
+
+async function promptBaseUrl(): Promise<string> {
+  return askText("Base URL, including /v1 (e.g. https://vllm.example.com/v1)", {
+    validate: (v) => /^https?:\/\/[^\s/]+/.test(v) || "Enter an http:// or https:// URL",
+  });
 }
 
 /**
@@ -160,38 +200,32 @@ async function chooseProvider(client: AgentOSClient): Promise<{ name: string; ba
     (p) => p.active,
   );
   const byName = new Map(active.map((p) => [p.name, p]));
-  const choice = await select<string>(
-    {
-      message: "Provider",
-      choices: [
-        ...BUILT_IN_MODEL_PROVIDERS.map((name) => ({
-          name,
-          value: name,
-          disabled: takenReason(byName.get(name)) ?? false,
-        })),
-        {
-          name: "OpenAI-compatible server (vLLM, LiteLLM, Ollama, LM Studio, ...)",
-          value: OPENAI_COMPATIBLE_CHOICE,
-        },
-      ],
-    },
-    { output: process.stderr },
+  // The OpenAI-compatible choice is always enabled, so `empty` never shows.
+  const choice = await pickOne(
+    "Provider",
+    [
+      ...BUILT_IN_MODEL_PROVIDERS.map((name) => ({
+        name,
+        value: name,
+        disabled: takenReason(byName.get(name)) ?? false,
+      })),
+      {
+        name: "OpenAI-compatible server (vLLM, LiteLLM, Ollama, LM Studio, ...)",
+        value: OPENAI_COMPATIBLE_CHOICE,
+      },
+    ],
+    { empty: "No provider to add" },
   );
   if (choice !== OPENAI_COMPATIBLE_CHOICE) return { name: choice };
-  const name = await input(
-    {
-      message: "Name (the model-ID prefix, e.g. vllm-lab)",
-      validate: (v) => {
-        const n = v.trim();
-        if (!NAME_RE.test(n)) return "Lower-case letters, digits, - and _; start with a letter; at most 32";
-        if (BUILT_IN_MODEL_PROVIDERS.includes(n)) return `${n} is built in: choose it from the list`;
-        if (byName.has(n)) return `${n} is already a provider on this instance`;
-        return true;
-      },
+  const name = await askText("Name (the model-ID prefix, e.g. vllm-lab)", {
+    validate: (n) => {
+      if (!NAME_RE.test(n)) return "Lower-case letters, digits, - and _; start with a letter; at most 32";
+      if (BUILT_IN_MODEL_PROVIDERS.includes(n)) return `${n} is built in: choose it from the list`;
+      if (byName.has(n)) return `${n} is already a provider on this instance`;
+      return true;
     },
-    { output: process.stderr },
-  );
-  return { name: name.trim(), baseUrl: await promptBaseUrl() };
+  });
+  return { name, baseUrl: await promptBaseUrl() };
 }
 
 /** `POST /models` for each served ID; a refusal is recorded, not thrown. */
@@ -274,7 +308,7 @@ providersCommand
   .command("add")
   .argument(
     "[name]",
-    "anthropic, openai or google; any other name is an OpenAI-compatible server (the model-ID prefix). Omit it to choose in a terminal",
+    "anthropic, openai or google; any other name is an OpenAI-compatible server (the model-ID prefix); omit it to choose in a terminal",
   )
   .description("Test an API key and store the provider on the instance (key prompted, or --key-stdin)")
   .option("--base-url <url>", "An OpenAI-compatible server's URL, including /v1")
@@ -289,9 +323,9 @@ providersCommand
       let name = nameArg;
       let baseUrl = opts.baseUrl;
       if (name === undefined) {
-        if (!process.stdin.isTTY) {
-          throw new ConfigError(
-            "Give a provider name (anthropic, openai, google, or a server name with --base-url), or run in a terminal to choose one",
+        if (!canPick(cmd)) {
+          throw needArgument(
+            "a provider name (anthropic, openai, google, or a server name with --base-url)",
           );
         }
         const chosen = await chooseProvider(client);
@@ -308,7 +342,7 @@ providersCommand
           throw new ConfigError("--discover applies to OpenAI-compatible servers only");
         }
       } else if (!baseUrl) {
-        if (!process.stdin.isTTY) {
+        if (!canPick(cmd)) {
           throw new ConfigError(
             `A provider named ${name} is an OpenAI-compatible server: give --base-url <url> (include /v1)`,
           );
@@ -378,33 +412,47 @@ interface UpdateOptions {
 
 providersCommand
   .command("update")
-  .argument("<name>", "Provider name")
+  .argument("[name]", "Provider name; omit it to choose in a terminal")
   .description("Change a stored provider's key or URL; agents use it on their next model call")
   .option("--base-url <url>", "New URL of an OpenAI-compatible server (a provider with a key needs it again)")
   .option("--new-key", "Prompt for a new API key")
   .option("--key-stdin", "Read the new API key from stdin")
-  .action(async (name: string, _options, cmd: Command) => {
+  .action(async (nameArg: string | undefined, _options, cmd: Command) => {
     const opts = cmd.opts<UpdateOptions>();
+    let name = nameArg;
     try {
-      if (opts.baseUrl === undefined && !opts.newKey && !opts.keyStdin) {
+      let baseUrl = opts.baseUrl;
+      let newKey = Boolean(opts.newKey);
+      const nothing = baseUrl === undefined && !newKey && !opts.keyStdin;
+      if (name !== undefined && nothing) {
         throw new ConfigError("Nothing to change: give --base-url, --new-key or --key-stdin");
       }
       if (opts.newKey && opts.keyStdin) {
         throw new ConfigError("Pass --new-key or --key-stdin, not both.");
       }
       const client = getClient(cmd);
+      let current: ModelProvider | undefined;
+      if (name === undefined) {
+        current = await chooseStored(cmd, client);
+        name = current.name;
+        if (nothing) {
+          if ((await chooseChange(current)) === "key") newKey = true;
+          else baseUrl = await promptBaseUrl();
+        }
+      }
       let apiKey: string | undefined;
       if (opts.keyStdin) {
         apiKey = await readStdinSecret("--key-stdin");
-      } else if (opts.newKey) {
+      } else if (newKey) {
         if (!process.stdin.isTTY) {
           throw new ConfigError("stdin is not a terminal: pass the key with --key-stdin");
         }
         apiKey = await promptSecret(`New API key for ${name}`);
       } else {
         // The key is bound to the URL: a new URL needs it again.
-        const providers = await client.request<ModelProvider[]>("GET", "/model-providers");
-        const current = providers.find((p) => p.name === name);
+        current ??= (await client.request<ModelProvider[]>("GET", "/model-providers")).find(
+          (p) => p.name === name,
+        );
         if (current?.source === "api" && current.has_key) {
           if (!process.stdin.isTTY) {
             throw new ConfigError("A new URL needs the key again: add --key-stdin");
@@ -414,7 +462,7 @@ providersCommand
       }
 
       const body: JsonObject = {};
-      if (opts.baseUrl !== undefined) body.base_url = opts.baseUrl;
+      if (baseUrl !== undefined) body.base_url = baseUrl;
       if (apiKey !== undefined) body.api_key = apiKey;
       const result = await client.request<ProviderResult>("PATCH", providerPath(name), jsonBody(body));
       if (getOutputFormat(cmd) !== "table") {
@@ -430,17 +478,20 @@ providersCommand
     } catch (err) {
       if (isPromptCancellation(err)) throw err;
       if (reportRefusal(err)) return;
-      handleError(err, notFoundContext(cmd, name));
+      handleError(err, name === undefined ? urlContext(cmd) : notFoundContext(cmd, name));
     }
   });
 
 providersCommand
   .command("check")
-  .argument("<name>", "Provider name")
+  .argument("[name]", "Provider name; omit it to choose in a terminal")
   .description("Test a stored provider's key and URL again")
-  .action(async (name: string, _options, cmd: Command) => {
+  .action(async (nameArg: string | undefined, _options, cmd: Command) => {
+    let name = nameArg;
     try {
-      const result = await getClient(cmd).request<ProviderResult>("POST", providerPath(name, "/check"));
+      const client = getClient(cmd);
+      name ??= (await chooseStored(cmd, client)).name;
+      const result = await client.request<ProviderResult>("POST", providerPath(name, "/check"));
       if (getOutputFormat(cmd) !== "table") {
         printJson(result);
         return;
@@ -456,18 +507,30 @@ providersCommand
       }
       if (result.warning) writeWarning(result.warning);
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       if (reportRefusal(err)) return;
-      handleError(err, notFoundContext(cmd, name));
+      handleError(err, name === undefined ? urlContext(cmd) : notFoundContext(cmd, name));
     }
   });
 
 providersCommand
   .command("remove")
-  .argument("<name>", "Provider name")
+  .argument(
+    "[name]",
+    "Provider name; omit it to choose in a terminal",
+  )
   .description("Remove a stored provider and its key (refused while catalog models or defaults name it)")
-  .action(async (name: string, _options, cmd: Command) => {
+  .action(async (nameArg: string | undefined, _options, cmd: Command) => {
     const client = getClient(cmd);
+    let name = nameArg;
     try {
+      if (name === undefined) {
+        name = (await chooseStored(cmd, client)).name;
+        if (!(await confirmAction(`Remove provider ${name} and its key on ${instanceLabel(cmd)}?`))) {
+          process.stderr.write("Nothing changed.\n");
+          return;
+        }
+      }
       await client.request("DELETE", providerPath(name));
       if (getOutputFormat(cmd) !== "table") {
         printJson({ removed: name });
@@ -475,6 +538,8 @@ providersCommand
       }
       writeDone(`Removed provider ${name} on ${instanceLabel(cmd)}`);
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
+      if (name === undefined) handleError(err, urlContext(cmd));
       if (!(err instanceof APIError) || err.errorId !== "provider_in_use") {
         handleError(err, notFoundContext(cmd, name));
       }

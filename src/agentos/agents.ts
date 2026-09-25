@@ -50,7 +50,8 @@ import {
   type Connection,
   type RollbackResult,
 } from "../lib/agent-runtime.js";
-import { formatTimestamp, jsonBody } from "../lib/agentos-admin.js";
+import { formatTimestamp, isPromptCancellation, jsonBody } from "../lib/agentos-admin.js";
+import { canPick, needArgument, pickOne } from "../lib/agentos-pick.js";
 import {
   deleteSkill,
   getSkill,
@@ -82,6 +83,7 @@ import {
 import type { PausedRunState } from "../lib/agentos-paused-runs.js";
 import { requestResumeStream } from "../lib/agentos-resume.js";
 import {
+  componentChoices,
   modelRuleLabel,
   resolveModelChoice,
   type ModelWiring,
@@ -784,7 +786,7 @@ agentsCommand
 
 agentsCommand
   .command("bind")
-  .argument("<agent_id>", "Agent ID")
+  .argument("[agent_id]", "Agent ID; omit it to choose in a terminal")
   .argument(
     "[bindings...]",
     "<slot>=<connection> per profile slot, or one <connection> for a single-slot agent (omit in a terminal to pick per slot)",
@@ -796,13 +798,15 @@ agentsCommand
     "--allow-override",
     "Let each person who runs the agent use their own default connection instead (schedules and service accounts keep the binding)",
   )
-  .action(async (agentId: string, args: string[], options: { allowOverride?: boolean }, cmd) => {
+  .action(async (agentArg: string | undefined, args: string[], options: { allowOverride?: boolean }, cmd) => {
+    let agentId = agentArg ?? "";
     try {
       const client = getClient(cmd);
+      agentId = agentArg ?? (await chooseAgent(cmd, client));
       const chosen =
         args.length > 0
           ? { bindings: parseBindArgs(args), allowOverride: Boolean(options.allowOverride) }
-          : await promptBindings(client, agentId, options.allowOverride);
+          : await promptBindings(cmd, client, agentId, options.allowOverride);
       if (chosen === null) return;
       const result = await client.request<BindResponse>(
         "PUT",
@@ -827,6 +831,7 @@ agentsCommand
       ];
       if (after.length > 0) printLines(["", ...after]);
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       // The server names what is wrong (unknown slot, a connection that is
       // missing or not yours, an agent with no slots): say exactly that.
       if (err instanceof APIError && BIND_REFUSALS.has(err.errorId ?? "")) {
@@ -910,10 +915,10 @@ agentsCommand
 
 agentsCommand
   .command("set-model")
-  .argument("<agent_id>", "Agent ID")
+  .argument("[agent_id]", "Agent ID; omit it to choose in a terminal")
   .argument(
     "[model]",
-    "Model in provider:model-id form (interactive picker when omitted)",
+    "Model in provider:model-id form; omit it to choose in a terminal",
   )
   .option(
     "--clear",
@@ -923,20 +928,22 @@ agentsCommand
     "Set an agent's default model (kept across applies and restarts; the agent's owner or an admin)",
   )
   .action(
-    async (agentId: string, model: string | undefined, options: { clear?: boolean }, cmd) => {
+    async (agentArg: string | undefined, model: string | undefined, options: { clear?: boolean }, cmd) => {
+      if (options.clear && model !== undefined) {
+        writeError("Pass a model or --clear, not both.");
+        process.exitCode = 1;
+        return;
+      }
+      let agentId = agentArg ?? "";
       try {
         const client = getClient(cmd);
+        agentId = agentArg ?? (await chooseAgent(cmd, client));
         const path = `/agents/${encodeURIComponent(agentId)}/model`;
         let wiring: ModelWiring;
         if (options.clear) {
-          if (model !== undefined) {
-            writeError("Pass a model or --clear, not both.");
-            process.exitCode = 1;
-            return;
-          }
           wiring = await client.request<ModelWiring>("PUT", path, jsonBody({ model: null }));
         } else {
-          const chosen = await resolveModelChoice(client, model);
+          const chosen = await resolveModelChoice(cmd, client, model);
           if (chosen === null) return;
           wiring = await client.request<ModelWiring>("PUT", path, jsonBody({ model: chosen }));
         }
@@ -947,6 +954,7 @@ agentsCommand
           `Agent '${agentId}' model ${verb} ${wiring.model ?? "(none)"} (${modelRuleLabel(wiring.rule)}) on ${instanceLabel(cmd)}.`,
         );
       } catch (err) {
+        if (isPromptCancellation(err)) throw err;
         if (isNotFoundError(err)) {
           writeError(
             `Agent '${agentId}' not found. Run \`ixora agents list\` to see available IDs.`,
@@ -1369,22 +1377,32 @@ async function slotConnectionNames(
 }
 
 /**
- * `bind` with no arguments: one prompt per slot over the caller's
+ * `set-model` / `bind` with no agent_id: choose from the instance's agents in
+ * a terminal with table output; otherwise the argument is required.
+ */
+async function chooseAgent(cmd: Command, client: AgentOSClient): Promise<string> {
+  if (!canPick(cmd)) throw needArgument("an agent ID", "ixora agents list");
+  return pickOne("Agent", componentChoices(await client.agents.list()), {
+    empty: `No agents on ${instanceLabel(cmd)}. Create one first: ixora agents init <dir>, then ixora agents apply <dir>`,
+  });
+}
+
+/**
+ * `bind` with no bindings: one prompt per slot over the caller's
  * connections (system, user, special authorities), defaulting to the
  * current binding, then whether to allow override (unless `--allow-override`
- * was passed). Returns null (error written, exit 1) when it cannot ask.
+ * was passed). Throws `needArgument` when it cannot ask: no terminal, or
+ * -o json / -o compact. Returns null (error written, exit 1) when there is
+ * nothing to bind.
  */
 async function promptBindings(
+  cmd: Command,
   client: AgentOSClient,
   agentId: string,
   allowOverride: boolean | undefined,
 ): Promise<{ bindings: Record<string, string>; allowOverride: boolean } | null> {
-  if (!process.stdin.isTTY) {
-    writeError(
-      `Pass [<slot>=]<connection>... to bind '${agentId}' (the per-slot prompt needs a terminal).`,
-    );
-    process.exitCode = 1;
-    return null;
+  if (!canPick(cmd)) {
+    throw needArgument(`[<slot>=]<connection>... bindings for '${agentId}'`, `ixora agents get ${agentId}`);
   }
   const slots = await client.request<BindingRow[]>(
     "GET",
@@ -1404,20 +1422,26 @@ async function promptBindings(
   const choices = connectionChoices(connections);
   const bindings: Record<string, string> = {};
   for (const slot of slots) {
-    bindings[slot.slot] = await select<string>({
-      message: slot.description ? `${slot.slot} — ${slot.description}` : slot.slot,
-      choices,
-      default: slot.connection?.name,
-    });
+    bindings[slot.slot] = await select<string>(
+      {
+        message: slot.description ? `${slot.slot} — ${slot.description}` : slot.slot,
+        choices,
+        default: slot.connection?.name,
+      },
+      { output: process.stderr },
+    );
   }
   return {
     bindings,
     allowOverride:
       allowOverride ||
-      (await confirm({
-        message: "Allow override (people with a default connection run on it instead of this binding)?",
-        default: slots.some((slot) => slot.allow_override),
-      })),
+      (await confirm(
+        {
+          message: "Allow override (people with a default connection run on it instead of this binding)?",
+          default: slots.some((slot) => slot.allow_override),
+        },
+        { output: process.stderr },
+      )),
   };
 }
 

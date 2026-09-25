@@ -78,6 +78,7 @@ import {
   cmdInstancesAdd,
   cmdInstancesList,
   cmdInstancesDefault,
+  cmdInstancesRemove,
 } from "./commands/instances.js";
 import {
   cmdModelsShow,
@@ -499,24 +500,24 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
 
   instancesCmd
     .command("remove")
-    .argument("<id>", "Instance ID to remove (any kind)")
+    .argument("[id]", "Instance ID to remove (any kind); omit it to choose in a terminal")
     .description("Remove an instance from the directory (stack, external, or workspace)")
-    .action((id: string) => {
-      cmdSystemRemove(id);
+    .action(async (id: string | undefined, _opts: unknown, command: Command) => {
+      await cmdInstancesRemove(id, command);
     });
 
   instancesCmd
     .command("default")
     .argument(
       "[id]",
-      "Instance ID to set as the default; omit to show the current default",
+      "Instance ID to set as the default; omit it to choose in a terminal (without one, shows the current default)",
     )
     .option("--clear", "Unset the default instance")
     .description(
       "Set, show, or clear the default instance used when 2+ are available and --instance is omitted",
     )
-    .action((id: string | undefined, opts: { clear?: boolean }) => {
-      cmdInstancesDefault(id, opts);
+    .action(async (id: string | undefined, opts: { clear?: boolean }, command: Command) => {
+      await cmdInstancesDefault(id, opts, command);
     });
 
   // All stack-management commands live under `ixora stack <cmd>`.

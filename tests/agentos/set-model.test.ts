@@ -6,9 +6,15 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 //   * invalid provider:model-id shapes error client-side (no request)
 //   * missing model in non-interactive mode errors (no request)
 //   * 404 maps to an actionable error (exit 1)
+//   * a missing agent_id / team_id is chosen from GET /agents / GET /teams in a
+//     terminal with table output; with no terminal or -o json / -o compact the
+//     command names the argument without any request or prompt; an empty list
+//     says what to create; Ctrl-C at a picker propagates
 
 const requestFn = vi.fn();
 const selectFn = vi.fn();
+const agentsListFn = vi.fn();
+const teamsListFn = vi.fn();
 
 vi.mock("@inquirer/prompts", async () => {
   const actual =
@@ -21,6 +27,8 @@ vi.mock("@inquirer/prompts", async () => {
 vi.mock("@worksofadam/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
+    agents = { list: agentsListFn };
+    teams = { list: teamsListFn };
   }
   class StubError extends Error {}
   // The real SDK's signature: (status, message, requestId, headers, {errorId}).
@@ -80,6 +88,10 @@ describe("set-model commands", () => {
       .spyOn(process.stderr, "write")
       .mockImplementation((() => true) as never);
   });
+
+  const stderr = () => errSpy.mock.calls.map((c) => String(c[0])).join("");
+  /** handleError ends in process.exit(): stub it so the run returns. */
+  const stubExit = () => vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
 
   it("agents set-model PUTs the persistent override", async () => {
     requestFn.mockResolvedValueOnce(RESULT);
@@ -154,12 +166,30 @@ describe("set-model commands", () => {
   });
 
   it("agents set-model requires a model in non-interactive mode", async () => {
-    await run(["agents", "set-model", "ibmi-agent"]);
+    const exitSpy = stubExit();
+    await run(["agents", "set-model", "ibmi-agent", "-o", "table"]);
+    exitSpy.mockRestore();
 
     expect(requestFn).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);
-    const stderr = errSpy.mock.calls.map((c) => String(c[0])).join("");
-    expect(stderr).toContain("non-interactive");
+    expect(stderr()).toContain(
+      "Error: Give a model as provider:model-id, or run in a terminal to be asked (ixora models list)",
+    );
+  });
+
+  it.each([
+    ["agents", "an agent ID", "ixora agents list"],
+    ["teams", "a team ID", "ixora teams list"],
+  ])("%s set-model outside a terminal names the missing ID without a request", async (group, what, hint) => {
+    const exitSpy = stubExit();
+    await run([group, "set-model", "-o", "table"]);
+    exitSpy.mockRestore();
+
+    expect(agentsListFn).not.toHaveBeenCalled();
+    expect(teamsListFn).not.toHaveBeenCalled();
+    expect(requestFn).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+    expect(stderr()).toBe(`Error: Give ${what}, or run in a terminal to be asked (${hint})\n`);
   });
 
   it("agents set-model maps 404 to an actionable error", async () => {
@@ -298,18 +328,19 @@ describe("set-model commands", () => {
   });
 
   describe("interactive picker (TTY)", () => {
+    // A terminal on stdin and on stderr, where prompts draw; no identity line on exit.
     beforeEach(() => {
-      Object.defineProperty(process.stdin, "isTTY", {
-        value: true,
-        configurable: true,
-      });
+      for (const stream of [process.stdin, process.stderr]) {
+        Object.defineProperty(stream, "isTTY", { value: true, configurable: true });
+      }
+      process.env.IXORA_NO_IDENTITY = "1";
     });
 
     afterEach(() => {
-      Object.defineProperty(process.stdin, "isTTY", {
-        value: undefined,
-        configurable: true,
-      });
+      for (const stream of [process.stdin, process.stderr]) {
+        Object.defineProperty(stream, "isTTY", { value: undefined, configurable: true });
+      }
+      delete process.env.IXORA_NO_IDENTITY;
     });
 
     it("offers each catalog entry's model from GET /models", async () => {
@@ -324,7 +355,7 @@ describe("set-model commands", () => {
       selectFn.mockResolvedValueOnce("vllm-lab:meta-llama/Llama-3.1-8B");
       requestFn.mockResolvedValueOnce(RESULT);
 
-      await run(["agents", "set-model", "ibmi-agent"]);
+      await run(["agents", "set-model", "ibmi-agent", "-o", "table"]);
 
       expect(requestFn).toHaveBeenNthCalledWith(1, "GET", "/models");
       expect(selectFn).toHaveBeenCalledWith(
@@ -337,6 +368,7 @@ describe("set-model commands", () => {
             },
           ],
         }),
+        { output: process.stderr },
       );
       expect(requestFn).toHaveBeenCalledWith(
         "PUT",
@@ -347,14 +379,149 @@ describe("set-model commands", () => {
 
     it("errors when the instance reports no models", async () => {
       requestFn.mockResolvedValueOnce([]);
+      const exitSpy = stubExit();
 
-      await run(["agents", "set-model", "ibmi-agent"]);
+      await run(["agents", "set-model", "ibmi-agent", "-o", "table"]);
+      exitSpy.mockRestore();
 
       expect(selectFn).not.toHaveBeenCalled();
       expect(requestFn).toHaveBeenCalledTimes(1);
       expect(process.exitCode).toBe(1);
-      const stderr = errSpy.mock.calls.map((c) => String(c[0])).join("");
-      expect(stderr).toContain("No models reported");
+      expect(stderr()).toContain(
+        "Error: No models in the catalog on test. Add one first: ixora models add",
+      );
+    });
+
+    it("agents set-model with no agent_id chooses the agent, then the model", async () => {
+      agentsListFn.mockResolvedValueOnce([
+        { id: "ibmi-agent", name: "IBM i agent" },
+        { id: "order-holds", name: "order-holds" },
+      ]);
+      requestFn.mockResolvedValueOnce([
+        { model: "anthropic:claude-opus-4-6", provider: "anthropic", id: "claude-opus-4-6" },
+      ]);
+      selectFn
+        .mockResolvedValueOnce("order-holds")
+        .mockResolvedValueOnce("anthropic:claude-opus-4-6");
+      requestFn.mockResolvedValueOnce(RESULT);
+
+      await run(["agents", "set-model", "-o", "table"]);
+
+      expect(selectFn.mock.calls[0]).toEqual([
+        {
+          message: "Agent",
+          choices: [
+            { name: expect.stringContaining("IBM i agent"), value: "ibmi-agent" },
+            { name: "order-holds", value: "order-holds" },
+          ],
+        },
+        { output: process.stderr },
+      ]);
+      expect(requestFn).toHaveBeenLastCalledWith(
+        "PUT",
+        "/agents/order-holds/model",
+        expect.objectContaining({ body: { model: "anthropic:claude-opus-4-6" } }),
+      );
+      expect(stderr()).toContain("Agent 'order-holds' model set to anthropic:claude-opus-4-6");
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("agents set-model --clear with no agent_id chooses the agent and skips the model picker", async () => {
+      agentsListFn.mockResolvedValueOnce([{ id: "ibmi-agent", name: "ibmi-agent" }]);
+      selectFn.mockResolvedValueOnce("ibmi-agent");
+      requestFn.mockResolvedValueOnce({ model: "anthropic:claude-sonnet-4-6", rule: "default" });
+
+      await run(["agents", "set-model", "--clear", "-o", "table"]);
+
+      expect(selectFn).toHaveBeenCalledTimes(1);
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(requestFn).toHaveBeenCalledWith(
+        "PUT",
+        "/agents/ibmi-agent/model",
+        expect.objectContaining({ body: { model: null } }),
+      );
+    });
+
+    it("teams set-model with no team_id chooses the team, then the model, keeping --member", async () => {
+      teamsListFn.mockResolvedValueOnce([{ id: "ibmi-team", name: "IBM i team" }]);
+      requestFn.mockResolvedValueOnce([
+        { model: "anthropic:claude-opus-4-6", provider: "anthropic", id: "claude-opus-4-6" },
+      ]);
+      selectFn.mockResolvedValueOnce("ibmi-team").mockResolvedValueOnce("anthropic:claude-opus-4-6");
+      requestFn.mockResolvedValueOnce({
+        component_id: "ibmi-team",
+        member_id: "ibmi-agent",
+        model: { id: "claude-opus-4-6", provider: "Anthropic" },
+      });
+
+      await run(["teams", "set-model", "--member", "ibmi-agent", "-o", "table"]);
+
+      expect(selectFn.mock.calls[0]?.[0]).toMatchObject({
+        message: "Team",
+        choices: [{ name: expect.stringContaining("IBM i team"), value: "ibmi-team" }],
+      });
+      expect(selectFn.mock.calls[0]?.[1]).toEqual({ output: process.stderr });
+      expect(requestFn).toHaveBeenLastCalledWith(
+        "PATCH",
+        "/teams/ibmi-team/model",
+        expect.objectContaining({
+          body: { model: "anthropic:claude-opus-4-6", member_id: "ibmi-agent" },
+        }),
+      );
+      expect(process.exitCode).toBe(0);
+    });
+
+    it.each([
+      ["agents", "json", "an agent ID", "ixora agents list"],
+      ["agents", "compact", "an agent ID", "ixora agents list"],
+      ["teams", "json", "a team ID", "ixora teams list"],
+    ])("%s set-model -o %s never prompts: it names the missing ID", async (group, fmt, what, hint) => {
+      const exitSpy = stubExit();
+      await run([group, "set-model", "-o", fmt]);
+      exitSpy.mockRestore();
+
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(agentsListFn).not.toHaveBeenCalled();
+      expect(teamsListFn).not.toHaveBeenCalled();
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
+      expect(stderr()).toBe(`Error: Give ${what}, or run in a terminal to be asked (${hint})\n`);
+    });
+
+    it("agents set-model -o json with an agent but no model does not open the model picker", async () => {
+      const exitSpy = stubExit();
+      await run(["agents", "set-model", "ibmi-agent", "-o", "json"]);
+      exitSpy.mockRestore();
+
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("Give a model as provider:model-id");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it.each([
+      ["agents", agentsListFn, "No agents on test. Create one first: ixora agents init <dir>, then ixora agents apply <dir>"],
+      ["teams", teamsListFn, "No teams on test. Create one first: ixora components create --name <name> --type team"],
+    ])("%s set-model with nothing to choose says what to create", async (group, listFn, message) => {
+      listFn.mockResolvedValueOnce([]);
+      const exitSpy = stubExit();
+      await run([group, "set-model", "-o", "table"]);
+      exitSpy.mockRestore();
+
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toBe(`Error: ${message}\n`);
+      expect(process.exitCode).toBe(1);
+    });
+
+    it.each(["agents", "teams"])("%s set-model propagates Ctrl-C at the picker", async (group) => {
+      (group === "agents" ? agentsListFn : teamsListFn).mockResolvedValueOnce([{ id: "x", name: "x" }]);
+      const cancel = Object.assign(new Error("User force closed the prompt"), { name: "ExitPromptError" });
+      selectFn.mockRejectedValueOnce(cancel);
+
+      await expect(run([group, "set-model", "-o", "table"])).rejects.toBe(cancel);
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toBe("");
     });
   });
 });

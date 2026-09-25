@@ -12,14 +12,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 //     parameters; SCOPE and OWNER columns
 //   * list/get/test: table rows and JSON as served
 //   * remove: {removed, failed}, the in-use detail, exit 1 on any failure
+//   * missing arguments, in a terminal with table output: add types the name
+//     and URL; update, test and remove choose the toolkit (update and remove
+//     from the ones the caller can change; remove confirms). Otherwise the
+//     argument is required, before any request.
 
 const requestFn = vi.fn();
 const passwordFn = vi.fn();
+const selectFn = vi.fn();
+const inputFn = vi.fn();
+const confirmFn = vi.fn();
 
 vi.mock("@inquirer/prompts", async () => {
   const actual =
     await vi.importActual<typeof import("@inquirer/prompts")>("@inquirer/prompts");
-  return { ...actual, password: passwordFn };
+  return { ...actual, password: passwordFn, select: selectFn, input: inputFn, confirm: confirmFn };
 });
 
 vi.mock("@worksofadam/agentos-sdk", () => {
@@ -133,11 +140,13 @@ function pipeStdin(text: string): void {
   Object.defineProperty(process, "stdin", { value: Readable.from([text]), configurable: true });
 }
 
+/** A terminal on stdin and on stderr, where prompts draw; no identity line on exit. */
 function setStdinTTY(isTTY: boolean): void {
-  Object.defineProperty(process.stdin, "isTTY", {
-    value: isTTY ? true : undefined,
-    configurable: true,
-  });
+  for (const stream of [process.stdin, process.stderr]) {
+    Object.defineProperty(stream, "isTTY", { value: isTTY ? true : undefined, configurable: true });
+  }
+  if (isTTY) process.env.IXORA_NO_IDENTITY = "1";
+  else delete process.env.IXORA_NO_IDENTITY;
 }
 
 async function run(args: string[]): Promise<void> {
@@ -894,6 +903,233 @@ describe("toolkits commands", () => {
 
       expect(stderr()).toBe(`Error: ${detail}\n`);
       expect(process.exitCode).toBe(1);
+    });
+  });
+  describe("missing arguments", () => {
+    const MEMBER = { scopes: ["agents:read"] };
+    const ADMIN = { scopes: ["agent_os:admin"] };
+
+    /** Answer by route; an unlisted route fails the test. */
+    function routes(table: Record<string, unknown>): void {
+      requestFn.mockImplementation(async (method: string, path: string) => {
+        const key = `${method} ${path}`;
+        if (!(key in table)) throw new Error(`unexpected request ${key}`);
+        const value = table[key];
+        if (value instanceof Error) throw value;
+        return value;
+      });
+    }
+
+    const choicesOf = () =>
+      selectFn.mock.calls[0]?.[0].choices as Array<{ value: { name: string }; disabled: string | false }>;
+
+    function cancellation(): Error {
+      const err = new Error("User force closed the prompt with SIGINT");
+      err.name = "ExitPromptError";
+      return err;
+    }
+
+    it("add types the name and URL in a terminal, then prompts the headers", async () => {
+      setStdinTTY(true);
+      inputFn.mockResolvedValueOnce("github").mockResolvedValueOnce("https://api.githubcopilot.com/mcp/");
+      passwordFn.mockResolvedValueOnce(`Bearer ${SECRET}`);
+      routes({ "POST /toolkits": GITHUB });
+
+      await run(["add", "--header", "Authorization", "-o", "table"]);
+
+      expect(inputFn).toHaveBeenCalledTimes(2);
+      expect(inputFn.mock.calls[0]?.[0].message).toBe("Toolkit name");
+      expect(inputFn.mock.calls[1]?.[0].message).toBe("MCP server URL");
+      expect(inputFn.mock.calls[0]?.[1]).toEqual({ output: process.stderr });
+      const nameRule = inputFn.mock.calls[0]?.[0].validate as (v: string) => true | string;
+      const urlRule = inputFn.mock.calls[1]?.[0].validate as (v: string) => true | string;
+      expect(nameRule("github")).toBe(true);
+      expect(nameRule("GitHub")).toContain("lower-case letter");
+      expect(urlRule("https://mcp.acmedev.example.com/mcp")).toBe(true);
+      expect(urlRule("ftp://mcp.acmedev.example.com")).toContain("http or https URL");
+      expect(urlRule("not a url")).toContain("http or https URL");
+      expect(bodyOf(0)).toEqual({
+        name: "github",
+        url: "https://api.githubcopilot.com/mcp/",
+        headers: { Authorization: `Bearer ${SECRET}` },
+      });
+      expect(stdout()).toContain("Added toolkit github (personal) on test");
+      expectNoSecretPrinted();
+    });
+
+    it("add with a name only types just the URL", async () => {
+      setStdinTTY(true);
+      inputFn.mockResolvedValueOnce("https://api.githubcopilot.com/mcp/");
+      routes({ "POST /toolkits": GITHUB });
+
+      await run(["add", "github", "-o", "table"]);
+
+      expect(inputFn).toHaveBeenCalledTimes(1);
+      expect(bodyOf(0)).toEqual({ name: "github", url: "https://api.githubcopilot.com/mcp/" });
+    });
+
+    it.each([
+      [[], false, "table", "Give a toolkit name and URL, or run in a terminal to be asked"],
+      [["github"], false, "table", "Give an MCP server URL, or run in a terminal to be asked"],
+      [["github"], true, "json", "Give an MCP server URL, or run in a terminal to be asked"],
+    ])("add %j (terminal: %s, -o %s) requires the argument before any request", async (args, tty, output, message) => {
+      setStdinTTY(tty);
+
+      await run(["add", ...args, "-o", output]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(inputFn).not.toHaveBeenCalled();
+      expect(stderr()).toBe(`Error: ${message}\n`);
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("update chooses from the toolkits a member can change and addresses it by its scope", async () => {
+      setStdinTTY(true);
+      routes({
+        "GET /toolkits": [WEB, JIRA, GITHUB],
+        "GET /auth/me": MEMBER,
+        "PATCH /toolkits/github?scope=personal": GITHUB,
+      });
+      selectFn.mockResolvedValueOnce(GITHUB);
+
+      await run(["update", "--call-timeout", "60", "-o", "table"]);
+
+      expect(selectFn.mock.calls[0]?.[0].message).toBe("Toolkit to update");
+      expect(choicesOf().map((c) => [c.value.name, c.disabled])).toEqual([
+        ["jira", "(admin only)"],
+        ["github", false],
+      ]);
+      expect(requestFn).toHaveBeenCalledWith(
+        "PATCH",
+        "/toolkits/github?scope=personal",
+        expect.objectContaining({ body: { timeout_seconds: 60 } }),
+      );
+      expect(stderr()).toContain("Updated toolkit github on test");
+    });
+
+    it("update says Nothing to update before choosing", async () => {
+      setStdinTTY(true);
+
+      await run(["update", "-o", "table"]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("Nothing to update");
+    });
+
+    it("update says to add one first when a member can change none", async () => {
+      setStdinTTY(true);
+      routes({ "GET /toolkits": [WEB, JIRA], "GET /auth/me": MEMBER });
+
+      await run(["update", "--call-timeout", "60", "-o", "table"]);
+
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("No toolkits you can change on test. Add one first: ixora toolkits add");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("test chooses from every toolkit, built-ins included, without asking who the caller is", async () => {
+      setStdinTTY(true);
+      routes({
+        "GET /toolkits": [WEB, JIRA],
+        "POST /toolkits/web/test?scope=builtin": { name: "web", host: "search.parallel.ai", tools: [], missing: [] },
+      });
+      selectFn.mockResolvedValueOnce(WEB);
+
+      await run(["test", "-o", "table"]);
+
+      expect(choicesOf().map((c) => [c.value.name, c.disabled])).toEqual([
+        ["web", false],
+        ["jira", false],
+      ]);
+      expect(requestFn).not.toHaveBeenCalledWith("GET", "/auth/me");
+      expect(stdout()).toContain("web (search.parallel.ai): 0 tools");
+    });
+
+    it("remove chooses, confirms, and removes the toolkit by its scope", async () => {
+      setStdinTTY(true);
+      routes({
+        "GET /toolkits": [WEB, JIRA, GITHUB],
+        "GET /auth/me": ADMIN,
+        "DELETE /toolkits/jira?scope=instance": undefined,
+      });
+      selectFn.mockResolvedValueOnce(JIRA);
+      confirmFn.mockResolvedValueOnce(true);
+
+      await run(["remove", "-o", "table"]);
+
+      expect(choicesOf().map((c) => [c.value.name, c.disabled])).toEqual([
+        ["jira", false],
+        ["github", false],
+      ]);
+      expect(confirmFn).toHaveBeenCalledWith(
+        { message: "Remove toolkit jira and its header values on test?", default: false },
+        { output: process.stderr },
+      );
+      expect(requestFn).toHaveBeenCalledWith("DELETE", "/toolkits/jira?scope=instance");
+      expect(stderr()).toContain("Removed toolkit jira on test");
+    });
+
+    it("remove offers instance toolkits when the instance has no /auth/me", async () => {
+      setStdinTTY(true);
+      routes({ "GET /toolkits": [JIRA], "GET /auth/me": new NotFoundError("Not Found") });
+      selectFn.mockResolvedValueOnce(JIRA);
+      confirmFn.mockResolvedValueOnce(false);
+
+      await run(["remove", "-o", "table"]);
+
+      expect(choicesOf()[0]?.disabled).toBe(false);
+    });
+
+    it("remove removes nothing when the removal is declined", async () => {
+      setStdinTTY(true);
+      routes({ "GET /toolkits": [GITHUB], "GET /auth/me": MEMBER });
+      selectFn.mockResolvedValueOnce(GITHUB);
+      confirmFn.mockResolvedValueOnce(false);
+
+      await run(["remove", "-o", "table"]);
+
+      expect(requestFn).not.toHaveBeenCalledWith("DELETE", expect.anything());
+      expect(stderr()).toBe("Nothing changed.\n");
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("remove never confirms a removal by an explicit name", async () => {
+      setStdinTTY(true);
+      routes({ "DELETE /toolkits/github": undefined });
+
+      await run(["remove", "github", "-o", "table"]);
+
+      expect(confirmFn).not.toHaveBeenCalled();
+      expect(selectFn).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["update", ["--call-timeout", "60"], "a toolkit name"],
+      ["test", [], "a toolkit name"],
+      ["remove", [], "one or more toolkit names"],
+    ])("%s requires the name without a terminal or with -o json, before any request", async (sub, extra, what) => {
+      const expected = `Error: Give ${what}, or run in a terminal to be asked (ixora toolkits list)\n`;
+      await run([sub, ...extra, "-o", "table"]);
+      expect(stderr()).toBe(expected);
+
+      errSpy.mockClear();
+      setStdinTTY(true);
+      await run([sub, ...extra, "-o", "json"]);
+      expect(stderr()).toBe(expected);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("propagates Ctrl-C at the picker", async () => {
+      setStdinTTY(true);
+      routes({ "GET /toolkits": [GITHUB] });
+      const cancelled = cancellation();
+      selectFn.mockRejectedValueOnce(cancelled);
+
+      await expect(run(["test", "-o", "table"])).rejects.toBe(cancelled);
     });
   });
 });

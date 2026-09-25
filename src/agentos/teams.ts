@@ -1,12 +1,15 @@
 import { parseNonNegativeInt, parsePositiveInt } from "../lib/agentos-options.js";
 import { APIError } from "@worksofadam/agentos-sdk";
-import type { AgentStream } from "@worksofadam/agentos-sdk";
+import type { AgentOSClient, AgentStream } from "@worksofadam/agentos-sdk";
 import { Command } from "commander";
+import { isPromptCancellation } from "../lib/agentos-admin.js";
 import {
   getClient,
+  instanceLabel,
   urlContext,
 } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
+import { canPick, needArgument, pickOne } from "../lib/agentos-pick.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
   getOutputFormat,
@@ -16,6 +19,7 @@ import {
   writeError,
 } from "../lib/agentos-output.js";
 import {
+  componentChoices,
   resolveModelChoice,
   type SetModelResponse,
 } from "../lib/agentos-set-model.js";
@@ -139,10 +143,10 @@ teamsCommand
 
 teamsCommand
   .command("set-model")
-  .argument("<team_id>", "Team ID")
+  .argument("[team_id]", "Team ID; omit it to choose in a terminal")
   .argument(
     "[model]",
-    "Model in provider:model-id form (interactive picker when omitted)",
+    "Model in provider:model-id form; omit it to choose in a terminal",
   )
   .option(
     "--member <member_id>",
@@ -153,11 +157,12 @@ teamsCommand
   )
   .action(
     async (
-      teamId: string,
+      teamArg: string | undefined,
       model: string | undefined,
       options: { member?: string },
       cmd,
     ) => {
+      let teamId = teamArg ?? "";
       try {
         if (options.member !== undefined && !options.member.trim()) {
           writeError(
@@ -167,7 +172,8 @@ teamsCommand
           return;
         }
         const client = getClient(cmd);
-        const chosen = await resolveModelChoice(client, model);
+        teamId = teamArg ?? (await chooseTeam(cmd, client));
+        const chosen = await resolveModelChoice(cmd, client, model);
         if (chosen === null) return;
 
         const body: Record<string, string> = { model: chosen };
@@ -208,6 +214,7 @@ teamsCommand
           throw err;
         }
       } catch (err) {
+        if (isPromptCancellation(err)) throw err;
         handleError(err, {
           resource: "Team",
           identifier: teamId,
@@ -530,3 +537,11 @@ teamsCommand
       }
     },
   );
+
+/** `set-model` with no team_id: choose in a terminal with table output; otherwise it is required. */
+async function chooseTeam(cmd: Command, client: AgentOSClient): Promise<string> {
+  if (!canPick(cmd)) throw needArgument("a team ID", "ixora teams list");
+  return pickOne("Team", componentChoices(await client.teams.list()), {
+    empty: `No teams on ${instanceLabel(cmd)}. Create one first: ixora components create --name <name> --type team`,
+  });
+}

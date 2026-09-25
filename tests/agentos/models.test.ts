@@ -7,16 +7,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 //   * add: posts {model}; the created and unchanged lines; the missing-provider
 //     hint; the server's response as JSON; the shape checked before any request
 //   * remove: the model is one path segment; {removed} as JSON; a refusal
-//     prints the server's detail, and model_in_use the `--clear` commands
+//     prints the server's detail, and model_in_use the `--clear` commands;
+//     with no model, an entry added through the API chosen in a terminal with
+//     table output and confirmed; otherwise the model is required
 
 const requestFn = vi.fn();
 const selectFn = vi.fn();
 const inputFn = vi.fn();
+const confirmFn = vi.fn();
 
 vi.mock("@inquirer/prompts", async () => {
   const actual =
     await vi.importActual<typeof import("@inquirer/prompts")>("@inquirer/prompts");
-  return { ...actual, select: selectFn, input: inputFn };
+  return { ...actual, select: selectFn, input: inputFn, confirm: confirmFn };
 });
 
 vi.mock("@worksofadam/agentos-sdk", () => {
@@ -97,6 +100,17 @@ const GPT = {
   added_at: "2026-09-24T18:05:00Z",
 };
 
+/** A terminal on stdin and on stderr, where prompts draw; no identity line on exit. */
+function setStdinTTY(isTTY: boolean): void {
+  for (const stream of [process.stdin, process.stderr]) {
+    Object.defineProperty(stream, "isTTY", { value: isTTY ? true : undefined, configurable: true });
+  }
+  if (isTTY) process.env.IXORA_NO_IDENTITY = "1";
+  else delete process.env.IXORA_NO_IDENTITY;
+}
+
+const NEED_MODEL = "Give a model as provider:model-id, or run in a terminal to be asked (ixora models list)";
+
 async function run(args: string[]): Promise<void> {
   const program = createProgram();
   program.exitOverride();
@@ -128,6 +142,7 @@ describe("models commands", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    setStdinTTY(false);
     process.exitCode = 0;
   });
 
@@ -207,7 +222,7 @@ describe("models commands", () => {
     });
 
     it("with no model, picks a provider and takes the typed model ID", async () => {
-      Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+      setStdinTTY(true);
       const provider = { name: "vllm-lab", kind: "openai-compatible", source: "api", active: true, base_url: "https://vllm.lab.example.com/v1" };
       const shadowed = { name: "anthropic", kind: "anthropic", source: "api", active: false, base_url: null };
       requestFn.mockResolvedValueOnce([shadowed, provider]).mockResolvedValueOnce({ ...LLAMA, action: "created" });
@@ -217,7 +232,7 @@ describe("models commands", () => {
       try {
         await run(["add", "-o", "table"]);
       } finally {
-        Object.defineProperty(process.stdin, "isTTY", { value: undefined, configurable: true });
+        setStdinTTY(false);
       }
 
       const choices = selectFn.mock.calls[0]?.[0].choices as Array<{ value: string }>;
@@ -232,13 +247,13 @@ describe("models commands", () => {
     });
 
     it("with no model and no providers, says to add one first", async () => {
-      Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+      setStdinTTY(true);
       requestFn.mockResolvedValueOnce([]);
 
       try {
-        await run(["add"]);
+        await run(["add", "-o", "table"]);
       } finally {
-        Object.defineProperty(process.stdin, "isTTY", { value: undefined, configurable: true });
+        setStdinTTY(false);
       }
 
       expect(selectFn).not.toHaveBeenCalled();
@@ -249,7 +264,22 @@ describe("models commands", () => {
       await run(["add"]);
 
       expect(requestFn).not.toHaveBeenCalled();
-      expect(stderr()).toContain("Give the model as provider:model-id");
+      expect(stderr()).toContain("Give a model as provider:model-id");
+    });
+
+    it("with no model and -o json, asks for provider:model-id even in a terminal", async () => {
+      setStdinTTY(true);
+
+      try {
+        await run(["add", "-o", "json"]);
+      } finally {
+        setStdinTTY(false);
+      }
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("Give a model as provider:model-id, or run in a terminal to be asked");
+      expect(process.exitCode).toBe(1);
     });
 
     it("checks the provider:model-id shape before any request", async () => {
@@ -284,6 +314,82 @@ describe("models commands", () => {
       expect(stdout()).toBe(
         "✓ Removed vllm-lab:meta-llama/Llama-3.1-8B from the catalog on test\n",
       );
+      expect(confirmFn).not.toHaveBeenCalled();
+    });
+
+    it("with no model, removes the entry added through the API chosen in a terminal once confirmed", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce([SONNET, LLAMA, GPT]).mockResolvedValueOnce(undefined);
+      selectFn.mockResolvedValueOnce(GPT.model);
+      confirmFn.mockResolvedValueOnce(true);
+
+      await run(["remove", "-o", "table"]);
+
+      expect(requestFn).toHaveBeenNthCalledWith(1, "GET", "/models");
+      const choices = selectFn.mock.calls[0]?.[0].choices as Array<{ value: string }>;
+      expect(choices.map((c) => c.value)).toEqual([LLAMA.model, GPT.model]);
+      expect(confirmFn).toHaveBeenCalledWith(
+        { message: "Remove openai:gpt-4.1 from the catalog on test?", default: false },
+        { output: process.stderr },
+      );
+      expect(requestFn).toHaveBeenNthCalledWith(2, "DELETE", "/models/openai%3Agpt-4.1");
+      expect(stdout()).toBe("✓ Removed openai:gpt-4.1 from the catalog on test\n");
+    });
+
+    it("with no model, removes nothing when the removal is declined", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce([LLAMA]);
+      selectFn.mockResolvedValueOnce(LLAMA.model);
+      confirmFn.mockResolvedValueOnce(false);
+
+      await run(["remove", "-o", "table"]);
+
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(stderr()).toBe("Nothing changed.\n");
+      expect(stdout()).toBe("");
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("propagates Ctrl-C at the model picker", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce([LLAMA]);
+      const cancelled = new Error("User force closed the prompt with SIGINT");
+      cancelled.name = "ExitPromptError";
+      selectFn.mockRejectedValueOnce(cancelled);
+
+      await expect(run(["remove", "-o", "table"])).rejects.toBe(cancelled);
+      expect(requestFn).toHaveBeenCalledTimes(1);
+    });
+
+    it("with no model and none added through the API, says to add one first", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce([SONNET]);
+
+      await run(["remove", "-o", "table"]);
+
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(confirmFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("No models added through the API on test. Add one first: ixora models add");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("with no model and no terminal, says to give one before any request", async () => {
+      await run(["remove"]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toBe(`Error: ${NEED_MODEL}\n`);
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("with no model and -o json, says to give one even in a terminal", async () => {
+      setStdinTTY(true);
+
+      await run(["remove", "-o", "json"]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain(NEED_MODEL);
+      expect(process.exitCode).toBe(1);
     });
 
     it("emits {removed} as JSON", async () => {

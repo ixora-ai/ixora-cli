@@ -8,6 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const requestFn = vi.fn();
 const checkboxFn = vi.fn();
+const confirmFn = vi.fn();
+const inputFn = vi.fn();
+const selectFn = vi.fn();
 
 vi.mock("@worksofadam/agentos-sdk", () => {
   class AgentOSClient {
@@ -45,10 +48,10 @@ vi.mock("@worksofadam/agentos-sdk", () => {
 
 vi.mock("@inquirer/prompts", () => ({
   checkbox: checkboxFn,
-  confirm: vi.fn(),
+  confirm: confirmFn,
   password: vi.fn(),
-  input: vi.fn(),
-  select: vi.fn(),
+  input: inputFn,
+  select: selectFn,
 }));
 
 const { APIError } = await import("@worksofadam/agentos-sdk");
@@ -118,10 +121,26 @@ function account(overrides: Record<string, unknown>): Record<string, unknown> {
   return { ...row, ...overrides };
 }
 
+/** bob's active ci-nightly, alice's never-expiring deploy-bot, and bob's expired old-bot. */
+const ACCOUNTS = [
+  account({}),
+  account({ id: "1a7f", name: "deploy-bot", principal: "sa:deploy-bot", user_id: "alice", expires_at: null }),
+  account({ id: "9e2d", name: "old-bot", principal: "sa:old-bot", expires_at: 1700000000 }),
+];
+
+/** A select answer: the choice whose label starts with `label`. */
+const choose =
+  (label: string) =>
+  async ({ choices }: { choices: Array<{ name: string; value: unknown }> }) =>
+    choices.find((c) => strip(c.name).split(" ")[0] === label)?.value;
+const offered = () =>
+  (selectFn.mock.calls[0]?.[0].choices as Array<{ name: string }>).map((c) => strip(c.name));
+
 describe("service-accounts commands", () => {
   let outSpy: ReturnType<typeof vi.spyOn>;
   let errSpy: ReturnType<typeof vi.spyOn>;
   let ttyDesc: PropertyDescriptor | undefined;
+  let errTtyDesc: PropertyDescriptor | undefined;
 
   const stdout = () => strip(outSpy.mock.calls.map((c) => String(c[0])).join(""));
   const stderr = () => strip(errSpy.mock.calls.map((c) => String(c[0])).join(""));
@@ -136,8 +155,11 @@ describe("service-accounts commands", () => {
     }
   }
 
+  /** A terminal on stdin and on stderr, where prompts draw; no identity line on exit. */
   function setTTY(value: boolean): void {
     Object.defineProperty(process.stdin, "isTTY", { value, configurable: true });
+    Object.defineProperty(process.stderr, "isTTY", { value, configurable: true });
+    if (value) process.env.IXORA_NO_IDENTITY = "1";
   }
 
   const posted = () => requestFn.mock.calls.find((c) => c[0] === "POST")?.[2]?.body;
@@ -149,6 +171,7 @@ describe("service-accounts commands", () => {
     clearAgentOSContext();
     process.exitCode = 0;
     ttyDesc = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+    errTtyDesc = Object.getOwnPropertyDescriptor(process.stderr, "isTTY");
     setTTY(false);
     outSpy = vi.spyOn(process.stdout, "write").mockImplementation((() => true) as never);
     errSpy = vi.spyOn(process.stderr, "write").mockImplementation((() => true) as never);
@@ -160,6 +183,9 @@ describe("service-accounts commands", () => {
   afterEach(() => {
     if (ttyDesc) Object.defineProperty(process.stdin, "isTTY", ttyDesc);
     else delete (process.stdin as { isTTY?: boolean }).isTTY;
+    if (errTtyDesc) Object.defineProperty(process.stderr, "isTTY", errTtyDesc);
+    else delete (process.stderr as { isTTY?: boolean }).isTTY;
+    delete process.env.IXORA_NO_IDENTITY;
     vi.restoreAllMocks();
     process.exitCode = 0;
   });
@@ -411,5 +437,163 @@ describe("service-accounts commands", () => {
     expect(requestFn.mock.calls.some((c) => c[0] === "DELETE")).toBe(false);
     expect(stderr()).toContain("Only bob can rotate ci-nightly");
     expect(process.exitCode).toBe(1);
+  });
+
+  it("revoke by name asks for no confirmation", async () => {
+    requestFn
+      .mockResolvedValueOnce({ data: [account({})], meta: { total_pages: 1 } })
+      .mockResolvedValueOnce(undefined);
+
+    await run("sa", "revoke", "ci-nightly", "-o", "table");
+
+    expect(confirmFn).not.toHaveBeenCalled();
+    expect(requestFn).toHaveBeenLastCalledWith("DELETE", `/service-accounts/${CREATED.id}`);
+  });
+
+  describe("in a terminal, a missing argument is chosen or typed", () => {
+    it("create types the name, then offers the scope checklist", async () => {
+      setTTY(true);
+      inputFn.mockResolvedValueOnce("ci-nightly");
+      checkboxFn.mockResolvedValueOnce(["agents:run"]);
+      requestFn.mockResolvedValueOnce(CATALOG).mockResolvedValueOnce(CREATED);
+
+      await run("sa", "create", "-o", "table");
+
+      const check = inputFn.mock.calls[0]?.[0].validate as (v: string) => true | string;
+      expect(check("Bad.Name")).toContain("lowercase letters");
+      expect(check("ci-nightly")).toBe(true);
+      expect(checkboxFn).toHaveBeenCalledTimes(1);
+      expect(posted()).toEqual({ name: "ci-nightly", scopes: [{ scope: "agents:run", effect: "allow" }] });
+      expect(stdout()).toBe(`  ${CREATED.token}\n`);
+    });
+
+    it("revoke offers the active accounts with their owner, confirms, then DELETEs", async () => {
+      setTTY(true);
+      vi.setSystemTime(new Date("2026-09-23T16:10:00Z"));
+      selectFn.mockImplementationOnce(choose("deploy-bot"));
+      confirmFn.mockResolvedValueOnce(true);
+      requestFn
+        .mockResolvedValueOnce({ data: ACCOUNTS, meta: { total_pages: 1 } })
+        .mockResolvedValueOnce(undefined);
+
+      await run("sa", "revoke", "-o", "table");
+      vi.useRealTimers();
+
+      expect(offered()).toEqual([
+        "ci-nightly  owner bob, expires 2026-10-23 14:10 UTC",
+        "deploy-bot  owner alice, never expires",
+      ]);
+      expect(confirmFn.mock.calls[0]?.[0]).toMatchObject({
+        message: "Revoke deploy-bot (sa:deploy-bot)? Its token stops working.",
+        default: false,
+      });
+      expect(requestFn).toHaveBeenLastCalledWith("DELETE", "/service-accounts/1a7f");
+      expect(stderr()).toContain("Success: Revoked deploy-bot (sa:deploy-bot).");
+    });
+
+    it("revoke declined at the confirmation sends no DELETE", async () => {
+      setTTY(true);
+      selectFn.mockImplementationOnce(choose("ci-nightly"));
+      confirmFn.mockResolvedValueOnce(false);
+      requestFn.mockResolvedValueOnce({ data: ACCOUNTS, meta: { total_pages: 1 } });
+
+      await run("sa", "revoke", "-o", "table");
+
+      expect(requestFn.mock.calls.some((c) => c[0] === "DELETE")).toBe(false);
+      expect(stderr()).toBe("Nothing changed.\n");
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("revoke with no active account says to create one", async () => {
+      setTTY(true);
+      requestFn.mockResolvedValueOnce({ data: [], meta: { total_pages: 0 } });
+
+      await run("sa", "revoke", "-o", "table");
+
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(stderr()).toBe("Error: No active service accounts on test. Create one first: ixora sa create\n");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("rotate offers only your own active accounts", async () => {
+      setTTY(true);
+      vi.setSystemTime(new Date("2026-09-23T16:10:00Z"));
+      selectFn.mockImplementationOnce(choose("ci-nightly"));
+      requestFn.mockImplementation(async (method: string, path: string) => {
+        if (path === "/auth/me") return { name: "bob", scopes: [] };
+        if (method === "GET") return { data: ACCOUNTS, meta: { total_pages: 1 } };
+        if (method === "DELETE") return undefined;
+        return CREATED;
+      });
+
+      await run("sa", "rotate", "-o", "table");
+      vi.useRealTimers();
+
+      expect(offered()).toEqual(["ci-nightly  owner bob, expires 2026-10-23 14:10 UTC"]);
+      expect(confirmFn).not.toHaveBeenCalled();
+      expect(requestFn.mock.calls.filter((c) => c[0] !== "GET").map((c) => c[0])).toEqual(["DELETE", "POST"]);
+      expect(posted()).toMatchObject({ name: "ci-nightly" });
+    });
+
+    it("rotate with none of your own says to create one", async () => {
+      setTTY(true);
+      requestFn.mockImplementation(async (_method: string, path: string) =>
+        path === "/auth/me"
+          ? { name: "carol", scopes: [] }
+          : { data: ACCOUNTS, meta: { total_pages: 1 } },
+      );
+
+      await run("sa", "rotate", "-o", "table");
+
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(requestFn.mock.calls.some((c) => c[0] === "DELETE")).toBe(false);
+      expect(stderr()).toBe(
+        "Error: You have no active service accounts on test. Create one first: ixora sa create\n",
+      );
+    });
+
+    it("Ctrl-C at the revoke picker propagates and revokes nothing", async () => {
+      setTTY(true);
+      requestFn.mockResolvedValueOnce({ data: ACCOUNTS, meta: { total_pages: 1 } });
+      const cancelled = Object.assign(new Error("User force closed the prompt"), { name: "ExitPromptError" });
+      selectFn.mockRejectedValueOnce(cancelled);
+
+      await expect(run("sa", "revoke", "-o", "table")).rejects.toBe(cancelled);
+
+      expect(requestFn.mock.calls.some((c) => c[0] === "DELETE")).toBe(false);
+      expect(stderr()).not.toContain("Error:");
+    });
+  });
+
+  describe("without a terminal, or with -o json, the argument stays required", () => {
+    it.each([
+      [["create"], "Give an account name, or run in a terminal to be asked\n"],
+      [["revoke"], "Give an account name or ID, or run in a terminal to be asked (ixora sa list)\n"],
+      [["rotate"], "Give an account name, or run in a terminal to be asked (ixora sa list --mine)\n"],
+    ])("sa %j with no terminal errors before any request", async (args, message) => {
+      await run("sa", ...args, "-o", "table");
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(inputFn).not.toHaveBeenCalled();
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(stderr()).toBe(`Error: ${message}`);
+      expect(process.exitCode).toBe(1);
+    });
+
+    it.each([["create"], ["revoke"], ["rotate"]])(
+      "sa %s with -o json in a terminal errors without a prompt",
+      async (sub) => {
+        setTTY(true);
+
+        await run("sa", sub, "-o", "json");
+
+        expect(requestFn).not.toHaveBeenCalled();
+        expect(inputFn).not.toHaveBeenCalled();
+        expect(selectFn).not.toHaveBeenCalled();
+        expect(checkboxFn).not.toHaveBeenCalled();
+        expect(stderr()).toContain("or run in a terminal to be asked");
+        expect(process.exitCode).toBe(1);
+      },
+    );
   });
 });

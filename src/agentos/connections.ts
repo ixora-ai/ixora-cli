@@ -1,4 +1,5 @@
 import { type AgentOSClient, APIError } from "@worksofadam/agentos-sdk";
+import chalk from "chalk";
 import { Command, InvalidArgumentError } from "commander";
 import {
   confirmPrompt,
@@ -8,10 +9,11 @@ import {
   promptSecret,
   readStdinSecret,
 } from "../lib/agentos-admin.js";
-import { type Connection, specialAuthorities } from "../lib/agent-runtime.js";
+import { type Connection, connectionChoices, specialAuthorities } from "../lib/agent-runtime.js";
 import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { ConfigError, handleError } from "../lib/agentos-errors.js";
 import { parsePositiveInt } from "../lib/agentos-options.js";
+import { askText, canPick, confirmAction, needArgument, pickOne } from "../lib/agentos-pick.js";
 import {
   fmt,
   getOutputFormat,
@@ -63,9 +65,12 @@ export const connectionsCommand = new Command("connections")
 
 // ── Option coercers (run at parse time, before any request) ──────────────
 
+/** Mirrors the server's check: no whitespace and none of / ? # @. */
 function parseHost(value: string): string {
   const host = value.trim();
-  if (!host) throw new InvalidArgumentError("Must not be empty.");
+  if (!host || /[\s/?#@]/.test(host)) {
+    throw new InvalidArgumentError("Must be a host name or address, without spaces or / ? # @.");
+  }
   return host;
 }
 
@@ -123,6 +128,33 @@ function collectKey(value: string, previous: string[] = []): string[] {
   const key = value.trim();
   if (!key) throw new InvalidArgumentError("Must not be empty.");
   return [...previous, key];
+}
+
+/** A typed `key=value; key=value` answer → the `--option` map; undefined when blank. */
+function parseOptionList(value: string): Record<string, string> | undefined {
+  let options: Record<string, string> | undefined;
+  for (const part of value.split(";")) {
+    if (part.trim()) options = collectOption(part.trim(), options);
+  }
+  return options;
+}
+
+/** A typed `key; key` answer → the `--unset-option` keys; undefined when blank. */
+function parseKeyList(value: string): string[] | undefined {
+  const keys = value.split(";").filter((part) => part.trim());
+  return keys.length ? keys.reduce<string[]>((acc, key) => collectKey(key, acc), []) : undefined;
+}
+
+/** A prompt validator from an option coercer: its error message, or true. */
+function validateWith(parse: (value: string) => unknown): (value: string) => true | string {
+  return (value) => {
+    try {
+      parse(value);
+      return true;
+    } catch (err) {
+      return (err as Error).message;
+    }
+  };
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────
@@ -253,11 +285,37 @@ async function boundAgents(client: AgentOSClient, ref: string): Promise<string[]
   }
 }
 
+/**
+ * Choose one of the caller's connections in a terminal; without one (or with
+ * -o json) throw `needArgument` before any request.
+ */
+async function chooseConnection(
+  cmd: Command,
+  client: AgentOSClient,
+  message: string,
+): Promise<Connection> {
+  if (!canPick(cmd)) throw needArgument("a connection name", "ixora connections list");
+  const conns = await client.request<Connection[]>("GET", "/connections");
+  const name = await pickOne(message, connectionPicks(conns), { empty: noConnections(cmd) });
+  return conns.find((c) => c.name === name) as Connection;
+}
+
+/** The `agents bind` connection choices, with the caller's default marked. */
+function connectionPicks(conns: Connection[]): Array<{ name: string; value: string }> {
+  return connectionChoices(conns).map((choice, i) =>
+    conns[i]?.is_default ? { ...choice, name: `${choice.name}  ${chalk.dim("(default)")}` } : choice,
+  );
+}
+
+function noConnections(cmd: Command): string {
+  return `You have no connections on ${instanceLabel(cmd)}. Add one first: ixora connections add`;
+}
+
 // ── Commands ──────────────────────────────────────────────────────────────
 
 interface AddOptions extends CertificateConsent {
-  host: string;
-  user: string;
+  host?: string;
+  user?: string;
   port: number;
   name?: string;
   option?: Record<string, string>;
@@ -269,8 +327,16 @@ connectionsCommand
   .description(
     "Sign on to an IBM i and store the connection (pins the TLS certificate on first use)",
   )
-  .requiredOption("--host <host>", "IBM i host running the Mapepire daemon", parseHost)
-  .requiredOption("--user <user>", "IBM i user profile to sign on as", parseUserProfile)
+  .option(
+    "--host <host>",
+    "IBM i host running the Mapepire daemon; omit it to be asked in a terminal",
+    parseHost,
+  )
+  .option(
+    "--user <user>",
+    "IBM i user profile to sign on as; omit it to be asked in a terminal",
+    parseUserProfile,
+  )
   .option("--port <port>", "Mapepire daemon port", parsePort, DEFAULT_PORT)
   .option(
     "--name <name>",
@@ -291,6 +357,11 @@ connectionsCommand
   .action(async (_options, cmd: Command) => {
     const opts = cmd.optsWithGlobals<AddOptions>();
     try {
+      const missing = [
+        opts.host === undefined ? "--host <host>" : "",
+        opts.user === undefined ? "--user <user>" : "",
+      ].filter(Boolean);
+      if (missing.length && !canPick(cmd)) throw needArgument(missing.join(" and "));
       const interactive = Boolean(process.stdin.isTTY) && !opts.passwordStdin;
       if (!interactive && !opts.passwordStdin) {
         throw new ConfigError(
@@ -300,17 +371,26 @@ connectionsCommand
       const piped = opts.passwordStdin
         ? await readStdinSecret("--password-stdin")
         : undefined;
+      const host =
+        opts.host ??
+        parseHost(
+          await askText("Host running the Mapepire daemon", { validate: validateWith(parseHost) }),
+        );
+      const user =
+        opts.user ??
+        parseUserProfile(
+          await askText("IBM i user profile", { validate: validateWith(parseUserProfile) }),
+        );
 
       const client = getClient(cmd);
-      const cert = await probeCertificate(client, opts.host, opts.port);
-      await trustCertificate(cert, opts.host, opts.port, opts, interactive);
-      const password =
-        piped ?? (await promptSecret(`Password for ${opts.user} on ${opts.host}:`));
+      const cert = await probeCertificate(client, host, opts.port);
+      await trustCertificate(cert, host, opts.port, opts, interactive);
+      const password = piped ?? (await promptSecret(`Password for ${user} on ${host}:`));
 
       const body: JsonObject = {
-        host: opts.host,
+        host,
         port: opts.port,
-        user: opts.user,
+        user,
         password,
         fingerprint: cert.fingerprint,
       };
@@ -469,24 +549,25 @@ connectionsCommand
 
 connectionsCommand
   .command("check")
-  .argument("<name>", "Connection name or ID")
+  .argument("[name]", "Connection name or ID; omit it to choose in a terminal")
   .description(
     "Sign on again and refresh the release, special authorities, and group profile (exit 1 on failure)",
   )
-  .action(async (ref: string, _options, cmd: Command) => {
+  .action(async (refArg: string | undefined, _options, cmd: Command) => {
+    let ref = refArg;
     try {
-      const conn = await getClient(cmd).request<Connection>(
-        "POST",
-        connectionPath(ref, "/check"),
-      );
+      const client = getClient(cmd);
+      ref ??= (await chooseConnection(cmd, client, "Connection to check")).name;
+      const conn = await client.request<Connection>("POST", connectionPath(ref, "/check"));
       if (getOutputFormat(cmd) !== "table") {
         printJson(conn);
         return;
       }
       process.stdout.write(`${signOnSummary(conn)}\nChecked connection ${conn.name}\n`);
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       if (reportRefusal(err, ref)) return;
-      handleError(err, notFoundContext(cmd, ref));
+      handleError(err, ref === undefined ? urlContext(cmd) : notFoundContext(cmd, ref));
     }
   });
 
@@ -502,11 +583,49 @@ interface UpdateOptions extends CertificateConsent {
   trustNewCertificate?: boolean;
 }
 
+/**
+ * For a connection chosen in a terminal with no flags: ask what to change and
+ * set the flag that change takes. The stored password needs no flag (no flags
+ * means a new stored password); JDBC options are typed as `--option` and
+ * `--unset-option` values.
+ */
+async function chooseChange(conn: Connection, opts: UpdateOptions): Promise<void> {
+  const change = await pickOne(
+    "What to change",
+    [
+      { name: "Stored password", value: "password" },
+      { name: "JDBC options", value: "options" },
+      { name: "Pinned certificate (fetch the host's current one and pin it)", value: "certificate" },
+    ],
+    { empty: "Nothing to change" },
+  );
+  if (change === "certificate") opts.trustNewCertificate = true;
+  if (change !== "options") return;
+  const current =
+    Object.entries(conn.options)
+      .map(([key, value]) => `${key}=${value}`)
+      .join("; ") || "none";
+  opts.option = parseOptionList(
+    await askText(`Options to set, key=value separated by ';' (now: ${current}; blank for none)`, {
+      validate: validateWith(parseOptionList),
+    }),
+  );
+  opts.unsetOption = parseKeyList(
+    await askText("Options to remove, keys separated by ';' (blank for none)", {
+      validate: (value) => {
+        const valid = validateWith(parseKeyList)(value);
+        if (valid !== true) return valid;
+        return opts.option || parseKeyList(value) ? true : "Give an option to set or remove";
+      },
+    }),
+  );
+}
+
 connectionsCommand
   .command("update")
-  .argument("<name>", "Connection name or ID")
+  .argument("[name]", "Connection name or ID; omit it to choose in a terminal")
   .description(
-    "Change a connection's stored password, JDBC options, or pinned certificate (no flags: prompt for a new stored password)",
+    "Change a connection's stored password, JDBC options, or pinned certificate (no flags: prompt for a new stored password; no name either: choose the connection and the change)",
   )
   .option("--option <key=value>", "Set a JDBC option (repeatable)", collectOption)
   .option("--unset-option <key>", "Remove a JDBC option (repeatable)", collectKey)
@@ -521,11 +640,19 @@ connectionsCommand
     parseFingerprint,
   )
   .option("--yes", "With --trust-new-certificate: pin the new certificate without a prompt")
-  .action(async (ref: string, _options, cmd: Command) => {
+  .action(async (refArg: string | undefined, _options, cmd: Command) => {
     const opts = cmd.optsWithGlobals<UpdateOptions>();
+    let ref = refArg;
     try {
       if ((opts.trust !== undefined || opts.yes) && !opts.trustNewCertificate) {
         throw new ConfigError("--trust and --yes apply only with --trust-new-certificate.");
+      }
+      const client = getClient(cmd);
+      if (ref === undefined) {
+        const chosen = await chooseConnection(cmd, client, "Connection to update");
+        ref = chosen.name;
+        const flags = opts.passwordStdin || opts.option || opts.unsetOption || opts.trustNewCertificate;
+        if (!flags) await chooseChange(chosen, opts);
       }
       const interactive = Boolean(process.stdin.isTTY) && !opts.passwordStdin;
       // No flags at all means the J5 rotation: prompt for the new password.
@@ -550,7 +677,6 @@ connectionsCommand
       if (opts.unsetOption) patch.unset_options = opts.unsetOption;
       if (opts.option || opts.unsetOption) changes.push("JDBC options");
 
-      const client = getClient(cmd);
       const setsOptions = Boolean(opts.option || opts.unsetOption);
       const current =
         opts.trustNewCertificate || setsOptions
@@ -597,17 +723,26 @@ connectionsCommand
     } catch (err) {
       if (isPromptCancellation(err)) throw err;
       if (reportRefusal(err, ref)) return;
-      handleError(err, notFoundContext(cmd, ref));
+      handleError(err, ref === undefined ? urlContext(cmd) : notFoundContext(cmd, ref));
     }
   });
 
 connectionsCommand
   .command("remove")
-  .argument("<name...>", "Connection names or IDs")
+  .argument("[name...]", "Connection names or IDs; omit them to choose one in a terminal")
   .description("Remove stored connections (refused while an agent is bound to one)")
-  .action(async (refs: string[], _options, cmd: Command) => {
+  .action(async (refArgs: string[] | undefined, _options, cmd: Command) => {
     try {
       const client = getClient(cmd);
+      const refs = refArgs ?? [];
+      if (refs.length === 0) {
+        const { name } = await chooseConnection(cmd, client, "Connection to remove");
+        if (!(await confirmAction(`Remove connection ${name} on ${instanceLabel(cmd)}?`))) {
+          process.stderr.write("Nothing changed.\n");
+          return;
+        }
+        refs.push(name);
+      }
       const removed: string[] = [];
       const failed: { name: string; error: string; agents?: string[] }[] = [];
       for (const ref of refs) {
@@ -646,22 +781,50 @@ connectionsCommand
       for (const { error } of failed) writeError(error);
       if (failed.length) process.exitCode = 1;
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, urlContext(cmd));
     }
   });
 
 connectionsCommand
   .command("default")
-  .argument("[name]", "Connection to make your default (name or ID); omit to show it")
+  .argument(
+    "[name]",
+    "Connection to make your default (name or ID); omit it to choose in a terminal, or to show your default otherwise",
+  )
   .option("--clear", "Remove your default connection")
   .description(
     "Show, set, or clear your default connection: it runs the unbound profile slots of built-in agents and agents you applied (never schedules)",
   )
-  .action(async (ref: string | undefined, options: { clear?: boolean }, cmd: Command) => {
+  .action(async (refArg: string | undefined, options: { clear?: boolean }, cmd: Command) => {
+    let ref = refArg;
     try {
       const client = getClient(cmd);
       const instance = instanceLabel(cmd);
-      if (options.clear) {
+      let clear = Boolean(options.clear);
+      if (ref === undefined && !clear && canPick(cmd)) {
+        const conns = await client.request<Connection[]>("GET", "/connections");
+        const current = conns.find((c) => c.is_default);
+        const choice = await pickOne<string | null>(
+          "Default connection",
+          [
+            ...connectionPicks(conns),
+            {
+              name: "Clear the default",
+              value: null,
+              disabled: current ? false : "you have no default",
+            },
+          ],
+          { empty: noConnections(cmd) },
+        );
+        if (choice === current?.name) {
+          process.stderr.write(`${choice} is already your default connection on ${instance}.\n`);
+          return;
+        }
+        if (choice === null) clear = true;
+        else ref = choice;
+      }
+      if (clear) {
         if (ref !== undefined) throw new ConfigError("Pass a connection or --clear, not both.");
         await client.request("DELETE", "/connections:default");
         reportMutation(
@@ -693,6 +856,7 @@ connectionsCommand
         `Your default connection on ${instance} is now ${conn.name}`,
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       if (err instanceof APIError && err.errorId === "no_default_connection") {
         writeError(
           `You have no default connection on ${instanceLabel(cmd)}. Set one: ixora connections default <name>`,

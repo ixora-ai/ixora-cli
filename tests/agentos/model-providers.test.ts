@@ -10,6 +10,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 //     refusals printed as the server words them
 //   * update: the key again for a new URL (GET first), --new-key, "nothing to
 //     change"; check: its lines; remove: provider_in_use and its hints
+//   * update, check and remove with no name: a stored provider chosen in a
+//     terminal with table output (update then asks what to change, remove
+//     confirms); otherwise the name is required, before any request
 //   * every JSON shape
 
 const requestFn = vi.fn();
@@ -17,11 +20,19 @@ const passwordFn = vi.fn();
 const checkboxFn = vi.fn();
 const selectFn = vi.fn();
 const inputFn = vi.fn();
+const confirmFn = vi.fn();
 
 vi.mock("@inquirer/prompts", async () => {
   const actual =
     await vi.importActual<typeof import("@inquirer/prompts")>("@inquirer/prompts");
-  return { ...actual, password: passwordFn, checkbox: checkboxFn, select: selectFn, input: inputFn };
+  return {
+    ...actual,
+    password: passwordFn,
+    checkbox: checkboxFn,
+    select: selectFn,
+    input: inputFn,
+    confirm: confirmFn,
+  };
 });
 
 vi.mock("@worksofadam/agentos-sdk", () => {
@@ -130,15 +141,27 @@ const catalogEntry = (model: string, source: "api" | "environment") => {
   return { model, provider, id, source, provider_source: "api", added_by: null, added_at: null };
 };
 
+/** What @inquirer rejects with on Ctrl-C. */
+function ctrlC(): Error {
+  const err = new Error("User force closed the prompt with SIGINT");
+  err.name = "ExitPromptError";
+  return err;
+}
+
+const NEED_NAME = "Give a provider name, or run in a terminal to be asked (ixora models providers list)";
+const NO_STORED = "No stored model providers on test. Add one first: ixora models providers add";
+
 function pipeStdin(text: string): void {
   Object.defineProperty(process, "stdin", { value: Readable.from([text]), configurable: true });
 }
 
+/** A terminal on stdin and on stderr, where prompts draw; no identity line on exit. */
 function setStdinTTY(isTTY: boolean): void {
-  Object.defineProperty(process.stdin, "isTTY", {
-    value: isTTY ? true : undefined,
-    configurable: true,
-  });
+  for (const stream of [process.stdin, process.stderr]) {
+    Object.defineProperty(stream, "isTTY", { value: isTTY ? true : undefined, configurable: true });
+  }
+  if (isTTY) process.env.IXORA_NO_IDENTITY = "1";
+  else delete process.env.IXORA_NO_IDENTITY;
 }
 
 async function run(args: string[]): Promise<void> {
@@ -290,7 +313,29 @@ describe("models providers commands", () => {
 
       expect(requestFn).not.toHaveBeenCalled();
       expect(selectFn).not.toHaveBeenCalled();
-      expect(stderr()).toContain("or run in a terminal to choose one");
+      expect(stderr()).toContain("or run in a terminal to be asked");
+    });
+
+    it("with no name and -o json, says to give one even in a terminal", async () => {
+      setStdinTTY(true);
+
+      await run(["add", "-o", "json"]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("Give a provider name");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("with -o json needs --base-url for a named server even in a terminal", async () => {
+      setStdinTTY(true);
+
+      await run(["add", "vllm-lab", "--no-key", "-o", "json"]);
+
+      expect(inputFn).not.toHaveBeenCalled();
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("give --base-url <url> (include /v1)");
+      expect(process.exitCode).toBe(1);
     });
 
     it("posts no api_key with --no-key", async () => {
@@ -549,6 +594,143 @@ describe("models providers commands", () => {
       expect(process.exitCode).toBe(1);
     });
 
+    it("with no name, offers the stored providers and then what to change: a new key", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce([ANTHROPIC_ENV, SHADOWED, VLLM]);
+      selectFn.mockResolvedValueOnce(VLLM).mockResolvedValueOnce("key");
+      passwordFn.mockResolvedValueOnce(KEY);
+      requestFn.mockResolvedValueOnce(result({ ...VLLM, credential_version: 3 }));
+
+      await run(["update", "-o", "table"]);
+
+      expect(requestFn).toHaveBeenNthCalledWith(1, "GET", "/model-providers");
+      const providers = selectFn.mock.calls[0]?.[0].choices as Array<{ name: string; value: unknown }>;
+      expect(providers.map((c) => c.value)).toEqual([SHADOWED, VLLM]);
+      expect(strip(providers[0]?.name ?? "")).toBe("anthropic  anthropic, stored, shadowed by the environment");
+      expect(strip(providers[1]?.name ?? "")).toBe("vllm-lab  openai-compatible, https://vllm.lab.example.com/v1");
+      expect(selectFn.mock.calls[1]?.[0]).toEqual({
+        message: "Change",
+        choices: [
+          { name: "A new API key", value: "key" },
+          { name: "A new URL (asks for the key again)", value: "url" },
+        ],
+      });
+      expect(passwordFn).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "New API key for vllm-lab" }),
+        { output: process.stderr },
+      );
+      expect(requestFn).toHaveBeenCalledTimes(2);
+      expect(requestFn.mock.calls[1]?.[1]).toBe("/model-providers/vllm-lab");
+      expect(bodyOf(1)).toEqual({ api_key: KEY });
+      expect(stdout()).toContain("✓ Updated provider vllm-lab on test (credential version 3)");
+      expectNoKeyPrinted();
+    });
+
+    it("with no name, a new URL asks for the key again without reading the providers twice", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce([VLLM]);
+      selectFn.mockResolvedValueOnce(VLLM).mockResolvedValueOnce("url");
+      inputFn.mockResolvedValueOnce(" https://vllm2.lab.example.com/v1 ");
+      passwordFn.mockResolvedValueOnce(KEY);
+      requestFn.mockResolvedValueOnce(result({ ...VLLM, credential_version: 3 }));
+
+      await run(["update", "-o", "table"]);
+
+      expect(passwordFn).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "API key for vllm-lab (a new URL needs it again)" }),
+        { output: process.stderr },
+      );
+      expect(requestFn).toHaveBeenCalledTimes(2);
+      expect(bodyOf(1)).toEqual({ base_url: "https://vllm2.lab.example.com/v1", api_key: KEY });
+      expectNoKeyPrinted();
+    });
+
+    it("with no name, a keyless server's new URL asks for no key", async () => {
+      setStdinTTY(true);
+      const keyless = { ...VLLM, has_key: false };
+      requestFn.mockResolvedValueOnce([keyless]);
+      selectFn.mockResolvedValueOnce(keyless).mockResolvedValueOnce("url");
+      inputFn.mockResolvedValueOnce("https://vllm2.lab.example.com/v1");
+      requestFn.mockResolvedValueOnce(result({ ...keyless, credential_version: 3 }));
+
+      await run(["update", "-o", "table"]);
+
+      expect(selectFn.mock.calls[1]?.[0].choices[1]).toEqual({ name: "A new URL", value: "url" });
+      expect(passwordFn).not.toHaveBeenCalled();
+      expect(bodyOf(1)).toEqual({ base_url: "https://vllm2.lab.example.com/v1" });
+    });
+
+    it("with no name, a chosen built-in goes straight to the key prompt", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce([OPENAI]);
+      selectFn.mockResolvedValueOnce(OPENAI);
+      passwordFn.mockResolvedValueOnce(KEY);
+      requestFn.mockResolvedValueOnce(result({ ...OPENAI, credential_version: 2 }));
+
+      await run(["update", "-o", "table"]);
+
+      expect(selectFn).toHaveBeenCalledTimes(1);
+      expect(passwordFn).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "New API key for openai" }),
+        { output: process.stderr },
+      );
+      expect(bodyOf(1)).toEqual({ api_key: KEY });
+    });
+
+    it("with no name and a change flag, chooses the provider only", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce([OPENAI]);
+      selectFn.mockResolvedValueOnce(OPENAI);
+      passwordFn.mockResolvedValueOnce(KEY);
+      requestFn.mockResolvedValueOnce(result({ ...OPENAI, credential_version: 2 }));
+
+      await run(["update", "--new-key", "-o", "table"]);
+
+      expect(selectFn).toHaveBeenCalledTimes(1);
+      expect(bodyOf(1)).toEqual({ api_key: KEY });
+    });
+
+    it("with no name and no terminal, says to give one before any request", async () => {
+      await run(["update", "--base-url", "https://vllm2.lab.example.com/v1"]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(stderr()).toBe(`Error: ${NEED_NAME}\n`);
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("with no name and -o json, says to give one even in a terminal", async () => {
+      setStdinTTY(true);
+
+      await run(["update", "-o", "json"]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain(NEED_NAME);
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("with no name and no stored provider, says to add one first", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce([ANTHROPIC_ENV]);
+
+      await run(["update", "-o", "table"]);
+
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(stderr()).toContain(NO_STORED);
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("propagates Ctrl-C at the provider picker", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce([VLLM]);
+      selectFn.mockRejectedValueOnce(ctrlC());
+
+      await expect(run(["update", "-o", "table"])).rejects.toMatchObject({ name: "ExitPromptError" });
+      expect(requestFn).toHaveBeenCalledTimes(1);
+    });
+
     it("points at `models providers list` for an unknown provider", async () => {
       pipeStdin(KEY);
       requestFn.mockRejectedValueOnce(
@@ -600,6 +782,49 @@ describe("models providers commands", () => {
       expect(JSON.parse(stdout())).toEqual(checked);
     });
 
+    it("with no name, checks the stored provider chosen in a terminal", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce([ANTHROPIC_ENV, VLLM]);
+      selectFn.mockResolvedValueOnce(VLLM);
+      requestFn.mockResolvedValueOnce(result(VLLM, ["llama-8b"]));
+
+      await run(["check", "-o", "table"]);
+
+      const choices = selectFn.mock.calls[0]?.[0].choices as Array<{ value: unknown }>;
+      expect(choices.map((c) => c.value)).toEqual([VLLM]);
+      expect(requestFn).toHaveBeenNthCalledWith(2, "POST", "/model-providers/vllm-lab/check");
+      expect(stdout()).toBe("✓ Provider vllm-lab on test: 1 model served\nllama-8b\n");
+    });
+
+    it("with no name and no terminal, says to give one before any request", async () => {
+      await run(["check"]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toBe(`Error: ${NEED_NAME}\n`);
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("with no name and -o json, says to give one even in a terminal", async () => {
+      setStdinTTY(true);
+
+      await run(["check", "-o", "json"]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain(NEED_NAME);
+    });
+
+    it("with no name and no stored provider, says to add one first", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce([]);
+
+      await run(["check", "-o", "table"]);
+
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain(NO_STORED);
+      expect(process.exitCode).toBe(1);
+    });
+
     it("prints provider_unreachable as the server words it", async () => {
       const detail = "Could not reach https://vllm.lab.example.com/v1: ConnectTimeout";
       requestFn.mockRejectedValueOnce(refusal(400, detail, "provider_unreachable"));
@@ -619,6 +844,78 @@ describe("models providers commands", () => {
 
       expect(requestFn).toHaveBeenCalledWith("DELETE", "/model-providers/vllm-lab");
       expect(stdout()).toBe("✓ Removed provider vllm-lab on test\n");
+      expect(confirmFn).not.toHaveBeenCalled();
+    });
+
+    it("with no name, removes the stored provider chosen in a terminal once confirmed", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce([ANTHROPIC_ENV, VLLM]).mockResolvedValueOnce(undefined);
+      selectFn.mockResolvedValueOnce(VLLM);
+      confirmFn.mockResolvedValueOnce(true);
+
+      await run(["remove", "-o", "table"]);
+
+      expect(confirmFn).toHaveBeenCalledWith(
+        { message: "Remove provider vllm-lab and its key on test?", default: false },
+        { output: process.stderr },
+      );
+      expect(requestFn).toHaveBeenNthCalledWith(2, "DELETE", "/model-providers/vllm-lab");
+      expect(stdout()).toBe("✓ Removed provider vllm-lab on test\n");
+    });
+
+    it("with no name, removes nothing when the removal is declined", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce([VLLM]);
+      selectFn.mockResolvedValueOnce(VLLM);
+      confirmFn.mockResolvedValueOnce(false);
+
+      await run(["remove", "-o", "table"]);
+
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(stderr()).toBe("Nothing changed.\n");
+      expect(stdout()).toBe("");
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("propagates Ctrl-C at the confirmation, removing nothing", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce([VLLM]);
+      selectFn.mockResolvedValueOnce(VLLM);
+      confirmFn.mockRejectedValueOnce(ctrlC());
+
+      await expect(run(["remove", "-o", "table"])).rejects.toMatchObject({ name: "ExitPromptError" });
+      expect(requestFn).toHaveBeenCalledTimes(1);
+    });
+
+    it("with no name and no terminal, says to give one before any request", async () => {
+      await run(["remove"]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(confirmFn).not.toHaveBeenCalled();
+      expect(stderr()).toBe(`Error: ${NEED_NAME}\n`);
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("with no name and -o json, says to give one even in a terminal", async () => {
+      setStdinTTY(true);
+
+      await run(["remove", "-o", "json"]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain(NEED_NAME);
+    });
+
+    it("with no name and no stored provider, says to add one first", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce([ANTHROPIC_ENV]);
+
+      await run(["remove", "-o", "table"]);
+
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(confirmFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain(NO_STORED);
+      expect(process.exitCode).toBe(1);
     });
 
     it("emits {removed} as JSON", async () => {

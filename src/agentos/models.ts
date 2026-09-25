@@ -1,4 +1,3 @@
-import { input, select } from "@inquirer/prompts";
 import { type AgentOSClient, APIError } from "@worksofadam/agentos-sdk";
 import chalk from "chalk";
 import { Command } from "commander";
@@ -7,6 +6,13 @@ import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { ConfigError, handleError } from "../lib/agentos-errors.js";
 import { parsePositiveInt } from "../lib/agentos-options.js";
 import {
+  askText,
+  canPick,
+  confirmAction,
+  needArgument,
+  pickOne,
+} from "../lib/agentos-pick.js";
+import {
   getOutputFormat,
   outputList,
   printJson,
@@ -14,7 +20,7 @@ import {
 } from "../lib/agentos-output.js";
 import type { CatalogModel } from "../lib/agentos-set-model.js";
 import { parseModelId } from "../lib/models.js";
-import { type ModelProvider, providersCommand } from "./model-providers.js";
+import { type ModelProvider, providerHint, providersCommand } from "./model-providers.js";
 
 // `ixora models` — the instance's model catalog (`/models`): the environment
 // entries (the instance defaults and IXORA_MODELS), which only a restart
@@ -43,49 +49,41 @@ function parseModel(value: string): string {
 /** The model-ID part after `provider:` (the platform's allowlist). */
 const MODEL_ID_RE = /^[A-Za-z0-9._:/@+-]{1,200}$/;
 
-/** What a provider row shows in the picker: its kind, and its URL or source. */
-function providerHint(p: ModelProvider): string {
-  const where = p.base_url ?? (p.source === "environment" ? "instance environment" : "stored");
-  return `${p.kind}, ${where}`;
-}
-
 /**
  * `models add` with no model: choose one of the instance's providers, then
  * type the model ID. The catalog entry is `<provider>:<model-id>`.
  */
 async function chooseModel(client: AgentOSClient, instance: string): Promise<string> {
-  if (!process.stdin.isTTY) {
-    throw new ConfigError(
-      "Give the model as provider:model-id, or run in a terminal to choose a provider",
-    );
-  }
   const providers = (await client.request<ModelProvider[]>("GET", "/model-providers")).filter(
     (p) => p.active,
   );
-  if (providers.length === 0) {
-    throw new ConfigError(
-      `No model providers on ${instance}. Add one first: ixora models providers add`,
-    );
-  }
-  const provider = await select<string>(
-    {
-      message: "Provider",
-      choices: providers.map((p) => ({
-        name: `${p.name}  ${chalk.dim(providerHint(p))}`,
-        value: p.name,
-      })),
-    },
-    { output: process.stderr },
+  const provider = await pickOne(
+    "Provider",
+    providers.map((p) => ({
+      name: `${p.name}  ${chalk.dim(providerHint(p))}`,
+      value: p.name,
+    })),
+    { empty: `No model providers on ${instance}. Add one first: ixora models providers add` },
   );
-  const id = await input(
-    {
-      message: `Model ID (the part after '${provider}:')`,
-      validate: (v) =>
-        MODEL_ID_RE.test(v.trim()) || "Letters, digits and . _ : / @ + - only, at most 200",
-    },
-    { output: process.stderr },
+  const id = await askText(`Model ID (the part after '${provider}:')`, {
+    validate: (v) => MODEL_ID_RE.test(v) || "Letters, digits and . _ : / @ + - only, at most 200",
+  });
+  return parseModel(`${provider}:${id}`);
+}
+
+/**
+ * `models remove` with no model: choose one of the entries added through the
+ * API (source api); the environment's entries change only with a restart.
+ */
+async function chooseAdded(client: AgentOSClient, instance: string): Promise<string> {
+  const added = (await client.request<CatalogModel[]>("GET", "/models")).filter(
+    (m) => m.source === "api",
   );
-  return parseModel(`${provider}:${id.trim()}`);
+  return pickOne(
+    "Model",
+    added.map((m) => ({ name: m.model, value: m.model })),
+    { empty: `No models added through the API on ${instance}. Add one first: ixora models add` },
+  );
 }
 
 /**
@@ -153,14 +151,20 @@ modelsCommand
   .command("add")
   .argument(
     "[model]",
-    "Model in provider:model-id form (e.g. vllm-lab:meta-llama/Llama-3.1-8B). Omit it to choose a provider and type the ID in a terminal",
+    "Model in provider:model-id form (e.g. vllm-lab:meta-llama/Llama-3.1-8B); omit it to choose a provider and type the ID in a terminal",
   )
   .description("Add a model to the instance's catalog; agents can use it at once (admin)")
   .action(async (modelArg: string | undefined, _options, cmd: Command) => {
     try {
       const client = getClient(cmd);
-      const model =
-        modelArg !== undefined ? parseModel(modelArg) : await chooseModel(client, instanceLabel(cmd));
+      let model: string;
+      if (modelArg !== undefined) {
+        model = parseModel(modelArg);
+      } else if (canPick(cmd)) {
+        model = await chooseModel(client, instanceLabel(cmd));
+      } else {
+        throw needArgument("a model as provider:model-id");
+      }
       const result = await client.request<CatalogAddResult>(
         "POST",
         "/models",
@@ -198,12 +202,27 @@ modelsCommand
 
 modelsCommand
   .command("remove")
-  .argument("<model>", "Model in provider:model-id form")
+  .argument(
+    "[model]",
+    "Model in provider:model-id form; omit it to choose in a terminal",
+  )
   .description("Remove a model you added from the instance's catalog (admin)")
-  .action(async (modelArg: string, _options, cmd: Command) => {
+  .action(async (modelArg: string | undefined, _options, cmd: Command) => {
     try {
-      const model = parseModel(modelArg);
-      await getClient(cmd).request("DELETE", `/models/${encodeURIComponent(model)}`);
+      const client = getClient(cmd);
+      let model: string;
+      if (modelArg !== undefined) {
+        model = parseModel(modelArg);
+      } else if (canPick(cmd)) {
+        model = await chooseAdded(client, instanceLabel(cmd));
+        if (!(await confirmAction(`Remove ${model} from the catalog on ${instanceLabel(cmd)}?`))) {
+          process.stderr.write("Nothing changed.\n");
+          return;
+        }
+      } else {
+        throw needArgument("a model as provider:model-id", "ixora models list");
+      }
+      await client.request("DELETE", `/models/${encodeURIComponent(model)}`);
       if (getOutputFormat(cmd) !== "table") {
         printJson({ removed: model });
         return;
@@ -212,6 +231,7 @@ modelsCommand
         `${chalk.green("✓")} Removed ${model} from the catalog on ${instanceLabel(cmd)}\n`,
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       // model_not_found, model_from_environment and model_in_use say what to do.
       if (err instanceof APIError && err.errorId && err.status >= 400 && err.status < 500) {
         writeError(err.message);

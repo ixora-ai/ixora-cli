@@ -1,3 +1,4 @@
+import chalk from "chalk";
 import { Argument, Command, InvalidArgumentError, Option } from "commander";
 import {
   confirmPrompt,
@@ -16,6 +17,7 @@ import {
   reportMutation,
   writeSuccess,
 } from "../lib/agentos-output.js";
+import { askText, canPick, needArgument, pickOne } from "../lib/agentos-pick.js";
 import { listServiceAccounts, type ServiceAccount } from "./service-accounts.js";
 
 // `ixora users` (admin: users:read / users:write): the people who sign in to
@@ -25,6 +27,8 @@ import { listServiceAccounts, type ServiceAccount } from "./service-accounts.js"
 // Service accounts are not users: see `ixora service-accounts`.
 
 const PRINCIPAL_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const NAME_RULE =
+  "Use up to 64 lowercase letters, digits, '.', '_' or '-', starting with a letter or digit.";
 const ROLES = ["member", "admin"];
 
 type JsonObject = Record<string, unknown>;
@@ -62,11 +66,7 @@ interface DisableResult {
 }
 
 function parseUserName(value: string): string {
-  if (!PRINCIPAL_NAME.test(value)) {
-    throw new InvalidArgumentError(
-      "Use up to 64 lowercase letters, digits, '.', '_' or '-', starting with a letter or digit.",
-    );
-  }
+  if (!PRINCIPAL_NAME.test(value)) throw new InvalidArgumentError(NAME_RULE);
   return value;
 }
 
@@ -85,6 +85,47 @@ function userPath(name: string, action = ""): string {
 /** `2026-09-26 14:02 UTC`. */
 function utc(value: unknown): string {
   return `${formatMinute(value)} UTC`;
+}
+
+async function listUsers(cmd: Command): Promise<UserRow[]> {
+  return getClient(cmd).request<UserRow[]>("GET", "/auth/users");
+}
+
+function notFound(name: string): ConfigError {
+  return new ConfigError(`User '${name}' not found. Run \`ixora users list\` to see the users.`);
+}
+
+/** Choose one of `users`, each shown with its role and status. */
+async function pickUser(users: UserRow[], empty: string): Promise<UserRow> {
+  return pickOne(
+    "User",
+    users.map((u) => ({ name: `${u.name}  ${chalk.dim(`${u.role}, ${u.status}`)}`, value: u })),
+    { empty },
+  );
+}
+
+/**
+ * The named user, else one chosen in a terminal among those `keep` admits;
+ * `empty` is the error when there are none.
+ */
+async function resolveUser(
+  cmd: Command,
+  name: string | undefined,
+  keep: (u: UserRow) => boolean,
+  empty: string,
+): Promise<string> {
+  if (name !== undefined) return name;
+  if (!canPick(cmd)) throw needArgument("a user name", "ixora users list");
+  return (await pickUser((await listUsers(cmd)).filter(keep), empty)).name;
+}
+
+/** Choose a role; the user's `current` role shows, disabled. */
+async function chooseRole(current?: string): Promise<string> {
+  return pickOne(
+    current ? `Role (now ${current})` : "Role",
+    ROLES.map((r) => ({ name: r, value: r, disabled: r === current ? "current role" : false })),
+    { empty: `The user is already ${current}.` },
+  );
 }
 
 /** The code alone on stdout (scriptable); what it is for on stderr. */
@@ -131,14 +172,27 @@ usersCommand
 
 usersCommand
   .command("invite")
-  .argument("<name>", "User name", parseUserName)
+  .argument(
+    "[name]",
+    "User name; omit it to type it and choose the role in a terminal",
+    parseUserName,
+  )
   .description("Invite a user; prints a one-time code they redeem with a new password")
   .addOption(new Option("--role <role>", "Role").choices(ROLES).default("member"))
   .option("--expires-in-hours <n>", "Hours until the code expires (1-720; default 72)", parseHours)
-  .action(async (name: string, _options, cmd: Command) => {
+  .action(async (nameArg: string | undefined, _options, cmd: Command) => {
     try {
       const opts = cmd.opts<{ role: string; expiresInHours?: number }>();
-      const body: JsonObject = { name, role: opts.role };
+      let name = nameArg;
+      let role = opts.role;
+      if (name === undefined) {
+        if (!canPick(cmd)) throw needArgument("a user name");
+        name = await askText("User name", {
+          validate: (v) => PRINCIPAL_NAME.test(v) || NAME_RULE,
+        });
+        if (cmd.getOptionValueSource("role") === "default") role = await chooseRole();
+      }
+      const body: JsonObject = { name, role };
       if (opts.expiresInHours !== undefined) body.expires_in_hours = opts.expiresInHours;
       const issued = await getClient(cmd).request<IssuedCode>("POST", "/auth/users", jsonBody(body));
       if (getOutputFormat(cmd) !== "table") {
@@ -148,7 +202,7 @@ usersCommand
       const instance = instanceLabel(cmd);
       const api = getBaseUrl(cmd);
       printCode(
-        `Invited ${issued.name} (${issued.role ?? opts.role}) to ${instance}. One-time code, expires ${utc(issued.expires_at)}:`,
+        `Invited ${issued.name} (${issued.role ?? role}) to ${instance}. One-time code, expires ${utc(issued.expires_at)}:`,
         issued.code,
         [
           `  Send ${issued.name} the code and the API URL (${api}). ${issued.name} redeems it with`,
@@ -157,17 +211,36 @@ usersCommand
         ],
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, urlContext(cmd));
     }
   });
 
 usersCommand
   .command("role")
-  .argument("<name>", "User name", parseUserName)
-  .addArgument(new Argument("<role>", "New role").choices(ROLES))
+  .argument("[name]", "User name; omit it to choose in a terminal", parseUserName)
+  .addArgument(new Argument("[role]", "New role; omit it to choose in a terminal").choices(ROLES))
   .description("Change a user's role; a demotion revokes their service accounts that exceed it")
-  .action(async (name: string, role: string, _options, cmd: Command) => {
+  .action(async (nameArg: string | undefined, roleArg: string | undefined, _options, cmd: Command) => {
     try {
+      let name = nameArg;
+      let role = roleArg;
+      if (name === undefined || role === undefined) {
+        if (!canPick(cmd)) {
+          throw needArgument(
+            name === undefined ? "a user name and a role" : "a role (member or admin)",
+            name === undefined ? "ixora users list" : undefined,
+          );
+        }
+        const users = await listUsers(cmd);
+        const user =
+          name === undefined
+            ? await pickUser(users, `No users on ${instanceLabel(cmd)}. Invite one first: ixora users invite`)
+            : users.find((u) => u.name === name);
+        if (!user) throw notFound(name as string);
+        name = user.name;
+        role = await chooseRole(user.role);
+      }
       const result = await getClient(cmd).request<{
         user: JsonObject;
         revoked_service_accounts: string[];
@@ -180,6 +253,7 @@ usersCommand
       lines.push(`  ${name}'s open sessions pick up the new scopes on their next request.`);
       reportMutation(cmd, result, lines.join("\n"));
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, urlContext(cmd));
     }
   });
@@ -192,9 +266,7 @@ async function disablePlan(cmd: Command, name: string): Promise<string[]> {
     listServiceAccounts(client, { includeRevoked: false }),
     client.request<Connection[]>("GET", "/connections?all=true"),
   ]);
-  if (!users.some((u) => u.name === name)) {
-    throw new ConfigError(`User '${name}' not found. Run \`ixora users list\` to see the users.`);
-  }
+  if (!users.some((u) => u.name === name)) throw notFound(name);
   const now = Date.now() / 1000;
   const owned = accounts
     .filter((a: ServiceAccount) => a.user_id === name && (a.expires_at === null || a.expires_at > now))
@@ -246,11 +318,22 @@ function disableReport(name: string, result: DisableResult): string {
 
 usersCommand
   .command("disable")
-  .argument("<name>", "User name", parseUserName)
+  .argument("[name]", "User name; omit it to choose in a terminal", parseUserName)
   .description("Disable a user: sign them out everywhere and revoke their service accounts")
   .option("--yes", "Disable without the confirmation prompt")
-  .action(async (name: string, _options, cmd: Command) => {
+  .action(async (nameArg: string | undefined, _options, cmd: Command) => {
     try {
+      // The picker leaves out the caller: disabling yourself signs you out everywhere.
+      const me =
+        nameArg === undefined && canPick(cmd)
+          ? (await getClient(cmd).request<{ name?: string }>("GET", "/auth/me")).name
+          : undefined;
+      const name = await resolveUser(
+        cmd,
+        nameArg,
+        (u) => u.status !== "disabled" && u.name !== me,
+        `No users on ${instanceLabel(cmd)} to disable. Invite one first: ixora users invite`,
+      );
       if (!cmd.opts().yes) {
         if (!process.stdin.isTTY) {
           throw new ConfigError("No terminal to confirm in. Pass --yes to disable without a prompt.");
@@ -272,28 +355,41 @@ usersCommand
 
 usersCommand
   .command("enable")
-  .argument("<name>", "User name", parseUserName)
+  .argument("[name]", "User name; omit it to choose a disabled user in a terminal", parseUserName)
   .description("Enable a disabled user (restores no credential: follow with `users reset`)")
-  .action(async (name: string, _options, cmd: Command) => {
+  .action(async (nameArg: string | undefined, _options, cmd: Command) => {
     try {
+      const name = await resolveUser(
+        cmd,
+        nameArg,
+        (u) => u.status === "disabled",
+        `No disabled users on ${instanceLabel(cmd)}. \`ixora users list\` shows each user's status.`,
+      );
       const result = await getClient(cmd).request<JsonObject>("POST", userPath(name, ":enable"));
       reportMutation(cmd, result, `Enabled ${name}.`);
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, urlContext(cmd));
     }
   });
 
 usersCommand
   .command("reset")
-  .argument("<name>", "User name", parseUserName)
+  .argument("[name]", "User name; omit it to choose in a terminal", parseUserName)
   .description("Issue a new one-time code: an invite code for an invited user, else a reset code")
   .option(
     "--expires-in-hours <n>",
     "Hours until the code expires (1-720; default 72 for an invite, 24 for a reset)",
     parseHours,
   )
-  .action(async (name: string, _options, cmd: Command) => {
+  .action(async (nameArg: string | undefined, _options, cmd: Command) => {
     try {
+      const name = await resolveUser(
+        cmd,
+        nameArg,
+        (u) => u.status !== "disabled",
+        `No users on ${instanceLabel(cmd)} to reset. Invite one first: ixora users invite`,
+      );
       const hours = cmd.opts<{ expiresInHours?: number }>().expiresInHours;
       const issued = await getClient(cmd).request<IssuedCode>(
         "POST",
@@ -311,6 +407,7 @@ usersCommand
         issued.code,
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, urlContext(cmd));
     }
   });

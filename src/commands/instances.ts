@@ -25,10 +25,17 @@ import {
 import { info, success, die, error, bold, dim, cyan, warn } from "../lib/ui.js";
 import { readUserProfile } from "../lib/profiles.js";
 import { isFeatureEnabled } from "../lib/features.js";
-import { packCount, urlForSystem } from "./system.js";
+import { cmdSystemRemove, packCount, urlForSystem } from "./system.js";
 import { signIn, signedInMessage } from "../agentos/access.js";
 import { isPromptCancellation } from "../lib/agentos-admin.js";
-import { describeError } from "../lib/agentos-errors.js";
+import { ConfigError, describeError } from "../lib/agentos-errors.js";
+import {
+  canPick,
+  confirmAction,
+  needArgument,
+  pickOne,
+  type PickChoice,
+} from "../lib/agentos-pick.js";
 
 export interface AgentosAddOptions {
   /** Pre-fill the system ID. */
@@ -356,8 +363,53 @@ export async function cmdInstancesList(cmd?: Command): Promise<void> {
   console.log();
 }
 
+function currentDefault(): string {
+  return (envGet("IXORA_DEFAULT_INSTANCE") || envGet("IXORA_DEFAULT_SYSTEM")).trim();
+}
+
 /**
- * Show, set, or clear the configured default instance.
+ * Choose one of the configured instances (local config, no instance needed);
+ * `extra` choices follow them. No instances: a stack error naming what to add.
+ */
+async function chooseInstance<T extends string | null = string>(
+  message: string,
+  extra: Array<PickChoice<T>> = [],
+): Promise<string | T> {
+  const current = currentDefault();
+  const choices: Array<PickChoice<string | T>> = readSystems().map((sys) => ({
+    name: `${sys.id}  ${dim(sys.kind)}${sys.id === current ? cyan("  (default)") : ""}`,
+    value: sys.id,
+  }));
+  try {
+    return await pickOne(message, choices.length > 0 ? [...choices, ...extra] : [], {
+      empty: "No instances configured. Add one first: ixora instances add (or ixora stack install)",
+    });
+  } catch (err) {
+    if (err instanceof ConfigError) die(err.message);
+    throw err;
+  }
+}
+
+/**
+ * Remove an instance of any kind. With no ID, a terminal chooses one and
+ * confirms; otherwise the ID is required.
+ */
+export async function cmdInstancesRemove(id: string | undefined, cmd: Command): Promise<void> {
+  if (!id) {
+    if (!canPick(cmd)) die(needArgument("an instance ID", "ixora instances list").message);
+    const picked = await chooseInstance("Instance to remove");
+    if (!(await confirmAction(`Remove instance '${picked}'?`))) {
+      process.stderr.write("Nothing changed.\n");
+      return;
+    }
+    id = picked;
+  }
+  cmdSystemRemove(id);
+}
+
+/**
+ * Show, set, or clear the configured default instance. With no ID in a
+ * terminal, choose the instance (or clear the default); without one, show it.
  *
  * Used by the AgentOS resolver in the multi-instance case: when 2+ instances
  * are available and no `--instance` is provided, the default is selected if and
@@ -365,12 +417,28 @@ export async function cmdInstancesList(cmd?: Command): Promise<void> {
  * wins. Written as IXORA_DEFAULT_INSTANCE; the legacy IXORA_DEFAULT_SYSTEM is
  * still read as a fallback (and cleared here so it can't shadow the new value).
  */
-export function cmdInstancesDefault(
+export async function cmdInstancesDefault(
   id: string | undefined,
   opts: { clear?: boolean } = {},
-): void {
-  if (opts.clear) {
-    if (id) die("Cannot specify both an ID and --clear");
+  cmd?: Command,
+): Promise<void> {
+  let clear = Boolean(opts.clear);
+  if (clear && id) die("Cannot specify both an ID and --clear");
+  if (!clear && !id && cmd && canPick(cmd)) {
+    const current = currentDefault();
+    const picked = await chooseInstance<null>(
+      current ? `Default instance (now ${current})` : "Default instance",
+      current ? [{ name: "Clear the default", value: null }] : [],
+    );
+    if (picked === current) {
+      process.stderr.write(`${current} is already the default instance.\n`);
+      return;
+    }
+    if (picked === null) clear = true;
+    else id = picked;
+  }
+
+  if (clear) {
     updateEnvKey("IXORA_DEFAULT_INSTANCE", "");
     updateEnvKey("IXORA_DEFAULT_SYSTEM", "");
     success("Default instance cleared");
@@ -381,9 +449,7 @@ export function cmdInstancesDefault(
   }
 
   if (!id) {
-    const current = (
-      envGet("IXORA_DEFAULT_INSTANCE") || envGet("IXORA_DEFAULT_SYSTEM")
-    ).trim();
+    const current = currentDefault();
     console.log();
     if (current.length === 0) {
       console.log(`  ${dim("No default instance set.")}`);

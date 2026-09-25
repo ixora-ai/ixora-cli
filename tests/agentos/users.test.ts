@@ -2,11 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // `ixora users` drives /auth/users through client.request: request bodies,
 // the code alone on stdout with its instructions on stderr, the disable
-// confirmation built from a dry read, the disable report, and client-side
-// validation before any request.
+// confirmation built from a dry read, the disable report, client-side
+// validation before any request, and the terminal pickers for a missing
+// argument (none off a terminal or with -o json).
 
 const requestFn = vi.fn();
 const confirmFn = vi.fn();
+const inputFn = vi.fn();
+const selectFn = vi.fn();
 
 vi.mock("@worksofadam/agentos-sdk", () => {
   class AgentOSClient {
@@ -46,8 +49,8 @@ vi.mock("@worksofadam/agentos-sdk", () => {
 vi.mock("@inquirer/prompts", () => ({
   confirm: confirmFn,
   password: vi.fn(),
-  input: vi.fn(),
-  select: vi.fn(),
+  input: inputFn,
+  select: selectFn,
   checkbox: vi.fn(),
 }));
 
@@ -59,10 +62,38 @@ const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js")
 const BASE = ["--url", "http://test"];
 const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
 
+const user = (name: string, role: string, status: string) => ({
+  name,
+  role,
+  status,
+  created_at: "2026-09-20T09:00:00Z",
+  activated_at: status === "invited" ? null : "2026-09-20T09:00:00Z",
+  last_sign_in_at: null,
+  service_accounts: 0,
+  invited_by: null,
+});
+const USERS = [
+  user("admin", "admin", "active"),
+  user("alice", "member", "active"),
+  user("bob", "member", "invited"),
+  user("carol", "member", "disabled"),
+];
+/** A select answer: the choice whose label starts with `label`. */
+const choose =
+  (label: string) =>
+  async ({ choices }: { choices: Array<{ name: string; value: unknown }> }) =>
+    choices.find((c) => strip(c.name).split(" ")[0] === label)?.value;
+/** The names a select call offered, and which of them were enabled. */
+const offered = (call = 0) =>
+  (selectFn.mock.calls[call]?.[0].choices as Array<{ name: string; value: unknown; disabled?: unknown }>).map(
+    (c) => ({ name: strip(c.name), enabled: !c.disabled }),
+  );
+
 describe("users commands", () => {
   let outSpy: ReturnType<typeof vi.spyOn>;
   let errSpy: ReturnType<typeof vi.spyOn>;
   let ttyDesc: PropertyDescriptor | undefined;
+  let errTtyDesc: PropertyDescriptor | undefined;
 
   const stdout = () => strip(outSpy.mock.calls.map((c) => String(c[0])).join(""));
   const stderr = () => strip(errSpy.mock.calls.map((c) => String(c[0])).join(""));
@@ -77,8 +108,11 @@ describe("users commands", () => {
     }
   }
 
+  /** A terminal on stdin and on stderr, where prompts draw; no identity line on exit. */
   function setTTY(value: boolean): void {
     Object.defineProperty(process.stdin, "isTTY", { value, configurable: true });
+    Object.defineProperty(process.stderr, "isTTY", { value, configurable: true });
+    if (value) process.env.IXORA_NO_IDENTITY = "1";
   }
 
   beforeEach(() => {
@@ -87,6 +121,7 @@ describe("users commands", () => {
     clearAgentOSContext();
     process.exitCode = 0;
     ttyDesc = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+    errTtyDesc = Object.getOwnPropertyDescriptor(process.stderr, "isTTY");
     outSpy = vi.spyOn(process.stdout, "write").mockImplementation((() => true) as never);
     errSpy = vi.spyOn(process.stderr, "write").mockImplementation((() => true) as never);
     vi.spyOn(process, "exit").mockImplementation((() => {
@@ -97,6 +132,9 @@ describe("users commands", () => {
   afterEach(() => {
     if (ttyDesc) Object.defineProperty(process.stdin, "isTTY", ttyDesc);
     else delete (process.stdin as { isTTY?: boolean }).isTTY;
+    if (errTtyDesc) Object.defineProperty(process.stderr, "isTTY", errTtyDesc);
+    else delete (process.stderr as { isTTY?: boolean }).isTTY;
+    delete process.env.IXORA_NO_IDENTITY;
     vi.restoreAllMocks();
     process.exitCode = 0;
   });
@@ -326,5 +364,223 @@ describe("users commands", () => {
 
     expect(requestFn).not.toHaveBeenCalled();
     expect(stderr()).toContain("from 1 to 720");
+  });
+
+  describe("in a terminal, a missing argument is chosen or typed", () => {
+    it("invite types the name and chooses the role", async () => {
+      setTTY(true);
+      inputFn.mockResolvedValueOnce(" dave ");
+      selectFn.mockResolvedValueOnce("admin");
+      requestFn.mockResolvedValueOnce({ name: "dave", role: "admin", code: "ixc_x", expires_at: "2026-09-26T14:05:00Z" });
+
+      await run("users", "invite", "-o", "table");
+
+      const check = inputFn.mock.calls[0]?.[0].validate as (v: string) => true | string;
+      expect(check("Bad:Name")).toContain("lowercase letters");
+      expect(check(" dave ")).toBe(true);
+      expect(offered().map((c) => c.name)).toEqual(["member", "admin"]);
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(requestFn).toHaveBeenCalledWith(
+        "POST",
+        "/auth/users",
+        expect.objectContaining({ body: { name: "dave", role: "admin" } }),
+      );
+      expect(stderr()).toContain("Invited dave (admin) to test.");
+    });
+
+    it("invite with --role types only the name", async () => {
+      setTTY(true);
+      inputFn.mockResolvedValueOnce("dave");
+      requestFn.mockResolvedValueOnce({ name: "dave", role: "admin", code: "ixc_x", expires_at: "2026-09-26T14:05:00Z" });
+
+      await run("users", "invite", "--role", "admin", "-o", "table");
+
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(requestFn.mock.calls[0]?.[2]).toMatchObject({ body: { name: "dave", role: "admin" } });
+    });
+
+    it("role chooses the user, then a role other than the current one", async () => {
+      setTTY(true);
+      requestFn.mockResolvedValueOnce(USERS).mockResolvedValueOnce({ user: {}, revoked_service_accounts: [] });
+      selectFn.mockImplementationOnce(choose("alice")).mockImplementationOnce(choose("admin"));
+
+      await run("users", "role", "-o", "table");
+
+      expect(offered(0)).toEqual([
+        { name: "admin  admin, active", enabled: true },
+        { name: "alice  member, active", enabled: true },
+        { name: "bob  member, invited", enabled: true },
+        { name: "carol  member, disabled", enabled: true },
+      ]);
+      expect(selectFn.mock.calls[1]?.[0].message).toBe("Role (now member)");
+      expect(offered(1)).toEqual([
+        { name: "member", enabled: false },
+        { name: "admin", enabled: true },
+      ]);
+      expect(requestFn).toHaveBeenLastCalledWith(
+        "PATCH",
+        "/auth/users/alice",
+        expect.objectContaining({ body: { role: "admin" } }),
+      );
+      expect(stderr()).toContain("Success: alice is now admin.");
+    });
+
+    it("role with a name chooses the role; an unknown name is refused", async () => {
+      setTTY(true);
+      requestFn.mockResolvedValueOnce(USERS).mockResolvedValueOnce({ user: {}, revoked_service_accounts: [] });
+      selectFn.mockResolvedValueOnce("member");
+
+      await run("users", "role", "admin", "-o", "table");
+
+      expect(selectFn.mock.calls[0]?.[0].message).toBe("Role (now admin)");
+      expect(requestFn).toHaveBeenLastCalledWith(
+        "PATCH",
+        "/auth/users/admin",
+        expect.objectContaining({ body: { role: "member" } }),
+      );
+
+      requestFn.mockReset();
+      selectFn.mockReset();
+      requestFn.mockResolvedValueOnce(USERS);
+      await run("users", "role", "zed", "-o", "table");
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("User 'zed' not found.");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("disable offers users not yet disabled, except you, then confirms with the plan", async () => {
+      setTTY(true);
+      selectFn.mockImplementationOnce(choose("bob"));
+      confirmFn.mockResolvedValueOnce(true);
+      requestFn.mockImplementation(async (method: string, path: string) => {
+        if (path === "/auth/me") return { name: "admin" };
+        if (path === "/auth/users") return USERS;
+        if (path.startsWith("/service-accounts?")) return { data: [], meta: { total_pages: 1 } };
+        if (path === "/connections?all=true") return [];
+        if (method === "POST" && path === "/auth/users/bob:disable") {
+          return { user: {}, revoked_sign_in_keys: 0, revoked_service_accounts: [], bindings: [], connections: [], schedule_owners: [] };
+        }
+        throw new Error(`unexpected ${method} ${path}`);
+      });
+
+      await run("users", "disable", "-o", "table");
+
+      expect(offered().map((c) => c.name)).toEqual(["alice  member, active", "bob  member, invited"]);
+      expect(confirmFn).toHaveBeenCalledTimes(1);
+      expect(stderr()).toContain("Disable bob on test? This will:");
+      expect(requestFn).toHaveBeenLastCalledWith("POST", "/auth/users/bob:disable");
+    });
+
+    it("disable chosen in the picker and declined changes nothing", async () => {
+      setTTY(true);
+      selectFn.mockImplementationOnce(choose("alice"));
+      confirmFn.mockResolvedValueOnce(false);
+      requestFn.mockImplementation(async (_method: string, path: string) => {
+        if (path === "/auth/users") return USERS;
+        if (path.startsWith("/service-accounts?")) return { data: [], meta: { total_pages: 0 } };
+        return [];
+      });
+
+      await run("users", "disable", "-o", "table");
+
+      expect(requestFn.mock.calls.some((c) => c[0] === "POST")).toBe(false);
+      expect(stderr()).toContain("Nothing changed.");
+    });
+
+    it("enable offers only disabled users", async () => {
+      setTTY(true);
+      selectFn.mockImplementationOnce(choose("carol"));
+      requestFn.mockResolvedValueOnce(USERS).mockResolvedValueOnce({ user: {} });
+
+      await run("users", "enable", "-o", "table");
+
+      expect(offered().map((c) => c.name)).toEqual(["carol  member, disabled"]);
+      expect(requestFn).toHaveBeenLastCalledWith("POST", "/auth/users/carol:enable");
+    });
+
+    it("enable with no disabled user says so", async () => {
+      setTTY(true);
+      requestFn.mockResolvedValueOnce(USERS.slice(0, 3));
+
+      await run("users", "enable", "-o", "table");
+
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("No disabled users on test.");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("reset offers users not disabled", async () => {
+      setTTY(true);
+      selectFn.mockImplementationOnce(choose("bob"));
+      requestFn
+        .mockResolvedValueOnce(USERS)
+        .mockResolvedValueOnce({ name: "bob", purpose: "invite", code: "ixc_new", expires_at: "2026-09-24T15:20:00Z" });
+
+      await run("users", "reset", "-o", "table");
+
+      expect(offered().map((c) => c.name)).toEqual([
+        "admin  admin, active",
+        "alice  member, active",
+        "bob  member, invited",
+      ]);
+      expect(requestFn).toHaveBeenLastCalledWith("POST", "/auth/users/bob:reset", expect.anything());
+      expect(stdout()).toBe("    ixc_new\n");
+    });
+
+    it("Ctrl-C at the picker propagates without an error line", async () => {
+      setTTY(true);
+      requestFn.mockResolvedValueOnce(USERS);
+      const cancelled = Object.assign(new Error("User force closed the prompt"), { name: "ExitPromptError" });
+      selectFn.mockRejectedValueOnce(cancelled);
+
+      await expect(run("users", "reset", "-o", "table")).rejects.toBe(cancelled);
+
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(stderr()).not.toContain("Error:");
+    });
+  });
+
+  describe("without a terminal, or with -o json, the argument stays required", () => {
+    it.each([
+      [["invite"], "Give a user name, or run in a terminal to be asked\n"],
+      [["role"], "Give a user name and a role, or run in a terminal to be asked (ixora users list)\n"],
+      [["disable"], "Give a user name, or run in a terminal to be asked (ixora users list)\n"],
+      [["enable"], "Give a user name, or run in a terminal to be asked (ixora users list)\n"],
+      [["reset"], "Give a user name, or run in a terminal to be asked (ixora users list)\n"],
+    ])("users %j with no terminal errors before any request", async (args, message) => {
+      setTTY(false);
+
+      await run("users", ...args, "-o", "table");
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(inputFn).not.toHaveBeenCalled();
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(stderr()).toBe(`Error: ${message}`);
+      expect(process.exitCode).toBe(1);
+    });
+
+    it.each([["invite"], ["disable"], ["enable"], ["reset"]])(
+      "users %s with -o json in a terminal errors without a prompt",
+      async (sub) => {
+        setTTY(true);
+
+        await run("users", sub, "-o", "json");
+
+        expect(requestFn).not.toHaveBeenCalled();
+        expect(inputFn).not.toHaveBeenCalled();
+        expect(selectFn).not.toHaveBeenCalled();
+        expect(stderr()).toContain("Give a user name, or run in a terminal to be asked");
+        expect(process.exitCode).toBe(1);
+      },
+    );
+
+    it("role with a name but no role, off a terminal, asks for the role", async () => {
+      setTTY(false);
+
+      await run("users", "role", "alice");
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toBe("Error: Give a role (member or admin), or run in a terminal to be asked\n");
+    });
   });
 });

@@ -13,17 +13,30 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 //   * default: show / set / --clear the caller's default connection
 //     (/connections:default); add, list and get mark it
 //   * mutations name the instance (host of --url)
+//   * interactive fallbacks: in a terminal with table output, add asks for a
+//     missing --host/--user; check/update/remove/default choose one of your
+//     connections (update then asks what to change; a picked removal
+//     confirms). Without a terminal, or with -o json, the argument stays
+//     required: the error names it and no request or prompt happens
 
 const requestFn = vi.fn();
 const passwordFn = vi.fn();
 const confirmFn = vi.fn();
+const selectFn = vi.fn();
+const inputFn = vi.fn();
 
 vi.mock("@inquirer/prompts", async () => {
   const actual =
     await vi.importActual<typeof import("@inquirer/prompts")>(
       "@inquirer/prompts",
     );
-  return { ...actual, password: passwordFn, confirm: confirmFn };
+  return {
+    ...actual,
+    password: passwordFn,
+    confirm: confirmFn,
+    select: selectFn,
+    input: inputFn,
+  };
 });
 
 vi.mock("@worksofadam/agentos-sdk", () => {
@@ -107,6 +120,19 @@ const CONN = {
   bound_agents: ["order-holds"],
 };
 
+const OTHER = {
+  ...CONN,
+  id: "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+  name: "readonly",
+  options: { access: "read only", naming: "system" },
+  is_default: false,
+  bound_agents: [],
+};
+/** A Ctrl-C at an @inquirer prompt. */
+const cancelled = () => Object.assign(new Error("User force closed the prompt"), { name: "ExitPromptError" });
+const NEED_NAME = "Error: Give a connection name, or run in a terminal to be asked (ixora connections list)";
+const NO_CONNECTIONS = "Error: You have no connections on test. Add one first: ixora connections add";
+
 const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
 const realStdin = process.stdin;
 
@@ -118,11 +144,13 @@ function pipeStdin(text: string): void {
   });
 }
 
+/** A terminal on stdin and on stderr, where prompts draw; no identity line on exit. */
 function setStdinTTY(isTTY: boolean): void {
-  Object.defineProperty(process.stdin, "isTTY", {
-    value: isTTY ? true : undefined,
-    configurable: true,
-  });
+  for (const stream of [process.stdin, process.stderr]) {
+    Object.defineProperty(stream, "isTTY", { value: isTTY ? true : undefined, configurable: true });
+  }
+  if (isTTY) process.env.IXORA_NO_IDENTITY = "1";
+  else delete process.env.IXORA_NO_IDENTITY;
 }
 
 async function run(args: string[]): Promise<void> {
@@ -386,6 +414,7 @@ describe("connections commands", () => {
       [["--option", "naming"], "Expected key=value"],
       [["--option", "access=write"], "access must be one of"],
       [["--user", "not-a-profile"], "IBM i user profile"],
+      [["--host", "db.acmedev.example.com/x"], "Must be a host name or address"],
       [["--port", "70000"], "port number"],
       [["--trust", "sha256:abc"], "SHA-256"],
     ])("rejects %j before any request", async (flags, message) => {
@@ -825,6 +854,430 @@ describe("connections commands", () => {
       expect(requestFn).not.toHaveBeenCalled();
       expect(stderr()).toContain("Pass a connection or --clear, not both.");
       expect(process.exitCode).toBe(1);
+    });
+  });
+  describe("interactive fallbacks", () => {
+    /** The choices the n-th select was given, labels without color. */
+    const choicesOf = (call = 0) =>
+      (selectFn.mock.calls[call]?.[0].choices as Array<{ name: string; value: unknown; disabled?: unknown }>).map(
+        (c) => ({ ...c, name: strip(c.name) }),
+      );
+
+    describe("add", () => {
+      it("asks for the host and the user in a terminal, then the certificate and password", async () => {
+        setStdinTTY(true);
+        inputFn.mockResolvedValueOnce(" acmedev.example.com ").mockResolvedValueOnce("adam");
+        requestFn.mockResolvedValueOnce(CERT).mockResolvedValueOnce(CONN);
+        confirmFn.mockResolvedValueOnce(true);
+        passwordFn.mockResolvedValueOnce("pw");
+
+        await run(["connections", "add", "-o", "table"]);
+
+        expect(inputFn).toHaveBeenCalledTimes(2);
+        expect(inputFn.mock.calls[0]?.[1]).toEqual({ output: process.stderr });
+        const hostCheck = inputFn.mock.calls[0]?.[0].validate as (v: string) => true | string;
+        expect(hostCheck("bad host/x")).toBe("Must be a host name or address, without spaces or / ? # @.");
+        expect(hostCheck("admin@acmedev")).not.toBe(true);
+        expect(hostCheck("")).not.toBe(true);
+        expect(hostCheck("10.0.0.5")).toBe(true);
+        const userCheck = inputFn.mock.calls[1]?.[0].validate as (v: string) => true | string;
+        expect(userCheck("not-a-profile")).toContain("IBM i user profile");
+        expect(userCheck("adam")).toBe(true);
+        expect(bodyOf(0)).toEqual({ host: "acmedev.example.com", port: 8076 });
+        expect(bodyOf(1)).toMatchObject({ host: "acmedev.example.com", user: "ADAM", password: "pw" });
+        expect(passwordFn).toHaveBeenCalledWith(
+          expect.objectContaining({ message: "Password for ADAM on acmedev.example.com:" }),
+          { output: process.stderr },
+        );
+        expect(stdout()).toContain("Added connection adam@acmedev on test");
+      });
+
+      it("asks only for what is missing", async () => {
+        setStdinTTY(true);
+        inputFn.mockResolvedValueOnce("ADAM");
+        requestFn.mockResolvedValueOnce(CERT).mockResolvedValueOnce(CONN);
+        confirmFn.mockResolvedValueOnce(true);
+        passwordFn.mockResolvedValueOnce("pw");
+
+        await run(["connections", "add", "--host", "h", "-o", "table"]);
+
+        expect(inputFn).toHaveBeenCalledTimes(1);
+        expect(bodyOf(1)).toMatchObject({ host: "h", user: "ADAM" });
+      });
+
+      it("without a terminal names the missing options before any request", async () => {
+        pipeStdin("pw\n");
+
+        await run(["connections", "add", "--password-stdin", "--yes"]);
+
+        expect(requestFn).not.toHaveBeenCalled();
+        expect(inputFn).not.toHaveBeenCalled();
+        expect(stderr()).toContain("Error: Give --host <host> and --user <user>");
+        expect(process.exitCode).toBe(1);
+      });
+
+      it("with -o json in a terminal does not prompt", async () => {
+        setStdinTTY(true);
+
+        await run(["connections", "add", "--host", "h", "-o", "json"]);
+
+        expect(requestFn).not.toHaveBeenCalled();
+        expect(inputFn).not.toHaveBeenCalled();
+        expect(stderr()).toContain("Error: Give --user <user>");
+        expect(process.exitCode).toBe(1);
+      });
+    });
+
+    describe("check", () => {
+      it("chooses one of your connections in a terminal", async () => {
+        setStdinTTY(true);
+        requestFn.mockResolvedValueOnce([CONN, OTHER]).mockResolvedValueOnce(OTHER);
+        selectFn.mockResolvedValueOnce("readonly");
+
+        await run(["connections", "check", "-o", "table"]);
+
+        expect(requestFn).toHaveBeenNthCalledWith(1, "GET", "/connections");
+        expect(selectFn.mock.calls[0]?.[0].message).toBe("Connection to check");
+        expect(selectFn.mock.calls[0]?.[1]).toEqual({ output: process.stderr });
+        expect(choicesOf().map((c) => c.name)).toEqual([
+          "adam@acmedev  ACMEDEV  ADAM  *ALLOBJ *JOBCTL",
+          "readonly      ACMEDEV  ADAM  *ALLOBJ *JOBCTL",
+        ]);
+        expect(requestFn).toHaveBeenNthCalledWith(2, "POST", "/connections/readonly/check");
+        expect(stdout()).toContain("Checked connection readonly");
+      });
+
+      it("without a terminal the name stays required and nothing is requested", async () => {
+        await run(["connections", "check"]);
+
+        expect(requestFn).not.toHaveBeenCalled();
+        expect(selectFn).not.toHaveBeenCalled();
+        expect(stderr()).toBe(`${NEED_NAME}\n`);
+        expect(process.exitCode).toBe(1);
+      });
+
+      it("with -o json in a terminal does not prompt", async () => {
+        setStdinTTY(true);
+
+        await run(["connections", "check", "-o", "json"]);
+
+        expect(requestFn).not.toHaveBeenCalled();
+        expect(selectFn).not.toHaveBeenCalled();
+        expect(stderr()).toContain(NEED_NAME);
+      });
+
+      it("says to add a connection first when you have none", async () => {
+        setStdinTTY(true);
+        requestFn.mockResolvedValueOnce([]);
+
+        await run(["connections", "check", "-o", "table"]);
+
+        expect(selectFn).not.toHaveBeenCalled();
+        expect(requestFn).toHaveBeenCalledTimes(1);
+        expect(stderr()).toBe(`${NO_CONNECTIONS}\n`);
+        expect(process.exitCode).toBe(1);
+      });
+    });
+
+    describe("update", () => {
+      it("chooses the connection, then the stored password", async () => {
+        setStdinTTY(true);
+        requestFn.mockResolvedValueOnce([CONN]).mockResolvedValueOnce(CONN);
+        selectFn.mockResolvedValueOnce("adam@acmedev").mockResolvedValueOnce("password");
+        passwordFn.mockResolvedValueOnce("new-pw");
+
+        await run(["connections", "update", "-o", "table"]);
+
+        expect(selectFn.mock.calls[1]?.[0].message).toBe("What to change");
+        expect(choicesOf(1).map((c) => c.value)).toEqual(["password", "options", "certificate"]);
+        expect(passwordFn).toHaveBeenCalledWith(
+          expect.objectContaining({ message: "New stored password for adam@acmedev:" }),
+          { output: process.stderr },
+        );
+        expect(requestFn).toHaveBeenNthCalledWith(
+          2,
+          "PATCH",
+          "/connections/adam%40acmedev",
+          expect.objectContaining({ body: { password: "new-pw" } }),
+        );
+        expect(stderr()).toContain("Updated connection adam@acmedev on test: stored password");
+      });
+
+      it("chooses JDBC options: sets and removes what is typed", async () => {
+        setStdinTTY(true);
+        const updated = { ...OTHER, options: { access: "read only", libraries: "ORDLIB,QGPL", "date format": "iso" } };
+        requestFn
+          .mockResolvedValueOnce([OTHER])
+          .mockResolvedValueOnce(OTHER)
+          .mockResolvedValueOnce(updated);
+        selectFn.mockResolvedValueOnce("readonly").mockResolvedValueOnce("options");
+        inputFn
+          .mockResolvedValueOnce("libraries=ORDLIB,QGPL; date format=iso")
+          .mockResolvedValueOnce("naming");
+
+        await run(["connections", "update", "-o", "table"]);
+
+        expect(inputFn.mock.calls[0]?.[0].message).toContain("now: access=read only; naming=system");
+        expect(passwordFn).not.toHaveBeenCalled();
+        expect(requestFn).toHaveBeenNthCalledWith(2, "GET", "/connections/readonly");
+        expect(bodyOf(2)).toEqual({
+          options: { libraries: "ORDLIB,QGPL", "date format": "iso" },
+          unset_options: ["naming"],
+        });
+        expect(stderr()).toContain("Updated connection readonly on test: JDBC options");
+      });
+
+      it("validates typed JDBC options like --option and --unset-option", async () => {
+        setStdinTTY(true);
+        requestFn.mockResolvedValueOnce([CONN]).mockResolvedValueOnce(CONN).mockResolvedValueOnce(CONN);
+        selectFn.mockResolvedValueOnce("adam@acmedev").mockResolvedValueOnce("options");
+        inputFn.mockResolvedValueOnce("").mockResolvedValueOnce("naming");
+
+        await run(["connections", "update", "-o", "table"]);
+
+        const setCheck = inputFn.mock.calls[0]?.[0].validate as (v: string) => true | string;
+        expect(setCheck("access=write")).toContain("access must be one of");
+        expect(setCheck("naming")).toContain("Expected key=value");
+        expect(setCheck("")).toBe(true);
+        // Nothing to set: something must be removed.
+        const unsetCheck = inputFn.mock.calls[1]?.[0].validate as (v: string) => true | string;
+        expect(unsetCheck("")).toBe("Give an option to set or remove");
+        expect(unsetCheck("naming")).toBe(true);
+        expect(bodyOf(2)).toEqual({ unset_options: ["naming"] });
+      });
+
+      it("chooses the certificate: fetches, confirms and pins it", async () => {
+        setStdinTTY(true);
+        const next = { ...CERT, fingerprint: `sha256:${"cd".repeat(32)}` };
+        requestFn
+          .mockResolvedValueOnce([CONN])
+          .mockResolvedValueOnce(CONN)
+          .mockResolvedValueOnce(next)
+          .mockResolvedValueOnce(CONN);
+        selectFn.mockResolvedValueOnce("adam@acmedev").mockResolvedValueOnce("certificate");
+        confirmFn.mockResolvedValueOnce(true);
+
+        await run(["connections", "update", "-o", "table"]);
+
+        expect(confirmFn).toHaveBeenCalledWith(
+          expect.objectContaining({ message: "Trust this certificate for acmedev.example.com?" }),
+          { output: process.stderr },
+        );
+        expect(requestFn).toHaveBeenNthCalledWith(
+          4,
+          "PATCH",
+          "/connections/adam%40acmedev",
+          expect.objectContaining({ body: { fingerprint: next.fingerprint } }),
+        );
+      });
+
+      it("with flags chooses only the connection", async () => {
+        setStdinTTY(true);
+        requestFn
+          .mockResolvedValueOnce([CONN])
+          .mockResolvedValueOnce(CONN)
+          .mockResolvedValueOnce({ ...CONN, options: { access: "read call", naming: "sql" } });
+        selectFn.mockResolvedValueOnce("adam@acmedev");
+
+        await run(["connections", "update", "--option", "naming=sql", "-o", "table"]);
+
+        expect(selectFn).toHaveBeenCalledTimes(1);
+        expect(bodyOf(2)).toEqual({ options: { naming: "sql" } });
+      });
+
+      it("without a terminal the name stays required and nothing is requested", async () => {
+        await run(["connections", "update", "--option", "naming=sql"]);
+
+        expect(requestFn).not.toHaveBeenCalled();
+        expect(stderr()).toBe(`${NEED_NAME}\n`);
+        expect(process.exitCode).toBe(1);
+      });
+
+      it("with -o json in a terminal does not prompt", async () => {
+        setStdinTTY(true);
+
+        await run(["connections", "update", "-o", "json"]);
+
+        expect(requestFn).not.toHaveBeenCalled();
+        expect(selectFn).not.toHaveBeenCalled();
+        expect(passwordFn).not.toHaveBeenCalled();
+        expect(stderr()).toContain(NEED_NAME);
+      });
+    });
+
+    describe("remove", () => {
+      it("chooses a connection and removes it after you confirm", async () => {
+        setStdinTTY(true);
+        requestFn.mockResolvedValueOnce([CONN, OTHER]).mockResolvedValueOnce(undefined);
+        selectFn.mockResolvedValueOnce("readonly");
+        confirmFn.mockResolvedValueOnce(true);
+
+        await run(["connections", "remove", "-o", "table"]);
+
+        expect(confirmFn).toHaveBeenCalledWith(
+          { message: "Remove connection readonly on test?", default: false },
+          { output: process.stderr },
+        );
+        expect(requestFn).toHaveBeenNthCalledWith(2, "DELETE", "/connections/readonly");
+        expect(stderr()).toContain("Removed connection readonly on test");
+        expect(process.exitCode).toBe(0);
+      });
+
+      it("removes nothing when you decline", async () => {
+        setStdinTTY(true);
+        requestFn.mockResolvedValueOnce([CONN]);
+        selectFn.mockResolvedValueOnce("adam@acmedev");
+        confirmFn.mockResolvedValueOnce(false);
+
+        await run(["connections", "remove", "-o", "table"]);
+
+        expect(requestFn).toHaveBeenCalledTimes(1);
+        expect(stderr()).toBe("Nothing changed.\n");
+        expect(process.exitCode).toBe(0);
+      });
+
+      it("does not confirm a removal by an explicit name", async () => {
+        setStdinTTY(true);
+        requestFn.mockResolvedValueOnce(undefined);
+
+        await run(["connections", "remove", "readonly", "-o", "table"]);
+
+        expect(confirmFn).not.toHaveBeenCalled();
+        expect(selectFn).not.toHaveBeenCalled();
+        expect(requestFn).toHaveBeenCalledWith("DELETE", "/connections/readonly");
+      });
+
+      it("without a terminal the name stays required and nothing is requested", async () => {
+        await run(["connections", "remove"]);
+
+        expect(requestFn).not.toHaveBeenCalled();
+        expect(stderr()).toBe(`${NEED_NAME}\n`);
+        expect(process.exitCode).toBe(1);
+      });
+
+      it("with -o json in a terminal does not prompt", async () => {
+        setStdinTTY(true);
+
+        await run(["connections", "remove", "-o", "json"]);
+
+        expect(requestFn).not.toHaveBeenCalled();
+        expect(selectFn).not.toHaveBeenCalled();
+        expect(stderr()).toContain(NEED_NAME);
+      });
+
+      it("says to add a connection first when you have none", async () => {
+        setStdinTTY(true);
+        requestFn.mockResolvedValueOnce([]);
+
+        await run(["connections", "remove", "-o", "table"]);
+
+        expect(selectFn).not.toHaveBeenCalled();
+        expect(stderr()).toBe(`${NO_CONNECTIONS}\n`);
+        expect(process.exitCode).toBe(1);
+      });
+
+      it("propagates Ctrl-C at the picker and removes nothing", async () => {
+        setStdinTTY(true);
+        requestFn.mockResolvedValueOnce([CONN]);
+        selectFn.mockRejectedValueOnce(cancelled());
+
+        await expect(run(["connections", "remove", "-o", "table"])).rejects.toMatchObject({
+          name: "ExitPromptError",
+        });
+        expect(requestFn).toHaveBeenCalledTimes(1);
+        expect(stderr()).toBe("");
+      });
+    });
+
+    describe("default", () => {
+      it("chooses one of your connections, marking the current default", async () => {
+        setStdinTTY(true);
+        requestFn
+          .mockResolvedValueOnce([{ ...CONN, is_default: true }, OTHER])
+          .mockResolvedValueOnce({ ...OTHER, is_default: true });
+        selectFn.mockResolvedValueOnce("readonly");
+
+        await run(["connections", "default", "-o", "table"]);
+
+        expect(choicesOf()).toEqual([
+          { name: "adam@acmedev  ACMEDEV  ADAM  *ALLOBJ *JOBCTL  (default)", value: "adam@acmedev" },
+          { name: "readonly      ACMEDEV  ADAM  *ALLOBJ *JOBCTL", value: "readonly" },
+          { name: "Clear the default", value: null, disabled: false },
+        ]);
+        expect(requestFn).toHaveBeenNthCalledWith(
+          2,
+          "PUT",
+          "/connections:default",
+          expect.objectContaining({ body: { connection: "readonly" } }),
+        );
+        expect(stderr()).toContain("Success: Your default connection on test is now readonly");
+      });
+
+      it("clears the default when you choose to", async () => {
+        setStdinTTY(true);
+        requestFn.mockResolvedValueOnce([{ ...CONN, is_default: true }]).mockResolvedValueOnce(undefined);
+        selectFn.mockResolvedValueOnce(null);
+
+        await run(["connections", "default", "-o", "table"]);
+
+        expect(requestFn).toHaveBeenNthCalledWith(2, "DELETE", "/connections:default");
+        expect(stderr()).toContain("Success: Cleared your default connection on test");
+      });
+
+      it("sends nothing when you choose the current default", async () => {
+        setStdinTTY(true);
+        requestFn.mockResolvedValueOnce([{ ...CONN, is_default: true }]);
+        selectFn.mockResolvedValueOnce("adam@acmedev");
+
+        await run(["connections", "default", "-o", "table"]);
+
+        expect(requestFn).toHaveBeenCalledTimes(1);
+        expect(stderr()).toBe("adam@acmedev is already your default connection on test.\n");
+        expect(process.exitCode).toBe(0);
+      });
+
+      it("disables clearing when you have no default", async () => {
+        setStdinTTY(true);
+        requestFn.mockResolvedValueOnce([CONN]).mockResolvedValueOnce({ ...CONN, is_default: true });
+        selectFn.mockResolvedValueOnce("adam@acmedev");
+
+        await run(["connections", "default", "-o", "table"]);
+
+        expect(choicesOf()[1]).toEqual({ name: "Clear the default", value: null, disabled: "you have no default" });
+        expect(requestFn).toHaveBeenNthCalledWith(2, "PUT", "/connections:default", expect.anything());
+      });
+
+      it("says to add a connection first when you have none", async () => {
+        setStdinTTY(true);
+        requestFn.mockResolvedValueOnce([]);
+
+        await run(["connections", "default", "-o", "table"]);
+
+        expect(selectFn).not.toHaveBeenCalled();
+        expect(stderr()).toBe(`${NO_CONNECTIONS}\n`);
+        expect(process.exitCode).toBe(1);
+      });
+
+      it("with -o json in a terminal shows the default instead of prompting", async () => {
+        setStdinTTY(true);
+        requestFn.mockResolvedValueOnce({ ...CONN, is_default: true });
+
+        await run(["connections", "default", "-o", "json"]);
+
+        expect(selectFn).not.toHaveBeenCalled();
+        expect(requestFn).toHaveBeenCalledWith("GET", "/connections:default");
+        expect(JSON.parse(stdout())).toEqual({ ...CONN, is_default: true });
+      });
+
+      it("with --clear in a terminal does not prompt", async () => {
+        setStdinTTY(true);
+        requestFn.mockResolvedValueOnce(undefined);
+
+        await run(["connections", "default", "--clear", "-o", "table"]);
+
+        expect(selectFn).not.toHaveBeenCalled();
+        expect(requestFn).toHaveBeenCalledWith("DELETE", "/connections:default");
+      });
     });
   });
 });
