@@ -1,5 +1,8 @@
 # ixora
 
+> [!IMPORTANT]
+> **v1-dev branch.** This branch builds `ixora-v1` (`@ibm/ixora-v1`, not published), a development build of the 1.0 CLI that runs beside the released `ixora` 0.7.x. Install it from source and read [docs/v1-dev.md](docs/v1-dev.md) first. The rest of this README describes the release (`ixora`, `~/.ixora`, ports 18000 / 15432 / 13000); on this build those are `ixora-v1`, `~/.ixora-v1`, and 28000 / 25432 / 23000.
+
 The CLI for Ixora, AI agents for IBM i. It installs and runs the local Ixora stack, and it drives the running AgentOS: agents, IBM i connections, sessions, traces, and more.
 
 > [!TIP]
