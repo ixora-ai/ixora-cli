@@ -96,8 +96,8 @@ describe("constants", () => {
     expect(DEFAULT_DB_ISOLATION).toBe("per-system");
   });
 
-  it("defines all providers", () => {
-    const providerNames = ["anthropic", "openai", "google", "ollama", "custom"];
+  it("defines the providers install offers", () => {
+    const providerNames = ["anthropic", "openai", "openai-compatible", "google", "ollama"];
     for (const p of providerNames) {
       expect(PROVIDERS[p]).toBeDefined();
       expect(PROVIDERS[p].name).toBe(p);
@@ -108,10 +108,6 @@ describe("constants", () => {
     expect(PROVIDERS["anthropic"].agentModel).toBe(
       "anthropic:claude-sonnet-4-6",
     );
-  });
-
-  it("ollama needs no API key", () => {
-    expect(PROVIDERS["ollama"].apiKeyVar).toBe("");
   });
 
 });

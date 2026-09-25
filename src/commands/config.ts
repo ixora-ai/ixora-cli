@@ -42,9 +42,10 @@ export function cmdConfigShow(): void {
 
   // Model
   section("Model");
-  const agentModel =
-    envGet("IXORA_AGENT_MODEL") || "anthropic:claude-sonnet-4-6";
-  // Team-member and team-leader models inherit the base unless set explicitly.
+  // Each is shown only when .env sets it; the instance's default model lives
+  // on the instance (`ixora models default`), and unset team and leader
+  // models follow it.
+  const agentModel = envGet("IXORA_AGENT_MODEL");
   const teamModel = envGet("IXORA_TEAM_MODEL");
   const leaderModel = envGet("IXORA_LEADER_MODEL");
   const anthKey = envGet("ANTHROPIC_API_KEY");
@@ -52,13 +53,11 @@ export function cmdConfigShow(): void {
   const googKey = envGet("GOOGLE_API_KEY");
   const ollamaHost = envGet("OLLAMA_HOST");
 
-  console.log(`  ${cyan("IXORA_AGENT_MODEL")}      ${agentModel}`);
-  console.log(
-    `  ${cyan("IXORA_TEAM_MODEL")}       ${teamModel || dim("(inherits IXORA_AGENT_MODEL)")}`,
-  );
-  console.log(
-    `  ${cyan("IXORA_LEADER_MODEL")}     ${leaderModel || dim("(inherits IXORA_AGENT_MODEL)")}`,
-  );
+  const followsDefault = dim("(follows the default model: ixora models default)");
+  if (agentModel)
+    console.log(`  ${cyan("IXORA_AGENT_MODEL")}      ${agentModel}`);
+  console.log(`  ${cyan("IXORA_TEAM_MODEL")}       ${teamModel || followsDefault}`);
+  console.log(`  ${cyan("IXORA_LEADER_MODEL")}     ${leaderModel || followsDefault}`);
   if (anthKey)
     console.log(`  ${cyan("ANTHROPIC_API_KEY")}      ${displaySecret(anthKey)}`);
   if (oaiKey)

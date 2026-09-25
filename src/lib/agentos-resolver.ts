@@ -14,7 +14,8 @@
 //   3. Discover running api-<id> containers via `docker compose ps`; probe each
 //      workspace's compose for a running AgentOS container
 //   4. Compute the available set; apply --instance, IXORA_DEFAULT_INSTANCE, or
-//      implicit single-pick against it
+//      implicit single-pick against it. 2+ with no usable default: ask which
+//      one when the command can prompt (canPick), else fail "ambiguous"
 //   5. Compute baseUrl:
 //        - stack:    http://localhost:<IXORA_API_PORT base + indexAmongManaged>
 //        - external: sys.url verbatim
@@ -22,7 +23,9 @@
 //   6. Read SYSTEM_<ID>_AGENTOS_KEY from .env (works for every kind)
 
 import chalk from "chalk";
+import type { Command } from "commander";
 import { existsSync } from "node:fs";
+import { canPick, pickOne } from "./agentos-pick.js";
 import {
   discoverWorkspaceEndpoint,
   parseComposePs,
@@ -52,6 +55,21 @@ export interface ResolverFlags {
   key?: string;
   /** --timeout: per-invocation timeout override (seconds) */
   timeout?: number;
+}
+
+export interface ResolverOptions {
+  /** Injected for tests; production uses the live docker-compose discovery. */
+  discoverRunning?: () => Promise<Set<string>>;
+  discoverWorkspace?: (
+    workspaceDir: string,
+    containerPort: number,
+  ) => Promise<WorkspaceEndpoint | null>;
+  /**
+   * The command being run. When it can prompt (`canPick`), 2+ available
+   * instances with no usable default are chosen from a list instead of
+   * failing "ambiguous".
+   */
+  cmd?: Command;
 }
 
 const DEFAULT_TIMEOUT_SECONDS = 60;
@@ -158,13 +176,7 @@ function isAvailable(sys: SystemConfig, running: Set<string>): boolean {
  */
 export async function resolveAgentOSTarget(
   flags: ResolverFlags,
-  opts: {
-    discoverRunning?: () => Promise<Set<string>>;
-    discoverWorkspace?: (
-      workspaceDir: string,
-      containerPort: number,
-    ) => Promise<WorkspaceEndpoint | null>;
-  } = {},
+  opts: ResolverOptions = {},
 ): Promise<ResolvedAgentOSContext> {
   const timeout = flags.timeout ?? DEFAULT_TIMEOUT_SECONDS;
 
@@ -206,6 +218,30 @@ export async function resolveAgentOSTarget(
       : null;
     wsEndpoints.set(t.id, ep);
     return ep;
+  };
+  // The base URL of an instance marked available or running below (step 5).
+  const urlOf = (sys: SystemConfig): string => {
+    if (sys.kind === "external") return sys.url;
+    if (sys.kind === "workspace") {
+      // The endpoint was discovered (and cached) when this workspace was
+      // marked available / running.
+      const ep = wsEndpoints.get(sys.id);
+      if (!ep) {
+        fail(
+          "internal",
+          `Internal error: workspace instance '${sys.id}' resolved without a live endpoint.`,
+        );
+      }
+      return ep.baseUrl;
+    }
+    const idx = indexAmongManaged(systems, sys);
+    if (idx === -1) {
+      fail(
+        "internal",
+        `Internal error: stack instance '${sys.id}' not found in stack subset.`,
+      );
+    }
+    return `http://localhost:${getApiPortBase() + idx}`;
   };
 
   // 4. Pick a target
@@ -269,17 +305,22 @@ export async function resolveAgentOSTarget(
       target = available[0]!;
     } else {
       // 2+ available — fall back to the configured default if it's set and
-      // currently available. Otherwise require the user to disambiguate.
+      // currently available. Otherwise ask which one when the command can
+      // prompt, or require the user to disambiguate.
       const defaultId =
         envGet("IXORA_DEFAULT_INSTANCE") || envGet("IXORA_DEFAULT_SYSTEM");
       const def = available.find((s) => s.id === defaultId);
+      // Listed by label, in the prompt and in the error alike.
+      const sorted = [...available].sort((a, b) => {
+        const [x, y] = [labelSystem(a), labelSystem(b)];
+        return x < y ? -1 : x > y ? 1 : 0;
+      });
       if (defaultId && defaultId.length > 0 && def) {
         target = def;
+      } else if (opts.cmd && canPick(opts.cmd)) {
+        target = await pickInstance(sorted, urlOf, defaultId, systems);
       } else {
-        const list = available
-          .map((s) => labelSystem(s))
-          .sort()
-          .join(", ");
+        const list = sorted.map((s) => labelSystem(s)).join(", ");
         const hint =
           defaultId && defaultId.length > 0
             ? `\nDefault instance '${defaultId}' is configured but not currently available.`
@@ -298,30 +339,7 @@ export async function resolveAgentOSTarget(
   }
 
   // 5. Compute baseUrl
-  let baseUrl: string;
-  if (target.kind === "external") {
-    baseUrl = target.url;
-  } else if (target.kind === "workspace") {
-    // The endpoint was discovered (and cached) above when we marked this
-    // workspace available / running.
-    const ep = wsEndpoints.get(target.id);
-    if (!ep) {
-      fail(
-        "internal",
-        `Internal error: workspace instance '${target.id}' resolved without a live endpoint.`,
-      );
-    }
-    baseUrl = ep.baseUrl;
-  } else {
-    const idx = indexAmongManaged(systems, target);
-    if (idx === -1) {
-      fail(
-        "internal",
-        `Internal error: stack instance '${target.id}' not found in stack subset.`,
-      );
-    }
-    baseUrl = `http://localhost:${getApiPortBase() + idx}`;
-  }
+  const baseUrl = urlOf(target);
 
   // 6. Per-system auth key (empty string → undefined). May be a secret
   // reference (ref+keyring://…) — resolve it; an unresolvable ref is a hard
@@ -363,6 +381,36 @@ function describeSystems(systems: SystemConfig[]): string {
   return systems.map((s) => labelSystem(s)).join(", ");
 }
 
+/**
+ * Ask which of 2+ available instances to use, then say how to stop being
+ * asked. A configured default that is not among them is named in the
+ * question. Ctrl-C rejects with the prompt library's cancellation error.
+ */
+async function pickInstance(
+  available: SystemConfig[],
+  urlOf: (sys: SystemConfig) => string,
+  defaultId: string,
+  systems: SystemConfig[],
+): Promise<SystemConfig> {
+  const why = !defaultId
+    ? ""
+    : systems.some((s) => s.id === defaultId)
+      ? ` (default '${defaultId}' is not running)`
+      : ` (default '${defaultId}' is not configured)`;
+  const picked = await pickOne(
+    `Instance${why}`,
+    available.map((s) => ({
+      name: `${s.id}  ${chalk.dim(`${s.kind}  ${urlOf(s)}`)}`,
+      value: s,
+    })),
+    { empty: "No instances are available." },
+  );
+  process.stderr.write(
+    `${chalk.dim(`Tip: set a default with: ixora instances default ${picked.id}`)}\n`,
+  );
+  return picked;
+}
+
 function fail(
   reason: ResolverFailReason,
   msg: string,
@@ -382,13 +430,7 @@ function fail(
  */
 export async function resolveAgentOSTargetOrExit(
   flags: ResolverFlags,
-  opts: {
-    discoverRunning?: () => Promise<Set<string>>;
-    discoverWorkspace?: (
-      workspaceDir: string,
-      containerPort: number,
-    ) => Promise<WorkspaceEndpoint | null>;
-  } = {},
+  opts: ResolverOptions = {},
 ): Promise<ResolvedAgentOSContext> {
   try {
     return await resolveAgentOSTarget(flags, opts);

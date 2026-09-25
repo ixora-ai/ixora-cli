@@ -39,8 +39,9 @@ import {
   normalizeVersion,
   RegistryAuthError,
 } from "../lib/registry.js";
-import { promptModelProvider } from "../lib/models.js";
-import { saveEndpoint } from "../lib/endpoints.js";
+import { applyModelChoice, promptModelChoice } from "../lib/models.js";
+import { clientForContext } from "../lib/agentos-client.js";
+import { resolveAgentOSTarget } from "../lib/agentos-resolver.js";
 import { ensureManifest, manifestPackIds } from "../lib/manifest.js";
 import { promptPackPicker } from "../lib/picker.js";
 import { applyPackSelection, parsePacksFlag } from "../lib/profiles.js";
@@ -129,13 +130,7 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
     ghcrToken = await ensureRegistryAuth(composeCmd);
   }
 
-  const {
-    agentModel,
-    apiKeyVar,
-    apiKeyValue,
-    ollamaHost,
-    endpoint,
-  } = await promptModelProvider();
+  const modelChoice = await promptModelChoice({ reconfigure: isReconfigure });
   console.log();
 
   const displayName = await input({
@@ -192,24 +187,15 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
 
   // Stack profile at install time defaults to "full" (current behavior).
   // Users can switch later with `ixora start --profile headless`.
+  // The model provider, its key and the default model go to the instance's
+  // API once the stack is healthy, not to .env.
   const envConfig: EnvConfig = {
-    agentModel,
-    apiKeyVar: apiKeyVar || undefined,
-    apiKeyValue: apiKeyValue || undefined,
-    ollamaHost,
+    ollamaHost: modelChoice.ollamaHost,
     profile: "full",
     version,
   };
 
   writeEnvFile(envConfig);
-  // An OpenAI-compatible server is a named endpoint: the model is
-  // `<name>:<model>` and its key (written above) is IXORA_EP_<NAME>_API_KEY.
-  if (endpoint) {
-    saveEndpoint(endpoint.name, {
-      base_url: endpoint.baseUrl,
-      ...(apiKeyValue ? { api_key_var: apiKeyVar } : {}),
-    });
-  }
   persistRuntime(composeCmd);
   // Postgres is published on the host: a new database gets its own password
   // instead of the image default. An existing volume keeps the one it has.
@@ -286,6 +272,16 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
   printRunningBanner({ profile: "full" });
   printUsageBanner();
   console.log(`  ${bold("Config dir:")}      ${dim(IXORA_DIR)}`);
+  console.log();
+
+  // With the `default` instance's admin sign-in key. A refusal leaves the
+  // stack up: the warning names the commands that finish the job.
+  info("Setting up the model...");
+  await applyModelChoice(
+    async () => clientForContext(await resolveAgentOSTarget({ instance: "default" })),
+    modelChoice,
+    readSystems().length > 1 ? " --instance default" : "",
+  );
   console.log();
   info("Next, add an IBM i connection:");
   console.log(`  ${bold("ixora connections add --host <host> --user <USER>")}`);

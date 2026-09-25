@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // Agent wiring commands:
 //   * bind: [<slot>=]<connection>... → PUT /agents/{id}/bindings; no args in a
-//     TTY prompts per slot over GET /connections; server 4xx detail verbatim
+//     TTY prompts per slot over GET /connections; no agent_id in a TTY picks
+//     from the agents with a profile slot; server 4xx detail verbatim
 //   * get: agent detail + GET /agents/{id}/runtime (J5 layout; JSON merges it);
 //     a slot on the caller's default shows `(your default)`, plus Schedulable
 //   * bind prints the server's notes (an *ALLOBJ profile) after the findings
@@ -363,12 +364,21 @@ describe("agents bind/get/versions/rollback", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it("bind with no agent_id in a terminal chooses the agent, then prompts per slot", async () => {
+  it("bind with no agent_id in a terminal chooses among agents with profile slots, then prompts per slot", async () => {
     agentsListFn.mockResolvedValueOnce([
       { id: "order-holds", name: "Order holds" },
+      { id: "knowledge", name: "knowledge" },
+      { id: "helper", name: "helper" },
       { id: "jobs", name: "jobs" },
     ]);
     requestFn.mockImplementation(async (method: string, path: string) => {
+      if (method === "GET" && path === "/agents/order-holds/bindings") {
+        return [slot("inspect", OHINSPECT), slot("release", null)];
+      }
+      if (method === "GET" && path === "/agents/knowledge/bindings") return [];
+      if (method === "GET" && path === "/agents/helper/bindings") {
+        throw refusal(404, "No agent 'helper'", "agent_not_found");
+      }
       if (method === "GET" && path === "/agents/jobs/bindings") return [slot("default", null)];
       if (method === "GET" && path === "/connections") return [ADAM];
       return { bindings: [slot("default", ADAM)], findings: [], notes: [] };
@@ -388,12 +398,27 @@ describe("agents bind/get/versions/rollback", () => {
       },
       { output: process.stderr },
     ]);
+    // The chosen agent's slots are not read twice.
+    expect(requestFn.mock.calls.filter(([method, path]) => method === "GET" && path === "/agents/jobs/bindings")).toHaveLength(1);
     expect(requestFn).toHaveBeenLastCalledWith(
       "PUT",
       "/agents/jobs/bindings",
       expect.objectContaining({ body: { bindings: { default: "adam@acmedev" } } }),
     );
     expect(stdout()).toContain("Bound jobs on test");
+  });
+
+  it("bind with no agent_id says so when no agent has a profile slot", async () => {
+    agentsListFn.mockResolvedValueOnce([{ id: "knowledge", name: "knowledge" }]);
+    requestFn.mockResolvedValueOnce([]);
+
+    await expect(run("bind")).rejects.toThrow("__exit__");
+
+    expect(selectFn).not.toHaveBeenCalled();
+    expect(stderr()).toContain(
+      "Error: No agents on test have profile slots to bind; only agents with IBM i tools have them. Create one: ixora agents init <dir>, then ixora agents apply <dir>",
+    );
+    expect(process.exitCode).toBe(1);
   });
 
   it.each([
@@ -424,17 +449,19 @@ describe("agents bind/get/versions/rollback", () => {
     expect(selectFn).not.toHaveBeenCalled();
     expect(requestFn).not.toHaveBeenCalled();
     expect(stderr()).toContain(
-      "Error: No agents on test. Create one first: ixora agents init <dir>, then ixora agents apply <dir>",
+      "Error: No agents on test have profile slots to bind; only agents with IBM i tools have them. Create one: ixora agents init <dir>, then ixora agents apply <dir>",
     );
     expect(process.exitCode).toBe(1);
   });
 
-  it("bind propagates Ctrl-C at the agent picker without an error or a request", async () => {
+  it("bind propagates Ctrl-C at the agent picker without an error or a write", async () => {
     agentsListFn.mockResolvedValueOnce([{ id: "jobs", name: "jobs" }]);
+    requestFn.mockResolvedValueOnce([slot("default", null)]);
     const cancel = Object.assign(new Error("User force closed the prompt"), { name: "ExitPromptError" });
     selectFn.mockRejectedValueOnce(cancel);
     await expect(run("bind")).rejects.toBe(cancel);
-    expect(requestFn).not.toHaveBeenCalled();
+    expect(requestFn).toHaveBeenCalledTimes(1);
+    expect(requestFn).toHaveBeenCalledWith("GET", "/agents/jobs/bindings");
     expect(stderr()).toBe("");
   });
 

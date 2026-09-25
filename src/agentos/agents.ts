@@ -802,11 +802,12 @@ agentsCommand
     let agentId = agentArg ?? "";
     try {
       const client = getClient(cmd);
-      agentId = agentArg ?? (await chooseAgent(cmd, client));
+      let slots: BindingRow[] | undefined;
+      if (agentArg === undefined) ({ agentId, slots } = await chooseBindableAgent(cmd, client));
       const chosen =
         args.length > 0
           ? { bindings: parseBindArgs(args), allowOverride: Boolean(options.allowOverride) }
-          : await promptBindings(cmd, client, agentId, options.allowOverride);
+          : await promptBindings(cmd, client, agentId, options.allowOverride, slots);
       if (chosen === null) return;
       const result = await client.request<BindResponse>(
         "PUT",
@@ -1377,7 +1378,7 @@ async function slotConnectionNames(
 }
 
 /**
- * `set-model` / `bind` with no agent_id: choose from the instance's agents in
+ * `set-model` with no agent_id: choose from the instance's agents in
  * a terminal with table output; otherwise the argument is required.
  */
 async function chooseAgent(cmd: Command, client: AgentOSClient): Promise<string> {
@@ -1388,26 +1389,61 @@ async function chooseAgent(cmd: Command, client: AgentOSClient): Promise<string>
 }
 
 /**
+ * `bind` with no agent_id: choose from the instance's agents that have a
+ * profile slot (each one's `GET /agents/{id}/bindings`) in a terminal with
+ * table output; otherwise the argument is required. Returns the chosen
+ * agent's slots with its id.
+ */
+async function chooseBindableAgent(
+  cmd: Command,
+  client: AgentOSClient,
+): Promise<{ agentId: string; slots: BindingRow[] }> {
+  if (!canPick(cmd)) throw needArgument("an agent ID", "ixora agents list");
+  const choices = componentChoices(await client.agents.list());
+  const slotted = new Map<string, BindingRow[]>();
+  await Promise.all(
+    choices.map(async ({ value: id }) => {
+      try {
+        const slots = await client.request<BindingRow[]>("GET", `/agents/${encodeURIComponent(id)}/bindings`);
+        if (slots.length > 0) slotted.set(id, slots);
+      } catch (err) {
+        // An agent the instance does not wire, or an instance with no /bindings.
+        if (!isNotFoundError(err)) throw err;
+      }
+    }),
+  );
+  const agentId = await pickOne(
+    "Agent",
+    choices.filter((choice) => slotted.has(choice.value)),
+    {
+      empty: `No agents on ${instanceLabel(cmd)} have profile slots to bind; only agents with IBM i tools have them. Create one: ixora agents init <dir>, then ixora agents apply <dir>`,
+    },
+  );
+  return { agentId, slots: slotted.get(agentId) ?? [] };
+}
+
+/**
  * `bind` with no bindings: one prompt per slot over the caller's
  * connections (system, user, special authorities), defaulting to the
  * current binding, then whether to allow override (unless `--allow-override`
- * was passed). Throws `needArgument` when it cannot ask: no terminal, or
- * -o json / -o compact. Returns null (error written, exit 1) when there is
- * nothing to bind.
+ * was passed). `known` holds the agent's slots when the picker read them.
+ * Throws `needArgument` when it cannot ask: no terminal, or -o json /
+ * -o compact. Returns null (error written, exit 1) when there is nothing to
+ * bind.
  */
 async function promptBindings(
   cmd: Command,
   client: AgentOSClient,
   agentId: string,
   allowOverride: boolean | undefined,
+  known?: BindingRow[],
 ): Promise<{ bindings: Record<string, string>; allowOverride: boolean } | null> {
   if (!canPick(cmd)) {
     throw needArgument(`[<slot>=]<connection>... bindings for '${agentId}'`, `ixora agents get ${agentId}`);
   }
-  const slots = await client.request<BindingRow[]>(
-    "GET",
-    `/agents/${encodeURIComponent(agentId)}/bindings`,
-  );
+  const slots =
+    known ??
+    (await client.request<BindingRow[]>("GET", `/agents/${encodeURIComponent(agentId)}/bindings`));
   if (slots.length === 0) {
     writeError(`Agent '${agentId}' has no profile slots to bind.`);
     process.exitCode = 1;

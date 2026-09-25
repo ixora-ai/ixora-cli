@@ -39,23 +39,17 @@ export function envGet(key: string, envFile: string = ENV_FILE): string {
 }
 
 export interface EnvConfig {
-  // The single configured model — inherited by all agents, team members, and
-  // team leaders. Overrides (IXORA_TEAM_MODEL / IXORA_LEADER_MODEL) are opt-in
-  // via `stack models set --team-member` / `--team-leader`, not set at install.
-  agentModel: string;
-  apiKeyVar?: string;
-  apiKeyValue?: string;
+  /** Ollama's URL (OLLAMA_HOST), for models `ollama:<id>`. Model providers,
+   * their keys and the default model are set through the instance's API. */
   ollamaHost?: string;
   profile: string;
   version: string;
 }
 
-// Rewritten from the config on every write (set, or dropped with the provider
-// choice that implied them). Every other line is kept: API keys of providers
-// not chosen (an OPENAI_API_KEY kept for embeddings), the port and model
-// overrides, anything set with `ixora stack config set`.
+// Rewritten from the config on every write. Every other line is kept: the
+// provider keys and model settings of an earlier install (the instance still
+// reads them), the port, anything set with `ixora stack config set`.
 const CONFIG_KEYS = [
-  "IXORA_AGENT_MODEL",
   "IXORA_PROFILE",
   "IXORA_VERSION",
   "IXORA_PREVIOUS_VERSION",
@@ -69,7 +63,6 @@ export function writeEnvFile(
 
   // Keys this write sets; every other existing line is preserved.
   const rewritten = [...CONFIG_KEYS];
-  if (config.apiKeyVar && config.apiKeyValue) rewritten.push(config.apiKeyVar);
   if (config.ollamaHost) rewritten.push("OLLAMA_HOST");
 
   let extra = "";
@@ -90,23 +83,15 @@ export function writeEnvFile(
     if (pvLine) prevVersionLine = pvLine;
   }
 
-  // One configured model, inherited by everything. Team-member / team-leader
-  // overrides (IXORA_TEAM_MODEL / IXORA_LEADER_MODEL) are written only when the
-  // user opts in via `stack models set --team-member` / `--team-leader`.
-  let content = `# Model provider
-IXORA_AGENT_MODEL='${sqEscape(config.agentModel)}'
-`;
-
-  if (config.apiKeyVar && config.apiKeyValue) {
-    content += `${config.apiKeyVar}='${sqEscape(config.apiKeyValue)}'\n`;
-  }
-
+  let content = "";
   if (config.ollamaHost) {
-    content += `OLLAMA_HOST='${sqEscape(config.ollamaHost)}'\n`;
+    content += `# Ollama
+OLLAMA_HOST='${sqEscape(config.ollamaHost)}'
+
+`;
   }
 
-  content += `
-# Deployment
+  content += `# Deployment
 IXORA_PROFILE='${sqEscape(config.profile)}'
 IXORA_VERSION='${sqEscape(config.version)}'
 `;

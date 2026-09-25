@@ -25,12 +25,24 @@ vi.mock("../../src/lib/constants.js", async (importOriginal) => {
   };
 });
 
+const selectFn = vi.fn();
+vi.mock("@inquirer/prompts", async () => {
+  const actual =
+    await vi.importActual<typeof import("@inquirer/prompts")>("@inquirer/prompts");
+  return { ...actual, select: selectFn };
+});
+
 const {
   resolveAgentOSTarget,
   resolveAgentOSTargetOrExit,
   ResolverError,
   runningSystemsFromPsJson,
 } = await import("../../src/lib/agentos-resolver.js");
+const { Command } = await import("commander");
+const { setAgentOSContext } = await import("../../src/lib/agentos-context.js");
+const { getClient, resetClient } = await import(
+  "../../src/lib/agentos-client.js"
+);
 const { DOCKER_PS_NDJSON, PODMAN_PS_JSON } = await import(
   "../helpers/fixtures.js"
 );
@@ -526,5 +538,192 @@ describe("resolveAgentOSTarget — workspace systems", () => {
       "none-available",
     );
     expect((err as Error).message).toContain("ixora workspace up");
+  });
+});
+
+// 2+ available, no usable default: a command that can prompt (a terminal on
+// stdin and stderr, table output) asks which instance; any other keeps the
+// "ambiguous" error. The harness mirrors the root preAction hook: resolve once
+// with the action command, stash the context, then the action's requests.
+describe("resolveAgentOSTarget — choosing an instance at a terminal", () => {
+  const ttyStreams = [process.stdin, process.stdout, process.stderr];
+  const savedTTY = ttyStreams.map((s) =>
+    Object.getOwnPropertyDescriptor(s, "isTTY"),
+  );
+  let fetchFn: ReturnType<typeof vi.fn>;
+  let stderr: string;
+
+  function setTTY(stdin: boolean, stderrTTY = stdin, stdout = stdin): void {
+    const values = [stdin, stdout, stderrTTY];
+    ttyStreams.forEach((s, i) =>
+      Object.defineProperty(s, "isTTY", {
+        value: values[i] ? true : undefined,
+        configurable: true,
+      }),
+    );
+  }
+
+  /** `ixora list [global flags]`: resolves, then makes two requests. */
+  async function runList(args: string[] = []): Promise<void> {
+    const program = new Command()
+      .option("-i, --instance <name>")
+      .option("--url <url>")
+      .option("--json [fields]")
+      .option("-o, --output <format>")
+      .exitOverride();
+    program.hook("preAction", async (thisCmd, actionCmd) => {
+      const o = thisCmd.opts();
+      setAgentOSContext(
+        await resolveAgentOSTargetOrExit(
+          { instance: o.instance, url: o.url },
+          { discoverRunning: runningOf("zeta"), cmd: actionCmd },
+        ),
+      );
+    });
+    program.command("list").action(async (_opts, cmd: InstanceType<typeof Command>) => {
+      await getClient(cmd).request("GET", "/agents");
+      await getClient(cmd).request("GET", "/teams");
+    });
+    await program.parseAsync(["node", "ixora", "list", ...args]);
+  }
+
+  const requestedUrls = (): string[] =>
+    fetchFn.mock.calls.map((c) => String(c[0] instanceof Request ? c[0].url : c[0]));
+  const choiceNames = (): string[] =>
+    (selectFn.mock.calls[0]![0] as { choices: Array<{ name: string }> }).choices.map(
+      (c) => c.name.replace(/\u001b\[[0-9;]*m/g, ""),
+    );
+
+  beforeEach(() => {
+    tmpDir = mkdtempSync(join(tmpdir(), "ixora-resolve-pick-"));
+    configFile = join(tmpDir, "ixora-systems.yaml");
+    envFile = join(tmpDir, ".env");
+    // Config order differs from label order: the prompt lists alpha first.
+    writeFileSync(
+      configFile,
+      `systems:
+  - id: zeta
+    name: 'Z'
+    kind: stack
+  - id: down
+    name: 'D'
+    kind: stack
+  - id: alpha
+    name: 'A'
+    kind: external
+    url: 'http://alpha.test:9001'
+`,
+    );
+    setTTY(true);
+    resetClient();
+    selectFn.mockReset();
+    selectFn.mockImplementation(
+      async (cfg: { choices: Array<{ value: { id: string } }> }) =>
+        cfg.choices.find((c) => c.value.id === "zeta")!.value,
+    );
+    fetchFn = vi.fn(
+      async () =>
+        new Response("[]", {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+    vi.stubGlobal("fetch", fetchFn);
+    stderr = "";
+    vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+      stderr += String(chunk);
+      return true;
+    });
+    vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
+      throw new Error(`__exit_${code}__`);
+    }) as never);
+  });
+
+  afterEach(() => {
+    ttyStreams.forEach((s, i) => {
+      const d = savedTTY[i];
+      if (d) Object.defineProperty(s, "isTTY", d);
+      else delete (s as { isTTY?: boolean }).isTTY;
+    });
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("asks once, lists instances as the error does, and every request goes to the pick", async () => {
+    await runList();
+
+    expect(selectFn).toHaveBeenCalledTimes(1);
+    expect(selectFn.mock.calls[0]![0]).toMatchObject({ message: "Instance" });
+    expect(choiceNames()).toEqual([
+      "alpha  external  http://alpha.test:9001",
+      "zeta  stack  http://localhost:18000",
+    ]);
+    const urls = requestedUrls();
+    expect(urls).toHaveLength(2);
+    for (const url of urls) expect(url).toMatch(/^http:\/\/localhost:18000\//);
+    expect(stderr).toContain("Tip: set a default with: ixora instances default zeta\n");
+  });
+
+  it.each([
+    ["stdin is piped", () => setTTY(false, true, true), []],
+    ["stderr is redirected", () => setTTY(true, false, true), []],
+    ["-o json", () => setTTY(true), ["-o", "json"]],
+    ["-o compact", () => setTTY(true), ["-o", "compact"]],
+    ["--json", () => setTTY(true), ["--json"]],
+  ] as Array<[string, () => void, string[]]>)(
+    "keeps the ambiguity error when %s",
+    async (_why, setup, args) => {
+      setup();
+      await expect(runList(args)).rejects.toThrow("__exit_1__");
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(fetchFn).not.toHaveBeenCalled();
+      expect(stderr).toContain(
+        "Multiple instances are available. Specify --instance <name>.\nTip: configure a default with `ixora instances default <id>`.\nAvailable: alpha (external), zeta\n",
+      );
+    },
+  );
+
+  it("--url and --instance never ask", async () => {
+    await runList(["--url", "http://direct.test:7000"]);
+    await runList(["-i", "alpha"]);
+    expect(selectFn).not.toHaveBeenCalled();
+    expect(requestedUrls().map((u) => new URL(u).host)).toEqual([
+      "direct.test:7000",
+      "direct.test:7000",
+      "direct.test:7000",
+      "direct.test:7000",
+    ]);
+  });
+
+  it.each([
+    ["down", "Instance (default 'down' is not running)"],
+    ["gone", "Instance (default 'gone' is not configured)"],
+  ])(
+    "names a configured default %s that is not available",
+    async (defaultId, message) => {
+      writeFileSync(envFile, `IXORA_DEFAULT_INSTANCE='${defaultId}'\n`);
+      await runList();
+      expect(selectFn.mock.calls[0]![0]).toMatchObject({ message });
+      expect(stderr).toContain("Tip: set a default with: ixora instances default zeta");
+    },
+  );
+
+  it("an available default is used without asking and without the tip", async () => {
+    writeFileSync(envFile, "IXORA_DEFAULT_INSTANCE='alpha'\n");
+    await runList();
+    expect(selectFn).not.toHaveBeenCalled();
+    expect(stderr).not.toContain("Tip:");
+    expect(requestedUrls()[0]).toMatch(/^http:\/\/alpha\.test:9001\//);
+  });
+
+  it("Ctrl-C at the question propagates the prompt cancellation", async () => {
+    const cancelled = Object.assign(new Error("User force closed the prompt"), {
+      name: "ExitPromptError",
+    });
+    selectFn.mockRejectedValue(cancelled);
+    await expect(runList()).rejects.toBe(cancelled);
+    expect(process.exit).not.toHaveBeenCalled();
+    expect(fetchFn).not.toHaveBeenCalled();
   });
 });

@@ -37,7 +37,8 @@ describe("CLI program", () => {
     expect(stackSubNames).toContain("add");
     expect(stackSubNames).toContain("remove");
     expect(stackSubNames).toContain("list");
-    expect(stackSubNames).toContain("models");
+    // Model configuration lives in `ixora models`, against the instance's API.
+    expect(stackSubNames).not.toContain("models");
   });
 
   it("stack packs has list and select subcommands", () => {

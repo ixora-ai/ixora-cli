@@ -51,10 +51,12 @@ describe("config commands", () => {
 
       const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
       expect(output).toContain("IXORA_AGENT_MODEL");
-      // Team-member and team-leader overrides are surfaced too (they inherit
-      // the base model when unset).
+      // Team-member and team-leader models are surfaced too; unset, they
+      // follow the instance's default model.
       expect(output).toContain("IXORA_TEAM_MODEL");
-      expect(output).toContain("IXORA_LEADER_MODEL");
+      expect(output).toMatch(
+        /IXORA_LEADER_MODEL\s+\(follows the default model: ixora models default\)/,
+      );
       expect(output).toContain("Instances");
       // Per-instance entry rendered from ixora-systems.yaml
       expect(output).toContain("default");
@@ -84,6 +86,20 @@ describe("config commands", () => {
       if (otherIdx >= 0) {
         expect(output.slice(otherIdx)).not.toContain("IXORA_API_PORT");
       }
+    });
+
+    it("leaves out IXORA_AGENT_MODEL when .env does not set it", async () => {
+      writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
+      writeFileSync(SYSTEMS_CONFIG, SAMPLE_SYSTEMS_YAML_SINGLE);
+      const { cmdConfigShow } = await import("../../src/commands/config.js");
+      cmdConfigShow();
+
+      const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
+      expect(output).not.toContain("IXORA_AGENT_MODEL");
+      expect(output).not.toContain("anthropic:claude-sonnet-4-6");
+      expect(output).toMatch(
+        /IXORA_TEAM_MODEL\s+\(follows the default model: ixora models default\)/,
+      );
     });
 
     it("prints a set IXORA_LEADER_MODEL once, under Model", async () => {

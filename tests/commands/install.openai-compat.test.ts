@@ -82,10 +82,32 @@ vi.mock("../../src/lib/manifest.js", async () => {
   };
 });
 
+const requestMock = vi.fn().mockResolvedValue({});
+vi.mock("../../src/lib/agentos-resolver.js", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../src/lib/agentos-resolver.js")
+  >("../../src/lib/agentos-resolver.js");
+  return {
+    ...actual,
+    resolveAgentOSTarget: vi.fn().mockResolvedValue({
+      baseUrl: "http://localhost:18000",
+      timeout: 60,
+      instanceId: "default",
+      kind: "stack",
+    }),
+  };
+});
+vi.mock("../../src/lib/agentos-client.js", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../src/lib/agentos-client.js")
+  >("../../src/lib/agentos-client.js");
+  return { ...actual, clientForContext: () => ({ request: requestMock }) };
+});
+
 // Prompt chain for openai-compatible flow:
 //   select:   provider ("openai-compatible") -> image version
-//   input:    endpoint name -> baseUrl -> modelName -> displayName
-//   password: the endpoint's API key
+//   input:    provider name -> baseUrl -> modelName -> displayName
+//   password: the server's API key
 vi.mock("@inquirer/prompts", () => ({
   select: vi
     .fn()
@@ -118,33 +140,30 @@ describe("install command: openai-compatible provider", () => {
     fetchSpy.mockRestore();
   });
 
-  it("writes a named endpoint, its key and the model; probes host.docker.internal via localhost", async () => {
+  it("stores the server as a model provider through the API; .env gets none of it; probes via localhost", async () => {
     const { cmdInstall } = await import("../../src/commands/install.js");
     await cmdInstall({ runtime: undefined, packs: "all" });
 
+    expect(requestMock.mock.calls.map((c) => [c[0], c[1], (c[2] as { body: unknown }).body])).toEqual([
+      [
+        "POST",
+        "/model-providers",
+        { name: "vllm-lab", base_url: "http://host.docker.internal:8000/v1", api_key: "sk-lab-test" },
+      ],
+      ["POST", "/models", { model: "vllm-lab:llama3.1" }],
+      ["PUT", "/models/default", { model: "vllm-lab:llama3.1" }],
+    ]);
+
     const envPath = join(tmpDir, ".env");
     expect(existsSync(envPath)).toBe(true);
-
     const envContent = readFileSync(envPath, "utf-8");
-    expect(envContent).toContain("IXORA_AGENT_MODEL='vllm-lab:llama3.1'");
-    // One configured model flows to everything — no separate team model.
-    expect(envContent).not.toContain("IXORA_TEAM_MODEL");
-    expect(envContent).toContain(
-      `IXORA_ENDPOINTS='${JSON.stringify({
-        "vllm-lab": {
-          base_url: "http://host.docker.internal:8000/v1",
-          api_key_var: "IXORA_EP_VLLM_LAB_API_KEY",
-        },
-      })}'`,
-    );
-    expect(envContent).toContain("IXORA_EP_VLLM_LAB_API_KEY='sk-lab-test'");
-    // The retired single-endpoint settings are never written.
-    expect(envContent).not.toContain("IXORA_OPENAI_BASE_URL");
-    expect(envContent).not.toContain("IXORA_MODEL_PROVIDER");
-    expect(envContent).not.toContain("OPENAI_API_KEY");
+    for (const key of ["IXORA_AGENT_MODEL", "IXORA_MODELS", "IXORA_ENDPOINTS", "IXORA_EP_", "OPENAI_API_KEY"]) {
+      expect(envContent).not.toContain(key);
+    }
+    expect(envContent).not.toContain("sk-lab-test");
 
     // Probe should rewrite host.docker.internal -> localhost so the CLI
-    // (running on the host) can actually reach the endpoint.
+    // (running on the host) can actually reach the server.
     const probeUrls = fetchSpy.mock.calls.map((c) => String(c[0]));
     expect(probeUrls.some((u) => u === "http://localhost:8000/v1/models")).toBe(
       true,

@@ -96,4 +96,13 @@ describe("version command", () => {
     expect(row("ixora-agentos-db-1")).toContain("agnohq/pgvector:18");
     expect(row("ixora-api-default-1")).toContain("ghcr.io/ibmi-agi/ixora-api:v0.0.42");
   });
+
+  it("prints no model: the default model lives on the instance (ixora models default)", async () => {
+    writeFileSync(ENV_FILE, "IXORA_VERSION='v0.0.42'\nIXORA_AGENT_MODEL='openai:gpt-4o'\n");
+
+    await cmdVersion();
+
+    const lines = consoleSpy.mock.calls.map((c) => String(c[0]));
+    expect(lines.some((l) => l.includes("model"))).toBe(false);
+  });
 });

@@ -12,11 +12,8 @@ export async function cmdVersion(opts?: { runtime?: string }): Promise<void> {
   if (!existsSync(ENV_FILE)) return;
 
   const version = envGet("IXORA_VERSION") || "latest";
-  const agentModel =
-    envGet("IXORA_AGENT_MODEL") || "anthropic:claude-sonnet-4-6";
 
   console.log(`  images:  ${version}`);
-  console.log(`  model:   ${agentModel}`);
 
   // Try to show actual running container images
   if (existsSync(COMPOSE_FILE)) {

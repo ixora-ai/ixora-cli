@@ -11,11 +11,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 //   * scopes: `--scope` in the add body; `--scope`, `--owner`, `--all` as query
 //     parameters; SCOPE and OWNER columns
 //   * list/get/test: table rows and JSON as served
-//   * remove: {removed, failed}, the in-use detail, exit 1 on any failure
+//   * remove: {removed, failed}, the in-use detail, exit 1 on any failure; in
+//     table output the confirmation and success line name the scope (and a
+//     personal toolkit's owner) when another toolkit shares the name
 //   * missing arguments, in a terminal with table output: add types the name
 //     and URL; update, test and remove choose the toolkit (update and remove
-//     from the ones the caller can change; remove confirms). Otherwise the
-//     argument is required, before any request.
+//     from the ones the caller can change; remove confirms); update with no
+//     flags either then chooses the change (URL, tool filters, headers).
+//     Otherwise the argument is required, before any request.
 
 const requestFn = vi.fn();
 const passwordFn = vi.fn();
@@ -732,8 +735,20 @@ describe("toolkits commands", () => {
   });
 
   describe("remove", () => {
+    /** An instance toolkit with the personal GITHUB's name. */
+    const GITHUB_INSTANCE = { ...JIRA, id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d", name: "github" };
+
+    /** Answer GET by path and every DELETE with nothing. */
+    function serve(gets: Record<string, unknown>): void {
+      requestFn.mockImplementation(async (method: string, path: string) => {
+        if (method === "DELETE") return undefined;
+        if (method === "GET" && path in gets) return gets[path];
+        throw new Error(`unexpected request ${method} ${path}`);
+      });
+    }
+
     it("removes each named toolkit", async () => {
-      requestFn.mockResolvedValue(undefined);
+      serve({ "/toolkits": [WEB, GITHUB, JIRA], "/toolkits/github": GITHUB, "/toolkits/jira": JIRA });
 
       await run(["remove", "github", "jira", "-o", "table"]);
 
@@ -742,6 +757,33 @@ describe("toolkits commands", () => {
       expect(stderr()).toContain("Removed toolkit github on test");
       expect(stderr()).toContain("Removed toolkit jira on test");
       expect(process.exitCode).toBe(0);
+    });
+
+    it("names the scope, and the owner of a personal one, when a personal and an instance toolkit share the name", async () => {
+      serve({
+        "/toolkits": [WEB, GITHUB, GITHUB_INSTANCE],
+        "/toolkits/github": GITHUB,
+        "/toolkits/github?scope=instance": GITHUB_INSTANCE,
+      });
+
+      await run(["remove", "github", "-o", "table"]);
+      expect(requestFn).toHaveBeenCalledWith("DELETE", "/toolkits/github");
+      expect(stderr()).toContain("Removed toolkit github (personal: alice) on test");
+
+      errSpy.mockClear();
+      await run(["remove", "github", "--scope", "instance", "-o", "table"]);
+      expect(requestFn).toHaveBeenCalledWith("DELETE", "/toolkits/github?scope=instance");
+      expect(stderr()).toContain("Removed toolkit github (instance) on test");
+    });
+
+    it("reads nothing before removing in JSON output", async () => {
+      requestFn.mockResolvedValue(undefined);
+
+      await run(["remove", "github", "-o", "json"]);
+
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(requestFn).toHaveBeenCalledWith("DELETE", "/toolkits/github");
+      expect(JSON.parse(stdout())).toEqual({ removed: ["github"], failed: [] });
     });
 
     it("addresses every name with --scope or --owner", async () => {
@@ -1007,14 +1049,170 @@ describe("toolkits commands", () => {
       expect(stderr()).toContain("Updated toolkit github on test");
     });
 
-    it("update says Nothing to update before choosing", async () => {
+    it("update with a name and no flags says Nothing to update in a terminal too", async () => {
       setStdinTTY(true);
 
-      await run(["update", "-o", "table"]);
+      await run(["update", "github", "-o", "table"]);
 
       expect(requestFn).not.toHaveBeenCalled();
       expect(selectFn).not.toHaveBeenCalled();
-      expect(stderr()).toContain("Nothing to update");
+      expect(stderr()).toContain("Error: Nothing to update.");
+      expect(process.exitCode).toBe(1);
+    });
+
+    describe("update with no name and no flags: the toolkit, then the change", () => {
+      const PATH = "/toolkits/github?scope=personal";
+      const changeOf = () => selectFn.mock.calls[1]?.[0] as { message: string; choices: Array<{ value: string }> };
+      const ruleOf = (call: number) => inputFn.mock.calls[call]?.[0].validate as (v: string) => true | string;
+
+      beforeEach(() => setStdinTTY(true));
+
+      it("a new server URL prompts every stored header value again", async () => {
+        routes({
+          "GET /toolkits": [GITHUB],
+          "GET /auth/me": MEMBER,
+          [`GET ${PATH}`]: GITHUB,
+          [`PATCH ${PATH}`]: GITHUB,
+        });
+        selectFn.mockResolvedValueOnce(GITHUB).mockResolvedValueOnce("url");
+        inputFn.mockResolvedValueOnce("https://mcp.acmedev.example.com/mcp");
+        passwordFn.mockResolvedValueOnce(`Bearer ${SECRET}`).mockResolvedValueOnce("acme");
+
+        await run(["update", "-o", "table"]);
+
+        expect(changeOf().message).toBe("What to change");
+        expect(changeOf().choices.map((c) => c.value)).toEqual(["url", "filters", "headers"]);
+        expect(inputFn.mock.calls[0]?.[0].message).toBe(
+          "New MCP server URL (now: https://api.githubcopilot.com/mcp/)",
+        );
+        expect(ruleOf(0)("https://api.githubcopilot.com/mcp/")).toBe("That is the current URL");
+        expect(ruleOf(0)("ftp://x.example")).toContain("http or https URL");
+        expect(requestFn).toHaveBeenCalledWith(
+          "PATCH",
+          PATH,
+          expect.objectContaining({
+            body: {
+              url: "https://mcp.acmedev.example.com/mcp",
+              headers: { Authorization: `Bearer ${SECRET}`, "X-Team": "acme" },
+            },
+          }),
+        );
+        expect(stderr()).toContain("Updated toolkit github on test");
+        expectNoSecretPrinted();
+      });
+
+      it("tool filters default to the current lists and send only the lists that changed", async () => {
+        routes({ "GET /toolkits": [GITHUB], "GET /auth/me": MEMBER, [`PATCH ${PATH}`]: GITHUB });
+        selectFn.mockResolvedValueOnce(GITHUB).mockResolvedValueOnce("filters");
+        inputFn
+          .mockResolvedValueOnce("search_issues, get_issue ,")
+          .mockResolvedValueOnce("")
+          .mockResolvedValueOnce("create_issue");
+
+        await run(["update", "-o", "table"]);
+
+        expect(inputFn.mock.calls.map((c) => [c[0].message, c[0].default])).toEqual([
+          ["Tools to offer, separated by ',' (blank: every tool)", "search_issues, create_issue"],
+          ["Tools never to offer, separated by ',' (blank: none)", undefined],
+          ["Tools that pause for approval, separated by ',' (blank: none)", "create_issue"],
+        ]);
+        expect(requestFn).toHaveBeenCalledWith(
+          "PATCH",
+          PATH,
+          expect.objectContaining({ body: { include_tools: ["search_issues", "get_issue"] } }),
+        );
+      });
+
+      it("a blank include list offers every tool again", async () => {
+        routes({ "GET /toolkits": [GITHUB], "GET /auth/me": MEMBER, [`PATCH ${PATH}`]: GITHUB });
+        selectFn.mockResolvedValueOnce(GITHUB).mockResolvedValueOnce("filters");
+        inputFn.mockResolvedValueOnce("").mockResolvedValueOnce("delete_repo").mockResolvedValueOnce("create_issue");
+
+        await run(["update", "-o", "table"]);
+
+        expect(requestFn).toHaveBeenCalledWith(
+          "PATCH",
+          PATH,
+          expect.objectContaining({ body: { include_tools: null, exclude_tools: ["delete_repo"] } }),
+        );
+      });
+
+      it("tool filters left as they were change nothing", async () => {
+        routes({ "GET /toolkits": [GITHUB], "GET /auth/me": MEMBER });
+        selectFn.mockResolvedValueOnce(GITHUB).mockResolvedValueOnce("filters");
+        inputFn
+          .mockResolvedValueOnce("search_issues, create_issue")
+          .mockResolvedValueOnce("")
+          .mockResolvedValueOnce("create_issue");
+
+        await run(["update", "-o", "table"]);
+
+        expect(requestFn).not.toHaveBeenCalledWith("PATCH", expect.anything(), expect.anything());
+        expect(stderr()).toBe("Nothing changed.\n");
+        expect(process.exitCode).toBe(0);
+      });
+
+      it("headers: names to set (values prompted, masked) and stored ones to stop sending", async () => {
+        routes({ "GET /toolkits": [GITHUB], "GET /auth/me": MEMBER, [`PATCH ${PATH}`]: GITHUB });
+        selectFn.mockResolvedValueOnce(GITHUB).mockResolvedValueOnce("headers");
+        inputFn.mockResolvedValueOnce("X-Api-Key").mockResolvedValueOnce("x-team");
+        passwordFn.mockResolvedValueOnce(SECRET);
+
+        await run(["update", "-o", "table"]);
+
+        expect(inputFn.mock.calls[1]?.[0].message).toBe(
+          "Headers to stop sending, separated by ',' (now: Authorization, X-Team; blank for none)",
+        );
+        const setRule = ruleOf(0);
+        expect(setRule("")).toBe(true);
+        expect(setRule(`Authorization: Bearer ${SECRET}`)).toContain("Type header names");
+        expect(setRule(`Authorization: Bearer ${SECRET}`)).not.toContain(SECRET);
+        expect(setRule("X-Team, x-team")).toBe("A header is named twice");
+        const stopRule = ruleOf(1);
+        expect(stopRule("X-Other")).toBe("Name headers github sends: Authorization, X-Team");
+        expect(stopRule("x-api-key")).toBe("Name headers github sends: Authorization, X-Team");
+        expect(stopRule("Authorization")).toBe(true);
+        expect(passwordFn.mock.calls[0]?.[0].message).toBe("Value for header X-Api-Key on toolkit github:");
+        expect(requestFn).toHaveBeenCalledWith(
+          "PATCH",
+          PATH,
+          expect.objectContaining({ body: { remove_headers: ["x-team"], headers: { "X-Api-Key": SECRET } } }),
+        );
+        expectNoSecretPrinted();
+      });
+
+      it("headers: a header set cannot also stop, and one name is needed in all", async () => {
+        const bare = { ...GITHUB, header_names: [] };
+        routes({ "GET /toolkits": [bare], "GET /auth/me": MEMBER, [`PATCH ${PATH}`]: bare });
+        selectFn.mockResolvedValueOnce(bare).mockResolvedValueOnce("headers");
+        inputFn.mockResolvedValueOnce("Authorization");
+        passwordFn.mockResolvedValueOnce(SECRET);
+
+        await run(["update", "-o", "table"]);
+
+        // No stored headers: one prompt, and it needs a name.
+        expect(inputFn).toHaveBeenCalledTimes(1);
+        expect(inputFn.mock.calls[0]?.[0].message).toBe(
+          "Headers to set or replace, separated by ',' (values are prompted next)",
+        );
+        expect(ruleOf(0)("")).toBe("Give a header name, such as Authorization");
+
+        inputFn.mockReset();
+        selectFn.mockReset();
+        routes({ "GET /toolkits": [GITHUB], "GET /auth/me": MEMBER, [`PATCH ${PATH}`]: GITHUB });
+        selectFn.mockResolvedValueOnce(GITHUB).mockResolvedValueOnce("headers");
+        inputFn.mockResolvedValueOnce("Authorization").mockResolvedValueOnce("");
+        passwordFn.mockResolvedValueOnce(SECRET);
+        await run(["update", "-o", "table"]);
+        expect(ruleOf(1)("authorization")).toBe("A header cannot be both set and stopped");
+
+        inputFn.mockReset();
+        selectFn.mockReset();
+        selectFn.mockResolvedValueOnce(GITHUB).mockResolvedValueOnce("headers");
+        inputFn.mockResolvedValueOnce("").mockResolvedValueOnce("X-Team");
+        await run(["update", "-o", "table"]);
+        expect(ruleOf(1)("")).toBe("Give a header to set or stop sending");
+      });
     });
 
     it("update says to add one first when a member can change none", async () => {
@@ -1070,6 +1268,45 @@ describe("toolkits commands", () => {
       expect(stderr()).toContain("Removed toolkit jira on test");
     });
 
+    it("remove names the scope in the confirmation and the success line when a namesake exists", async () => {
+      setStdinTTY(true);
+      const GITHUB_INSTANCE = { ...JIRA, id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d", name: "github" };
+      routes({
+        "GET /toolkits": [WEB, GITHUB, GITHUB_INSTANCE],
+        "GET /auth/me": ADMIN,
+        "DELETE /toolkits/github?scope=instance": undefined,
+      });
+      selectFn.mockResolvedValueOnce(GITHUB_INSTANCE);
+      confirmFn.mockResolvedValueOnce(true);
+
+      await run(["remove", "-o", "table"]);
+
+      expect(confirmFn.mock.calls[0]?.[0].message).toBe(
+        "Remove toolkit github (instance) and its header values on test?",
+      );
+      expect(stderr()).toContain("Removed toolkit github (instance) on test");
+    });
+
+    it("remove finds a namesake that --scope left out of the choices", async () => {
+      setStdinTTY(true);
+      const GITHUB_INSTANCE = { ...JIRA, id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d", name: "github" };
+      routes({
+        "GET /toolkits?scope=personal": [GITHUB],
+        "GET /toolkits": [WEB, GITHUB, GITHUB_INSTANCE],
+        "GET /auth/me": MEMBER,
+        "DELETE /toolkits/github?scope=personal": undefined,
+      });
+      selectFn.mockResolvedValueOnce(GITHUB);
+      confirmFn.mockResolvedValueOnce(true);
+
+      await run(["remove", "--scope", "personal", "-o", "table"]);
+
+      expect(confirmFn.mock.calls[0]?.[0].message).toBe(
+        "Remove toolkit github (personal: alice) and its header values on test?",
+      );
+      expect(stderr()).toContain("Removed toolkit github (personal: alice) on test");
+    });
+
     it("remove offers instance toolkits when the instance has no /auth/me", async () => {
       setStdinTTY(true);
       routes({ "GET /toolkits": [JIRA], "GET /auth/me": new NotFoundError("Not Found") });
@@ -1096,7 +1333,11 @@ describe("toolkits commands", () => {
 
     it("remove never confirms a removal by an explicit name", async () => {
       setStdinTTY(true);
-      routes({ "DELETE /toolkits/github": undefined });
+      routes({
+        "GET /toolkits": [GITHUB],
+        "GET /toolkits/github": GITHUB,
+        "DELETE /toolkits/github": undefined,
+      });
 
       await run(["remove", "github", "-o", "table"]);
 
@@ -1106,6 +1347,7 @@ describe("toolkits commands", () => {
 
     it.each([
       ["update", ["--call-timeout", "60"], "a toolkit name"],
+      ["update", [], "a toolkit name"],
       ["test", [], "a toolkit name"],
       ["remove", [], "one or more toolkit names"],
     ])("%s requires the name without a terminal or with -o json, before any request", async (sub, extra, what) => {

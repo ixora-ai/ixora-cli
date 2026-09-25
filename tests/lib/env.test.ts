@@ -67,11 +67,8 @@ describe("env", () => {
   });
 
   describe("writeEnvFile", () => {
-    it("writes all config keys", () => {
+    it("writes the deployment keys and no model settings", () => {
       const config: EnvConfig = {
-        agentModel: "anthropic:claude-sonnet-4-6",
-        apiKeyVar: "ANTHROPIC_API_KEY",
-        apiKeyValue: "sk-test",
         profile: "full",
         version: "latest",
       };
@@ -79,15 +76,10 @@ describe("env", () => {
       writeEnvFile(config, envFile);
       const content = readFileSync(envFile, "utf-8");
 
-      expect(content).toContain(
-        "IXORA_AGENT_MODEL='anthropic:claude-sonnet-4-6'",
-      );
-      // Only the single base model is written at install; team-member and
-      // team-leader overrides are opt-in later via `stack models set`.
-      expect(content).not.toContain("IXORA_TEAM_MODEL");
-      expect(content).toContain("ANTHROPIC_API_KEY='sk-test'");
       expect(content).toContain("IXORA_PROFILE='full'");
       expect(content).toContain("IXORA_VERSION='latest'");
+      // Providers, their keys and the default model go to the instance's API.
+      expect(content).not.toMatch(/^(IXORA_AGENT_MODEL|IXORA_MODELS|IXORA_ENDPOINTS|ANTHROPIC_API_KEY)=/m);
       // The CLI never writes IBM i credentials: sign-ons are stored on the
       // instance (`ixora connections add`).
       expect(content).not.toContain("DB2i_");
@@ -96,7 +88,6 @@ describe("env", () => {
 
     it("writes ollama host when provided", () => {
       const config: EnvConfig = {
-        agentModel: "ollama:llama3.1",
         ollamaHost: "http://localhost:11434",
         profile: "full",
         version: "latest",
@@ -111,7 +102,6 @@ describe("env", () => {
       writeFileSync(envFile, SAMPLE_ENV_WITH_EXTRAS);
 
       const config: EnvConfig = {
-        agentModel: "anthropic:claude-sonnet-4-6",
         profile: "security",
         version: "v1.0.0",
       };
@@ -123,68 +113,52 @@ describe("env", () => {
       expect(content).toContain("RAG_API_URL='http://rag.example.com'");
     });
 
-    it("reconfigure keeps the keys the new config does not set", () => {
+    it("reconfigure keeps an earlier install's provider keys and model settings", () => {
       writeFileSync(
         envFile,
         [
           "IXORA_AGENT_MODEL='openai:gpt-4o'",
           "OPENAI_API_KEY='sk-openai-embeddings'",
-          "GOOGLE_API_KEY='g-key'",
           "ANTHROPIC_API_KEY='sk-ant-old'",
           "IXORA_API_PORT='9000'",
           "IXORA_TEAM_MODEL='openai:gpt-4o-mini'",
-          "IXORA_LEADER_MODEL='openai:gpt-4o'",
           "IXORA_CONTEXT_PROVIDER_MODEL='openai:gpt-4o-mini'",
           "IXORA_VERSION='v1.0.0'",
           "",
         ].join("\n"),
       );
 
-      writeEnvFile(
-        {
-          agentModel: "anthropic:claude-sonnet-4-6",
-          apiKeyVar: "ANTHROPIC_API_KEY",
-          apiKeyValue: "sk-ant-new",
-          profile: "full",
-          version: "v1.1.0",
-        },
-        envFile,
-      );
+      writeEnvFile({ profile: "full", version: "v1.1.0" }, envFile);
       const content = readFileSync(envFile, "utf-8");
 
+      // The instance still reads them: environment providers and defaults.
+      expect(content).toContain("IXORA_AGENT_MODEL='openai:gpt-4o'");
       expect(content).toContain("OPENAI_API_KEY='sk-openai-embeddings'");
-      expect(content).toContain("GOOGLE_API_KEY='g-key'");
+      expect(content).toContain("ANTHROPIC_API_KEY='sk-ant-old'");
       expect(content).toContain("IXORA_API_PORT='9000'");
       expect(content).toContain("IXORA_TEAM_MODEL='openai:gpt-4o-mini'");
-      expect(content).toContain("IXORA_LEADER_MODEL='openai:gpt-4o'");
       expect(content).toContain(
         "IXORA_CONTEXT_PROVIDER_MODEL='openai:gpt-4o-mini'",
       );
       // What the config sets is written once, with its new value.
-      expect(content.match(/^ANTHROPIC_API_KEY=/gm)).toHaveLength(1);
-      expect(content).toContain("ANTHROPIC_API_KEY='sk-ant-new'");
-      expect(content.match(/^IXORA_AGENT_MODEL=/gm)).toHaveLength(1);
       expect(content.match(/^IXORA_VERSION=/gm)).toHaveLength(1);
       expect(content).toContain("IXORA_VERSION='v1.1.0'");
     });
 
     it("escapes single quotes in values", () => {
       const config: EnvConfig = {
-        agentModel: "test",
-        apiKeyVar: "ANTHROPIC_API_KEY",
-        apiKeyValue: "key'with'quotes",
+        ollamaHost: "http://o'host:11434",
         profile: "full",
         version: "latest",
       };
 
       writeEnvFile(config, envFile);
       const content = readFileSync(envFile, "utf-8");
-      expect(content).toContain("key'\\''with'\\''quotes");
+      expect(content).toContain("o'\\''host");
     });
 
     it("sets file permissions to 600", () => {
       const config: EnvConfig = {
-        agentModel: "test",
         profile: "full",
         version: "latest",
       };

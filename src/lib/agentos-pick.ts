@@ -30,16 +30,17 @@ export function canPick(cmd: Command): boolean {
 }
 
 /**
- * Choose one of `choices`. With no enabled choice, throws `ConfigError(empty)`:
- * word `empty` to say what to create first and the command that does it.
+ * Choose one of `choices`, starting on the one whose value is `opts.default`
+ * when given. With no enabled choice, throws `ConfigError(empty)`: word `empty`
+ * to say what to create first and the command that does it.
  */
 export async function pickOne<T>(
   message: string,
   choices: Array<PickChoice<T>>,
-  opts: { empty: string },
+  opts: { empty: string; default?: T },
 ): Promise<T> {
   if (!choices.some((c) => !c.disabled)) throw new ConfigError(opts.empty);
-  return select<T>({ message, choices }, { output: process.stderr });
+  return select<T>({ message, choices, default: opts.default }, { output: process.stderr });
 }
 
 /** Prompt for a value; the answer, and the value `validate` sees, are trimmed. */

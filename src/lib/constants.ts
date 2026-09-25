@@ -162,15 +162,12 @@ export const DEFAULT_DB_ISOLATION: DbIsolationMode = "per-system";
 // cat`, so a new pack on the API side needs no CLI change beyond `ixora stack
 // upgrade`.
 
+/** A model provider `ixora stack install` offers, and the model it suggests. */
 export interface ProviderDef {
   name: string;
   label: string;
-  // The single default model for this provider. One configured model flows to
-  // all agents, team members, and team leaders; there is no per-provider
-  // team/leader model — those are opt-in overrides (IXORA_TEAM_MODEL /
-  // IXORA_LEADER_MODEL).
+  /** The suggested default model; empty when install asks for it. */
   agentModel: string;
-  apiKeyVar: string;
   description: string;
 }
 
@@ -179,59 +176,33 @@ export const PROVIDERS: Record<string, ProviderDef> = {
     name: "anthropic",
     label: "Anthropic",
     agentModel: "anthropic:claude-sonnet-4-6",
-    apiKeyVar: "ANTHROPIC_API_KEY",
     description: "Claude Sonnet 4.6 (recommended)",
   },
   openai: {
     name: "openai",
     label: "OpenAI",
     agentModel: "openai:gpt-4o",
-    apiKeyVar: "OPENAI_API_KEY",
     description: "GPT-4o",
   },
   "openai-compatible": {
     name: "openai-compatible",
     label: "OpenAI-compatible",
     agentModel: "",
-    apiKeyVar: "OPENAI_API_KEY",
-    description: "OpenAI-protocol endpoint (vLLM, LiteLLM, LocalAI, ...)",
+    description: "OpenAI-protocol server (vLLM, LiteLLM, LocalAI, ...)",
   },
   google: {
     name: "google",
     label: "Google",
     agentModel: "google:gemini-2.5-pro",
-    apiKeyVar: "GOOGLE_API_KEY",
     description: "Gemini 2.5 Pro",
   },
   ollama: {
     name: "ollama",
     label: "Ollama",
     agentModel: "ollama:llama3.1",
-    apiKeyVar: "",
     description: "Local models via Ollama (no API key needed)",
   },
-  custom: {
-    name: "custom",
-    label: "Custom",
-    agentModel: "",
-    apiKeyVar: "",
-    description: "Any Agno provider:model (groq, mistral, ...)",
-  },
 };
-
-export type ProviderName = keyof typeof PROVIDERS;
-
-/** Providers whose SDKs actually ship in the ixora image — the only
- * non-endpoint model prefixes that can run. */
-export const BUNDLED_PROVIDERS = ["anthropic", "openai", "google", "ollama"];
-
-/** Names an endpoint may never take: bundled providers (shadowing would break
- * real routing) plus the CLI's own pseudo-provider names. */
-export const RESERVED_ENDPOINT_NAMES = [
-  ...BUNDLED_PROVIDERS,
-  "custom",
-  "openai-compatible",
-];
 
 /** The built-in model providers an instance stores with `ixora models providers add`. */
 export const BUILT_IN_MODEL_PROVIDERS = ["anthropic", "openai", "google"];
@@ -253,10 +224,10 @@ export const PROVIDER_SETTING_NAMES: Record<string, string> = {
   GOOGLE_GEMINI_BASE_URL: "google",
 };
 
-/** agno's model-factory prefixes (vendored from agno.models.utils). Shadowing
- * one with an endpoint is ALLOWED — the platform resolver gives endpoints
- * precedence, and unbundled providers can't run in the image anyway — but the
- * CLI notes the shadowing at creation time. Sync when agno adds providers. */
+/** agno's model-factory prefixes (vendored from agno.models.utils). The
+ * platform refuses them as model provider names (`provider_name_reserved`);
+ * install checks a server's name against them first. Sync when agno adds
+ * providers. */
 export const AGNO_PROVIDER_PREFIXES = [
   "aimlapi",
   "anthropic",

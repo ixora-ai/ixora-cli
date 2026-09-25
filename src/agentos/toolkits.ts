@@ -215,13 +215,13 @@ async function callerIsAdmin(cmd: Command): Promise<boolean> {
  * `--owner` list. `manage` (update, remove) leaves out the built-ins, and
  * offers instance toolkits to admins only. The result addresses the chosen
  * toolkit by its own scope, so a personal and an instance toolkit of one
- * name stay apart.
+ * name stay apart, and carries the listed toolkits.
  */
 async function chooseToolkit(
   cmd: Command,
   message: string,
   manage: boolean,
-): Promise<{ name: string; flags: ScopeFlags }> {
+): Promise<{ name: string; flags: ScopeFlags; toolkit: Toolkit; toolkits: Toolkit[] }> {
   const flags = addressFlags(cmd);
   const [toolkits, admin] = await Promise.all([
     getClient(cmd).request<Toolkit[]>("GET", withScope("/toolkits", flags)),
@@ -237,7 +237,19 @@ async function chooseToolkit(
   const toolkit = await pickOne(message, choices, {
     empty: `No toolkits you can ${manage ? "change" : "test"} on ${instanceLabel(cmd)}. Add one first: ixora toolkits add`,
   });
-  return { name: toolkit.name, flags: { scope: toolkit.scope, owner: flags.owner } };
+  return { name: toolkit.name, flags: { scope: toolkit.scope, owner: flags.owner }, toolkit, toolkits };
+}
+
+/**
+ * `github`, or `github (personal: alice)` / `github (instance)` when another
+ * toolkit in `visible` shares its name, so a line says which one it means.
+ */
+function scopedName(toolkit: Toolkit, visible: Toolkit[]): string {
+  const shared = visible.some(
+    (t) => t.name === toolkit.name && t.id !== toolkit.id && t.scope !== "builtin",
+  );
+  if (!shared) return toolkit.name;
+  return `${toolkit.name} (${toolkit.scope === "personal" ? `personal: ${toolkit.owner}` : toolkit.scope})`;
 }
 
 function validToolkitName(value: string): true | string {
@@ -564,10 +576,115 @@ async function updateHeaders(
   return promptHeaders(name, names);
 }
 
+/** True when a flag names something to change. */
+function hasChange(opts: UpdateOptions): boolean {
+  return (
+    Object.keys(definitionBody(opts)).length > 0 ||
+    Boolean(opts.allTools || opts.removeHeader || opts.header || opts.headerStdin)
+  );
+}
+
+/** A typed `a, b` answer → the names; undefined when blank. */
+function splitList(value: string): string[] | undefined {
+  const names = value.split(",").map((name) => name.trim()).filter(Boolean);
+  return names.length > 0 ? names : undefined;
+}
+
+function sameTools(a: string[] | null, b: string[] | null): boolean {
+  if (a === null || b === null) return a === b;
+  return a.length === b.length && a.every((tool, i) => tool === b[i]);
+}
+
+/** A prompt check for typed header names; never echoes one (it may hold a value). */
+function validHeaderList(value: string): true | string {
+  const names = splitList(value) ?? [];
+  if (names.some((name) => !HEADER_NAME.test(name))) {
+    return "Type header names, such as Authorization or X-Api-Key; their values are prompted next, masked";
+  }
+  const lower = names.map((name) => name.toLowerCase());
+  return new Set(lower).size === lower.length || "A header is named twice";
+}
+
+/**
+ * For a toolkit chosen in a terminal with no flags: ask what to change and set
+ * the flags that change takes, as `connections update` does. False when the
+ * answers change nothing.
+ */
+async function chooseChange(toolkit: Toolkit, opts: UpdateOptions): Promise<boolean> {
+  const change = await pickOne(
+    "What to change",
+    [
+      { name: "Server URL", value: "url" },
+      { name: "Tool filters (tools offered, never offered, and paused for approval)", value: "filters" },
+      { name: "Headers (set, replace, or stop sending one)", value: "headers" },
+    ],
+    { empty: "Nothing to change" },
+  );
+  if (change === "url") {
+    opts.serverUrl = await askText(`New MCP server URL (now: ${toolkit.url})`, {
+      validate: (value) => (value === toolkit.url ? "That is the current URL" : validServerUrl(value)),
+    });
+    return true;
+  }
+  if (change === "headers") {
+    await chooseHeaders(toolkit, opts);
+    return true;
+  }
+  // Each list defaults to the current one: Enter keeps it, Backspace clears it.
+  const ask = async (message: string, current: string[] | null) =>
+    splitList(await askText(message, { default: current?.join(", ") || undefined })) ?? null;
+  const include = await ask("Tools to offer, separated by ',' (blank: every tool)", toolkit.include_tools);
+  const exclude = (await ask("Tools never to offer, separated by ',' (blank: none)", toolkit.exclude_tools)) ?? [];
+  const confirm = (await ask("Tools that pause for approval, separated by ',' (blank: none)", toolkit.confirm)) ?? [];
+  if (!sameTools(include, toolkit.include_tools)) {
+    if (include) opts.include = include;
+    else opts.allTools = true;
+  }
+  if (!sameTools(exclude, toolkit.exclude_tools)) opts.exclude = exclude;
+  if (!sameTools(confirm, toolkit.confirm)) opts.confirm = confirm;
+  return hasChange(opts);
+}
+
+/**
+ * Header names to set or replace (`--header`: each value is prompted next,
+ * masked) and, when the toolkit sends headers, ones to stop sending
+ * (`--remove-header`). At least one name in all.
+ */
+async function chooseHeaders(toolkit: Toolkit, opts: UpdateOptions): Promise<void> {
+  const stored = toolkit.header_names;
+  const blank = stored.length > 0 ? "; blank for none" : "";
+  opts.header = splitList(
+    await askText(`Headers to set or replace, separated by ',' (values are prompted next${blank})`, {
+      validate: (value) => {
+        const valid = validHeaderList(value);
+        if (valid !== true) return valid;
+        return stored.length > 0 || splitList(value) ? true : "Give a header name, such as Authorization";
+      },
+    }),
+  );
+  if (stored.length === 0) return;
+  const setting = new Set((opts.header ?? []).map((name) => name.toLowerCase()));
+  const sends = new Set(stored.map((name) => name.toLowerCase()));
+  opts.removeHeader = splitList(
+    await askText(`Headers to stop sending, separated by ',' (now: ${stored.join(", ")}; blank for none)`, {
+      validate: (value) => {
+        const valid = validHeaderList(value);
+        if (valid !== true) return valid;
+        const names = (splitList(value) ?? []).map((name) => name.toLowerCase());
+        if (names.some((name) => !sends.has(name))) return `Name headers ${toolkit.name} sends: ${stored.join(", ")}`;
+        if (names.some((name) => setting.has(name))) return "A header cannot be both set and stopped";
+        return setting.size > 0 || names.length > 0 ? true : "Give a header to set or stop sending";
+      },
+    }),
+  );
+}
+
 toolkitsCommand
   .command("update")
   .argument("[name]", "Toolkit name; omit it to choose in a terminal")
-  .description("Change a toolkit's URL, tool filters, or header values (personal: its owner; instance: an admin)")
+  .description(
+    "Change a toolkit's URL, tool filters, or header values (personal: its owner; instance: an admin; no name or flags: choose the toolkit and the change)",
+  )
   .addOption(scopeOption(SCOPE_TEXT))
   .option("--owner <user>", OWNER_TEXT)
   .option("--server-url <url>", "New MCP server URL (header values must be entered again)")
@@ -590,20 +707,23 @@ toolkitsCommand
       if (opts.include && opts.allTools) {
         throw new ConfigError("Pass --include or --all-tools, not both.");
       }
-      const patch = definitionBody(opts);
-      if (opts.allTools) patch.include_tools = null;
-      if (opts.removeHeader) patch.remove_headers = opts.removeHeader;
-      if (Object.keys(patch).length === 0 && !opts.header && !opts.headerStdin) {
+      let flags = addressFlags(cmd);
+      if (name === undefined) {
+        if (!canPick(cmd)) throw needArgument("a toolkit name", "ixora toolkits list");
+        let toolkit: Toolkit;
+        ({ name, flags, toolkit } = await chooseToolkit(cmd, "Toolkit to update", true));
+        if (!hasChange(opts) && !(await chooseChange(toolkit, opts))) {
+          process.stderr.write("Nothing changed.\n");
+          return;
+        }
+      } else if (!hasChange(opts)) {
         throw new ConfigError(
           "Nothing to update. Pass --server-url, --transport, --include, --all-tools, --exclude, --confirm, --prefix, --call-timeout, --header, --remove-header, or --header-stdin.",
         );
       }
-
-      let flags = addressFlags(cmd);
-      if (name === undefined) {
-        if (!canPick(cmd)) throw needArgument("a toolkit name", "ixora toolkits list");
-        ({ name, flags } = await chooseToolkit(cmd, "Toolkit to update", true));
-      }
+      const patch = definitionBody(opts);
+      if (opts.allTools) patch.include_tools = null;
+      if (opts.removeHeader) patch.remove_headers = opts.removeHeader;
 
       const dryRun = isDryRun(cmd);
       const client = getClient(cmd);
@@ -644,24 +764,43 @@ toolkitsCommand
   .action(async (nameArgs: string[], _options, cmd: Command) => {
     try {
       const client = getClient(cmd);
+      const table = getOutputFormat(cmd) === "table";
       let names = nameArgs;
       let flags = addressFlags(cmd);
+      // In table output, a toolkit that shares its name with another is named
+      // with its scope: `visible` holds the ones the caller sees.
+      let visible: Toolkit[] = [];
+      let picked: Toolkit | undefined;
       if (names.length === 0) {
         if (!canPick(cmd)) throw needArgument("one or more toolkit names", "ixora toolkits list");
-        const picked = await chooseToolkit(cmd, "Toolkit to remove", true);
-        if (!(await confirmAction(`Remove toolkit ${picked.name} and its header values on ${instanceLabel(cmd)}?`))) {
+        const choice = await chooseToolkit(cmd, "Toolkit to remove", true);
+        // --scope or --owner narrowed the choices, and may have hidden a namesake.
+        visible =
+          flags.scope || flags.owner
+            ? await client.request<Toolkit[]>("GET", "/toolkits")
+            : choice.toolkits;
+        picked = choice.toolkit;
+        const label = scopedName(picked, visible);
+        if (!(await confirmAction(`Remove toolkit ${label} and its header values on ${instanceLabel(cmd)}?`))) {
           process.stderr.write("Nothing changed.\n");
           return;
         }
-        names = [picked.name];
-        flags = picked.flags;
+        names = [choice.name];
+        flags = choice.flags;
+      } else if (table) {
+        visible = await client.request<Toolkit[]>("GET", "/toolkits");
       }
       const removed: string[] = [];
+      const labels: string[] = [];
       const failed: { name: string; error: string }[] = [];
       for (const name of names) {
         try {
+          // Read the toolkit the name resolves to, so its line can name its scope.
+          const target =
+            picked ?? (table ? await client.request<Toolkit>("GET", toolkitPath(name, flags)) : undefined);
           await client.request("DELETE", toolkitPath(name, flags));
           removed.push(name);
+          labels.push(target ? scopedName(target, visible) : name);
         } catch (err) {
           if (!(err instanceof APIError)) throw err;
           if (err.status === 404) {
@@ -678,11 +817,11 @@ toolkitsCommand
         }
       }
 
-      if (getOutputFormat(cmd) !== "table") {
+      if (!table) {
         printJson({ removed, failed });
       } else {
         const instance = instanceLabel(cmd);
-        for (const name of removed) writeSuccess(`Removed toolkit ${name} on ${instance}`);
+        for (const label of labels) writeSuccess(`Removed toolkit ${label} on ${instance}`);
       }
       for (const { error } of failed) writeError(error);
       if (failed.length) process.exitCode = 1;

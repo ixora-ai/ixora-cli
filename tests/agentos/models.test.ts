@@ -2,14 +2,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // `ixora models` drives the instance's model catalog (/models) through
 // client.request. Asserts:
-//   * list: MODEL / SOURCE / PROVIDER / ADDED BY, `missing` for a null
-//     provider_source, and the catalog page with its paging meta as JSON
+//   * list: MODEL / SOURCE / PROVIDER / ADDED BY / DEFAULT, `missing` for a
+//     null provider_source, `*` on the default, and the catalog page with its
+//     paging meta as JSON
 //   * add: posts {model}; the created and unchanged lines; the missing-provider
 //     hint; the server's response as JSON; the shape checked before any request
 //   * remove: the model is one path segment; {removed} as JSON; a refusal
 //     prints the server's detail, and model_in_use the `--clear` commands;
 //     with no model, an entry added through the API chosen in a terminal with
 //     table output and confirmed; otherwise the model is required
+//   * default: PUT {model}, adding a model outside the catalog first; nothing
+//     stored when the model is already the default; with no model, a pick
+//     from the catalog in a terminal (starting on the default) for a caller
+//     who may set it, else the default shown; --clear deletes it and shows
+//     the environment default; refusals bare
 
 const requestFn = vi.fn();
 const selectFn = vi.fn();
@@ -80,6 +86,7 @@ const SONNET = {
   provider_source: "environment",
   added_by: null,
   added_at: null,
+  default: true,
 };
 const LLAMA = {
   model: "vllm-lab:meta-llama/Llama-3.1-8B",
@@ -89,6 +96,7 @@ const LLAMA = {
   provider_source: "api",
   added_by: "admin",
   added_at: "2026-09-24T18:02:11Z",
+  default: false,
 };
 const GPT = {
   model: "openai:gpt-4.1",
@@ -98,6 +106,7 @@ const GPT = {
   provider_source: null,
   added_by: "admin",
   added_at: "2026-09-24T18:05:00Z",
+  default: false,
 };
 
 /** A terminal on stdin and on stderr, where prompts draw; no identity line on exit. */
@@ -147,17 +156,18 @@ describe("models commands", () => {
   });
 
   describe("list", () => {
-    it("shows MODEL, SOURCE, PROVIDER and ADDED BY, with `missing` for no provider", async () => {
+    it("shows MODEL, SOURCE, PROVIDER, ADDED BY and DEFAULT, with `missing` for no provider", async () => {
       requestFn.mockResolvedValueOnce([SONNET, LLAMA, GPT]);
 
       await run(["list", "-o", "table"]);
 
       expect(requestFn).toHaveBeenCalledWith("GET", "/models");
       const lines = stdout().split("\n");
-      expect(lines[0]).toMatch(/MODEL\s+SOURCE\s+PROVIDER\s+ADDED BY/);
+      expect(lines[0]).toMatch(/MODEL\s+SOURCE\s+PROVIDER\s+ADDED BY\s+DEFAULT/);
       expect(lines.find((l) => l.includes("anthropic:claude-sonnet-4-6"))).toMatch(
-        /environment\s+environment/,
+        /environment\s+environment\s+\*/,
       );
+      expect(lines.filter((l) => l.trimEnd().endsWith("*"))).toHaveLength(1);
       expect(lines.find((l) => l.includes("vllm-lab:"))).toMatch(/api\s+api\s+admin/);
       expect(lines.find((l) => l.includes("openai:gpt-4.1"))).toMatch(/api\s+missing\s+admin/);
     });
@@ -428,6 +438,209 @@ describe("models commands", () => {
       await run(["remove", "anthropic:claude-sonnet-4-6", "-o", "table"]);
 
       expect(stderr()).toBe(`Error: ${detail}\n`);
+      expect(process.exitCode).toBe(1);
+    });
+  });
+  describe("default", () => {
+    const SET = { model: LLAMA.model, source: "api", previous: SONNET.model };
+    const DONE = `✓ Default model on test is now ${LLAMA.model}. Agents on the default use it on their next request.\n`;
+    const ENV_DEFAULT = { model: SONNET.model, source: "environment" };
+    const ADMIN_ME = { scopes: ["agent_os:admin"] };
+
+    it("puts {model} and says agents on the default use it next", async () => {
+      requestFn.mockResolvedValueOnce(ENV_DEFAULT).mockResolvedValueOnce(SET);
+
+      await run(["default", LLAMA.model, "-o", "table"]);
+
+      expect(requestFn.mock.calls.map((c) => `${c[0]} ${c[1]}`)).toEqual([
+        "GET /models/default",
+        "PUT /models/default",
+      ]);
+      expect(requestFn).toHaveBeenCalledWith(
+        "PUT",
+        "/models/default",
+        expect.objectContaining({ body: { model: LLAMA.model } }),
+      );
+      expect(stdout()).toBe(DONE);
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("adds a model outside the catalog first, then sets it", async () => {
+      requestFn
+        .mockResolvedValueOnce(ENV_DEFAULT)
+        .mockRejectedValueOnce(refusal(400, "Model 'openai:gpt-4.1' is not in the catalog.", "model_not_in_catalog"))
+        .mockResolvedValueOnce({ ...GPT, action: "created" })
+        .mockResolvedValueOnce({ model: GPT.model, source: "api", previous: SONNET.model });
+
+      await run(["default", GPT.model, "-o", "table"]);
+
+      expect(requestFn.mock.calls.map((c) => `${c[0]} ${c[1]}`)).toEqual([
+        "GET /models/default",
+        "PUT /models/default",
+        "POST /models",
+        "PUT /models/default",
+      ]);
+      expect(requestFn.mock.calls[2]?.[2]).toEqual(expect.objectContaining({ body: { model: GPT.model } }));
+      expect(stdout()).toContain(`is now ${GPT.model}.`);
+    });
+
+    it("prints a model_unavailable refusal as the server words it", async () => {
+      const detail = "No model provider 'mygw' on this instance. An admin adds one: ixora models providers add mygw --base-url <url>";
+      requestFn
+        .mockResolvedValueOnce(ENV_DEFAULT)
+        .mockRejectedValueOnce(refusal(400, "not in catalog", "model_not_in_catalog"))
+        .mockRejectedValueOnce(refusal(400, detail, "model_unavailable"));
+
+      await run(["default", "mygw:x", "-o", "table"]);
+
+      expect(stderr()).toBe(`Error: ${detail}\n`);
+      expect(stdout()).toBe("");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("stores nothing when the model is already the default, and says where it comes from", async () => {
+      requestFn.mockResolvedValueOnce(ENV_DEFAULT);
+
+      await run(["default", SONNET.model, "-o", "table"]);
+
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(stdout()).toBe(`${SONNET.model} is already the default model on test (environment).\n`);
+    });
+
+    it("prints the current default as JSON when the model is already the default", async () => {
+      requestFn.mockResolvedValueOnce(ENV_DEFAULT);
+
+      await run(["default", SONNET.model]);
+
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(stdout())).toEqual(ENV_DEFAULT);
+    });
+
+    it("prints the server's body as JSON", async () => {
+      requestFn.mockResolvedValueOnce(ENV_DEFAULT).mockResolvedValueOnce(SET);
+
+      await run(["default", LLAMA.model]);
+
+      expect(JSON.parse(stdout())).toEqual(SET);
+    });
+
+    it("checks the provider:model-id shape before any request", async () => {
+      await run(["default", "not-a-model"]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("Expected provider:model-id");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("with no model in a terminal, picks from the catalog starting on the marked default", async () => {
+      setStdinTTY(true);
+      requestFn
+        .mockResolvedValueOnce(ADMIN_ME)
+        .mockResolvedValueOnce([SONNET, LLAMA, GPT])
+        .mockResolvedValueOnce(ENV_DEFAULT)
+        .mockResolvedValueOnce(SET);
+      selectFn.mockResolvedValueOnce(LLAMA.model);
+
+      await run(["default", "-o", "table"]);
+
+      expect(requestFn.mock.calls.map((c) => `${c[0]} ${c[1]}`)).toEqual([
+        "GET /auth/me",
+        "GET /models",
+        "GET /models/default",
+        "PUT /models/default",
+      ]);
+      const prompt = selectFn.mock.calls[0]?.[0] as {
+        choices: Array<{ name: string; value: string }>;
+        default?: string;
+      };
+      expect(prompt.choices.map((c) => c.value)).toEqual([SONNET.model, LLAMA.model, GPT.model]);
+      expect(strip(prompt.choices[0]!.name)).toBe(`${SONNET.model}  (current default)`);
+      expect(prompt.choices[1]!.name).toBe(LLAMA.model);
+      expect(prompt.default).toBe(SONNET.model);
+      expect(requestFn).toHaveBeenLastCalledWith(
+        "PUT",
+        "/models/default",
+        expect.objectContaining({ body: { model: LLAMA.model } }),
+      );
+      expect(stdout()).toBe(DONE);
+    });
+
+    it("keeping the current default at the picker stores nothing", async () => {
+      setStdinTTY(true);
+      requestFn
+        .mockResolvedValueOnce({ scopes: ["config:write"] })
+        .mockResolvedValueOnce([SONNET, LLAMA])
+        .mockResolvedValueOnce(ENV_DEFAULT);
+      selectFn.mockResolvedValueOnce(SONNET.model);
+
+      await run(["default", "-o", "table"]);
+
+      expect(requestFn.mock.calls.map((c) => c[0])).not.toContain("PUT");
+      expect(stdout()).toBe(`${SONNET.model} is already the default model on test (environment).\n`);
+    });
+
+    it("with no model, shows a member the default instead of a picker they cannot use", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce({ scopes: ["agents:read"] }).mockResolvedValueOnce(ENV_DEFAULT);
+
+      await run(["default", "-o", "table"]);
+
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(requestFn).toHaveBeenLastCalledWith("GET", "/models/default");
+      expect(stdout()).toBe(`Default model on test: ${SONNET.model} (environment)\n`);
+    });
+
+    it("with no model and no terminal, shows the default and its source", async () => {
+      requestFn.mockResolvedValueOnce({ model: SONNET.model, source: "environment" });
+
+      await run(["default", "-o", "table"]);
+
+      expect(requestFn).toHaveBeenCalledWith("GET", "/models/default");
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(stdout()).toBe(`Default model on test: ${SONNET.model} (environment)\n`);
+    });
+
+    it("with no model and -o json, prints the default as JSON even in a terminal", async () => {
+      setStdinTTY(true);
+      const current = { model: LLAMA.model, source: "api" };
+      requestFn.mockResolvedValueOnce(current);
+
+      await run(["default", "-o", "json"]);
+
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(JSON.parse(stdout())).toEqual(current);
+    });
+
+    it("--clear deletes the stored default and shows the environment one", async () => {
+      requestFn.mockResolvedValueOnce(undefined).mockResolvedValueOnce({ model: SONNET.model, source: "environment" });
+
+      await run(["default", "--clear", "-o", "table"]);
+
+      expect(requestFn.mock.calls.map((c) => `${c[0]} ${c[1]}`)).toEqual([
+        "DELETE /models/default",
+        "GET /models/default",
+      ]);
+      expect(stdout()).toBe(
+        `✓ Default model on test is now ${SONNET.model} (the environment default). Agents on the default use it on their next request.\n`,
+      );
+    });
+
+    it("--clear with a model is refused before any request", async () => {
+      await run(["default", LLAMA.model, "--clear"]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("Give a model or --clear, not both.");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("a member's 403 goes through the shared error handler", async () => {
+      requestFn
+        .mockResolvedValueOnce(ENV_DEFAULT)
+        .mockRejectedValueOnce(refusal(403, "Missing scope config:write", "insufficient_scope"));
+
+      await run(["default", LLAMA.model, "-o", "table"]);
+
+      expect(stderr()).toContain("config:write");
       expect(process.exitCode).toBe(1);
     });
   });

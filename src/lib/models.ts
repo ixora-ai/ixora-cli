@@ -1,22 +1,17 @@
 import { input, password, select } from "@inquirer/prompts";
-import { envGet, updateEnvKey, removeEnvKey } from "./env.js";
-import { PROVIDERS, type ProviderName } from "./constants.js";
+import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import { jsonBody } from "./agentos-admin.js";
+import { describeError } from "./agentos-errors.js";
 import {
-  endpointKeyVar,
-  getEndpoints,
-  saveEndpoint,
-  validateEndpointName,
-} from "./endpoints.js";
+  AGNO_PROVIDER_PREFIXES,
+  BUILT_IN_MODEL_PROVIDERS,
+  PROVIDERS,
+} from "./constants.js";
+import { envGet } from "./env.js";
 import { info, success, warn, dim } from "./ui.js";
 
-export interface ConfiguredModel {
-  model: string;
-  provider: string;
-  roles: ("agent" | "team" | "leader")[];
-}
-
 /** Split a `provider:model-id` string; null when it isn't that shape.
- * Commas are rejected — they're the IXORA_MODELS catalog separator. */
+ * Commas are rejected: the platform's IXORA_MODELS uses them as separators. */
 export function parseModelId(
   modelId: string,
 ): { provider: string; id: string } | null {
@@ -26,228 +21,116 @@ export function parseModelId(
   return { provider: modelId.slice(0, idx), id: modelId.slice(idx + 1) };
 }
 
-/** Catalog entries from IXORA_MODELS (comma-separated provider:model-id). */
-export function getCatalogModels(): string[] {
-  const raw = envGet("IXORA_MODELS");
-  return raw
-    ? raw
-        .split(",")
-        .map((entry) => entry.trim())
-        .filter(Boolean)
-    : [];
-}
-
-export function getActiveAgentModel(): string {
-  return envGet("IXORA_AGENT_MODEL") || PROVIDERS.anthropic.agentModel;
-}
-
-// Team members and team leaders inherit the base (agent) model unless the
-// user sets an explicit override — one configured model flows to everything.
-export function getActiveTeamModel(): string {
-  return envGet("IXORA_TEAM_MODEL") || getActiveAgentModel();
-}
-
-export function getActiveLeaderModel(): string {
-  return envGet("IXORA_LEADER_MODEL") || getActiveAgentModel();
-}
-
 /**
- * The full configured model registry: active agent/team models first, then
- * the IXORA_MODELS catalog, deduped in stable order.
+ * The model `ixora stack install` sets up. Nothing of it goes to `.env` but
+ * Ollama's URL: once the stack is healthy, `applyModelChoice` stores the
+ * provider, adds the model to the catalog and makes it the default through
+ * the instance's API.
  */
-export function getConfiguredModels(): ConfiguredModel[] {
-  const agentModel = getActiveAgentModel();
-  const teamModel = getActiveTeamModel();
-  const leaderModel = getActiveLeaderModel();
-  const ordered: string[] = [];
-  const push = (model: string): void => {
-    if (model && !ordered.includes(model)) ordered.push(model);
+export interface ModelChoice {
+  /** `provider:model-id`: added to the catalog and made the default. */
+  model: string;
+  /** The model provider to store; none for Ollama, which agno reaches through OLLAMA_HOST. */
+  provider?: {
+    name: string;
+    /** An OpenAI-compatible server's URL. */
+    baseUrl?: string;
+    /** Undefined: no key (an OpenAI-compatible server without auth, or the key kept on reconfigure). */
+    apiKey?: string;
   };
-  push(agentModel);
-  push(teamModel);
-  push(leaderModel);
-  for (const model of getCatalogModels()) push(model);
-  return ordered.map((model) => {
-    const roles: ("agent" | "team" | "leader")[] = [];
-    if (model === agentModel) roles.push("agent");
-    if (model === teamModel) roles.push("team");
-    if (model === leaderModel) roles.push("leader");
-    return { model, provider: parseModelId(model)?.provider ?? "", roles };
-  });
-}
-
-/**
- * Append a model to the IXORA_MODELS catalog. Returns false (no write) when
- * it's already a catalog entry.
- */
-export function addCatalogModel(modelId: string): boolean {
-  const catalog = getCatalogModels();
-  if (catalog.includes(modelId)) return false;
-  updateEnvKey("IXORA_MODELS", [...catalog, modelId].join(","));
-  return true;
-}
-
-/**
- * Drop a model from the IXORA_MODELS catalog. Returns false (no write) when
- * it wasn't a catalog entry.
- */
-export function removeCatalogModel(modelId: string): boolean {
-  const catalog = getCatalogModels();
-  if (!catalog.includes(modelId)) return false;
-  const next = catalog.filter((entry) => entry !== modelId);
-  if (next.length === 0) {
-    removeEnvKey("IXORA_MODELS");
-  } else {
-    updateEnvKey("IXORA_MODELS", next.join(","));
-  }
-  return true;
-}
-
-/** API key env var for a provider prefix (undefined when none is known). */
-export function apiKeyVarForPrefix(prefix: string): string | undefined {
-  return PROVIDERS[prefix]?.apiKeyVar || undefined;
-}
-
-export interface ModelProviderResult {
-  provider: ProviderName;
-  // The single configured model — inherited by all agents, team members, and
-  // team leaders. Overrides are set later via `stack models set --team-member`
-  // / `--team-leader`.
-  agentModel: string;
-  apiKeyVar: string;
-  apiKeyValue: string;
+  /** Ollama's URL, written to `.env` as OLLAMA_HOST. */
   ollamaHost?: string;
-  /** OpenAI-compatible: the named endpoint saved to IXORA_ENDPOINTS. */
-  endpoint?: { name: string; baseUrl: string };
 }
 
-export function detectCurrentProvider(): ProviderName {
-  const curAgentModel = envGet("IXORA_AGENT_MODEL");
-  if (curAgentModel.startsWith("openai:")) return "openai";
-  if (curAgentModel.startsWith("google:")) return "google";
-  if (curAgentModel.startsWith("ollama:")) return "ollama";
-  if (curAgentModel.startsWith("anthropic:")) return "anthropic";
-  return "anthropic";
+const PROVIDER_NAME_RE = /^[a-z][a-z0-9_-]{0,31}$/;
+
+/** Why an OpenAI-compatible server cannot take `name` (the platform's rules), or null. */
+function providerNameError(name: string): string | null {
+  if (!PROVIDER_NAME_RE.test(name)) {
+    return "Lower-case letters, digits, - and _; start with a letter; at most 32";
+  }
+  if (BUILT_IN_MODEL_PROVIDERS.includes(name)) return `${name} is built in: choose it from the list`;
+  if (name === "custom" || name === "openai-compatible" || AGNO_PROVIDER_PREFIXES.includes(name)) {
+    return `${name} is a reserved provider name. Choose another, e.g. vllm-lab`;
+  }
+  return null;
 }
 
-export async function promptModelProvider(
-  preselected?: ProviderName,
-): Promise<ModelProviderResult> {
-  const curAgentModel = envGet("IXORA_AGENT_MODEL");
+/** Host-side probe of a container-side URL (host.docker.internal never resolves on the host): the HTTP status, or undefined when unreachable. */
+async function probe(url: string): Promise<number | undefined> {
+  try {
+    const response = await fetch(url.replace("host.docker.internal", "localhost"), {
+      signal: AbortSignal.timeout(5000),
+    });
+    return response.status;
+  } catch {
+    return undefined;
+  }
+}
 
-  // Detect current provider from the model prefix.
-  let defaultProvider: ProviderName = "anthropic";
-  if (curAgentModel.startsWith("openai:")) defaultProvider = "openai";
-  else if (curAgentModel.startsWith("google:")) defaultProvider = "google";
-  else if (curAgentModel.startsWith("ollama:")) defaultProvider = "ollama";
-
-  // A provider already named on the command line skips the redundant picker.
-  const provider =
-    preselected ??
-    (await select<ProviderName>({
+/**
+ * Install's model prompts: the provider, then its key, URL or model. On a
+ * reconfigure, an empty key keeps the key the instance has.
+ */
+export async function promptModelChoice(opts: { reconfigure: boolean }): Promise<ModelChoice> {
+  const provider = await select<string>({
     message: "Select a model provider",
-    choices: [
-      {
-        name: `Anthropic         ${dim("Claude Sonnet 4.6 / Haiku 4.5 (recommended)")}`,
-        value: "anthropic" as const,
-      },
-      {
-        name: `OpenAI            ${dim("GPT-4o / GPT-4o-mini")}`,
-        value: "openai" as const,
-      },
-      {
-        name: `OpenAI-compatible ${dim("OpenAI-protocol endpoint (vLLM, LiteLLM, LocalAI, ...)")}`,
-        value: "openai-compatible" as const,
-      },
-      {
-        name: `Google            ${dim("Gemini 2.5 Pro / Gemini 2.5 Flash")}`,
-        value: "google" as const,
-      },
-      {
-        name: `Ollama            ${dim("Local models via Ollama (no API key needed)")}`,
-        value: "ollama" as const,
-      },
-      {
-        name: `Custom            ${dim("Any Agno provider:model (groq, mistral, ...)")}`,
-        value: "custom" as const,
-      },
-    ],
-      default: defaultProvider,
-    }));
+    choices: Object.values(PROVIDERS).map((p) => ({
+      name: `${p.label.padEnd(18)}${dim(p.description)}`,
+      value: p.name,
+    })),
+    default: "anthropic",
+  });
 
-  const providerDef = PROVIDERS[provider];
-  let agentModel = providerDef.agentModel;
-  let apiKeyVar = providerDef.apiKeyVar;
-  let apiKeyValue = "";
-  let ollamaHost: string | undefined;
-  let endpoint: ModelProviderResult["endpoint"];
-
+  let choice: ModelChoice;
   if (provider === "openai-compatible") {
     console.log();
-    info("OpenAI-Compatible Endpoint");
+    info("OpenAI-Compatible Server");
     console.log();
     console.log(
       `  ${dim("Any OpenAI-protocol server: vLLM, LiteLLM, LocalAI, self-hosted fine-tunes, etc.")}`,
     );
-    console.log(
-      `  ${dim("Base URL should include the API version (e.g., /v1).")}`,
-    );
+    console.log(`  ${dim("The name is the model-ID prefix. The base URL includes the API version (/v1).")}`);
     console.log();
 
-    // The endpoint name is the model prefix (`<name>:<model>`).
     const name = (
       await input({
-        message: "Endpoint name",
+        message: "Provider name",
         default: "local",
-        validate: (v) => validateEndpointName(v.trim()) ?? true,
+        validate: (v) => providerNameError(v.trim()) ?? true,
+      })
+    ).trim();
+    const baseUrl = (
+      await input({
+        message: "Base URL",
+        default: "http://host.docker.internal:8000/v1",
+        validate: (v) => (/^https?:\/\/[^\s/]+/.test(v.trim()) ? true : "Enter an http:// or https:// URL"),
+      })
+    ).trim();
+    const modelName = (
+      await input({
+        message: "Model name",
+        validate: (v) => (v.trim() ? true : "Model name is required"),
       })
     ).trim();
 
-    const baseUrl = await input({
-      message: "Endpoint base URL",
-      default: getEndpoints()[name]?.base_url || "http://host.docker.internal:8000/v1",
-      validate: (v) => (v.trim() ? true : "Base URL is required"),
-    });
-
-    const curModel = curAgentModel.startsWith(`${name}:`)
-      ? curAgentModel.slice(name.length + 1)
-      : "";
-    const modelName = await input({
-      message: "Model name",
-      default: curModel || undefined,
-      validate: (v) => (v.trim() ? true : "Model name is required"),
-    });
-
-    agentModel = `${name}:${modelName.trim()}`;
-    apiKeyVar = endpointKeyVar(name);
-    endpoint = { name, baseUrl: baseUrl.trim() };
-
-    // Non-blocking reachability probe
-    try {
-      let testUrl = endpoint.baseUrl;
-      if (testUrl.includes("host.docker.internal")) {
-        testUrl = testUrl.replace("host.docker.internal", "localhost");
-      }
-      const response = await fetch(
-        `${testUrl.replace(/\/$/, "")}/models`,
-        { signal: AbortSignal.timeout(5000) },
-      );
-      if (response.ok || response.status === 401) {
-        success("Endpoint is reachable");
-      } else {
-        warn(`Endpoint returned HTTP ${response.status}`);
-        console.log(
-          "  Install will continue; verify the URL if agents fail at runtime.",
-        );
-      }
-    } catch {
-      warn(`Could not reach ${endpoint.baseUrl}`);
-      console.log(
-        "  Install will continue; verify the URL if agents fail at runtime.",
-      );
+    const status = await probe(`${baseUrl.replace(/\/$/, "")}/models`);
+    if (status !== undefined && (status < 400 || status === 401)) {
+      success("Server is reachable");
+    } else {
+      warn(status === undefined ? `Could not reach ${baseUrl}` : `Server returned HTTP ${status}`);
+      console.log("  Install will continue; the instance tests the URL when it adds the provider.");
     }
+
+    const apiKey = await password({
+      message: `API key for ${name} (optional: Enter for a server without auth)`,
+      mask: "*",
+    });
+    choice = {
+      model: `${name}:${modelName}`,
+      provider: { name, baseUrl, ...(apiKey ? { apiKey } : {}) },
+    };
   } else if (provider === "ollama") {
-    // Ollama setup
     console.log();
     info("Ollama Setup");
     console.log();
@@ -262,123 +145,140 @@ export async function promptModelProvider(
     );
     console.log();
 
-    const curOllamaHost = envGet("OLLAMA_HOST");
-    ollamaHost = await input({
+    const ollamaHost = await input({
       message: "Ollama URL",
-      default: curOllamaHost || "http://host.docker.internal:11434",
+      default: envGet("OLLAMA_HOST") || "http://host.docker.internal:11434",
     });
-
-    const curModel = curAgentModel.startsWith("ollama:")
-      ? curAgentModel.slice(7)
-      : "llama3.1";
-
     const modelName = await input({
       message: "Model name",
-      default: curModel,
+      default: PROVIDERS.ollama!.agentModel.slice("ollama:".length),
     });
 
-    agentModel = `ollama:${modelName}`;
-
-    // Test Ollama connectivity
-    try {
-      let testUrl = ollamaHost;
-      if (testUrl.includes("host.docker.internal")) {
-        testUrl = testUrl.replace("host.docker.internal", "localhost");
-      }
-      const response = await fetch(`${testUrl}/api/tags`, {
-        signal: AbortSignal.timeout(5000),
-      });
-      if (response.ok) {
-        success("Ollama is reachable");
-      } else {
-        warn(`Could not reach Ollama at ${testUrl}`);
-        console.log(
-          "  Make sure Ollama is running and accessible from Docker containers.",
-        );
-      }
-    } catch {
+    const status = await probe(`${ollamaHost}/api/tags`);
+    if (status !== undefined && status < 400) {
+      success("Ollama is reachable");
+    } else {
       warn(`Could not reach Ollama at ${ollamaHost}`);
       console.log(
         "  Make sure Ollama is running and accessible from Docker containers.",
       );
     }
-  } else if (provider === "custom") {
-    const curAm = envGet("IXORA_AGENT_MODEL");
-
-    agentModel = await input({
-      message: "Model (provider:model)",
-      default: curAm || "anthropic:claude-sonnet-4-6",
+    choice = { model: `ollama:${modelName}`, ollamaHost };
+  } else {
+    // A built-in provider: its default model and its key.
+    const apiKey = await password({
+      message: opts.reconfigure
+        ? `API key for ${provider} (Enter to keep the current key)`
+        : `API key for ${provider}`,
+      mask: "*",
+      validate: (value) => (value || opts.reconfigure ? true : "An API key is required"),
     });
-
-    apiKeyVar = await input({
-      message: "API key env var name (e.g., ANTHROPIC_API_KEY)",
-    });
+    choice = {
+      model: PROVIDERS[provider]!.agentModel,
+      provider: { name: provider, ...(apiKey ? { apiKey } : {}) },
+    };
   }
 
-  // Prompt for API key if needed
-  if (apiKeyVar) {
-    const curKey = envGet(apiKeyVar);
-    const optional = provider === "openai-compatible";
-    apiKeyValue = await password({
-      message: optional
-        ? `${apiKeyVar} (optional — leave blank if endpoint has no auth)`
-        : apiKeyVar,
-      validate: (value) => {
-        if (optional) return true;
-        if (!value && !curKey) return `${apiKeyVar} is required`;
-        return true;
-      },
-    });
-    if (!apiKeyValue && curKey) apiKeyValue = curKey;
-  }
-
-  success(`Provider: ${provider} (${agentModel})`);
-
-  return {
-    provider,
-    agentModel,
-    apiKeyVar,
-    apiKeyValue,
-    ollamaHost,
-    endpoint,
-  };
+  success(`Provider: ${provider} (${choice.model})`);
+  return choice;
 }
 
-/** Provider-specific env keys that should be cleared when switching away. */
-const PROVIDER_SPECIFIC_KEYS: Record<string, string[]> = {
-  ollama: ["OLLAMA_HOST"],
-};
+function errorIdOf(err: unknown): string | undefined {
+  const id = (err as { errorId?: unknown } | null)?.errorId;
+  return typeof id === "string" ? id : undefined;
+}
 
-export function applyModelConfig(result: ModelProviderResult): void {
-  // One configured model flows to everything. Switching provider/model resets
-  // the team-member and team-leader overrides so they re-inherit the new base
-  // — otherwise a stale override (e.g. an Anthropic team model left behind
-  // after switching to Ollama) would be nonsense for the new provider.
-  updateEnvKey("IXORA_AGENT_MODEL", result.agentModel);
-  removeEnvKey("IXORA_TEAM_MODEL");
-  removeEnvKey("IXORA_LEADER_MODEL");
+/** The server's reason: a refusal's detail as it words it, anything else as the CLI describes it. */
+function reasonOf(err: unknown): string {
+  return errorIdOf(err) && err instanceof Error ? err.message : describeError(err).message;
+}
 
-  if (result.apiKeyVar && result.apiKeyValue) {
-    updateEnvKey(result.apiKeyVar, result.apiKeyValue);
-  }
-
-  if (result.ollamaHost) {
-    updateEnvKey("OLLAMA_HOST", result.ollamaHost);
-  }
-
-  if (result.endpoint) {
-    saveEndpoint(result.endpoint.name, {
-      base_url: result.endpoint.baseUrl,
-      ...(result.apiKeyValue ? { api_key_var: result.apiKeyVar } : {}),
-    });
-  }
-
-  // Clear stale keys from other providers
-  for (const [providerKey, keys] of Object.entries(PROVIDER_SPECIFIC_KEYS)) {
-    if (providerKey !== result.provider) {
-      for (const key of keys) {
-        removeEnvKey(key);
+/**
+ * Apply install's model choice to the instance: store the provider (or
+ * update it when it is already stored), add the model to the catalog, and
+ * make it the default. A provider the instance environment sets is used as
+ * it is. A refused step stops the rest: its reason is printed as a warning
+ * with the commands that finish the job, and false is returned; so is a
+ * failure to reach the instance (`connect`). `target` is appended to those
+ * commands (e.g. ` --instance default`).
+ */
+export async function applyModelChoice(
+  connect: () => Promise<AgentOSClient>,
+  choice: ModelChoice,
+  target = "",
+): Promise<boolean> {
+  const { model, provider } = choice;
+  const setDefault = `ixora models default ${model}${target}`;
+  // A reconfigure's empty key for a built-in provider keeps the one stored.
+  const store = provider && (provider.apiKey || provider.baseUrl) ? provider : undefined;
+  const url = store?.baseUrl ? ` --base-url ${store.baseUrl}` : "";
+  let finish = store
+    ? [
+        `ixora models providers add ${store.name}${url}${store.baseUrl && !store.apiKey ? " --no-key" : ""}${target}`,
+        setDefault,
+      ]
+    : [setDefault];
+  try {
+    const client = await connect();
+    if (store) {
+      const change: Record<string, string> = {};
+      if (store.baseUrl) change.base_url = store.baseUrl;
+      if (store.apiKey) change.api_key = store.apiKey;
+      try {
+        await client.request("POST", "/model-providers", jsonBody({ name: store.name, ...change }));
+        success(`Added model provider ${store.name}`);
+      } catch (err) {
+        const id = errorIdOf(err);
+        if (id === "provider_from_environment" && store.apiKey) {
+          // The typed key would be dropped silently while .env keeps serving the old one.
+          const variable = BUILT_IN_MODEL_PROVIDERS.includes(store.name)
+            ? `${store.name.toUpperCase()}_API_KEY`
+            : "<variable>";
+          warn(`The key you entered for ${store.name} was not stored. ${reasonOf(err)}`);
+          console.log("  To use the new key, set it in the environment:");
+          console.log(`    ixora stack config set ${variable} <key> --secret && ixora stack restart`);
+          console.log("  Or remove it from .env (ixora stack config edit), run ixora stack restart, then:");
+          console.log(`    ixora models providers add ${store.name}${url}${target}`);
+        } else if (id === "provider_from_environment") {
+          info(`Model provider ${store.name} is set in the instance environment; using it`);
+        } else if (id === "provider_name_taken") {
+          // A re-run with the same keyless server has nothing to change, and the
+          // instance refuses an update that changes nothing.
+          const trim = (u: string | null | undefined) => (u ?? "").replace(/\/+$/, "");
+          const stored = (
+            await client.request<Array<{ name: string; source: string; base_url: string | null }>>(
+              "GET",
+              "/model-providers",
+            )
+          ).find((p) => p.name === store.name && p.source === "api");
+          if (!store.apiKey && stored && trim(stored.base_url) === trim(store.baseUrl)) {
+            info(`Model provider ${store.name} is already set up`);
+          } else {
+            finish = [
+              `ixora models providers update ${store.name}${url}${store.apiKey ? " --new-key" : ""}${target}`,
+              setDefault,
+            ];
+            await client.request(
+              "PATCH",
+              `/model-providers/${encodeURIComponent(store.name)}`,
+              jsonBody(change),
+            );
+            success(`Updated model provider ${store.name}`);
+          }
+        } else {
+          throw err;
+        }
       }
+      finish = [setDefault];
     }
+    await client.request("POST", "/models", jsonBody({ model }));
+    await client.request("PUT", "/models/default", jsonBody({ model }));
+    success(`Default model: ${model}`);
+    return true;
+  } catch (err) {
+    warn(`The stack is up, but its model is not set: ${reasonOf(err)}`);
+    console.log("  Finish with:");
+    for (const command of finish) console.log(`    ${command}`);
+    return false;
   }
 }
