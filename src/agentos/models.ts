@@ -3,7 +3,7 @@ import chalk from "chalk";
 import { Command } from "commander";
 import { isPromptCancellation, jsonBody } from "../lib/agentos-admin.js";
 import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
-import { ConfigError, handleError } from "../lib/agentos-errors.js";
+import { ConfigError, handleError, sanitizeServerMessage } from "../lib/agentos-errors.js";
 import { parsePositiveInt } from "../lib/agentos-options.js";
 import {
   askText,
@@ -247,7 +247,7 @@ modelsCommand
       // A provider added on the way (chooseModel) was refused.
       if (reportRefusal(err)) return;
       if (err instanceof APIError && err.errorId === "model_unavailable") {
-        writeError(err.message);
+        writeError(sanitizeServerMessage(err.message));
         process.exitCode = 1;
         return;
       }
@@ -289,7 +289,7 @@ modelsCommand
       if (isPromptCancellation(err)) throw err;
       // model_not_found, model_from_environment and model_in_use say what to do.
       if (err instanceof APIError && err.errorId && err.status >= 400 && err.status < 500) {
-        writeError(err.message);
+        writeError(sanitizeServerMessage(err.message));
         if (err.errorId === "model_in_use") {
           for (const agent of agentsInDetail(err.message)) {
             process.stderr.write(`  ixora agents set-model ${agent} --clear\n`);
@@ -413,7 +413,7 @@ modelsCommand
     } catch (err) {
       if (isPromptCancellation(err)) throw err;
       if (err instanceof APIError && DEFAULT_REFUSALS.has(err.errorId ?? "")) {
-        writeError(err.message);
+        writeError(sanitizeServerMessage(err.message));
         process.exitCode = 1;
         return;
       }

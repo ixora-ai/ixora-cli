@@ -2,6 +2,8 @@
 
 Find the message you see, then apply the fix. The CLI prints errors on stderr as `Error: …`. Exit code `1` means a problem with the request or your access; `2` means a server, network or stack problem. See [Exit codes](global-options.md#exit-codes).
 
+A server's error text is shown as its detail only, cut at 300 characters. A validation error shows each field and its message, never the value the server echoes back, which could be a password you sent.
+
 ---
 
 ## Installation

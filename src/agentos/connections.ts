@@ -11,7 +11,7 @@ import {
 } from "../lib/agentos-admin.js";
 import { type Connection, connectionChoices, specialAuthorities } from "../lib/agent-runtime.js";
 import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
-import { ConfigError, handleError } from "../lib/agentos-errors.js";
+import { ConfigError, handleError, sanitizeServerMessage } from "../lib/agentos-errors.js";
 import { parsePositiveInt } from "../lib/agentos-options.js";
 import { askText, canPick, confirmAction, needArgument, pickOne } from "../lib/agentos-pick.js";
 import {
@@ -256,7 +256,7 @@ function reportRefusal(err: unknown, ref?: string): boolean {
   if (!(err instanceof APIError) || !REFUSALS.has(err.errorId ?? "")) {
     return false;
   }
-  writeError(err.message);
+  writeError(sanitizeServerMessage(err.message));
   if (ref && err.errorId === "certificate_mismatch") {
     process.stderr.write(
       `  If the new certificate is expected, pin it: ixora connections update ${ref} --trust-new-certificate\n`,
@@ -866,7 +866,7 @@ connectionsCommand
       }
       // Another owner's connection (an admin's <owner>/<name>): the server says whose.
       if (err instanceof APIError && err.errorId === "connection_not_owned") {
-        writeError(err.message);
+        writeError(sanitizeServerMessage(err.message));
         process.exitCode = 1;
         return;
       }

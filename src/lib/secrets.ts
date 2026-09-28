@@ -187,13 +187,13 @@ export function resolveRef(value: string): string {
         const result = execaSync(path, { shell: true, stdio: "pipe" });
         return String(result.stdout ?? "").replace(/\n+$/, "");
       } catch (err) {
-        const e = err as { exitCode?: number; stderr?: string; message?: string };
-        const detail =
-          e.stderr?.toString().trim().split("\n")[0] ||
-          e.message?.split("\n")[0] ||
-          "unknown error";
+        // Only the exit code: the command's own output (stderr, or execa's
+        // message quoting it) can carry the secret or a token of its tool.
+        const { exitCode } = err as { exitCode?: number };
         throw new Error(
-          `command exited ${e.exitCode ?? "?"}: ${detail}`,
+          exitCode === undefined
+            ? "the command did not run to completion; run it yourself to see why"
+            : `the command exited ${exitCode}; run it yourself to see why`,
         );
       }
     }

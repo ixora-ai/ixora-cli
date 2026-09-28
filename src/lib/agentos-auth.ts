@@ -1,7 +1,7 @@
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { IXORA_DIR, UPGRADE_GUIDE_URL } from "./constants.js";
-import { ConfigError } from "./agentos-errors.js";
+import { ConfigError, sanitizeServerMessage } from "./agentos-errors.js";
 import { sha256Hex } from "./stack-keys.js";
 import { assertSecureTransport } from "./transport.js";
 import { ensurePrivateDir, writePrivateFile } from "./private-file.js";
@@ -92,7 +92,7 @@ export async function postAuth<T>(
     // not JSON: the text is the message
   }
   if (!response.ok) {
-    const detail = typeof json.detail === "string" ? json.detail : text || response.statusText;
+    const detail = sanitizeServerMessage(text) || response.statusText;
     const errorId = typeof json.error_id === "string" ? json.error_id : undefined;
     throw new AuthRequestError(response.status, errorId, detail, json);
   }

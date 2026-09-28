@@ -40,7 +40,7 @@ Two backends:
 | `keyring` | `ref+keyring://<account>` | Reading the OS credential store, service `ixora` |
 | `cmd` | `ref+cmd://<command>` | Running `<command>` in your shell; its output, without trailing newlines, is the value |
 
-`ref+cmd://` works with any secret manager that prints a value, such as `op read …` or `vault kv get …`. The CLI never writes one; add it with `ixora stack config set` or `ixora stack config edit`.
+`ref+cmd://` works with any secret manager that prints a value, such as `op read …` or `vault kv get …`. When the command fails, the CLI reports only its exit code (`the command exited 1; run it yourself to see why`), never its output. The CLI never writes one; add it with `ixora stack config set` or `ixora stack config edit`.
 
 ### What the CLI stores in the keyring
 

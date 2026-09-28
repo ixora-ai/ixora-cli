@@ -9,7 +9,7 @@ import {
 } from "../lib/agentos-admin.js";
 import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import type { Scope } from "../lib/agent-manifest.js";
-import { ConfigError, handleError } from "../lib/agentos-errors.js";
+import { ConfigError, handleError, sanitizeServerMessage } from "../lib/agentos-errors.js";
 import {
   askText,
   canPick,
@@ -282,7 +282,7 @@ const REFUSALS: ReadonlySet<string> = new Set([
 
 function reportRefusal(err: unknown): boolean {
   if (!(err instanceof APIError) || !REFUSALS.has(err.errorId ?? "")) return false;
-  writeError(err.message);
+  writeError(sanitizeServerMessage(err.message));
   process.exitCode = 1;
   return true;
 }

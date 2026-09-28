@@ -20,7 +20,7 @@ vi.mock("../../src/lib/constants.js", async () => {
 const { IXORA_DIR } = await import("../../src/lib/constants.js");
 const { getClient, resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext, setAgentOSContext } = await import("../../src/lib/agentos-context.js");
-const { readCachedJwt, writeCachedJwt } = await import("../../src/lib/agentos-auth.js");
+const { postAuth, readCachedJwt, writeCachedJwt } = await import("../../src/lib/agentos-auth.js");
 
 const KEY = "ixp_signinkeyexampleexampleexampleexample0123456";
 const PAT = "agno_pat_5vNq3XkR9tLm2WcY7bP0dJ4hF8sA1gE6uZ3iO5nK7qT";
@@ -206,5 +206,18 @@ describe("credential exchange", () => {
       /^Refusing to send credentials to prod\.test over plain HTTP/,
     );
     expect(calls).toEqual([]);
+  });
+
+  it("a refusal from an /auth route never carries the echoed input", async () => {
+    const password = "correct-horse-battery-staple";
+    stubFetch(() =>
+      reply(422, { detail: [{ loc: ["body", "password"], msg: "String too long", input: password }] }),
+    );
+
+    const err = await postAuth("https://prod.test", "/auth/login", { body: { name: "bob", password } }).catch(
+      (e: unknown) => e as Error,
+    );
+
+    expect((err as Error).message).toBe("password: String too long");
   });
 });

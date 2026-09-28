@@ -1,7 +1,7 @@
 import { input, password, select } from "@inquirer/prompts";
 import type { AgentOSClient } from "@worksofadam/agentos-sdk";
 import { jsonBody } from "./agentos-admin.js";
-import { describeError } from "./agentos-errors.js";
+import { describeError, sanitizeServerMessage } from "./agentos-errors.js";
 import {
   CLI_NAME,
   AGNO_PROVIDER_PREFIXES,
@@ -215,7 +215,7 @@ function errorIdOf(err: unknown): string | undefined {
 
 /** The server's reason: a refusal's detail as it words it, anything else as the CLI describes it. */
 function reasonOf(err: unknown): string {
-  return errorIdOf(err) && err instanceof Error ? err.message : describeError(err).message;
+  return errorIdOf(err) && err instanceof Error ? sanitizeServerMessage(err.message) : describeError(err).message;
 }
 
 /**
