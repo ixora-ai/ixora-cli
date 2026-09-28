@@ -227,7 +227,8 @@ ixora instances remove        # in a terminal: choose the instance, then confirm
 - **stack**: the compose file is regenerated. The instance's container goes away on the next `ixora stack restart`, which also moves later instances to their new ports. Its database, data volume, and vault key file (`~/.ixora/secrets/<id>.vault.key`) are kept: the database holds passwords encrypted with that key.
 - **workspace**: only the entry is removed. The files and the workspace record remain; remove the record with `ixora workspace delete`.
 - **external**: only the entry is removed.
-- With no ID, a terminal with table output lists the instances. After you choose one, the CLI asks to confirm (default no); a no prints `Nothing changed.` and exits `0`. An instance given by ID is removed without a prompt.
+- With no ID, a terminal with table output lists the instances. After you choose one, the CLI asks to confirm (default no); a no prints `Nothing changed.` and exits `0`. An instance given by ID is removed without that prompt.
+- When the credential is a sign-in key (`ixp_…`), its cached access token is deleted. A terminal with table output also asks `Sign out of <id> too (revokes its sign-in key on the server)?` (default yes); yes revokes the key as [`ixora logout`](../runtime/access.md#logout) does. If the instance cannot be reached, the instance is removed anyway and the key stays valid until it expires. Without a terminal, the CLI prints that the key stays valid and that `ixora logout -i <id>` before the removal revokes it.
 - Without a terminal, or with `-o json` or `-o compact`, the ID is required: `Error: Give an instance ID, or run in a terminal to be asked (ixora instances list)`.
 
 ---

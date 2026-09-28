@@ -39,6 +39,7 @@ import {
 } from "../lib/agentos-pick.js";
 import { CLI_NAME } from "../lib/constants.js";
 import { isInsecureRemoteUrl } from "../lib/transport.js";
+import { dropCachedJwt, isSignInKey, postAuth } from "../lib/agentos-auth.js";
 
 export interface AgentosAddOptions {
   /** Pre-fill the system ID. */
@@ -431,8 +432,49 @@ export async function chooseInstance<T extends string | null = string>(
 }
 
 /**
+ * Before instance `id` loses its credential: drop the sign-in key's cached
+ * JWT, and offer to revoke the key on the server. A terminal asks; without
+ * one, a note says the key stays valid until it expires.
+ */
+async function forgetSignIn(id: string, cmd: Command): Promise<void> {
+  let credential: string;
+  try {
+    credential = envGetResolved(adminTokenKey(id));
+  } catch {
+    return;
+  }
+  if (!isSignInKey(credential)) return;
+  dropCachedJwt(credential);
+  const systems = readSystems();
+  const sys = systems.find((s) => s.id === id);
+  if (!sys || sys.kind === "workspace") return;
+  if (!canPick(cmd)) {
+    process.stderr.write(
+      `The sign-in key for ${id} stays valid until it expires. To revoke it, run \`ixora logout -i ${id}\` before removing the instance.\n`,
+    );
+    return;
+  }
+  const revoke = await confirm(
+    { message: `Sign out of ${id} too (revokes its sign-in key on the server)?`, default: true },
+    { output: process.stderr },
+  );
+  if (!revoke) return;
+  const url = urlForSystem(sys, systems);
+  try {
+    await postAuth(url, "/auth/logout", { bearer: credential });
+    process.stderr.write(`Signed out of ${id}: sign-in key revoked.\n`);
+  } catch (err) {
+    const { message } = describeError(err, { url, instanceKind: sys.kind, instanceId: id });
+    process.stderr.write(
+      `Could not sign out of ${id}: ${message}\nThe instance is removed anyway; its sign-in key stays valid until it expires.\n`,
+    );
+  }
+}
+
+/**
  * Remove an instance of any kind. With no ID, a terminal chooses one and
- * confirms; otherwise the ID is required.
+ * confirms; otherwise the ID is required. A sign-in key is signed out of
+ * first (`forgetSignIn`).
  */
 export async function cmdInstancesRemove(id: string | undefined, cmd: Command): Promise<void> {
   if (!id) {
@@ -444,6 +486,7 @@ export async function cmdInstancesRemove(id: string | undefined, cmd: Command): 
     }
     id = picked;
   }
+  if (systemIdExists(id)) await forgetSignIn(id, cmd);
   cmdSystemRemove(id);
 }
 
