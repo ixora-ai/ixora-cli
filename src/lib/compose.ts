@@ -25,6 +25,7 @@ import {
   writeApiEnvFile,
 } from "./env.js";
 import { isRef, resolveEnvSecrets } from "./secrets.js";
+import { ensurePrivateDir } from "./private-file.js";
 import { ensureAdminToken, ensureVaultKeyFile, vaultKeyName } from "./stack-keys.js";
 import { getManagedSystems, readSystems } from "./systems.js";
 import { generateMultiCompose } from "./templates/multi-compose.js";
@@ -219,7 +220,7 @@ export function writeComposeFile(envFile: string = ENV_FILE): void {
   const refusal =
     imageVersionRefusal(envGet("IXORA_VERSION", envFile)) ?? dbPasswordRefusal(envFile);
   if (refusal) throw new Error(refusal);
-  mkdirSync(IXORA_DIR, { recursive: true });
+  ensurePrivateDir(IXORA_DIR);
   // The api services bind-mount ~/.ixora/user_tools. We create it eagerly
   // rather than leaning on the compose bind's `create_host_path: true` — that
   // option is a no-op under Podman on Windows (the docker-compose shim in the

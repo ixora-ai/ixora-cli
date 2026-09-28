@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it, expect } from "vitest";
 
 import { DockerContainer } from "../../src/infra/docker/resource/container.js";
@@ -53,5 +56,20 @@ describe("brand checks survive across constructions", () => {
   it("plain objects carrying the brand string are recognized (cross-bundle case)", () => {
     expect(isInfraResources({ __infraKind: "resources" })).toBe(true);
     expect(isInfraResource({ __infraKind: "resource" })).toBe(true);
+  });
+});
+
+describe("InfraResource.saveOutputFile", () => {
+  it("writes the inspect output, Env included, owner-only (0600)", () => {
+    const c = new DockerContainer({ name: "api", image: "x" });
+    const dir = mkdtempSync(join(tmpdir(), "ixora-infra-out-"));
+    (c as unknown as { cachedInfraDir: string }).cachedInfraDir = dir;
+    c.activeResource = { Config: { Env: ["OPENAI_API_KEY=sk-secret"] } };
+
+    expect(c.saveOutputFile()).toBe(true);
+
+    const file = c.getOutputFilePath()!;
+    expect(readFileSync(file, "utf-8")).toContain("sk-secret");
+    expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 });

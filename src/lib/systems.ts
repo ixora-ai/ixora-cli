@@ -2,13 +2,13 @@ import {
   readFileSync,
   writeFileSync,
   existsSync,
-  mkdirSync,
   chmodSync,
 } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { CLI_NAME, SYSTEMS_CONFIG } from "./constants.js";
 import { ENV_FILE } from "./constants.js";
 import { removeInstanceKey, storeInstanceKey } from "./stack-keys.js";
+import { ensurePrivateDir } from "./private-file.js";
 
 export type SystemKind = "stack" | "external" | "workspace";
 
@@ -291,7 +291,7 @@ export function addSystem(
     entry = `  - id: ${system.id}\n    name: '${escapedName}'\n    kind: stack\n`;
   }
 
-  mkdirSync(dirname(configFile), { recursive: true });
+  ensurePrivateDir(dirname(configFile));
 
   if (!existsSync(configFile) || systemCount(configFile) === 0) {
     const content = `# yaml-language-server: $schema=

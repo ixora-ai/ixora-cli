@@ -1,10 +1,4 @@
-import {
-  readFileSync,
-  writeFileSync,
-  existsSync,
-  mkdirSync,
-  chmodSync,
-} from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { dirname } from "node:path";
 import {
   CLI_NAME,
@@ -14,6 +8,7 @@ import {
   IXORA_DIR,
 } from "./constants.js";
 import { isRef, resolveRef } from "./secrets.js";
+import { ensurePrivateDir, writePrivateFile } from "./private-file.js";
 
 function sqEscape(value: string): string {
   return value.replace(/'/g, "'\\''");
@@ -60,7 +55,7 @@ export function writeEnvFile(
   config: EnvConfig,
   envFile: string = ENV_FILE,
 ): void {
-  mkdirSync(dirname(envFile), { recursive: true });
+  ensurePrivateDir(dirname(envFile));
 
   // Keys this write sets; every other existing line is preserved.
   const rewritten = [...CONFIG_KEYS];
@@ -106,8 +101,7 @@ IXORA_VERSION='${sqEscape(config.version)}'
     content += `\n# Preserved user settings\n${extra}\n`;
   }
 
-  writeFileSync(envFile, content, "utf-8");
-  chmodSync(envFile, 0o600);
+  writePrivateFile(envFile, content);
 }
 
 export function updateEnvKey(
@@ -131,23 +125,16 @@ export function updateEnvKey(
     });
 
     if (found) {
-      writeFileSync(envFile, updated.join("\n"), "utf-8");
+      writePrivateFile(envFile, updated.join("\n"));
     } else {
       // Ensure trailing newline before appending
-      const existing = readFileSync(envFile, "utf-8");
-      const suffix = existing.endsWith("\n") ? "" : "\n";
-      writeFileSync(
-        envFile,
-        `${existing}${suffix}${key}='${escaped}'\n`,
-        "utf-8",
-      );
+      const suffix = content.endsWith("\n") ? "" : "\n";
+      writePrivateFile(envFile, `${content}${suffix}${key}='${escaped}'\n`);
     }
   } else {
-    mkdirSync(dirname(envFile), { recursive: true });
-    writeFileSync(envFile, `${key}='${escaped}'\n`, "utf-8");
+    ensurePrivateDir(dirname(envFile));
+    writePrivateFile(envFile, `${key}='${escaped}'\n`);
   }
-
-  chmodSync(envFile, 0o600);
 }
 
 export function getApiPortBase(envFile: string = ENV_FILE): number {
@@ -195,8 +182,7 @@ export function removeEnvKey(
   if (!existsSync(envFile)) return;
   const content = readFileSync(envFile, "utf-8");
   const lines = content.split("\n").filter((line) => !line.startsWith(`${key}=`));
-  writeFileSync(envFile, lines.join("\n"), "utf-8");
-  chmodSync(envFile, 0o600);
+  writePrivateFile(envFile, lines.join("\n"));
 }
 
 // Consumed by the CLI only (compose generation, instance targeting, the
@@ -317,7 +303,6 @@ export function writeApiEnvFile(
 # \`${CLI_NAME} stack config set <KEY> <value>\` and restart.
 ${passthrough.join("\n")}${passthrough.length > 0 ? "\n" : ""}`;
 
-  mkdirSync(dirname(outFile), { recursive: true });
-  writeFileSync(outFile, content, "utf-8");
-  chmodSync(outFile, 0o600);
+  ensurePrivateDir(dirname(outFile));
+  writePrivateFile(outFile, content);
 }

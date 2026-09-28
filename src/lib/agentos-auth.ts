@@ -1,9 +1,10 @@
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { IXORA_DIR, UPGRADE_GUIDE_URL } from "./constants.js";
 import { ConfigError } from "./agentos-errors.js";
 import { sha256Hex } from "./stack-keys.js";
 import { assertSecureTransport } from "./transport.js";
+import { ensurePrivateDir, writePrivateFile } from "./private-file.js";
 
 // The CLI's credential rule. A sign-in key (`ixp_…`) is never sent to an
 // AgentOS route: it is exchanged at `POST /auth/token` for a 15-minute JWT,
@@ -125,14 +126,9 @@ export function readCachedJwt(credential: string, now: number = Date.now()): str
 /** Cache a JWT (`expires_at` in epoch seconds) in a 0600 file under a 0700 directory. */
 export function writeCachedJwt(credential: string, accessToken: string, expiresIn: number): void {
   const file = cacheFile(credential);
-  const dir = join(file, "..");
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  chmodSync(dir, 0o700);
+  ensurePrivateDir(join(file, ".."));
   const expiresAt = Math.floor(Date.now() / 1000) + expiresIn;
-  writeFileSync(file, JSON.stringify({ access_token: accessToken, expires_at: expiresAt }), {
-    mode: 0o600,
-  });
-  chmodSync(file, 0o600);
+  writePrivateFile(file, JSON.stringify({ access_token: accessToken, expires_at: expiresAt }));
 }
 
 /**

@@ -1,6 +1,6 @@
 # Configuration
 
-The CLI keeps its state in `~/.ixora/`. You change it through commands; two files are safe to read and edit by hand, `.env` and `ixora-systems.yaml`.
+The CLI keeps its state in `~/.ixora/`, a directory only you can read (mode `0700`; the CLI tightens an older, wider one on its next run). Files that hold secrets are written whole, with mode `0600` from the first byte. You change it through commands; two files are safe to read and edit by hand, `.env` and `ixora-systems.yaml`.
 
 ```text
 ~/.ixora/
