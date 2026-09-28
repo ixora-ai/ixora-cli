@@ -424,7 +424,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     // One `GET /info` for the target: a server of another major gets a
     // one-line warning. A workspace runs its own AgentOS, not Ixora.
     if (ctx.kind !== "workspace") {
-      await warnOnServerVersionSkew(ctx.baseUrl, ctx.instanceId ?? ctx.baseUrl);
+      await warnOnServerVersionSkew(ctx, ctx.instanceId ?? ctx.baseUrl);
     }
 
     // One dim stderr line naming the instance and who you are on it, for a

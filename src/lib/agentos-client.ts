@@ -111,6 +111,25 @@ export function clientForContext(ctx: ResolvedAgentOSContext): AgentOSClient {
   );
 }
 
+/**
+ * The Authorization header the client would send to `ctx`, for a raw `fetch`
+ * outside the SDK (`GET /info`). Empty without a credential. Refuses plain http
+ * to a remote host, as the client does.
+ */
+export async function authHeaders(ctx: ResolvedAgentOSContext): Promise<Record<string, string>> {
+  const key = ctx.securityKey;
+  if (!key) return {};
+  assertSecureTransport(ctx.baseUrl);
+  const bearer = isSignInKey(key)
+    ? await bearerForSignInKey(key, {
+        baseUrl: ctx.baseUrl,
+        instanceId: ctx.instanceId,
+        label: ctx.instanceId ?? ctx.baseUrl,
+      })
+    : key;
+  return { Authorization: `Bearer ${bearer}` };
+}
+
 /** The instance a credential belongs to, for the exchange's "sign in again" message. */
 function credentialTarget(cmd?: Command): CredentialTarget {
   return {

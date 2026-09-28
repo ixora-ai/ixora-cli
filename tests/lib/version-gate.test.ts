@@ -1,3 +1,4 @@
+import type { ResolvedAgentOSContext } from "../../src/lib/agentos-context.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UPGRADE_GUIDE_URL } from "../../src/lib/constants.js";
 import {
@@ -57,6 +58,8 @@ describe("version gate", () => {
   });
 
   describe("warnOnServerVersionSkew", () => {
+    const ctx = (baseUrl: string) => ({ kind: "external", baseUrl, timeout: 30 }) as ResolvedAgentOSContext;
+
     let stderr: ReturnType<typeof vi.spyOn>;
 
     beforeEach(() => {
@@ -78,7 +81,7 @@ describe("version gate", () => {
 
     it("warns once when the server's major differs", async () => {
       const fetchMock = stubInfo({ os_version: "0.0.42" });
-      await warnOnServerVersionSkew("http://localhost:18000/", "default", "1.0.0");
+      await warnOnServerVersionSkew(ctx("http://localhost:18000/"), "default", "1.0.0");
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(fetchMock.mock.calls[0][0]).toBe("http://localhost:18000/info");
       expect(stderr).toHaveBeenCalledTimes(1);
@@ -90,23 +93,38 @@ describe("version gate", () => {
 
     it("is silent when the majors match", async () => {
       stubInfo({ os_version: "1.2.0" });
-      await warnOnServerVersionSkew("http://localhost:18000", "default", "1.0.0");
+      await warnOnServerVersionSkew(ctx("http://localhost:18000"), "default", "1.0.0");
       expect(stderr).not.toHaveBeenCalled();
     });
 
     it("is silent when /info fails or cannot be reached", async () => {
       stubInfo({ detail: "Unauthorized" }, 401);
-      await warnOnServerVersionSkew("http://localhost:18000", "default", "1.0.0");
+      await warnOnServerVersionSkew(ctx("http://localhost:18000"), "default", "1.0.0");
       vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("ECONNREFUSED")));
-      await warnOnServerVersionSkew("http://localhost:18000", "default", "1.0.0");
+      await warnOnServerVersionSkew(ctx("http://localhost:18000"), "default", "1.0.0");
       expect(stderr).not.toHaveBeenCalled();
     });
 
     it("sends no request while the CLI is 0.x", async () => {
       const fetchMock = stubInfo({ os_version: "1.0.0" });
-      await warnOnServerVersionSkew("http://localhost:18000", "default", "0.7.9");
+      await warnOnServerVersionSkew(ctx("http://localhost:18000"), "default", "0.7.9");
       expect(fetchMock).not.toHaveBeenCalled();
       expect(stderr).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("warnOnServerVersionSkew credential", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("sends the instance credential with GET /info", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ os_version: "1.0.0" })));
+    vi.stubGlobal("fetch", fetchMock);
+    await warnOnServerVersionSkew(
+      { kind: "external", baseUrl: "http://localhost:18000", timeout: 30, securityKey: "agno_pat_x" } as ResolvedAgentOSContext,
+      "default",
+      "1.0.0",
+    );
+    expect(fetchMock.mock.calls[0][1].headers).toEqual({ Authorization: "Bearer agno_pat_x" });
   });
 });

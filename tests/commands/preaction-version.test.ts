@@ -48,14 +48,17 @@ describe("preAction server version check", () => {
     target = { baseUrl: "http://localhost:18000", timeout: 60, instanceId: "default", kind: "stack" };
     await createProgram().parseAsync(["node", "ixora", "health", "-o", "json"]);
     expect(warnSkew).toHaveBeenCalledTimes(1);
-    expect(warnSkew).toHaveBeenCalledWith("http://localhost:18000", "default");
+    expect(warnSkew).toHaveBeenCalledWith(
+      expect.objectContaining({ baseUrl: "http://localhost:18000" }),
+      "default",
+    );
   });
 
   it("labels a --url target by its URL", async () => {
     target = { baseUrl: "https://acmedev.example.com:8000", timeout: 60 };
     await createProgram().parseAsync(["node", "ixora", "health", "-o", "json"]);
     expect(warnSkew).toHaveBeenCalledWith(
-      "https://acmedev.example.com:8000",
+      expect.objectContaining({ baseUrl: "https://acmedev.example.com:8000" }),
       "https://acmedev.example.com:8000",
     );
   });
