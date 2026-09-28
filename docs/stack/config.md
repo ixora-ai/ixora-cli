@@ -4,7 +4,7 @@
 
 ```bash
 ixora stack config show                       # the default subcommand
-ixora stack config set <key> <value> [--secret]
+ixora stack config set <key> [value] [--secret] [--value-stdin]
 ixora stack config edit
 ixora stack packs list [instance] [--refresh] [--image <ref>]
 ixora stack packs select [instance] [--packs <ids>] [--image <ref>]
@@ -61,13 +61,14 @@ $ ixora stack config show
 
 ---
 
-## `config set <key> <value>`
+## `config set <key> [value]`
 
-Adds the key to `.env`, or replaces its value.
+Adds the key to `.env`, or replaces its value. Without a value, a terminal prompts for it, masked, and `--value-stdin` reads it from stdin: use one of these for a secret, so it stays out of the process list and shell history.
 
 ```bash
-ixora stack config set ANTHROPIC_API_KEY 'sk-ant-...'
 ixora stack config set IXORA_DB_ISOLATION shared
+ixora stack config set ANTHROPIC_API_KEY                  # prompts, masked
+printf '%s' "$KEY" | ixora stack config set ANTHROPIC_API_KEY --value-stdin
 ixora stack restart
 ```
 
@@ -76,7 +77,7 @@ Every key reaches every API container, including keys the CLI does not know abou
 `--secret` stores the value in the OS keyring and writes only a reference to `.env`:
 
 ```bash
-ixora stack config set MY_SERVICE_TOKEN 'tok-123' --secret
+ixora stack config set MY_SERVICE_TOKEN --secret          # prompts, masked
 ```
 
 `.env` then holds `MY_SERVICE_TOKEN='ref+keyring://MY_SERVICE_TOKEN'`. If the keyring is unavailable, the command fails and suggests the plaintext form. See [`secrets.md`](secrets.md).

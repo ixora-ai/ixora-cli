@@ -40,8 +40,10 @@ import { BUILT_IN_MODEL_PROVIDERS } from "../lib/constants.js";
 // the instance environment are listed read-only. The key goes from a masked
 // prompt or stdin to the instance: never on argv, never in output.
 //
-// Update's prompt flag is `--new-key`: the root program owns `--key` (the
-// credential for the request) and consumes it wherever it appears.
+// The provider's key flags say `api-key`: the root program owns `--key` and
+// `--key-stdin` (the credential for the request) and consumes them wherever
+// they appear. A `--key` that is not an Ixora credential is refused here, so
+// a provider key typed there is never sent as the bearer.
 
 type JsonObject = Record<string, unknown>;
 
@@ -141,9 +143,23 @@ function servedCount(ids: string[]): string {
   return `${ids.length} model${ids.length === 1 ? "" : "s"} served`;
 }
 
+/**
+ * Refuse a root `--key` that is not an Ixora credential (`ixp_…`,
+ * `agno_pat_…`): on this command it is most likely the provider's key, which
+ * must not become the request's bearer.
+ */
+function refuseProviderKeyAsCredential(cmd: Command): void {
+  const key = cmd.optsWithGlobals().key;
+  if (typeof key === "string" && !/^(ixp_|agno_pat_)/.test(key)) {
+    throw new ConfigError(
+      "--key is your credential for the request (ixp_… or agno_pat_…), not the provider's API key. Nothing was sent. Give the API key at the prompt or with --api-key-stdin.",
+    );
+  }
+}
+
 function needTerminal(): ConfigError {
   return new ConfigError(
-    "stdin is not a terminal: pass the key with --key-stdin, or --no-key for a server without auth",
+    "stdin is not a terminal: pass the key with --api-key-stdin, or --no-api-key for a server without auth",
   );
 }
 
@@ -318,7 +334,7 @@ export async function addProviderInteractively(
 ): Promise<ProviderResult> {
   const { name, baseUrl, custom } = await chooseProvider(client);
   const required = BUILT_IN_MODEL_PROVIDERS.includes(name) || custom !== undefined;
-  const apiKey = await addKey(name, required, { key: true }, custom?.key_variable);
+  const apiKey = await addKey(name, required, { apiKey: true }, custom?.key_variable);
   const body: JsonObject = { name };
   if (baseUrl !== undefined) body.base_url = baseUrl;
   if (apiKey !== undefined) body.api_key = apiKey;
@@ -385,14 +401,14 @@ providersCommand
 
 interface AddOptions {
   baseUrl?: string;
-  keyStdin?: boolean;
-  /** False with --no-key. */
-  key: boolean;
+  apiKeyStdin?: boolean;
+  /** False with --no-api-key. */
+  apiKey: boolean;
   discover?: boolean;
 }
 
 /**
- * The key to send: from stdin, none (--no-key), or prompted. A built-in or
+ * The key to send: from stdin, none (--no-api-key), or prompted. A built-in or
  * custom provider's key is required; `variable` names where agno reads a
  * custom provider's key.
  */
@@ -402,8 +418,8 @@ async function addKey(
   opts: AddOptions,
   variable?: string,
 ): Promise<string | undefined> {
-  if (opts.keyStdin) return readStdinSecret("--key-stdin");
-  if (!opts.key) return undefined;
+  if (opts.apiKeyStdin) return readStdinSecret("--api-key-stdin");
+  if (!opts.apiKey) return undefined;
   if (!process.stdin.isTTY) throw needTerminal();
   if (required) return promptSecret(variable ? `API key for ${name} (${variable})` : `API key for ${name}`);
   const key = await password(
@@ -419,15 +435,16 @@ providersCommand
     "[name]",
     "anthropic, openai, google, a custom API provider such as deepseek, or an OpenAI-compatible server's name (the model-ID prefix); omit it to choose in a terminal",
   )
-  .description("Test an API key and store the provider on the instance (key prompted, or --key-stdin)")
+  .description("Test an API key and store the provider on the instance (key prompted, or --api-key-stdin)")
   .option("--base-url <url>", "An OpenAI-compatible server's URL, including /v1")
-  .option("--key-stdin", "Read the API key from stdin")
-  .option("--no-key", "Store an OpenAI-compatible server that needs no key")
+  .option("--api-key-stdin", "Read the API key from stdin")
+  .option("--no-api-key", "Store an OpenAI-compatible server that needs no key")
   .option("--discover", "Add every model the server serves to the catalog")
   .action(async (nameArg: string | undefined, _options, cmd: Command) => {
-    // Local options: the root's --key (the request credential) shares the name.
+    // Local options: the root owns --key and --key-stdin (the request credential).
     const opts = cmd.opts<AddOptions>();
     try {
+      refuseProviderKeyAsCredential(cmd);
       const client = getClient(cmd);
       let name = nameArg;
       let baseUrl = opts.baseUrl;
@@ -453,7 +470,7 @@ providersCommand
           const what = builtIn ? "a built-in provider" : "a custom API provider";
           throw new ConfigError(`${name} is ${what} and takes no --base-url`);
         }
-        if (!opts.key) throw new ConfigError(`${name} needs an API key`);
+        if (!opts.apiKey) throw new ConfigError(`${name} needs an API key`);
         if (opts.discover) {
           throw new ConfigError("--discover applies to OpenAI-compatible servers only");
         }
@@ -465,7 +482,7 @@ providersCommand
         }
         baseUrl = await promptBaseUrl();
       }
-      if (opts.keyStdin && !opts.key) throw new ConfigError("Pass --key-stdin or --no-key, not both.");
+      if (opts.apiKeyStdin && !opts.apiKey) throw new ConfigError("Pass --api-key-stdin or --no-api-key, not both.");
       const apiKey = await addKey(name, builtIn || custom !== undefined, opts, custom?.key_variable);
 
       const body: JsonObject = { name };
@@ -515,8 +532,8 @@ providersCommand
 
 interface UpdateOptions {
   baseUrl?: string;
-  newKey?: boolean;
-  keyStdin?: boolean;
+  newApiKey?: boolean;
+  apiKeyStdin?: boolean;
 }
 
 providersCommand
@@ -524,20 +541,21 @@ providersCommand
   .argument("[name]", "Provider name; omit it to choose in a terminal")
   .description("Change a stored provider's key or URL; agents use it on their next model call")
   .option("--base-url <url>", "New URL of an OpenAI-compatible server (a provider with a key needs it again)")
-  .option("--new-key", "Prompt for a new API key")
-  .option("--key-stdin", "Read the new API key from stdin")
+  .option("--new-api-key", "Prompt for a new API key")
+  .option("--api-key-stdin", "Read the new API key from stdin")
   .action(async (nameArg: string | undefined, _options, cmd: Command) => {
     const opts = cmd.opts<UpdateOptions>();
     let name = nameArg;
     try {
+      refuseProviderKeyAsCredential(cmd);
       let baseUrl = opts.baseUrl;
-      let newKey = Boolean(opts.newKey);
-      const nothing = baseUrl === undefined && !newKey && !opts.keyStdin;
+      let newKey = Boolean(opts.newApiKey);
+      const nothing = baseUrl === undefined && !newKey && !opts.apiKeyStdin;
       if (name !== undefined && nothing) {
-        throw new ConfigError("Nothing to change: give --base-url, --new-key or --key-stdin");
+        throw new ConfigError("Nothing to change: give --base-url, --new-api-key or --api-key-stdin");
       }
-      if (opts.newKey && opts.keyStdin) {
-        throw new ConfigError("Pass --new-key or --key-stdin, not both.");
+      if (opts.newApiKey && opts.apiKeyStdin) {
+        throw new ConfigError("Pass --new-api-key or --api-key-stdin, not both.");
       }
       const client = getClient(cmd);
       let current: ModelProvider | undefined;
@@ -550,11 +568,11 @@ providersCommand
         }
       }
       let apiKey: string | undefined;
-      if (opts.keyStdin) {
-        apiKey = await readStdinSecret("--key-stdin");
+      if (opts.apiKeyStdin) {
+        apiKey = await readStdinSecret("--api-key-stdin");
       } else if (newKey) {
         if (!process.stdin.isTTY) {
-          throw new ConfigError("stdin is not a terminal: pass the key with --key-stdin");
+          throw new ConfigError("stdin is not a terminal: pass the key with --api-key-stdin");
         }
         apiKey = await promptSecret(`New API key for ${name}`);
       } else {
@@ -564,7 +582,7 @@ providersCommand
         );
         if (current?.source === "api" && current.has_key) {
           if (!process.stdin.isTTY) {
-            throw new ConfigError("A new URL needs the key again: add --key-stdin");
+            throw new ConfigError("A new URL needs the key again: add --api-key-stdin");
           }
           apiKey = await promptSecret(`API key for ${name} (a new URL needs it again)`);
         }

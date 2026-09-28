@@ -7,6 +7,8 @@ import {
   type CredentialTarget,
 } from "./agentos-auth.js";
 import { assertSecureTransport } from "./transport.js";
+import { readStdinSecret } from "./agentos-admin.js";
+import { ConfigError } from "./agentos-errors.js";
 
 // Module-level client cache. Reused across commands within a single CLI
 // invocation (same lifecycle as agno-cli's upstream cache).
@@ -135,7 +137,23 @@ export function getClientWithTimeout(
   );
 }
 
-/** The credential the command authenticates with: `--key`, else the instance's `SYSTEM_<ID>_AGENTOS_KEY`. */
+let stdinCredential: Promise<string> | undefined;
+
+/**
+ * The credential this invocation overrides the instance's with: `--key`,
+ * `--key-stdin` (read once per process), else the IXORA_KEY variable.
+ * Undefined when none is given.
+ */
+export async function credentialOverride(globals: Record<string, unknown>): Promise<string | undefined> {
+  if (typeof globals.key === "string" && globals.keyStdin) {
+    throw new ConfigError("Pass --key or --key-stdin, not both.");
+  }
+  if (typeof globals.key === "string") return globals.key;
+  if (globals.keyStdin) return (stdinCredential ??= readStdinSecret("--key-stdin"));
+  return process.env.IXORA_KEY || undefined;
+}
+
+/** The credential the command authenticates with: the override (`credentialOverride`), else the instance's `SYSTEM_<ID>_AGENTOS_KEY`. */
 export function getCredential(cmd?: Command): string | undefined {
   return clientOptions(cmd).apiKey;
 }
@@ -226,8 +244,10 @@ export function urlContext(cmd?: Command): {
 }
 
 /**
- * Reset the cached client. Exported for testing.
+ * Reset the cached client and the credential read with --key-stdin. Exported
+ * for testing.
  */
 export function resetClient(): void {
   _client = null;
+  stdinCredential = undefined;
 }

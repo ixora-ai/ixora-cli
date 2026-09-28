@@ -5,7 +5,7 @@ import { formatUptime, uptimeSeconds } from "../agentos/health.js";
 import type { ModelProvider } from "../agentos/model-providers.js";
 import { listServiceAccounts } from "../agentos/service-accounts.js";
 import type { Connection } from "../lib/agent-runtime.js";
-import { clientForContext } from "../lib/agentos-client.js";
+import { clientForContext, credentialOverride } from "../lib/agentos-client.js";
 import type { ResolvedAgentOSContext } from "../lib/agentos-context.js";
 import {
   describeError,
@@ -137,7 +137,7 @@ export async function cmdInstancesInfo(idArg: string | undefined, cmd: Command):
   try {
     ctx = await resolveAgentOSTarget({
       instance: sys.id,
-      key: typeof globals.key === "string" ? globals.key : undefined,
+      key: await credentialOverride(globals),
       timeout,
     });
   } catch (err) {

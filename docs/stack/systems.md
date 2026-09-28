@@ -177,20 +177,20 @@ OTHER
 
 ## `ixora instances add` — register an external AgentOS
 
-Registers an AgentOS URL as an `external` instance, then signs you in. In a terminal it asks for anything you did not pass, then asks `Sign in now?` and for an invite code (leave it blank to sign in with a user name and password). The sign-in key is stored as `SYSTEM_<ID>_AGENTOS_KEY`.
+Registers an AgentOS URL as an `external` instance, then signs you in. In a terminal it asks for anything you did not pass, then asks `Sign in now?` and for an invite code at a masked prompt (leave it blank to sign in with a user name and password). The sign-in key is stored as `SYSTEM_<ID>_AGENTOS_KEY`.
 
 ```bash
 ixora instances add                                   # interactive
-ixora instances add --id prod --name Prod --agentos-url https://ixora-api.example.com --invite ixc_…
-printf '%s\n' "$PASSWORD" | ixora instances add --id prod --name Prod \
-  --agentos-url https://ixora-api.example.com --invite ixc_… --password-stdin
-ixora instances add --id ci --agentos-url https://ixora-api.example.com --agentos-key "$IXORA_SA_TOKEN"
+ixora instances add --id prod --name Prod --agentos-url https://ixora-api.example.com --invite   # asks for the code
+printf '%s\n%s\n' "$CODE" "$PASSWORD" | ixora instances add --id prod --name Prod \
+  --agentos-url https://ixora-api.example.com --invite-stdin --password-stdin
+printf '%s' "$IXORA_SA_TOKEN" | ixora instances add --id ci --agentos-url https://ixora-api.example.com --agentos-key-stdin
 ```
 
 ```text
 ==> Added instance prod (external) → https://ixora-api.example.com
 ✔ Sign in now? Yes
-✔ Invite code (blank to sign in with a password): ixc_…
+✔ Invite code (blank to sign in with a password): ************
 Invited as bob (member) on prod.
 ✔ Choose a password (12+ characters): ************
 ✔ Confirm password: ************
@@ -202,13 +202,16 @@ Invited as bob (member) on prod.
 | `--id <id>` | Instance ID. Lowercased; characters other than letters, digits, and hyphens are dropped. |
 | `--name <name>` | Display name. Defaults to the ID. |
 | `--agentos-url <url>` | AgentOS URL. Must start with `https://`, or `http://` for this machine. A plain `http://` URL on another host is registered with a warning, and the CLI refuses to send it credentials unless you pass `--allow-insecure-http` ([Transport security](../global-options.md#transport-security)). |
-| `--invite <code>` | Sign in with a one-time invite or reset code (`ixc_…`) from an admin, without the `Sign in now?` question. |
-| `--password-stdin` | Read the new password for `--invite` from stdin. Requires `--invite`. |
-| `--agentos-key <key>` | Store this credential instead of signing in: a service-account token (`agno_pat_…`) or a sign-in key (`ixp_…`). Cannot be combined with `--invite`. |
+| `--invite [code]` | Sign in with a one-time invite or reset code (`ixc_…`) from an admin, without the `Sign in now?` question. Without a value, a terminal prompts for the code, masked. |
+| `--invite-stdin` | Read the code from stdin. With `--password-stdin`, stdin carries the code, a newline, then the new password. |
+| `--password-stdin` | Read the new password for the code from stdin. Requires `--invite` or `--invite-stdin`. |
+| `--agentos-key [key]` | Store this credential instead of signing in: a service-account token (`agno_pat_…`) or a sign-in key (`ixp_…`). Without a value, a terminal prompts for it, masked. Cannot be combined with `--invite`. |
+| `--agentos-key-stdin` | Read the credential to store from stdin. |
 
 - Without a terminal, `--id` and `--agentos-url` are required.
 - A failed sign-in keeps the instance. Sign in later with `ixora login -i <id>` ([`../runtime/access.md`](../runtime/access.md#login)).
-- The flags carry the `agentos-` prefix because `--url` and `--key` are global flags for a one-off target.
+- The flags carry the `agentos-` prefix because `--url`, `--key` and `--key-stdin` are global flags for a one-off target.
+- A code or a credential on the command line shows in the process list and shell history. Prefer the prompt or the `-stdin` flags.
 
 ---
 

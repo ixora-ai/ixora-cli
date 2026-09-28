@@ -38,7 +38,7 @@ import { toolkitsCommand } from "./agentos/toolkits.js";
 import { tracesCommand } from "./agentos/traces.js";
 import { usersCommand } from "./agentos/users.js";
 import { workflowsCommand } from "./agentos/workflows.js";
-import { instanceLabel } from "./lib/agentos-client.js";
+import { credentialOverride, instanceLabel } from "./lib/agentos-client.js";
 import { setAgentOSContext } from "./lib/agentos-context.js";
 import { getOutputFormat } from "./lib/agentos-output.js";
 import { identityLine, signedInAs } from "./lib/identity.js";
@@ -298,8 +298,9 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     )
     .option(
       "--key <key>",
-      "Credential for this invocation: a service-account token (agno_pat_…) or a sign-in key (ixp_…)",
+      "Credential for this invocation: a service-account token (agno_pat_…) or a sign-in key (ixp_…); prefer --key-stdin or IXORA_KEY, which keep it out of the process list",
     )
+    .option("--key-stdin", "Read the credential for this invocation from stdin")
     .option(
       "--allow-insecure-http",
       "Allow credentials over plain http:// to a host other than this machine (also IXORA_ALLOW_INSECURE_HTTP=1)",
@@ -404,10 +405,17 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     if (actionCmd.parent === program && actionCmd.name() === "help") return;
 
     const opts = thisCmd.opts();
+    let key: string | undefined;
+    try {
+      key = await credentialOverride(opts);
+    } catch (err) {
+      process.stderr.write(`${chalk.red("Error:")} ${err instanceof Error ? err.message : String(err)}\n`);
+      process.exit(1);
+    }
     const flags: ResolverFlags = {
       instance: typeof opts.instance === "string" ? opts.instance : undefined,
       url: typeof opts.url === "string" ? opts.url : undefined,
-      key: typeof opts.key === "string" ? opts.key : undefined,
+      key,
       timeout: typeof opts.timeout === "number" ? opts.timeout : undefined,
     };
     // The command lets the resolver ask which instance, in a terminal only.
@@ -482,18 +490,25 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       "Pre-fill the AgentOS URL (e.g. https://ixora.example.com)",
     )
     .option(
-      "--agentos-key <key>",
-      "Store a credential instead of signing in: a service-account token (agno_pat_…) or a sign-in key (ixp_…)",
+      "--agentos-key [key]",
+      "Store a credential instead of signing in: a service-account token (agno_pat_…) or a sign-in key (ixp_…); without a value, prompts for it masked",
     )
-    .option("--invite <code>", "Sign in with a one-time invite or reset code (ixc_…)")
+    .option("--agentos-key-stdin", "Read the credential to store from stdin")
+    .option(
+      "--invite [code]",
+      "Sign in with a one-time invite or reset code (ixc_…); without a value, prompts for it masked",
+    )
+    .option("--invite-stdin", "Read the code from stdin (with --password-stdin: the code, a newline, then the password)")
     .option("--password-stdin", "Read the new password for --invite from stdin")
     .action(
       async (opts: {
         id?: string;
         name?: string;
         agentosUrl?: string;
-        agentosKey?: string;
-        invite?: string;
+        agentosKey?: string | true;
+        agentosKeyStdin?: boolean;
+        invite?: string | true;
+        inviteStdin?: boolean;
         passwordStdin?: boolean;
       }) => {
         await cmdInstancesAdd({
@@ -501,7 +516,9 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
           name: opts.name,
           url: opts.agentosUrl,
           key: opts.agentosKey,
+          keyStdin: opts.agentosKeyStdin,
           invite: opts.invite,
+          inviteStdin: opts.inviteStdin,
           passwordStdin: opts.passwordStdin,
         });
       },
@@ -660,15 +677,18 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   configCmd
     .command("set")
     .argument("<key>", "Configuration key")
-    .argument("<value>", "Configuration value")
+    .argument("[value]", "Configuration value; omit it to type it at a masked prompt (a secret stays off the command line)")
     .option(
       "--secret",
       "Store the value in the OS keyring; .env holds only a reference",
     )
+    .option("--value-stdin", "Read the value from stdin")
     .description("Set a configuration value")
-    .action((key: string, value: string, opts: { secret?: boolean }) => {
-      cmdConfigSet(key, value, opts);
-    });
+    .action(
+      async (key: string, value: string | undefined, opts: { secret?: boolean; valueStdin?: boolean }) => {
+        await cmdConfigSet(key, value, opts);
+      },
+    );
 
   configCmd
     .command("edit")

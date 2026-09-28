@@ -4,13 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // `ixora models providers` drives the instance's /model-providers routes
 // through client.request. Asserts:
 //   * list: NAME / KIND / SOURCE / BASE URL / KEY / VERSION / CHECKED and JSON
-//   * add: the key from a masked prompt or --key-stdin (never argv, never
-//     printed), --no-key, the local checks before any write, a custom API
+//   * add: the key from a masked prompt or --api-key-stdin (never argv, never
+//     printed), --no-api-key, the local checks before any write, a custom API
 //     provider (from the picker or by name: the key prompt names its
 //     variable, from GET /model-providers/supported), discovery
 //     (--discover, the TTY checkbox, the non-TTY hint), the warning line, and
 //     refusals printed as the server words them
-//   * update: the key again for a new URL (GET first), --new-key, "nothing to
+//   * update: the key again for a new URL (GET first), --new-api-key, "nothing to
 //     change"; check: its lines; remove: provider_in_use and its hints
 //   * update, check and remove with no name: a stored provider chosen in a
 //     terminal with table output (update then asks what to change, remove
@@ -268,11 +268,22 @@ describe("models providers commands", () => {
       expectNoKeyPrinted();
     });
 
-    it("reads the key from --key-stdin", async () => {
+    it.each([["add", "openai"], ["update", "openai", "--new-api-key"]])(
+      "%s refuses a provider key given as the root --key, before any request",
+      async (...args) => {
+        await run([...args, "--key", KEY, "-o", "table"]);
+
+        expect(requestFn).not.toHaveBeenCalled();
+        expect(stderr()).toContain("--key is your credential for the request (ixp_… or agno_pat_…), not the provider's API key.");
+        expect(process.exitCode).toBe(1);
+      },
+    );
+
+    it("reads the key from --api-key-stdin", async () => {
       pipeStdin(`${KEY}\n`);
       requestFn.mockResolvedValueOnce(result(OPENAI));
 
-      await run(["add", "openai", "--key-stdin", "-o", "table"]);
+      await run(["add", "openai", "--api-key-stdin", "-o", "table"]);
 
       expect(passwordFn).not.toHaveBeenCalled();
       expect(bodyOf(0)).toEqual({ name: "openai", api_key: KEY });
@@ -366,11 +377,11 @@ describe("models providers commands", () => {
       expect(stdout()).toBe("✓ Added provider deepseek on test (key accepted)\n");
     });
 
-    it("reads a custom API provider's key from --key-stdin", async () => {
+    it("reads a custom API provider's key from --api-key-stdin", async () => {
       pipeStdin(`${KEY}\n`);
       requestFn.mockResolvedValueOnce(SUPPORTED).mockResolvedValueOnce(result(DEEPSEEK));
 
-      await run(["add", "deepseek", "--key-stdin", "-o", "json"]);
+      await run(["add", "deepseek", "--api-key-stdin", "-o", "json"]);
 
       expect(passwordFn).not.toHaveBeenCalled();
       expect(bodyOf(1)).toEqual({ name: "deepseek", api_key: KEY });
@@ -379,7 +390,7 @@ describe("models providers commands", () => {
     });
 
     it.each([
-      [["--no-key"], "deepseek needs an API key"],
+      [["--no-api-key"], "deepseek needs an API key"],
       [["--discover"], "--discover applies to OpenAI-compatible servers only"],
     ])("refuses %j on a custom API provider before any write", async (flags, message) => {
       setStdinTTY(true);
@@ -400,7 +411,7 @@ describe("models providers commands", () => {
         .mockResolvedValueOnce([supported("perplexity", "PERPLEXITY_API_KEY", "https://api.perplexity.ai")])
         .mockResolvedValueOnce(result({ ...DEEPSEEK, name: "perplexity" }, null, warning));
 
-      await run(["add", "perplexity", "--key-stdin", "-o", "table"]);
+      await run(["add", "perplexity", "--api-key-stdin", "-o", "table"]);
 
       expect(stdout()).toBe("✓ Added provider perplexity on test\n");
       expect(stderr()).toBe(`Warning: ${warning}\n`);
@@ -441,7 +452,7 @@ describe("models providers commands", () => {
       setStdinTTY(true);
       requestFn.mockResolvedValueOnce(SUPPORTED);
 
-      await run(["add", "vllm-lab", "--no-key", "-o", "json"]);
+      await run(["add", "vllm-lab", "--no-api-key", "-o", "json"]);
 
       expect(inputFn).not.toHaveBeenCalled();
       expect(requestFn.mock.calls).toEqual([["GET", "/model-providers/supported"]]);
@@ -449,10 +460,10 @@ describe("models providers commands", () => {
       expect(process.exitCode).toBe(1);
     });
 
-    it("posts no api_key with --no-key", async () => {
+    it("posts no api_key with --no-api-key", async () => {
       requestFn.mockResolvedValueOnce(result({ ...VLLM, has_key: false }, []));
 
-      await run(["add", "vllm-lab", "--base-url", VLLM.base_url, "--no-key", "-o", "table"]);
+      await run(["add", "vllm-lab", "--base-url", VLLM.base_url, "--no-api-key", "-o", "table"]);
 
       expect(bodyOf(0)).toEqual({ name: "vllm-lab", base_url: VLLM.base_url });
       expect(stdout()).toBe("✓ Added provider vllm-lab on test\n");
@@ -477,14 +488,14 @@ describe("models providers commands", () => {
 
       expect(requestFn).not.toHaveBeenCalled();
       expect(stderr()).toContain(
-        "stdin is not a terminal: pass the key with --key-stdin, or --no-key for a server without auth",
+        "stdin is not a terminal: pass the key with --api-key-stdin, or --no-api-key for a server without auth",
       );
       expect(process.exitCode).toBe(1);
     });
 
     it.each([
       [["--base-url", "https://x/v1"], "anthropic is a built-in provider and takes no --base-url"],
-      [["--no-key"], "anthropic needs an API key"],
+      [["--no-api-key"], "anthropic needs an API key"],
       [["--discover"], "--discover applies to OpenAI-compatible servers only"],
     ])("refuses %j on a built-in provider before any request", async (flags, message) => {
       setStdinTTY(true);
@@ -500,7 +511,7 @@ describe("models providers commands", () => {
     it("needs --base-url for any other name without a terminal", async () => {
       requestFn.mockResolvedValueOnce(SUPPORTED);
 
-      await run(["add", "vllm-lab", "--no-key"]);
+      await run(["add", "vllm-lab", "--no-api-key"]);
 
       expect(requestFn.mock.calls).toEqual([["GET", "/model-providers/supported"]]);
       expect(stderr()).toContain(
@@ -513,7 +524,7 @@ describe("models providers commands", () => {
       const warning = "https://vllm.lab.example.com/v1/models answered HTTP 404: the server does not list its models, so the key was not checked";
       requestFn.mockResolvedValueOnce(result(VLLM, null, warning));
 
-      await run(["add", "vllm-lab", "--base-url", VLLM.base_url, "--no-key", "-o", "table"]);
+      await run(["add", "vllm-lab", "--base-url", VLLM.base_url, "--no-api-key", "-o", "table"]);
 
       expect(stdout()).toBe("✓ Added provider vllm-lab on test\n");
       expect(stderr()).toBe(`Warning: ${warning}\n`);
@@ -523,7 +534,7 @@ describe("models providers commands", () => {
       const served = Array.from({ length: 23 }, (_, i) => `model-${String(i).padStart(2, "0")}`);
       requestFn.mockResolvedValueOnce(result(VLLM, served));
 
-      await run(["add", "vllm-lab", "--base-url", VLLM.base_url, "--no-key", "-o", "table"]);
+      await run(["add", "vllm-lab", "--base-url", VLLM.base_url, "--no-api-key", "-o", "table"]);
 
       const lines = stdout().split("\n");
       expect(lines[0]).toBe("✓ Added provider vllm-lab on test: 23 models served");
@@ -567,7 +578,7 @@ describe("models providers commands", () => {
       requestFn.mockResolvedValueOnce({});
       requestFn.mockRejectedValueOnce(refusal(422, "Expected provider:model-id", "invalid_request"));
 
-      await run(["add", "vllm-lab", "--base-url", VLLM.base_url, "--no-key", "--discover", "-o", "table"]);
+      await run(["add", "vllm-lab", "--base-url", VLLM.base_url, "--no-api-key", "--discover", "-o", "table"]);
 
       expect(checkboxFn).not.toHaveBeenCalled();
       expect(bodyOf(1)).toEqual({ model: "vllm-lab:llama-8b" });
@@ -583,7 +594,7 @@ describe("models providers commands", () => {
       requestFn.mockResolvedValueOnce({});
       requestFn.mockRejectedValueOnce(refusal(400, "The model does not build", "model_unavailable"));
 
-      await run(["add", "vllm-lab", "--base-url", VLLM.base_url, "--no-key", "--discover"]);
+      await run(["add", "vllm-lab", "--base-url", VLLM.base_url, "--no-api-key", "--discover"]);
 
       expect(JSON.parse(stdout())).toEqual({
         ...served,
@@ -614,7 +625,7 @@ describe("models providers commands", () => {
       pipeStdin(KEY);
       requestFn.mockRejectedValueOnce(refusal(status, detail, errorId));
 
-      await run(["add", "openai", "--key-stdin", "-o", "table"]);
+      await run(["add", "openai", "--api-key-stdin", "-o", "table"]);
 
       expect(stderr()).toBe(`Error: ${detail}\n`);
       expect(stdout()).toBe("");
@@ -662,23 +673,23 @@ describe("models providers commands", () => {
       expect(bodyOf(1)).toEqual({ base_url: "https://vllm2.lab.example.com/v1" });
     });
 
-    it("without a terminal needs --key-stdin for a keyed provider's new URL", async () => {
+    it("without a terminal needs --api-key-stdin for a keyed provider's new URL", async () => {
       requestFn.mockResolvedValueOnce([VLLM]);
 
       await run(["update", "vllm-lab", "--base-url", "https://vllm2.lab.example.com/v1"]);
 
       expect(requestFn).toHaveBeenCalledTimes(1);
-      expect(stderr()).toContain("A new URL needs the key again: add --key-stdin");
+      expect(stderr()).toContain("A new URL needs the key again: add --api-key-stdin");
       expect(process.exitCode).toBe(1);
     });
 
-    it("--new-key prompts for the new key and sends only it", async () => {
+    it("--new-api-key prompts for the new key and sends only it", async () => {
       setStdinTTY(true);
       passwordFn.mockResolvedValueOnce(KEY);
       const updated = result({ ...OPENAI, credential_version: 2 });
       requestFn.mockResolvedValueOnce(updated);
 
-      await run(["update", "openai", "--new-key"]);
+      await run(["update", "openai", "--new-api-key"]);
 
       expect(passwordFn).toHaveBeenCalledWith(
         expect.objectContaining({ message: "New API key for openai" }),
@@ -689,11 +700,11 @@ describe("models providers commands", () => {
       expect(JSON.parse(stdout())).toEqual(updated);
     });
 
-    it("reads the new key from --key-stdin", async () => {
+    it("reads the new key from --api-key-stdin", async () => {
       pipeStdin(KEY);
       requestFn.mockResolvedValueOnce(result({ ...OPENAI, credential_version: 2 }));
 
-      await run(["update", "openai", "--key-stdin", "-o", "table"]);
+      await run(["update", "openai", "--api-key-stdin", "-o", "table"]);
 
       expect(bodyOf(0)).toEqual({ api_key: KEY });
       expect(stdout()).toContain("(credential version 2)");
@@ -703,7 +714,7 @@ describe("models providers commands", () => {
       await run(["update", "openai"]);
 
       expect(requestFn).not.toHaveBeenCalled();
-      expect(stderr()).toContain("Nothing to change: give --base-url, --new-key or --key-stdin");
+      expect(stderr()).toContain("Nothing to change: give --base-url, --new-api-key or --api-key-stdin");
       expect(process.exitCode).toBe(1);
     });
 
@@ -797,7 +808,7 @@ describe("models providers commands", () => {
       passwordFn.mockResolvedValueOnce(KEY);
       requestFn.mockResolvedValueOnce(result({ ...OPENAI, credential_version: 2 }));
 
-      await run(["update", "--new-key", "-o", "table"]);
+      await run(["update", "--new-api-key", "-o", "table"]);
 
       expect(selectFn).toHaveBeenCalledTimes(1);
       expect(bodyOf(1)).toEqual({ api_key: KEY });
@@ -850,7 +861,7 @@ describe("models providers commands", () => {
         new NotFoundError("No model provider 'ghost'", undefined, undefined, { errorId: "provider_not_found" }),
       );
 
-      await run(["update", "ghost", "--key-stdin"]);
+      await run(["update", "ghost", "--api-key-stdin"]);
 
       expect(stderr()).toContain("Model provider 'ghost' not found");
       expect(stderr()).toContain("ixora models providers list");

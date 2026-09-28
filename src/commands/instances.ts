@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
-import { confirm, input } from "@inquirer/prompts";
+import { confirm, input, password } from "@inquirer/prompts";
 import chalk from "chalk";
 import type { Command } from "commander";
 import {
@@ -28,7 +28,7 @@ import { readUserProfile } from "../lib/profiles.js";
 import { isFeatureEnabled } from "../lib/features.js";
 import { cmdSystemRemove, packCount, urlForSystem } from "./system.js";
 import { signIn, signedInMessage } from "../agentos/access.js";
-import { isPromptCancellation } from "../lib/agentos-admin.js";
+import { isPromptCancellation, readStdinSecret } from "../lib/agentos-admin.js";
 import { ConfigError, describeError } from "../lib/agentos-errors.js";
 import {
   canPick,
@@ -47,10 +47,14 @@ export interface AgentosAddOptions {
   name?: string;
   /** Pre-fill the AgentOS URL. */
   url?: string;
-  /** A credential to store: a service-account token or a sign-in key (optional). */
-  key?: string;
-  /** A one-time code (`ixc_…`) to sign in with once the instance is added. */
-  invite?: string;
+  /** A credential to store: a service-account token or a sign-in key; `true` (a bare flag) prompts for it, masked. */
+  key?: string | true;
+  /** Read the credential to store from stdin. */
+  keyStdin?: boolean;
+  /** A one-time code (`ixc_…`) to sign in with once the instance is added; `true` prompts for it, masked. */
+  invite?: string | true;
+  /** Read the code from stdin (see `SignInOptions.inviteStdin`). */
+  inviteStdin?: boolean;
   /** Read the new password for `invite` from stdin. */
   passwordStdin?: boolean;
 }
@@ -65,10 +69,15 @@ export interface AgentosAddOptions {
 export async function cmdInstancesAdd(
   opts: AgentosAddOptions = {},
 ): Promise<void> {
-  if (opts.key && opts.invite) {
+  const storesKey = opts.key !== undefined || Boolean(opts.keyStdin);
+  const hasInvite = opts.invite !== undefined || Boolean(opts.inviteStdin);
+  if (storesKey && hasInvite) {
     die("Pass --agentos-key or --invite, not both.");
   }
-  if (opts.passwordStdin && !opts.invite) {
+  if (opts.key !== undefined && opts.keyStdin) {
+    die("Pass --agentos-key or --agentos-key-stdin, not both.");
+  }
+  if (opts.passwordStdin && !hasInvite) {
     die(
       "--password-stdin sets the new password for --invite. To sign in with an existing password, add the instance, then run `ixora login -i <id> --user <name> --password-stdin`.",
     );
@@ -114,8 +123,8 @@ export async function cmdInstancesAdd(
   }
   if (systemIdExists(cleanId)) {
     die(
-      opts.invite
-        ? `Instance '${cleanId}' already exists. To finish signing in with the code: ixora login -i ${cleanId} --invite <code>`
+      hasInvite
+        ? `Instance '${cleanId}' already exists. To finish signing in with the code: ixora login -i ${cleanId} --invite`
         : `Instance '${cleanId}' already exists. Run \`ixora instances list\` to see configured instances.`,
     );
   }
@@ -150,35 +159,53 @@ export async function cmdInstancesAdd(
     );
   }
 
+  // The credential never needs argv: stdin, or a masked prompt for a bare flag.
+  let credential = typeof opts.key === "string" ? opts.key.trim() : undefined;
+  try {
+    if (opts.keyStdin) credential = (await readStdinSecret("--agentos-key-stdin")).trim();
+    else if (opts.key === true) {
+      if (!interactive) die("No terminal to prompt for the credential. Pipe it with --agentos-key-stdin.");
+      credential = (await password({ message: "Credential (agno_pat_… or ixp_…)", mask: "*" })).trim();
+    }
+  } catch (err) {
+    if (err instanceof ConfigError) die(err.message);
+    throw err;
+  }
+
   addSystem({
     id: cleanId,
     name,
     kind: "external",
     url: url.trim(),
-    key: opts.key?.trim() || undefined,
+    key: credential || undefined,
   });
 
   console.log();
   success(`Added instance ${cleanId} (external) → ${url.trim()}`);
-  if (opts.key?.trim()) {
+  if (credential) {
     const key = adminTokenKey(cleanId);
     console.log(`  Credential ${key} stored ${keyStorageText(isRef(envGet(key)))}`);
   }
 
   const signInNow =
-    opts.invite !== undefined ||
-    (interactive && !opts.key && (await confirm({ message: "Sign in now?", default: true })));
+    hasInvite ||
+    (interactive && !credential && (await confirm({ message: "Sign in now?", default: true })));
   if (signInNow) {
-    const invite =
-      opts.invite ??
-      ((await input({ message: "Invite code (blank to sign in with a password):" })).trim() ||
-        undefined);
+    const invite = hasInvite
+      ? opts.invite
+      : (await password({ message: "Invite code (blank to sign in with a password):", mask: "*" })).trim() ||
+        undefined;
     const target = { baseUrl: url.trim(), instanceId: cleanId };
     // The instance stays added when sign-in stops, so say how to finish it:
     // an unredeemed code still works with `login --invite`.
-    const finish = `ixora login -i ${cleanId}${invite ? " --invite <code>" : ""}`;
+    const finish = `ixora login -i ${cleanId}${invite || opts.inviteStdin ? " --invite" : ""}`;
     try {
-      success(signedInMessage(target, await signIn(target, { invite, passwordStdin: opts.passwordStdin })));
+      success(
+        signedInMessage(
+          target,
+          await signIn(target, { invite, inviteStdin: opts.inviteStdin, passwordStdin: opts.passwordStdin }),
+        ),
+      );
     } catch (err) {
       if (isPromptCancellation(err)) {
         process.stderr.write(`\nThe instance is added but not signed in. Finish with: ${finish}\n`);

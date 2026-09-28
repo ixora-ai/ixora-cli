@@ -283,6 +283,28 @@ describe("access commands", () => {
       expect(stderr()).toContain("Signed in to prod as alice (admin).");
     });
 
+    it("a bare --invite asks for the code at a masked prompt", async () => {
+      restoreTTY();
+      restoreTTY = setTTY(true);
+      passwordFn.mockResolvedValueOnce("ixc_code");
+      stubFetch({ "POST /auth/login": () => reply(200, LOGIN) });
+
+      await run("login", "-i", "prod", "--invite", "-o", "table");
+
+      expect(passwordFn.mock.calls[0]?.[0]).toMatchObject({ message: "Code (ixc_…):", mask: "*" });
+      expect(calls[0]?.body).toMatchObject({ code: "ixc_code" });
+    });
+
+    it("--invite-stdin with --password-stdin reads the code, then the password, from stdin", async () => {
+      stdinSecretFn.mockResolvedValueOnce("ixc_code\ncorrect horse battery");
+      stubFetch({ "POST /auth/login": () => reply(200, LOGIN) });
+
+      await run("login", "-i", "prod", "--invite-stdin", "--password-stdin", "-o", "table");
+
+      expect(stdinSecretFn).toHaveBeenCalledTimes(1);
+      expect(calls[0]?.body).toMatchObject({ code: "ixc_code", password: "correct horse battery" });
+    });
+
     it("a confirm that does not match starts over from the first password", async () => {
       restoreTTY();
       restoreTTY = setTTY(true);
@@ -347,6 +369,41 @@ describe("access commands", () => {
 
       expect(stderr()).toContain("pass -i <id> instead of --url");
       expect(process.exitCode).toBe(1);
+    });
+  });
+
+  describe("credential overrides", () => {
+    it("--key-stdin reads the credential from stdin; logout then keeps the stored key", async () => {
+      stdinSecretFn.mockResolvedValueOnce(NEW_KEY);
+      writeCachedJwt(NEW_KEY, "jwt-new", 900);
+      stubFetch({ "POST /auth/logout": () => reply(204) });
+
+      await run("logout", "-i", "prod", "--key-stdin", "-o", "table");
+
+      expect(stdinSecretFn).toHaveBeenCalledWith("--key-stdin");
+      expect(calls[0]?.auth).toBe(`Bearer ${NEW_KEY}`);
+      expect(readFileSync(ENV_FILE, "utf-8")).toContain(`SYSTEM_PROD_AGENTOS_KEY='${KEY}'`);
+      expect(stderr()).toBe("Success: Signed out of prod: sign-in key revoked.\n");
+    });
+
+    it("IXORA_KEY supplies the credential when no flag does", async () => {
+      vi.stubEnv("IXORA_KEY", PAT);
+      stubFetch({
+        "GET /auth/me": () =>
+          reply(200, { user_id: "sa:ci", name: "bob", kind: "service_account", role: "member", scopes: [], service_account: null, sign_in_key: null, default_connection: null }),
+      });
+
+      await run("whoami", "-i", "prod", "-o", "json");
+      vi.unstubAllEnvs();
+
+      expect(calls[0]?.auth).toBe(`Bearer ${PAT}`);
+    });
+
+    it("refuses --key with --key-stdin", async () => {
+      await run("whoami", "-i", "prod", "--key", PAT, "--key-stdin");
+
+      expect(stderr()).toContain("Pass --key or --key-stdin, not both.");
+      expect(calls).toEqual([]);
     });
   });
 

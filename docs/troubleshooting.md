@@ -47,7 +47,7 @@ docker run -d --name ixora-dbfix -v ixora_pgdata:/var/lib/postgresql docker.io/a
 until docker exec ixora-dbfix pg_isready -U ai; do sleep 1; done
 printf "ALTER USER ai PASSWORD '%s';\n" "$NEW" | docker exec -i ixora-dbfix psql -U ai -d postgres
 docker rm -f ixora-dbfix
-ixora stack config set DB_PASS "$NEW"
+printf '%s' "$NEW" | ixora stack config set DB_PASS --value-stdin
 ixora stack start
 ```
 
@@ -156,7 +156,7 @@ The server did not answer within the timeout (60 seconds by default). A first ag
 
 Sign-in refusals print the server's message, then the HTTP status and an error id, for example `(401 session_revoked)`. Other refusals, such as `not_agent_owner`, print the message alone. All exit `1`. The full list is in [Errors](runtime/access.md#errors).
 
-### `Authorization header missing. Sign in with ixora login -i <instance>, or pass a service-account token with --key. (401)`
+### `Authorization header missing. Sign in with ixora login -i <instance>, or pass a service-account token with --key-stdin or IXORA_KEY. (401)`
 
 The CLI has no credential for this instance. Sign in:
 
@@ -164,7 +164,7 @@ The CLI has no credential for this instance. Sign in:
 ixora login -i <instance>
 ```
 
-Or pass a service-account token for one command with `--key agno_pat_…`.
+Or pass a service-account token for one command: `printf '%s' "$TOKEN" | ixora --key-stdin …`, or set `IXORA_KEY`.
 
 ### `Your sign-in on <instance> was revoked.` or `Your sign-in on <instance> is no longer valid.`
 
@@ -267,7 +267,7 @@ ixora models providers add vllm-lab --base-url https://vllm.lab.example.com/v1  
 
 Or run another model: `--model <provider:model-id>`, or `ixora agents set-model`. See [Model providers](runtime/models.md#model-providers).
 
-`Model provider '<name>': its stored key cannot be read (…)` means the instance's vault key changed since the key was stored. An admin stores it again with `ixora models providers update <name> --new-key`.
+`Model provider '<name>': its stored key cannot be read (…)` means the instance's vault key changed since the key was stored. An admin stores it again with `ixora models providers update <name> --new-api-key`.
 
 ### `No cached paused state for run <run_id>.`
 

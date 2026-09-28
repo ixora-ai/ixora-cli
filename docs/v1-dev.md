@@ -55,10 +55,10 @@ The shared v1 instance runs at `https://ixora-v1.up.railway.app`.
 
    The command prints a one-time code and the `instances add` line that redeems it.
 
-2. Redeem the code. The admin's output prints this line with `ixora`; run it with `ixora-v1`. You choose your password at the prompt (`--password-stdin` reads it from stdin).
+2. Redeem the code. The admin's output prints this line with `ixora`; run it with `ixora-v1`. You type the code, then choose your password, at masked prompts.
 
    ```sh
-   ixora-v1 instances add --id railway --agentos-url https://ixora-v1.up.railway.app --invite <code>
+   ixora-v1 instances add --id railway --agentos-url https://ixora-v1.up.railway.app --invite
    ```
 
 3. Store an IBM i connection. The CLI shows the Mapepire server's TLS certificate for you to trust and prompts for the password. Your first connection becomes your default.

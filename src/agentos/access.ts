@@ -33,7 +33,7 @@ import {
   writeWarning,
 } from "../lib/agentos-output.js";
 import { CLI_NAME, DEFAULT_UI_PORT } from "../lib/constants.js";
-import { envGet } from "../lib/env.js";
+import { envGet, envGetResolved } from "../lib/env.js";
 import { isRef } from "../lib/secrets.js";
 import {
   adminTokenKey,
@@ -81,8 +81,10 @@ export interface SignInTarget {
 }
 
 export interface SignInOptions {
-  /** A one-time code (`ixc_…`): invite, reset, or login link. */
-  invite?: string;
+  /** A one-time code (`ixc_…`): invite, reset, or login link; `true` (a bare --invite) prompts for it, masked. */
+  invite?: string | true;
+  /** Read the code from stdin: its first line, with --password-stdin the password after it. */
+  inviteStdin?: boolean;
   user?: string;
   passwordStdin?: boolean;
   /** Names the sign-in key; default: the hostname. */
@@ -94,6 +96,15 @@ function parseLabel(value: string): string {
     throw new InvalidArgumentError("Use 1 to 64 characters.");
   }
   return value;
+}
+
+/** The credential stored for instance `id`, resolved; "" when none or unreadable. */
+function storedCredential(id: string): string {
+  try {
+    return envGetResolved(adminTokenKey(id));
+  } catch {
+    return "";
+  }
 }
 
 function requireTerminal(what: string): void {
@@ -125,6 +136,34 @@ async function choosePassword(): Promise<string> {
 }
 
 /**
+ * The one-time code, never from argv unless given there: `--invite <code>`, a
+ * masked prompt for a bare `--invite`, or the first line of stdin with
+ * `--invite-stdin` (whose next line is the password with `--password-stdin`).
+ * `piped` is a password read from stdin along the way.
+ */
+async function readCode(opts: SignInOptions): Promise<{ code?: string; piped?: string }> {
+  if (opts.inviteStdin) {
+    if (opts.invite !== undefined) throw new ConfigError("Pass --invite or --invite-stdin, not both.");
+    const input = await readStdinSecret("--invite-stdin");
+    const newline = input.indexOf("\n");
+    if (!opts.passwordStdin) return { code: (newline < 0 ? input : input.slice(0, newline)).trim() };
+    const piped = newline < 0 ? "" : input.slice(newline + 1).replace(/\r?\n$/, "");
+    if (!piped) {
+      throw new ConfigError("With --invite-stdin and --password-stdin, pipe the code, a newline, then the password.");
+    }
+    return { code: input.slice(0, newline).trim(), piped };
+  }
+  if (opts.invite === true) {
+    requireTerminal("No terminal to prompt for the code. Pipe it with --invite-stdin.");
+    const code = (await password({ message: "Code (ixc_…):", mask: "*" }, { output: process.stderr })).trim();
+    if (!code) throw new ConfigError("No code given.");
+    return { code, piped: opts.passwordStdin ? await readStdinSecret("--password-stdin") : undefined };
+  }
+  if (!opts.invite) return {};
+  return { code: opts.invite, piped: opts.passwordStdin ? await readStdinSecret("--password-stdin") : undefined };
+}
+
+/**
  * Sign in to `target` and store the sign-in key as its SYSTEM_<ID>_AGENTOS_KEY,
  * with the JWT that came with it cached. With a code, the first request sends
  * no password: an invite or reset code answers `password_required` (and stays
@@ -136,17 +175,21 @@ export async function signIn(target: SignInTarget, opts: SignInOptions): Promise
     postAuth<LoginResponse>(target.baseUrl, "/auth/login", { body: { ...body, ...client } });
 
   let response: LoginResponse;
-  if (opts.invite) {
-    const piped = opts.passwordStdin ? await readStdinSecret("--password-stdin") : undefined;
+  const { code, piped } = await readCode(opts);
+  if (code) {
     try {
-      response = await login(piped ? { code: opts.invite, password: piped } : { code: opts.invite });
+      response = await login(piped ? { code, password: piped } : { code });
     } catch (err) {
       if (!(err instanceof AuthRequestError && err.errorId === "password_required")) throw err;
       const { name, role, purpose } = err.body as { name?: string; role?: string; purpose?: string };
       const intro = purpose === "reset" ? "Resetting the password of" : "Invited as";
       process.stderr.write(`${intro} ${name} (${role}) on ${target.instanceId}.\n`);
-      requireTerminal("The code sets a new password. Pipe one with --password-stdin.");
-      response = await login({ code: opts.invite, password: await choosePassword() });
+      requireTerminal(
+        opts.inviteStdin
+          ? "The code sets a new password. Pipe it after the code, on the next line, with --password-stdin."
+          : "The code sets a new password. Pipe one with --password-stdin.",
+      );
+      response = await login({ code, password: await choosePassword() });
     }
   } else {
     let name = opts.user;
@@ -189,7 +232,8 @@ function signInResult(target: SignInTarget, response: LoginResponse): JsonObject
 
 export const loginCommand = new Command("login")
   .description("Sign in to the instance with a password or a one-time code; stores a sign-in key")
-  .option("--invite <code>", "Redeem a one-time invite or reset code (ixc_…)")
+  .option("--invite [code]", "Redeem a one-time invite or reset code (ixc_…); without a value, prompts for it masked")
+  .option("--invite-stdin", "Read the code from stdin (with --password-stdin: the code, a newline, then the password)")
   .option("--user <name>", "User to sign in as (prompted in a terminal)")
   .option("--password-stdin", "Read the password from stdin")
   .option("--label <label>", "Name for this sign-in key (default: the hostname)", parseLabel)
@@ -225,9 +269,9 @@ export const logoutCommand = new Command("logout")
       }
       await postAuth(getBaseUrl(cmd), "/auth/logout", { bearer: credential });
       dropCachedJwt(credential);
-      // The key came from .env unless --key named it.
+      // The key came from .env unless --key, --key-stdin or IXORA_KEY named another.
       const { instanceId, kind } = getAgentOSContext();
-      const fromEnv = instanceId !== undefined && typeof cmd.optsWithGlobals().key !== "string";
+      const fromEnv = instanceId !== undefined && credential === storedCredential(instanceId);
       if (fromEnv) removeInstanceKey(instanceId);
       // A stack's admin has no password; a restart generates a new bootstrap key.
       const recovery =

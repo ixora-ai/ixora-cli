@@ -210,7 +210,7 @@ describe("install model step", () => {
       });
 
       expect(output()).toContain(
-        `    ${CLI_NAME} stack config set DEEPSEEK_API_KEY <key> --secret && ${CLI_NAME} stack restart`,
+        `    ${CLI_NAME} stack config set DEEPSEEK_API_KEY --secret && ${CLI_NAME} stack restart`,
       );
       expect(output()).toContain("    ixora models providers add deepseek\n");
     });
@@ -315,7 +315,7 @@ describe("install model step", () => {
       expect(ok).toBe(true);
       expect(output()).toContain(`Warning: The key you entered for anthropic was not stored. ${detail}`);
       expect(output()).toContain(
-        `    ${CLI_NAME} stack config set ANTHROPIC_API_KEY <key> --secret && ${CLI_NAME} stack restart`,
+        `    ${CLI_NAME} stack config set ANTHROPIC_API_KEY --secret && ${CLI_NAME} stack restart`,
       );
       expect(output()).toContain("    ixora models providers add anthropic --instance default");
       expect(output()).not.toContain("using it");
@@ -342,7 +342,7 @@ describe("install model step", () => {
       );
     });
 
-    it("names --base-url and --no-key for a refused server without a key", async () => {
+    it("names --base-url and --no-api-key for a refused server without a key", async () => {
       request.mockRejectedValueOnce(refusal(400, "provider_unreachable", "no answer"));
 
       await applyModelChoice(connect, {
@@ -351,7 +351,7 @@ describe("install model step", () => {
       });
 
       expect(output()).toContain(
-        "ixora models providers add local --base-url http://host.docker.internal:8000/v1 --no-key",
+        "ixora models providers add local --base-url http://host.docker.internal:8000/v1 --no-api-key",
       );
     });
 

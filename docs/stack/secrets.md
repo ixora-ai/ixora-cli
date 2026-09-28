@@ -11,7 +11,7 @@ Four different places hold secrets:
 
 | What | Where it lives | Command |
 |---|---|---|
-| `.env` values on the machine running the CLI | OS keyring, referenced from `.env` | `ixora stack config set <KEY> <value> --secret` (this page) |
+| `.env` values on the machine running the CLI | OS keyring, referenced from `.env` | `ixora stack config set <KEY> --secret` (this page) |
 | Instance secrets, such as integration API keys | The instance's vault, encrypted | `ixora secrets set` ([`../runtime/secrets.md`](../runtime/secrets.md)) |
 | Model provider keys stored on the instance | The instance's vault, with the provider | `ixora models providers add` ([`../runtime/models.md`](../runtime/models.md#model-providers)) |
 | IBM i passwords | The instance's vault, with the connection | `ixora connections add` ([`../runtime/connections.md`](../runtime/connections.md)) |
@@ -81,7 +81,7 @@ Headless Linux servers often have no Secret Service daemon, and some platforms h
 - `stack register` stores the registry token as plaintext in `.env`.
 - `config set --secret` fails and suggests the plaintext form.
 - `secrets status` shows the reason.
-- To undo a reference that no longer resolves, set the key back to a plain value: `ixora stack config set <KEY> '<value>'`.
+- To undo a reference that no longer resolves, set the key back to a plain value: `ixora stack config set <KEY>` (prompts for it).
 
 ---
 

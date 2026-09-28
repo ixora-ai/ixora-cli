@@ -65,7 +65,7 @@ function resolveSecretEnv(args: string[]): Record<string, string> {
       for (const line of lines) console.error(line);
       console.error(`\n  Diagnose with: ${bold(`${CLI_NAME} stack secrets status`)}`);
       console.error(
-        `  Or revert a key to plaintext: ${bold(`${CLI_NAME} stack config set <KEY> '<value>'`)}`,
+        `  Or store a key in .env as plaintext: ${bold(`${CLI_NAME} stack config set <KEY>`)} (prompts for the value)`,
       );
       process.exit(1);
     }

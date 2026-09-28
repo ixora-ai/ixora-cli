@@ -83,7 +83,7 @@ function signInCommand(ctx?: ErrorContext): string {
 }
 
 function signInHint(ctx?: ErrorContext): string {
-  return `Sign in with \`${signInCommand(ctx)}\`, or pass a service-account token with --key.`;
+  return `Sign in with \`${signInCommand(ctx)}\`, or pass a service-account token with --key-stdin or IXORA_KEY.`;
 }
 
 /** agno's 401 for a request with no credential: its middleware answers before ixora's. */

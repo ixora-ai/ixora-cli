@@ -345,7 +345,7 @@ describe("handleError — auth and the instance's guards", () => {
     const err = new AuthenticationError("Authorization header missing");
     expect(() => handleError(err, { instanceId: "prod" })).toThrow("__exit__");
     expect(stderr()).toBe(
-      "Error: Authorization header missing. Sign in with `ixora login -i prod`, or pass a service-account token with --key. (401)\n",
+      "Error: Authorization header missing. Sign in with `ixora login -i prod`, or pass a service-account token with --key-stdin or IXORA_KEY. (401)\n",
     );
     expect(process.exitCode).toBe(1);
   });
