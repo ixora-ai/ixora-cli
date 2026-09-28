@@ -1,4 +1,4 @@
-import { hostname, homedir } from "node:os";
+import { hostname } from "node:os";
 import { input, password } from "@inquirer/prompts";
 import { Command, InvalidArgumentError } from "commander";
 import { execa } from "execa";
@@ -32,9 +32,15 @@ import {
   writeSuccess,
   writeWarning,
 } from "../lib/agentos-output.js";
-import { CLI_NAME, DEFAULT_UI_PORT, ENV_FILE, IXORA_DIR_DISPLAY } from "../lib/constants.js";
-import { removeEnvKey, updateEnvKey } from "../lib/env.js";
-import { adminTokenKey } from "../lib/stack-keys.js";
+import { CLI_NAME, DEFAULT_UI_PORT } from "../lib/constants.js";
+import { envGet } from "../lib/env.js";
+import { isRef } from "../lib/secrets.js";
+import {
+  adminTokenKey,
+  keyStorageText,
+  removeInstanceKey,
+  storeInstanceKey,
+} from "../lib/stack-keys.js";
 import { assertSecureTransport } from "../lib/transport.js";
 
 // Signing in and out of an instance, and who you are on it: `ixora login`,
@@ -88,11 +94,6 @@ function parseLabel(value: string): string {
     throw new InvalidArgumentError("Use 1 to 64 characters.");
   }
   return value;
-}
-
-function tildePath(path: string): string {
-  const home = homedir();
-  return path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
 }
 
 function requireTerminal(what: string): void {
@@ -162,15 +163,17 @@ export async function signIn(target: SignInTarget, opts: SignInOptions): Promise
     response = await login({ name, password: secret });
   }
 
-  updateEnvKey(adminTokenKey(target.instanceId), response.sign_in_key);
+  storeInstanceKey(target.instanceId, response.sign_in_key);
   writeCachedJwt(response.sign_in_key, response.access_token, response.expires_in);
   return response;
 }
 
-/** `Signed in to prod as bob (member). Sign-in key stored as … (expires 2026-12-22).` */
+/** `Signed in to prod as bob (member). Sign-in key SYSTEM_PROD_AGENTOS_KEY (expires 2026-12-22) stored in the OS keyring.` */
 export function signedInMessage(target: SignInTarget, response: LoginResponse): string {
   const expires = formatMinute(response.sign_in_key_expires_at, "");
-  return `Signed in to ${target.instanceId} as ${response.user.name} (${response.user.role}). Sign-in key stored as ${adminTokenKey(target.instanceId)} in ${tildePath(ENV_FILE)} (${expires ? `expires ${expires.slice(0, 10)}` : "no expiry"}).`;
+  const key = adminTokenKey(target.instanceId);
+  const where = keyStorageText(isRef(envGet(key)));
+  return `Signed in to ${target.instanceId} as ${response.user.name} (${response.user.role}). Sign-in key ${key} (${expires ? `expires ${expires.slice(0, 10)}` : "no expiry"}) stored ${where}.`;
 }
 
 /** What `login` reports with `-o json`: never the key or the JWT. */
@@ -209,7 +212,7 @@ export const loginCommand = new Command("login")
   });
 
 export const logoutCommand = new Command("logout")
-  .description(`Sign out: revoke the instance's sign-in key and remove it from ${IXORA_DIR_DISPLAY}/.env`)
+  .description("Sign out: revoke the instance's sign-in key and remove it from the CLI (.env and the OS keyring)")
   .action(async (_options, cmd: Command) => {
     try {
       const label = instanceLabel(cmd);
@@ -225,7 +228,7 @@ export const logoutCommand = new Command("logout")
       // The key came from .env unless --key named it.
       const { instanceId, kind } = getAgentOSContext();
       const fromEnv = instanceId !== undefined && typeof cmd.optsWithGlobals().key !== "string";
-      if (fromEnv) removeEnvKey(adminTokenKey(instanceId));
+      if (fromEnv) removeInstanceKey(instanceId);
       // A stack's admin has no password; a restart generates a new bootstrap key.
       const recovery =
         fromEnv && kind === "stack" ? ` \`${CLI_NAME} stack restart\` issues a new admin sign-in key.` : "";
@@ -233,7 +236,7 @@ export const logoutCommand = new Command("logout")
         cmd,
         { instance: label, action: "signed_out", env_key_removed: fromEnv },
         fromEnv
-          ? `Signed out of ${label}: sign-in key revoked and removed from ${tildePath(ENV_FILE)}.${recovery}`
+          ? `Signed out of ${label}: sign-in key revoked and removed.${recovery}`
           : `Signed out of ${label}: sign-in key revoked.`,
       );
     } catch (err) {

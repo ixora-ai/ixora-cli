@@ -12,7 +12,8 @@ import {
 } from "../lib/systems.js";
 import { discoverWorkspaceEndpoint } from "../lib/compose.js";
 import { envGet, envGetResolved, updateEnvKey } from "../lib/env.js";
-import { adminTokenKey } from "../lib/stack-keys.js";
+import { adminTokenKey, keyStorageText } from "../lib/stack-keys.js";
+import { isRef } from "../lib/secrets.js";
 import { identityCell, signedInAs, type SignedInAs } from "../lib/identity.js";
 import {
   getOutputFormat,
@@ -159,6 +160,10 @@ export async function cmdInstancesAdd(
 
   console.log();
   success(`Added instance ${cleanId} (external) → ${url.trim()}`);
+  if (opts.key?.trim()) {
+    const key = adminTokenKey(cleanId);
+    console.log(`  Credential ${key} stored ${keyStorageText(isRef(envGet(key)))}`);
+  }
 
   const signInNow =
     opts.invite !== undefined ||

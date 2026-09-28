@@ -1,6 +1,6 @@
 # Instances
 
-An **instance** is one AgentOS server the CLI can target. `~/.ixora/ixora-systems.yaml` lists them. Each instance's credential is one key in `~/.ixora/.env`: `SYSTEM_<ID>_AGENTOS_KEY`.
+An **instance** is one AgentOS server the CLI can target. `~/.ixora/ixora-systems.yaml` lists them. Each instance's credential is one key in `~/.ixora/.env`, `SYSTEM_<ID>_AGENTOS_KEY`, whose value the CLI keeps in the OS keyring when one is usable.
 
 | Kind | What it is | Added by | Started by |
 |---|---|---|---|
@@ -194,7 +194,7 @@ ixora instances add --id ci --agentos-url https://ixora-api.example.com --agento
 Invited as bob (member) on prod.
 ✔ Choose a password (12+ characters): ************
 ✔ Confirm password: ************
-==> Signed in to prod as bob (member). Sign-in key stored as SYSTEM_PROD_AGENTOS_KEY in ~/.ixora/.env (expires 2026-12-22).
+==> Signed in to prod as bob (member). Sign-in key SYSTEM_PROD_AGENTOS_KEY (expires 2026-12-22) stored in the OS keyring.
 ```
 
 | Flag | Meaning |

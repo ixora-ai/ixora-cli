@@ -1,4 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+
+// The real module (tests/setup.ts mocks it): the live tests below use the OS store.
+vi.unmock("../../src/lib/secrets.js");
+
 import {
   isRef,
   parseRef,

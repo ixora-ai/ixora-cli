@@ -64,20 +64,20 @@ Any other key you set reaches the API containers too (next section).
 
 ### Instance credentials
 
-Each instance has one `.env` key, `SYSTEM_<ID>_AGENTOS_KEY`. `<ID>` is the instance ID in upper case with `-` changed to `_`.
+Each instance has one `.env` key, `SYSTEM_<ID>_AGENTOS_KEY`. `<ID>` is the instance ID in upper case with `-` changed to `_`. The CLI stores the credential itself in the OS keyring, so the `.env` line holds a [secret reference](#secret-references). On a machine without a usable keyring, the value is in `.env` as plaintext, and the command that stored it says so.
 
 ```env
 # Stack instance: the bootstrap sign-in key for `admin`, generated on its first start
-SYSTEM_DEFAULT_AGENTOS_KEY='ixp_…'
+SYSTEM_DEFAULT_AGENTOS_KEY='ref+keyring://SYSTEM_DEFAULT_AGENTOS_KEY'
 
 # External instance: the sign-in key from `ixora login` or `ixora instances add`
-SYSTEM_PROD_AGENTOS_KEY='ixp_…'
+SYSTEM_PROD_AGENTOS_KEY='ref+keyring://SYSTEM_PROD_AGENTOS_KEY'
 
-# Or a service-account token, stored with `ixora instances add --agentos-key`
+# No keyring: a service-account token stored with `ixora instances add --agentos-key`
 SYSTEM_CI_AGENTOS_KEY='agno_pat_…'
 ```
 
-The CLI exchanges a sign-in key for short-lived access tokens and caches them in `~/.ixora/cache/jwt/` ([`runtime/access.md`](runtime/access.md#credentials)). `ixora logout`, `ixora instances remove <id>`, and `ixora stack remove <id>` delete the key.
+The CLI exchanges a sign-in key for short-lived access tokens and caches them in `~/.ixora/cache/jwt/` ([`runtime/access.md`](runtime/access.md#credentials)). `ixora logout`, `ixora instances remove <id>`, and `ixora stack remove <id>` delete the key, and its keyring entry.
 
 A stack instance's container never sees its sign-in key, only the key's SHA-256. The stack's vault key file (`secrets/<id>.vault.key`) encrypts the IBM i passwords stored with `ixora connections add` and the values stored with `ixora secrets set`. See [`stack/install.md`](stack/install.md#auth-and-the-vault-key).
 

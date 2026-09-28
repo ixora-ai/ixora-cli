@@ -41,7 +41,7 @@ ixora sa rotate [name]
 | Access token | JWT | 15 minutes | Sent on every request; the CLI manages it |
 | Service-account token | `agno_pat_…` | Default 90 days; 1 to 3650 days, or never | Sent as is by a machine |
 
-The CLI sends the `--key` value when you pass one. Otherwise it uses the instance's `SYSTEM_<ID>_AGENTOS_KEY` in `~/.ixora/.env`.
+The CLI sends the `--key` value when you pass one. Otherwise it uses the instance's `SYSTEM_<ID>_AGENTOS_KEY` in `~/.ixora/.env`, whose value the CLI keeps in the OS keyring when one is usable (else as plaintext in `.env`, mode `0600`).
 
 - **Sign-in key (`ixp_…`).** The CLI never sends it to an agent route. It exchanges the key at `POST /auth/token` for a 15-minute access token, caches the token in `~/.ixora/cache/jwt/` (mode `0600`), and reuses it until 60 seconds before it expires. If a request with the cached token gets a 401, the CLI exchanges the key once more and retries once. If the exchange itself gets a 401, the key is revoked or expired, or its user is disabled, and the CLI prints `Your sign-in on <instance> is no longer valid. Sign in again: ixora login -i <instance>`. A 404 means the instance runs a pre-v1 image, which has no `POST /auth/token`; the CLI prints `<instance> runs a pre-v1 image, which this CLI cannot sign in to. See <guide>`.
 - **Any other value**, such as a service-account token, is sent as the bearer token unchanged.
@@ -82,7 +82,7 @@ prod · devuser · member
 
 ## `login`
 
-Signs in to a configured instance and stores the new sign-in key as its `SYSTEM_<ID>_AGENTOS_KEY` in `~/.ixora/.env`.
+Signs in to a configured instance and stores the new sign-in key as its `SYSTEM_<ID>_AGENTOS_KEY`: in the OS keyring, with a reference in `~/.ixora/.env`. Without a usable keyring the key is stored in `.env` as plaintext, and the message says so.
 
 ```bash
 ixora login -i prod                                   # prompts for the user and password
@@ -94,7 +94,7 @@ printf '%s\n' "$PASSWORD" | ixora login -i prod --user bob --password-stdin
 Invited as bob (member) on prod.
 ? Choose a password (12+ characters): ************
 ? Confirm password: ************
-Success: Signed in to prod as bob (member). Sign-in key stored as SYSTEM_PROD_AGENTOS_KEY in ~/.ixora/.env (expires 2026-12-22).
+Success: Signed in to prod as bob (member). Sign-in key SYSTEM_PROD_AGENTOS_KEY (expires 2026-12-22) stored in the OS keyring.
 ```
 
 | Flag | Purpose |
@@ -136,11 +136,11 @@ ixora logout -i prod
 ```
 
 ```text
-Success: Signed out of prod: sign-in key revoked and removed from ~/.ixora/.env.
+Success: Signed out of prod: sign-in key revoked and removed.
 ```
 
 - A service-account token is refused. Revoke it with `ixora sa revoke`.
-- A key passed with `--key` is revoked but not removed from `~/.ixora/.env`.
+- `logout` removes the `.env` line and its OS keyring entry. A key passed with `--key` is revoked but not removed.
 - On a stack instance, the `admin` user has no password, so `ixora login` cannot sign it in again. Run `ixora stack restart` to generate a new bootstrap sign-in key. `logout` prints this hint on a stack instance.
 
 ---

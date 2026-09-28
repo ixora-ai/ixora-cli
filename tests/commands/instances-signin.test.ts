@@ -40,7 +40,7 @@ vi.mock("../../src/lib/agentos-admin.js", async () => {
   return { ...actual, readStdinSecret: stdinSecretFn };
 });
 
-const { ENV_FILE, IXORA_DIR, SYSTEMS_CONFIG } = await import("../../src/lib/constants.js");
+const { ENV_FILE, IXORA_DIR, IXORA_DIR_DISPLAY, SYSTEMS_CONFIG } = await import("../../src/lib/constants.js");
 const { cmdInstancesAdd } = await import("../../src/commands/instances.js");
 const { readSystems } = await import("../../src/lib/systems.js");
 
@@ -127,7 +127,7 @@ describe("instances add: sign in", () => {
     expect(readFileSync(ENV_FILE, "utf-8")).toContain(`SYSTEM_PROD_AGENTOS_KEY='${KEY}'`);
     expect(logs).toContain("==> Added instance prod (external) → https://ixora-api.example.com");
     expect(logs).toContain(
-      `==> Signed in to prod as alice (admin). Sign-in key stored as SYSTEM_PROD_AGENTOS_KEY in ${ENV_FILE} (expires 2026-12-22).`,
+      `==> Signed in to prod as alice (admin). Sign-in key SYSTEM_PROD_AGENTOS_KEY (expires 2026-12-22) stored in ${IXORA_DIR_DISPLAY}/.env (plaintext, mode 0600: no OS keyring is usable).`,
     );
     expect(confirmFn).not.toHaveBeenCalled();
   });

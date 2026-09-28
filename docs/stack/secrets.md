@@ -44,10 +44,13 @@ Two backends:
 
 ### What the CLI stores in the keyring
 
-- The registry token from `ixora stack register` ([`register.md`](register.md)), when a keyring is available.
-- Any key you set with `ixora stack config set <KEY> <value> --secret`.
+- The registry token from `ixora stack register` ([`register.md`](register.md)).
+- Each instance's credential, `SYSTEM_<ID>_AGENTOS_KEY`: the bootstrap sign-in key a stack instance gets on its first start, the sign-in key from `ixora login` or `ixora instances add`, and a token stored with `ixora instances add --agentos-key`. `ixora logout` and `ixora instances remove` delete the keyring entry with the `.env` line.
+- Any key you set with `ixora stack config set <KEY> --secret`.
 
-Everything else stays in `.env` as plaintext, including provider API keys and each instance's sign-in key (`SYSTEM_<ID>_AGENTOS_KEY`). `.env` has mode `0600`.
+These go to the keyring when it is available. Without one, the CLI stores the value in `.env` as plaintext and says so (`… stored in ~/.ixora/.env (plaintext, mode 0600: no OS keyring is usable)`). A credential stored in plaintext before this stays there until it is written again (the next `ixora login`, for example).
+
+Everything else stays in `.env` as plaintext, including provider API keys. `.env` has mode `0600`.
 
 ---
 

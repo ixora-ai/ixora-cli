@@ -99,7 +99,7 @@ File formats: [configuration.md](../configuration.md).
 
 Every stack instance runs with token auth (`IXORA_AUTH=token`). The generated compose file sets it on the container, so `ixora stack config set` cannot turn it off. Before an instance's first start, the CLI creates two keys for it. Every later start and restart creates a key only when it is missing.
 
-- **Bootstrap sign-in key.** An `ixp_…` key for the `admin` user, stored in `.env` as `SYSTEM_<ID>_AGENTOS_KEY`.
+- **Bootstrap sign-in key.** An `ixp_…` key for the `admin` user, stored as `SYSTEM_<ID>_AGENTOS_KEY`: in the OS keyring when one is usable, else in `.env` as plaintext, with a warning.
   - Runtime commands exchange it for 15-minute access tokens, so the machine that installed the stack needs no `ixora login`. See [runtime/access.md](../runtime/access.md#credentials).
   - The container receives only its SHA-256 (`IXORA_ADMIN_TOKEN_SHA256`). At boot the API creates the `admin` user with that key. The key does not expire.
   - A value that is not a well-formed `ixp_` key can never sign in, so the next start replaces it. After `ixora logout` removes the key, `ixora stack restart` creates a new one.

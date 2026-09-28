@@ -7,10 +7,8 @@ import {
 } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { CLI_NAME, SYSTEMS_CONFIG } from "./constants.js";
-import { readEnvEntries, updateEnvKey } from "./env.js";
 import { ENV_FILE } from "./constants.js";
-import { isRef, keyringDelete, parseRef } from "./secrets.js";
-import { adminTokenKey } from "./stack-keys.js";
+import { removeInstanceKey, storeInstanceKey } from "./stack-keys.js";
 
 export type SystemKind = "stack" | "external" | "workspace";
 
@@ -271,7 +269,7 @@ export function addSystem(
   if (system.kind === "external") {
     entry = `  - id: ${system.id}\n    name: '${escapedName}'\n    kind: external\n    url: '${system.url.replace(/'/g, "'\\''")}'\n`;
     if (system.key && system.key.length > 0) {
-      updateEnvKey(adminTokenKey(system.id), system.key, envFile);
+      storeInstanceKey(system.id, system.key, envFile);
     }
   } else if (system.kind === "workspace") {
     // Anchored to a workspace path (single-quoted YAML scalar; internal
@@ -285,7 +283,7 @@ export function addSystem(
         : "";
     entry = `  - id: ${system.id}\n    name: '${escapedName}'\n    kind: workspace\n    workspace: '${escapedWs}'\n${portLine}`;
     if (system.key && system.key.length > 0) {
-      updateEnvKey(adminTokenKey(system.id), system.key, envFile);
+      storeInstanceKey(system.id, system.key, envFile);
     }
   } else {
     // Stack instance (default). Its admin token is generated on first start
@@ -364,26 +362,7 @@ export function removeSystem(
   // Remove the instance's AgentOS key (SYSTEM_<ID>_AGENTOS_KEY, its only
   // .env key, for every kind) by exact name, unless `keepKey` (the entry is
   // being replaced): a SYSTEM_<ID>_ prefix would also match instance
-  // `<id>-x`'s key. A ref value also gets its OS-keyring entry deleted —
-  // checked before filtering so the ref is still readable.
-  if (!keepKey && existsSync(envFile)) {
-    const key = adminTokenKey(id);
-    for (const entry of readEnvEntries(envFile)) {
-      if (entry.key === key && isRef(entry.value)) {
-        try {
-          keyringDelete(parseRef(entry.value).path);
-        } catch {
-          // Malformed ref — nothing to delete.
-        }
-      }
-    }
-    const envContent = readFileSync(envFile, "utf-8");
-    const filtered = envContent
-      .split("\n")
-      .filter((line) => !line.startsWith(`${key}=`))
-      .join("\n");
-    writeFileSync(envFile, filtered, "utf-8");
-    chmodSync(envFile, 0o600);
-  }
+  // `<id>-x`'s key. A keyring reference also gets its entry deleted.
+  if (!keepKey) removeInstanceKey(id, envFile);
 }
 

@@ -48,12 +48,12 @@ The default instance is the `IXORA_DEFAULT_INSTANCE` key in `~/.ixora/.env`. The
 
 ### Credentials
 
-The CLI authenticates with `--key` when given. Otherwise it uses the instance's `SYSTEM_<ID>_AGENTOS_KEY` from `~/.ixora/.env`.
+The CLI authenticates with `--key` when given. Otherwise it uses the instance's `SYSTEM_<ID>_AGENTOS_KEY` from `~/.ixora/.env`, read from the OS keyring when the line is a keyring reference.
 
 - A sign-in key (`ixp_…`) is exchanged at `POST /auth/token` for a 15-minute access token, which the CLI caches and reuses.
 - Any other value, such as a service-account token (`agno_pat_…`), is sent as the bearer token as is.
 
-You do not edit `SYSTEM_<ID>_AGENTOS_KEY` by hand. `ixora stack install` and `ixora stack add` write a stack instance's bootstrap sign-in key for the `admin` user. `ixora login` and `ixora instances add` store the sign-in key you get when you sign in; `ixora instances add --agentos-key` stores a token you give it instead. `ixora logout` revokes and removes it. See [Credentials](runtime/access.md#credentials).
+You do not edit `SYSTEM_<ID>_AGENTOS_KEY` by hand. `ixora stack install` and `ixora stack add` write a stack instance's bootstrap sign-in key for the `admin` user. `ixora login` and `ixora instances add` store the sign-in key you get when you sign in; `ixora instances add --agentos-key` stores a token you give it instead. `ixora logout` revokes and removes it. Each is stored in the OS keyring when one is usable ([secret references](configuration.md#secret-references)). See [Credentials](runtime/access.md#credentials).
 
 IBM i sign-ons are not credentials in `.env`. They are stored on the instance with [`ixora connections add`](runtime/connections.md).
 

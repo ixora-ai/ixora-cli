@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CLI_NAME } from "../../src/lib/constants.js";
+import { CLI_NAME, IXORA_DIR_DISPLAY } from "../../src/lib/constants.js";
 
 // `ixora login`, `logout`, `whoami` and `ui` against the real SDK with fetch
 // stubbed, on an external instance `prod` registered in a temp ~/.ixora.
@@ -67,6 +67,7 @@ const { createProgram } = await import("../../src/cli.js");
 const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js");
 const { readCachedJwt, writeCachedJwt } = await import("../../src/lib/agentos-auth.js");
+const { keyringDelete, resolveRef, sealIfAvailable } = await import("../../src/lib/secrets.js");
 
 const KEY = "ixp_2mWcExampleExampleExampleExampleExample0aB3xY";
 const NEW_KEY = "ixp_9HsNewKeyExampleExampleExampleExampleExa0bC4zZ";
@@ -211,9 +212,23 @@ describe("access commands", () => {
       expect(readFileSync(ENV_FILE, "utf-8")).toContain(`SYSTEM_PROD_AGENTOS_KEY='${NEW_KEY}'`);
       expect(readCachedJwt(NEW_KEY)).toBe("jwt-login");
       expect(stderr()).toBe(
-        `Success: Signed in to prod as bob (member). Sign-in key stored as SYSTEM_PROD_AGENTOS_KEY in ${ENV_FILE} (expires 2026-12-22).\n`,
+        `Success: Signed in to prod as bob (member). Sign-in key SYSTEM_PROD_AGENTOS_KEY (expires 2026-12-22) stored in ${IXORA_DIR_DISPLAY}/.env (plaintext, mode 0600: no OS keyring is usable).\n`,
       );
       expect(stdout()).toBe("");
+    });
+
+    it("stores the sign-in key in the OS keyring when one is usable", async () => {
+      vi.mocked(sealIfAvailable).mockImplementationOnce((account) => `ref+keyring://${account}`);
+      stdinSecretFn.mockResolvedValueOnce("correct horse battery");
+      stubFetch({ "POST /auth/login": () => reply(200, LOGIN) });
+
+      await run("login", "-i", "prod", "--user", "bob", "--password-stdin", "-o", "table");
+
+      expect(sealIfAvailable).toHaveBeenCalledWith("SYSTEM_PROD_AGENTOS_KEY", NEW_KEY);
+      const env = readFileSync(ENV_FILE, "utf-8");
+      expect(env).toContain("SYSTEM_PROD_AGENTOS_KEY='ref+keyring://SYSTEM_PROD_AGENTOS_KEY'");
+      expect(env).not.toContain(NEW_KEY);
+      expect(stderr()).toContain("Sign-in key SYSTEM_PROD_AGENTOS_KEY (expires 2026-12-22) stored in the OS keyring.");
     });
 
     it("with -o json reports the sign-in without the key or the JWT", async () => {
@@ -346,8 +361,21 @@ describe("access commands", () => {
       expect(readFileSync(ENV_FILE, "utf-8")).not.toContain("SYSTEM_PROD_AGENTOS_KEY");
       expect(readCachedJwt(KEY)).toBeNull();
       expect(stderr()).toBe(
-        `Success: Signed out of prod: sign-in key revoked and removed from ${ENV_FILE}.\n`,
+        `Success: Signed out of prod: sign-in key revoked and removed.\n`,
       );
+    });
+
+    it("deletes the OS keyring entry of a keyring-stored key", async () => {
+      writeFileSync(ENV_FILE, "SYSTEM_PROD_AGENTOS_KEY='ref+keyring://SYSTEM_PROD_AGENTOS_KEY'\n");
+      vi.mocked(resolveRef).mockImplementation(() => KEY);
+      stubFetch({ "POST /auth/logout": () => reply(204) });
+
+      await run("logout", "-i", "prod", "-o", "table");
+      vi.mocked(resolveRef).mockReset();
+
+      expect(calls[0]?.auth).toBe(`Bearer ${KEY}`);
+      expect(keyringDelete).toHaveBeenCalledWith("SYSTEM_PROD_AGENTOS_KEY");
+      expect(readFileSync(ENV_FILE, "utf-8")).not.toContain("SYSTEM_PROD_AGENTOS_KEY");
     });
 
     it("on a stack instance, says that a restart issues a new admin sign-in key", async () => {
@@ -359,7 +387,7 @@ describe("access commands", () => {
 
       expect(readFileSync(ENV_FILE, "utf-8")).not.toContain("SYSTEM_DEFAULT_AGENTOS_KEY");
       expect(stderr()).toBe(
-        `Success: Signed out of default: sign-in key revoked and removed from ${ENV_FILE}. \`${CLI_NAME} stack restart\` issues a new admin sign-in key.\n`,
+        `Success: Signed out of default: sign-in key revoked and removed. \`${CLI_NAME} stack restart\` issues a new admin sign-in key.\n`,
       );
     });
 

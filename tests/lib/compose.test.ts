@@ -63,6 +63,7 @@ vi.mock("execa", () => ({
 
 vi.mock("../../src/lib/ui.js", () => ({
   error: vi.fn(),
+  warn: vi.fn(),
   bold: (s: string) => s,
 }));
 

@@ -49,10 +49,11 @@ interface RunComposeOptions extends ExecaOptions {
 function resolveSecretEnv(args: string[]): Record<string, string> {
   const refs: Record<string, string> = {};
   for (const { key, value } of readEnvEntries()) {
-    // CLI-only keys (e.g. the GHCR pull token) are never consumed by compose:
-    // resolving them here would inject them into container envs and let a
-    // broken keyring wedge `up` over a credential it doesn't need.
-    if (isRef(value) && !isCliOnlyKey(key)) refs[key] = value;
+    // CLI-only keys (e.g. the GHCR pull token) and the SYSTEM_<ID>_* instance
+    // credentials are never consumed by compose: resolving them here would
+    // hand them to the compose process and let a broken keyring wedge `up`
+    // over a credential it doesn't need.
+    if (isRef(value) && !isCliOnlyKey(key) && !key.startsWith("SYSTEM_")) refs[key] = value;
   }
   if (Object.keys(refs).length === 0) return {};
 
