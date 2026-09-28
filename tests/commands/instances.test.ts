@@ -311,6 +311,18 @@ describe("instances commands", () => {
       expect(env).toContain("ixr_test-key-123");
     });
 
+    it("warns that a plain-http URL on another host will not get credentials", async () => {
+      if (existsSync(SYSTEMS_CONFIG)) unlinkSync(SYSTEMS_CONFIG);
+      writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
+
+      const { cmdInstancesAdd } = await import("../../src/commands/instances.js");
+      await cmdInstancesAdd({ id: "lab", name: "Lab", url: "http://lab.example.com:8000", key: "agno_pat_x" });
+
+      const output = consoleSpy.mock.calls.map((c) => String(c[0])).join("\n");
+      expect(output).toContain("http://lab.example.com:8000 is plain HTTP to another host");
+      expect(output).toContain("--allow-insecure-http");
+    });
+
     it("defaults the optional key to blank when stdin is not a TTY", async () => {
       if (existsSync(SYSTEMS_CONFIG)) unlinkSync(SYSTEMS_CONFIG);
       writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");

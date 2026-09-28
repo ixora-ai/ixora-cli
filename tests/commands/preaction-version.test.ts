@@ -52,11 +52,11 @@ describe("preAction server version check", () => {
   });
 
   it("labels a --url target by its URL", async () => {
-    target = { baseUrl: "http://acmedev.example.com:8000", timeout: 60 };
+    target = { baseUrl: "https://acmedev.example.com:8000", timeout: 60 };
     await createProgram().parseAsync(["node", "ixora", "health", "-o", "json"]);
     expect(warnSkew).toHaveBeenCalledWith(
-      "http://acmedev.example.com:8000",
-      "http://acmedev.example.com:8000",
+      "https://acmedev.example.com:8000",
+      "https://acmedev.example.com:8000",
     );
   });
 

@@ -6,6 +6,7 @@ import {
   isSignInKey,
   type CredentialTarget,
 } from "./agentos-auth.js";
+import { assertSecureTransport } from "./transport.js";
 
 // Module-level client cache. Reused across commands within a single CLI
 // invocation (same lifecycle as agno-cli's upstream cache).
@@ -24,7 +25,8 @@ function isStaleJwt(err: unknown): boolean {
  * The SDK client with the credential rule (`lib/agentos-auth.ts`): a sign-in
  * key is exchanged for a JWT sent on every call; any other credential is the
  * SDK's own bearer. A 401 on a call made with an exchanged JWT drops the
- * cache, exchanges once more, and retries the call once.
+ * cache, exchanges once more, and retries the call once. No call goes out
+ * over plain http to a remote host (`assertSecureTransport`).
  */
 class IxoraClient extends AgentOSClient {
   readonly #signInKey?: string;
@@ -61,6 +63,7 @@ class IxoraClient extends AgentOSClient {
   }
 
   async #withBearer<T>(call: (headers: Record<string, string>) => Promise<T>): Promise<T> {
+    assertSecureTransport(this.#target.baseUrl);
     const key = this.#signInKey;
     if (!key) return call({});
     const used = this.#currentBearer(key);

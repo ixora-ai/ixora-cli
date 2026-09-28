@@ -35,6 +35,7 @@ import {
 import { CLI_NAME, DEFAULT_UI_PORT, ENV_FILE, IXORA_DIR_DISPLAY } from "../lib/constants.js";
 import { removeEnvKey, updateEnvKey } from "../lib/env.js";
 import { adminTokenKey } from "../lib/stack-keys.js";
+import { assertSecureTransport } from "../lib/transport.js";
 
 // Signing in and out of an instance, and who you are on it: `ixora login`,
 // `logout`, `whoami` and `ui`. A person signs in with a password or a
@@ -328,6 +329,8 @@ export const uiCommand = new Command("ui")
           "Pass --ui-url <url>: the CLI knows the UI address of a stack instance only.",
         );
       }
+      // The link carries a one-time sign-in code: never to a page served over plain http.
+      assertSecureTransport(uiUrl);
       const base = uiUrl.replace(/\/$/, "");
       let url = base;
       let shown = base;

@@ -51,7 +51,7 @@ function stubFetch(handler: (url: string, auth: string | undefined) => Response)
 
 function target(credential: string): void {
   setAgentOSContext({
-    baseUrl: "http://prod.test",
+    baseUrl: "https://prod.test",
     securityKey: credential,
     timeout: 60,
     instanceId: "prod",
@@ -84,8 +84,8 @@ describe("credential exchange", () => {
     await getClient().request("GET", "/agents");
 
     expect(calls).toEqual([
-      { url: "http://prod.test/auth/token", auth: `Bearer ${KEY}` },
-      { url: "http://prod.test/agents", auth: "Bearer jwt-1" },
+      { url: "https://prod.test/auth/token", auth: `Bearer ${KEY}` },
+      { url: "https://prod.test/agents", auth: "Bearer jwt-1" },
     ]);
     const dir = join(IXORA_DIR, "cache", "jwt");
     const [file] = readdirSync(dir);
@@ -115,7 +115,7 @@ describe("credential exchange", () => {
 
     await getClient().request("GET", "/agents");
 
-    expect(calls).toEqual([{ url: "http://prod.test/agents", auth: `Bearer ${PAT}` }]);
+    expect(calls).toEqual([{ url: "https://prod.test/agents", auth: `Bearer ${PAT}` }]);
   });
 
   it("on a 401 drops the cache, exchanges once more, and retries once", async () => {
@@ -133,7 +133,7 @@ describe("credential exchange", () => {
     const agents = await getClient().request<unknown[]>("GET", "/agents");
 
     expect(agents).toEqual([{ id: "a" }]);
-    expect(calls.map((c) => [c.url.replace("http://prod.test", ""), c.auth])).toEqual([
+    expect(calls.map((c) => [c.url.replace("https://prod.test", ""), c.auth])).toEqual([
       ["/agents", "Bearer jwt-old"],
       ["/auth/token", `Bearer ${KEY}`],
       ["/agents", "Bearer jwt-new"],
@@ -195,7 +195,16 @@ describe("credential exchange", () => {
 
     await getClient().request("GET", "/agents");
 
-    expect(calls[1]).toEqual({ url: "http://prod.test/agents", auth: `Bearer ${KEY}` });
+    expect(calls[1]).toEqual({ url: "https://prod.test/agents", auth: `Bearer ${KEY}` });
+  });
+
+  it.each([KEY, PAT])("sends nothing over plain http to a remote host (%s)", async (credential) => {
+    stubFetch(() => reply(200, []));
+    setAgentOSContext({ baseUrl: "http://prod.test", securityKey: credential, timeout: 60, instanceId: "prod", kind: "external" });
+
+    await expect(getClient().request("GET", "/agents")).rejects.toThrow(
+      /^Refusing to send credentials to prod\.test over plain HTTP/,
+    );
+    expect(calls).toEqual([]);
   });
 });
-

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { IXORA_DIR, UPGRADE_GUIDE_URL } from "./constants.js";
 import { ConfigError } from "./agentos-errors.js";
 import { sha256Hex } from "./stack-keys.js";
+import { assertSecureTransport } from "./transport.js";
 
 // The CLI's credential rule. A sign-in key (`ixp_…`) is never sent to an
 // AgentOS route: it is exchanged at `POST /auth/token` for a 15-minute JWT,
@@ -71,6 +72,7 @@ export async function postAuth<T>(
   path: string,
   init: { bearer?: string; body?: unknown } = {},
 ): Promise<T> {
+  assertSecureTransport(baseUrl);
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (init.bearer) headers.Authorization = `Bearer ${init.bearer}`;
   const response = await fetch(`${baseUrl.replace(/\/$/, "")}${path}`, {

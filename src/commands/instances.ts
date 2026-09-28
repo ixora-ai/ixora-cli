@@ -37,6 +37,7 @@ import {
   type PickChoice,
 } from "../lib/agentos-pick.js";
 import { CLI_NAME } from "../lib/constants.js";
+import { isInsecureRemoteUrl } from "../lib/transport.js";
 
 export interface AgentosAddOptions {
   /** Pre-fill the system ID. */
@@ -131,7 +132,7 @@ export async function cmdInstancesAdd(
     opts.url ??
     (interactive
       ? await input({
-          message: "AgentOS URL (e.g. http://localhost:8080)",
+          message: "AgentOS URL (e.g. https://ixora.example.com)",
           validate: validateUrl,
         })
       : die(
@@ -140,6 +141,12 @@ export async function cmdInstancesAdd(
 
   if (!validateUrlStrict(url)) {
     die(`Invalid URL: ${url}`);
+  }
+  if (isInsecureRemoteUrl(url.trim())) {
+    warn(
+      `${url.trim()} is plain HTTP to another host: passwords, codes and keys would cross the network readable. ` +
+        `The CLI refuses to send them there unless you pass --allow-insecure-http (or set IXORA_ALLOW_INSECURE_HTTP=1). Use an https:// URL.`,
+    );
   }
 
   addSystem({

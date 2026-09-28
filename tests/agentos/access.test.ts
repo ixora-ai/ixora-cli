@@ -112,7 +112,7 @@ function stubFetch(routes: Record<string, (call: Call) => Response>): void {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
-      const path = url.replace("http://prod.test", "");
+      const path = url.replace("https://prod.test", "");
       const headers = (init?.headers ?? {}) as Record<string, string>;
       const call: Call = {
         method: init?.method ?? "GET",
@@ -169,7 +169,7 @@ describe("access commands", () => {
     rmSync(join(IXORA_DIR, "cache"), { recursive: true, force: true });
     writeFileSync(
       SYSTEMS_CONFIG,
-      "systems:\n  - id: prod\n    name: 'Prod'\n    kind: external\n    url: 'http://prod.test'\n",
+      "systems:\n  - id: prod\n    name: 'Prod'\n    kind: external\n    url: 'https://prod.test'\n",
     );
     writeFileSync(ENV_FILE, `SYSTEM_PROD_AGENTOS_KEY='${KEY}'\n`);
     vi.spyOn(process.stdout, "write").mockImplementation(((s: string) => {
@@ -328,7 +328,7 @@ describe("access commands", () => {
     });
 
     it("refuses a --url target: the key needs an instance to live under", async () => {
-      await run("login", "--url", "http://prod.test", "--user", "bob", "--password-stdin");
+      await run("login", "--url", "https://prod.test", "--user", "bob", "--password-stdin");
 
       expect(stderr()).toContain("pass -i <id> instead of --url");
       expect(process.exitCode).toBe(1);
@@ -351,7 +351,7 @@ describe("access commands", () => {
     });
 
     it("on a stack instance, says that a restart issues a new admin sign-in key", async () => {
-      stackTarget = { baseUrl: "http://prod.test", securityKey: KEY, timeout: 60, instanceId: "default", kind: "stack" };
+      stackTarget = { baseUrl: "https://prod.test", securityKey: KEY, timeout: 60, instanceId: "default", kind: "stack" };
       writeFileSync(ENV_FILE, `SYSTEM_DEFAULT_AGENTOS_KEY='${KEY}'\n`);
       stubFetch({ "POST /auth/logout": () => reply(204) });
 
@@ -425,7 +425,7 @@ describe("access commands", () => {
           }),
       });
 
-      await run("--url", "http://prod.test", "--key", PAT, "whoami", "-o", "table");
+      await run("--url", "https://prod.test", "--key", PAT, "whoami", "-o", "table");
 
       expect(calls[0]?.auth).toBe(`Bearer ${PAT}`);
       const lines = stdout().split("\n");
@@ -446,12 +446,12 @@ describe("access commands", () => {
         "POST /auth/login-links": () => reply(201, { code: "ixc_abc", expires_at: "2026-09-23T14:01:00Z" }),
       });
 
-      await run("ui", "-i", "prod", "--ui-url", "http://ui.test/", "-o", "table");
+      await run("ui", "-i", "prod", "--ui-url", "https://ui.test/", "-o", "table");
 
-      const url = "http://ui.test/login#code=ixc_abc&endpoint=http%3A%2F%2Fprod.test";
+      const url = "https://ui.test/login#code=ixc_abc&endpoint=https%3A%2F%2Fprod.test";
       expect(execaFn.mock.calls[0]?.[1]).toContain(url);
       expect(stderr()).toBe(
-        "Success: Opened http://ui.test/login#code=ixc_…&endpoint=http%3A%2F%2Fprod.test (single use, expires in 60 s)\n",
+        "Success: Opened https://ui.test/login#code=ixc_…&endpoint=https%3A%2F%2Fprod.test (single use, expires in 60 s)\n",
       );
     });
 
@@ -462,10 +462,18 @@ describe("access commands", () => {
         "POST /auth/login-links": () => reply(201, { code: "ixc_abc", expires_at: "2026-09-23T14:01:00Z" }),
       });
 
-      await run("ui", "-i", "prod", "--ui-url", "http://ui.test", "-o", "table");
+      await run("ui", "-i", "prod", "--ui-url", "https://ui.test", "-o", "table");
 
-      expect(stdout()).toBe("http://ui.test/login#code=ixc_abc&endpoint=http%3A%2F%2Fprod.test\n");
+      expect(stdout()).toBe("https://ui.test/login#code=ixc_abc&endpoint=https%3A%2F%2Fprod.test\n");
       expect(stderr()).toContain("Could not open a browser");
+    });
+
+    it("refuses a plain-http UI address on another host", async () => {
+      await run("ui", "-i", "prod", "--ui-url", "http://ui.test");
+
+      expect(stderr()).toContain("Refusing to send credentials to ui.test over plain HTTP");
+      expect(calls).toEqual([]);
+      expect(process.exitCode).toBe(1);
     });
 
     it("needs --ui-url for an instance that is not a stack", async () => {

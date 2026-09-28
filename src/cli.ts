@@ -91,6 +91,7 @@ import {
 import { isStackHintName, registerStackHints } from "./lib/stack-hints.js";
 import { type FeatureName, isFeatureEnabled } from "./lib/features.js";
 import { die } from "./lib/ui.js";
+import { ALLOW_INSECURE_HTTP_ENV } from "./lib/transport.js";
 
 /**
  * Custom help that lists Commands before Options. Mirrors Commander's
@@ -300,6 +301,10 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
       "Credential for this invocation: a service-account token (agno_pat_…) or a sign-in key (ixp_…)",
     )
     .option(
+      "--allow-insecure-http",
+      "Allow credentials over plain http:// to a host other than this machine (also IXORA_ALLOW_INSECURE_HTTP=1)",
+    )
+    .option(
       "--timeout <seconds>",
       "Override request timeout in seconds",
       (v: string) => Number.parseFloat(v),
@@ -327,6 +332,11 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   // strips the ANSI codes. `ixora --no-color --help` therefore prints plain.
   program.on("option:no-color", () => {
     process.env.NO_COLOR = "1";
+  });
+  // Every credential-carrying request checks the variable (lib/transport.ts),
+  // including those of commands that skip the preAction hook (`instances add`).
+  program.on("option:allow-insecure-http", () => {
+    process.env[ALLOW_INSECURE_HTTP_ENV] = "1";
   });
 
   // Gated commands (workflows/evals/approvals/schedules/workspace) are hidden
@@ -469,7 +479,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     // anywhere in argv), so the registration flags use the `agentos-` prefix.
     .option(
       "--agentos-url <url>",
-      "Pre-fill the AgentOS URL (e.g. http://localhost:8080)",
+      "Pre-fill the AgentOS URL (e.g. https://ixora.example.com)",
     )
     .option(
       "--agentos-key <key>",

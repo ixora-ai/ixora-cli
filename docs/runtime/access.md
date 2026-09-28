@@ -192,7 +192,7 @@ Success: Opened http://localhost:13000/login#code=ixc_…&endpoint=http%3A%2F%2F
 
 - The CLI asks the instance for a single-use sign-in code, valid for 60 seconds, and opens the UI with it.
 - The browser gets a 7-day browser sign-in key. After 7 days, run `ixora ui` again.
-- A stack instance's UI is `http://localhost:13000`. Any other instance needs `--ui-url`.
+- A stack instance's UI is `http://localhost:13000`. Any other instance needs `--ui-url`, over `https://` unless it is on this machine ([Transport security](../global-options.md#transport-security)).
 - If no browser opens, the command prints the URL.
 - Only people get codes. A service-account token is refused with `403 people_only`.
 

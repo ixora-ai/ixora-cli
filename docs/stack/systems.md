@@ -201,7 +201,7 @@ Invited as bob (member) on prod.
 |---|---|
 | `--id <id>` | Instance ID. Lowercased; characters other than letters, digits, and hyphens are dropped. |
 | `--name <name>` | Display name. Defaults to the ID. |
-| `--agentos-url <url>` | AgentOS URL. Must start with `http://` or `https://`. |
+| `--agentos-url <url>` | AgentOS URL. Must start with `https://`, or `http://` for this machine. A plain `http://` URL on another host is registered with a warning, and the CLI refuses to send it credentials unless you pass `--allow-insecure-http` ([Transport security](../global-options.md#transport-security)). |
 | `--invite <code>` | Sign in with a one-time invite or reset code (`ixc_…`) from an admin, without the `Sign in now?` question. |
 | `--password-stdin` | Read the new password for `--invite` from stdin. Requires `--invite`. |
 | `--agentos-key <key>` | Store this credential instead of signing in: a service-account token (`agno_pat_…`) or a sign-in key (`ixp_…`). Cannot be combined with `--invite`. |
