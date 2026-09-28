@@ -246,8 +246,10 @@ ixora 0.7.9
 |---|---|---|
 | `agentos-db` | always | `15432` (set with `DB_PORT`), on `127.0.0.1` only. One Postgres holds every instance's `ai_<id>` database. |
 | `db-init` | 2+ instances with per-system databases | none. Runs once at start to create missing databases. |
-| `api-<id>` | one per stack instance in `ixora-systems.yaml` | `18000` for the first instance, then `18001`, `18002`, … (set the base with `IXORA_API_PORT`) |
-| `ui` | profile `full` | `13000`. Signs in to any instance: `ixora ui -i <id>`. |
+| `api-<id>` | one per stack instance in `ixora-systems.yaml` | `18000` for the first instance, then `18001`, `18002`, … (set the base with `IXORA_API_PORT`), on `127.0.0.1` |
+| `ui` | profile `full` | `13000`, on `127.0.0.1`. Signs in to any instance: `ixora ui -i <id>`. |
+
+The API and UI are published on `127.0.0.1` only. To reach them from other machines, set `ixora stack config set IXORA_PUBLISH_ADDRESS 0.0.0.0` and restart, and put a TLS proxy in front of them: the CLI sends credentials over plain `http://` only to this machine ([Transport security](../global-options.md#transport-security)). Postgres always stays on `127.0.0.1`.
 
 `<id>` is the instance's `id:` in `~/.ixora/ixora-systems.yaml`. Each `api-<id>` reaches IBM i itself, over Mapepire, through the connections stored on that instance.
 

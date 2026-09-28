@@ -113,9 +113,14 @@ describe("version gate (CLI 1.0.0)", () => {
     exitSpy = vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
       throw new Error(`process.exit(${code})`);
     }) as never);
+    // `volume inspect` fails: no data volume, so install generates DB_PASS.
     execaMock
       .mockReset()
-      .mockResolvedValue({ stdout: "", stderr: "", exitCode: 0 });
+      .mockImplementation(async (_bin: string, args: string[]) => ({
+        stdout: "",
+        stderr: "",
+        exitCode: args[0] === "volume" ? 1 : 0,
+      }));
   });
 
   afterEach(() => {

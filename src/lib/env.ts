@@ -164,6 +164,23 @@ export function getApiPortBase(envFile: string = ENV_FILE): number {
 }
 
 /**
+ * The host address the stack publishes the API and UI ports on
+ * (IXORA_PUBLISH_ADDRESS): 127.0.0.1 unless set. `0.0.0.0` reaches them from
+ * other machines, which then need a TLS proxy in front (the CLI refuses to
+ * send credentials over plain http to another host).
+ */
+export function getPublishAddress(envFile: string = ENV_FILE): string {
+  const raw = envGet("IXORA_PUBLISH_ADDRESS", envFile).trim();
+  if (!raw) return "127.0.0.1";
+  const octets = raw.split(".");
+  if (octets.length === 4 && octets.every((o) => /^\d{1,3}$/.test(o) && Number(o) <= 255)) return raw;
+  console.warn(
+    `Invalid IXORA_PUBLISH_ADDRESS='${raw}' (must be an IPv4 address such as 0.0.0.0); using 127.0.0.1`,
+  );
+  return "127.0.0.1";
+}
+
+/**
  * `IXORA_DB_ISOLATION=shared`: every stack instance uses the one `ai`
  * database. Anything else is the per-system default (an `ai_<id>` each).
  */
@@ -191,6 +208,7 @@ const CLI_ONLY_KEYS = [
   "IXORA_PREVIOUS_VERSION",
   "IXORA_PROFILE",
   "IXORA_API_PORT",
+  "IXORA_PUBLISH_ADDRESS",
   "IXORA_DB_ISOLATION",
   "IXORA_DB_IMAGE",
   "GHCR_TOKEN",

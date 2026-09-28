@@ -9,6 +9,7 @@ import {
   COMPOSE_PROJECT,
   ENV_FILE,
   IXORA_DIR,
+  IXORA_DIR_DISPLAY,
   SYSTEMS_CONFIG,
 } from "./constants.js";
 import type { StackProfile } from "./constants.js";
@@ -193,11 +194,29 @@ export async function runComposeCapture(
   return result.stdout;
 }
 
+/**
+ * Why the stack must not start on the database password it has, or null.
+ * `stack install` generates DB_PASS for a new volume; a stack without one (a
+ * volume older than that, or a lost .env) runs Postgres with the image
+ * default `ai`, which any local process could use to write to the database.
+ */
+export function dbPasswordRefusal(envFile: string = ENV_FILE): string | null {
+  const pass = envGet("DB_PASS", envFile);
+  if (pass !== "" && pass !== "ai") return null;
+  return (
+    `The stack's database uses the default password 'ai' (DB_PASS is ${pass ? "'ai'" : "not set"} in ${IXORA_DIR_DISPLAY}/.env), and ${CLI_NAME} no longer starts it that way.\n` +
+    `  Give it a generated password: see "The database uses the default password" in the CLI's docs/troubleshooting.md.\n` +
+    `  If its data can go: ${CLI_NAME} stack uninstall --purge, then ${CLI_NAME} stack install.`
+  );
+}
+
 export function writeComposeFile(envFile: string = ENV_FILE): void {
   // Every command that (re)starts containers writes the compose file first, so
   // refusing here keeps this CLI from rewriting (keys included) and running an
-  // install pinned to another major's images.
-  const refusal = imageVersionRefusal(envGet("IXORA_VERSION", envFile));
+  // install pinned to another major's images, or a database on the default
+  // password.
+  const refusal =
+    imageVersionRefusal(envGet("IXORA_VERSION", envFile)) ?? dbPasswordRefusal(envFile);
   if (refusal) throw new Error(refusal);
   mkdirSync(IXORA_DIR, { recursive: true });
   // The api services bind-mount ~/.ixora/user_tools. We create it eagerly

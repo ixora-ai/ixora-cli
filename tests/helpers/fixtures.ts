@@ -6,6 +6,7 @@ ANTHROPIC_API_KEY='sk-ant-api03-test1234567890'
 # Deployment
 IXORA_PROFILE='full'
 IXORA_VERSION='latest'
+DB_PASS='3f9c0d7e5b1a4c2d8e6f0a9b'
 `;
 
 export const SAMPLE_ENV_WITH_EXTRAS = `# Model provider

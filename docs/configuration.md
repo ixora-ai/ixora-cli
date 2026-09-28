@@ -50,7 +50,8 @@ SYSTEM_DEFAULT_AGENTOS_KEY='ixp_…'
 | `IXORA_RUNTIME` | The container engine: `docker` or `podman` | `stack install`, `start`, `restart`, `upgrade` |
 | `IXORA_API_PORT` | First stack instance's API port (default `18000`); later instances count up from it | you |
 | `DB_PORT` | Postgres host port, on `127.0.0.1` only (default `15432`) | you |
-| `DB_PASS` | Postgres password. A new install generates a random one | `stack install` |
+| `IXORA_PUBLISH_ADDRESS` | Host address the API and UI ports are published on (default `127.0.0.1`). `0.0.0.0` opens them to other machines: put a TLS proxy in front, since the CLI sends credentials over plain `http://` only to this machine | you |
+| `DB_PASS` | Postgres password. A new install generates a random one; the stack does not start without one ([default password](troubleshooting.md#the-database-uses-the-default-password)) | `stack install` |
 | `IXORA_DB_ISOLATION` | `shared` for one database; unset for one per instance | you |
 | `IXORA_DB_IMAGE` | Postgres image (default `docker.io/agnohq/pgvector:18`) | you |
 | `SYSTEM_<ID>_AGENTOS_KEY` | The credential the CLI uses for instance `<id>` | see below |
@@ -89,7 +90,7 @@ A value can be a reference such as `ref+keyring://<KEY>`: the CLI reads the valu
 On every start and restart, the CLI regenerates `~/.ixora/api.env` from `.env`. Each `api-<id>` container loads it (`env_file:`). Every key passes through, including keys the CLI does not know, except:
 
 - `SYSTEM_<ID>_*` keys (the credentials).
-- Keys only the CLI uses: `IXORA_VERSION`, `IXORA_PREVIOUS_VERSION`, `IXORA_PROFILE`, `IXORA_API_PORT`, `IXORA_DB_ISOLATION`, `IXORA_DB_IMAGE`, `IXORA_DEFAULT_INSTANCE`, `IXORA_DEFAULT_SYSTEM`, `IXORA_RUNTIME`, `GHCR_TOKEN`, `GHCR_TOKEN_EXPIRES`.
+- Keys only the CLI uses: `IXORA_VERSION`, `IXORA_PREVIOUS_VERSION`, `IXORA_PROFILE`, `IXORA_API_PORT`, `IXORA_PUBLISH_ADDRESS`, `IXORA_DB_ISOLATION`, `IXORA_DB_IMAGE`, `IXORA_DEFAULT_INSTANCE`, `IXORA_DEFAULT_SYSTEM`, `IXORA_RUNTIME`, `GHCR_TOKEN`, `GHCR_TOKEN_EXPIRES`.
 - Secret references. The CLI resolves them and passes the values through the compose environment instead.
 
 The generated compose file sets some variables itself, and those win over `api.env`: the database connection, `IXORA_SYSTEM_ID`, `IXORA_SYSTEM_NAME`, the pack configuration, `IXORA_AUTH=token`, `IXORA_ADMIN_TOKEN_SHA256`, and `IXORA_VAULT_KEY_FILE`. `ixora stack config set` cannot change them; a local stack always runs with token auth.
@@ -165,8 +166,8 @@ Switching modes does not move data. To copy an instance's data into the shared d
 |---|---|---|---|---|
 | `agentos-db` | `docker.io/agnohq/pgvector:18` | `127.0.0.1:15432` (`DB_PORT`) | Postgres with pgvector | all |
 | `db-init` | same as `agentos-db` | none | Creates per-instance databases; only with 2+ instances | all |
-| `api-<id>` | `ghcr.io/ibmi-agi/ixora-api` | `18000` and up (`IXORA_API_PORT`) | AgentOS API; reaches its IBM i directly over Mapepire (port `8076`) | all |
-| `ui` | `ghcr.io/ibmi-agi/ixora-ui` | `13000` | Web UI | `full` |
+| `api-<id>` | `ghcr.io/ibmi-agi/ixora-api` | `127.0.0.1:18000` and up (`IXORA_API_PORT`, `IXORA_PUBLISH_ADDRESS`) | AgentOS API; reaches its IBM i directly over Mapepire (port `8076`) | all |
+| `ui` | `ghcr.io/ibmi-agi/ixora-ui` | `127.0.0.1:13000` (`IXORA_PUBLISH_ADDRESS`) | Web UI | `full` |
 
 Stack instances take consecutive API ports:
 

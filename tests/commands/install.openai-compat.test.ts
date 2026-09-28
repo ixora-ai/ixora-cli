@@ -36,8 +36,13 @@ vi.mock("../../src/lib/health.js", () => ({
   waitForHealthy: vi.fn().mockResolvedValue(true),
 }));
 
+// `volume inspect` fails: no data volume, so install generates DB_PASS.
 vi.mock("execa", () => ({
-  execa: vi.fn().mockResolvedValue({ stdout: "", stderr: "", exitCode: 0 }),
+  execa: vi.fn(async (_bin: string, args: string[]) => ({
+    stdout: "",
+    stderr: "",
+    exitCode: args[0] === "volume" ? 1 : 0,
+  })),
 }));
 
 vi.mock("../../src/lib/registry.js", async () => {

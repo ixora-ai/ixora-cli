@@ -12,6 +12,7 @@ import { IXORA_DIR_NAME } from "../flavor.js";
 import {
   envGetResolved,
   getApiPortBase,
+  getPublishAddress,
   getSecretPassthroughKeys,
   isSharedDb,
 } from "../env.js";
@@ -72,6 +73,11 @@ export function generateMultiCompose(
   // when there are 2+ systems. One system → agentos-db's POSTGRES_DB covers it.
   const needsDbInit = perSystemDb && systems.length > 1;
 
+  // No default password: writeComposeFile refuses a stack without DB_PASS.
+  const dbPass = "${DB_PASS:?DB_PASS is not set in .env}";
+  // API and UI listen on loopback unless IXORA_PUBLISH_ADDRESS opts in.
+  const publish = getPublishAddress(envFile);
+
   let content = `# Auto-generated compose file
 # Regenerated on every start (together with api.env). Edit ixora-systems.yaml instead.
 services:
@@ -83,7 +89,7 @@ services:
       - "127.0.0.1:\${DB_PORT:-${DEFAULT_DB_PORT}}:5432"
     environment:
       POSTGRES_USER: \${DB_USER:-ai}
-      POSTGRES_PASSWORD: \${DB_PASS:-ai}
+      POSTGRES_PASSWORD: ${dbPass}
       POSTGRES_DB: ${primaryDb}
     volumes:
       - pgdata:/var/lib/postgresql
@@ -120,7 +126,7 @@ services:
     environment:
       PGHOST: agentos-db
       PGUSER: \${DB_USER:-ai}
-      PGPASSWORD: \${DB_PASS:-ai}
+      PGPASSWORD: ${dbPass}
     entrypoint: ["sh", "-c"]
     command:
       - |
@@ -184,7 +190,7 @@ ${extensionLines}
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000
     restart: unless-stopped
     ports:
-      - "${apiPort}:8000"
+      - "${publish}:${apiPort}:8000"
     # App-level config (API keys, IXORA_* settings, anything set via
     # \`${CLI_NAME} stack config set\`) flows in generically via api.env — regenerated
     # from .env on every start, minus the CLI's SYSTEM_* keys. Unset keys fall
@@ -198,7 +204,7 @@ ${extensionLines}
       DB_HOST: agentos-db
       DB_PORT: "5432"
       DB_USER: \${DB_USER:-ai}
-      DB_PASS: \${DB_PASS:-ai}
+      DB_PASS: ${dbPass}
       DB_DATABASE: ${apiDbDatabase}
       IXORA_SYSTEM_ID: ${sys.id}
       IXORA_SYSTEM_NAME: ${sys.name}
@@ -249,7 +255,7 @@ ${extensionLines}
     profiles: ["full"]
     restart: unless-stopped
     ports:
-      - "${DEFAULT_UI_PORT}:3000"
+      - "${publish}:${DEFAULT_UI_PORT}:3000"
     depends_on:
       ${firstApi}:
         condition: service_healthy

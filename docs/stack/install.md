@@ -117,7 +117,7 @@ Every stack instance runs with token auth (`IXORA_AUTH=token`). The generated co
 3. If `~/.ixora/docker-compose.yml` exists, offer Reconfigure or Cancel.
 4. Check registry access, unless `--no-pull`.
 5. Ask for the model provider, display name and image version.
-6. Write `~/.ixora/.env` (mode `0600`) and save `IXORA_RUNTIME`. A new install (no `DB_PASS` in `.env` and no `ixora_pgdata` volume) also gets a random `DB_PASS`, the Postgres password. An existing volume keeps the password it was created with.
+6. Write `~/.ixora/.env` (mode `0600`) and save `IXORA_RUNTIME`. A new install (no `DB_PASS` in `.env` and no `ixora_pgdata` volume) also gets a random `DB_PASS`, the Postgres password. An existing volume keeps the password it was created with: with no `DB_PASS` that is the image default, and install stops ([The database uses the default password](../troubleshooting.md#the-database-uses-the-default-password)).
 7. Read the pack list from the image, run the pack picker, and write `profiles/default.yaml` for a subset.
 8. Write the `default` instance to `ixora-systems.yaml`.
 9. Create the vault key and bootstrap sign-in key if missing, then write `docker-compose.yml` and `api.env`.

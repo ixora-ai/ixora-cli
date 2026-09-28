@@ -152,6 +152,7 @@ ixora stack packs select prod --packs all         # every pack; removes the prof
 | `IXORA_VERSION` | Image tag. Set by `ixora stack upgrade <version>`. |
 | `IXORA_DB_ISOLATION` | `shared` puts every instance in one database. Unset means one database per instance. |
 | `IXORA_API_PORT`, `DB_PORT` | Host ports for the first instance's API (default `18000`) and Postgres (default `15432`, on `127.0.0.1` only). |
+| `IXORA_PUBLISH_ADDRESS` | Host address for the API and UI ports (default `127.0.0.1`). `0.0.0.0` opens them to other machines, which then need a TLS proxy in front. |
 
 `ixora instances` and `ixora login` write their own keys; you do not set those by hand. The model keys above apply at restart; [`ixora models`](../runtime/models.md) changes providers, the catalog and the default model with no restart. [`../configuration.md`](../configuration.md) lists every key.
 
