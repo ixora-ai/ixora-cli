@@ -519,7 +519,8 @@ describe("access commands", () => {
       expect(lines.some((l) => l.startsWith("Role:"))).toBe(false);
       expect(lines).toContain(detail("Scopes", "agents:run, sessions:read"));
       expect(lines).toContain(detail("Default connection", "prod-ro (bob's)"));
-      expect(lines).toContain(detail("Signed in with", "agno_pat_5vNq3Xk…, expires 2026-10-23"));
+      expect(lines).toContain(detail("Signed in with", "agno_pat_… (ci-nightly), expires 2026-10-23"));
+      expect(stdout()).not.toContain(PAT.slice(9, 12));
     });
   });
 
@@ -551,6 +552,38 @@ describe("access commands", () => {
 
       expect(stdout()).toBe("https://ui.test/login#code=ixc_abc&endpoint=https%3A%2F%2Fprod.test\n");
       expect(stderr()).toContain("Could not open a browser");
+    });
+
+    it("with -o json shows the link with its code redacted", async () => {
+      writeCachedJwt(KEY, "jwt-1", 900);
+      execaFn.mockResolvedValueOnce({});
+      stubFetch({
+        "POST /auth/login-links": () => reply(201, { code: "ixc_abc", expires_at: "2026-09-23T14:01:00Z" }),
+      });
+
+      await run("ui", "-i", "prod", "--ui-url", "https://ui.test", "-o", "json");
+
+      expect(JSON.parse(stdout())).toEqual({
+        url: "https://ui.test/login#code=ixc_…&endpoint=https%3A%2F%2Fprod.test",
+        expires_at: "2026-09-23T14:01:00Z",
+        opened: true,
+      });
+      expect(stdout()).not.toContain("ixc_abc");
+    });
+
+    it("--print-url prints the live link and opens no browser", async () => {
+      writeCachedJwt(KEY, "jwt-1", 900);
+      stubFetch({
+        "POST /auth/login-links": () => reply(201, { code: "ixc_abc", expires_at: "2026-09-23T14:01:00Z" }),
+      });
+
+      await run("ui", "-i", "prod", "--ui-url", "https://ui.test", "--print-url", "-o", "json");
+
+      expect(execaFn).not.toHaveBeenCalled();
+      expect(JSON.parse(stdout())).toMatchObject({
+        url: "https://ui.test/login#code=ixc_abc&endpoint=https%3A%2F%2Fprod.test",
+        opened: false,
+      });
     });
 
     it("refuses a plain-http UI address on another host", async () => {

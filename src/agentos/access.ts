@@ -301,7 +301,9 @@ function scopesText(scopes: string[]): string {
 
 function signedInWith(me: Me, credential: string | undefined): string {
   if (me.service_account) {
-    return `${(credential ?? "").slice(0, 16)}…, ${expiryText(me.service_account.expires_at)}`;
+    // The prefix only: any part of the secret after it would be a clue.
+    const prefix = credential?.startsWith("agno_pat_") ? "agno_pat_" : "";
+    return `${prefix}… (${me.service_account.name}), ${expiryText(me.service_account.expires_at)}`;
   }
   const key = me.sign_in_key;
   if (!key) return "(no credential: the instance does not require sign-in)";
@@ -366,6 +368,7 @@ export const uiCommand = new Command("ui")
     "--ui-url <url>",
     `The UI's address (default for a stack instance: http://localhost:${DEFAULT_UI_PORT})`,
   )
+  .option("--print-url", "Print the sign-in link, one-time code included, instead of opening a browser")
   .action(async (_options, cmd: Command) => {
     try {
       const uiUrl =
@@ -394,10 +397,15 @@ export const uiCommand = new Command("ui")
         // An instance without auth needs no sign-in: open the UI itself.
         if ((err as { errorId?: unknown }).errorId !== "auth_disabled") throw err;
       }
-      const opened = await openBrowser(url);
+      const printUrl = cmd.opts().printUrl === true;
+      const opened = !printUrl && (await openBrowser(url));
       const note = expiresAt ? "single use, expires in 60 s" : "the instance does not require sign-in";
       if (getOutputFormat(cmd) !== "table") {
-        printJson({ url, expires_at: expiresAt, opened });
+        // The live code only when asked for: JSON output ends up in logs.
+        printJson({ url: printUrl ? url : shown, expires_at: expiresAt, opened });
+      } else if (printUrl) {
+        process.stdout.write(`${url}\n`);
+        writeSuccess(`Printed the sign-in link (${note})`);
       } else if (opened) {
         writeSuccess(`Opened ${shown} (${note})`);
       } else {

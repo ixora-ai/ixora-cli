@@ -9,7 +9,7 @@ Two kinds of callers reach an instance:
 ixora login [--invite [code] | --invite-stdin] [--user <name>] [--password-stdin] [--label <label>]
 ixora logout
 ixora whoami
-ixora ui [--ui-url <url>]
+ixora ui [--ui-url <url>] [--print-url]
 
 ixora users list
 ixora users invite [name] [--role member|admin] [--expires-in-hours <n>]
@@ -168,12 +168,13 @@ User:                sa:ci-nightly
 Kind:                service account (owner bob)
 Scopes:              agents:run, sessions:read
 Default connection:  bob@acmedev (bob's)
-Signed in with:      agno_pat_5vNq3Xk…, expires 2026-10-23
+Signed in with:      agno_pat_… (ci-nightly), expires 2026-10-23
 ```
 
 - An admin's scopes show as `agent_os:admin`.
 - A service account shows its owner's default connection, because its IBM i tools run on its owner's connections.
 - A stack's bootstrap key shows as `bootstrap key (ixp_…), never expires`.
+- A service-account token shows as its `agno_pat_` prefix and the service account's name, never any part of the secret.
 - `-o json` prints the `/auth/me` payload with every scope.
 
 ---
@@ -195,6 +196,7 @@ Success: Opened http://localhost:13000/login#code=ixc_…&endpoint=http%3A%2F%2F
 - The browser gets a 7-day browser sign-in key. After 7 days, run `ixora ui` again.
 - A stack instance's UI is `http://localhost:13000`. Any other instance needs `--ui-url`, over `https://` unless it is on this machine ([Transport security](../global-options.md#transport-security)).
 - If no browser opens, the command prints the URL.
+- `--print-url` prints the URL, code included, instead of opening a browser. Without it, `-o json` shows the URL with the code replaced by `ixc_…`: `{url, expires_at, opened}`.
 - Only people get codes. A service-account token is refused with `403 people_only`.
 
 ---
