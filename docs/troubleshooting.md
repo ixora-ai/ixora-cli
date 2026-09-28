@@ -224,11 +224,15 @@ The daemon now presents a different certificate than the one pinned when the con
 ixora connections update <name> --trust-new-certificate
 ```
 
-It shows the new certificate and asks before pinning it. In a script, pass `--trust sha256:…` with the fingerprint you verified, or `--yes`. If the change is not expected, do not pin it: find out why the certificate changed.
+It shows the new certificate and asks before pinning it. In a script, pass `--trust sha256:…` with the fingerprint you verified. If the change is not expected, do not pin it: find out why the certificate changed.
 
 ### `Cannot confirm the certificate without a terminal.`
 
-`connections add` needs you to confirm the certificate, and there is no terminal to ask. Pass `--trust sha256:…` with the fingerprint you verified, or `--yes`. Nothing was stored.
+`connections add` needs you to confirm the certificate, and there is no terminal to ask. Pass `--trust sha256:…` with the fingerprint you verified. Nothing was stored.
+
+### `The certificate expired on <date>: --yes does not trust an expired certificate.`
+
+`--yes` pins only a certificate that has not expired. Renew the Mapepire server's certificate, or, if the expired one is the one you expect, pass `--trust sha256:…` with its fingerprint.
 
 ### `Connection '<name>' is bound to <agents>.`
 

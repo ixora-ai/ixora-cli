@@ -196,7 +196,8 @@ async function probeCertificate(
 
 /**
  * Show the certificate and get the user's trust: `--trust` must match its
- * fingerprint, `--yes` accepts it, otherwise ask. Throws when not trusted.
+ * fingerprint, `--yes` accepts it with a warning naming the fingerprint (never
+ * an expired one), otherwise ask. Throws when not trusted.
  * Without a terminal to ask on (`interactive` false: piped input, or stdin
  * already carrying the password) it throws naming the `--trust` value, after
  * the certificate is shown so the user can check it.
@@ -208,7 +209,8 @@ async function trustCertificate(
   consent: CertificateConsent,
   interactive: boolean,
 ): Promise<void> {
-  const expired = Date.parse(cert.not_after) < Date.now() ? " (expired)" : "";
+  const isExpired = Date.parse(cert.not_after) < Date.now();
+  const expired = isExpired ? " (expired)" : "";
   process.stderr.write(
     [
       `Certificate presented by ${host}:${port}`,
@@ -227,10 +229,21 @@ async function trustCertificate(
     }
     return;
   }
-  if (consent.yes) return;
+  if (consent.yes) {
+    // --yes pins whatever was presented: say what, and how to pin only the expected one.
+    if (isExpired) {
+      throw new ConfigError(
+        `The certificate expired on ${cert.not_after}: --yes does not trust an expired certificate. If it is the one you expect, pass --trust ${cert.fingerprint}. Nothing was stored.`,
+      );
+    }
+    process.stderr.write(
+      `Warning: --yes pins ${cert.fingerprint} without checking it. To pin only the certificate you expect, pass --trust ${cert.fingerprint} instead.\n`,
+    );
+    return;
+  }
   if (!interactive) {
     throw new ConfigError(
-      `Cannot confirm the certificate without a terminal. If it is the one you expect, pass --trust ${cert.fingerprint} (or --yes). Nothing was stored.`,
+      `Cannot confirm the certificate without a terminal. If it is the one you expect, pass --trust ${cert.fingerprint}. Nothing was stored.`,
     );
   }
   if (!(await confirmPrompt(`Trust this certificate for ${host}?`))) {
