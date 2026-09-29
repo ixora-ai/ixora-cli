@@ -271,13 +271,38 @@ describe("models providers commands", () => {
     it.each([["add", "openai"], ["update", "openai", "--new-api-key"]])(
       "%s refuses a provider key given as the root --key, before any request",
       async (...args) => {
+        const fetchSpy = vi.spyOn(globalThis, "fetch");
         await run([...args, "--key", KEY, "-o", "table"]);
 
+        expect(fetchSpy).not.toHaveBeenCalled();
         expect(requestFn).not.toHaveBeenCalled();
         expect(stderr()).toContain("--key is your credential for the request (ixp_… or agno_pat_…), not the provider's API key.");
-        expect(process.exitCode).toBe(1);
+        expect(process.exit).toHaveBeenCalledWith(1);
       },
     );
+
+    it("refuses a provider key piped to the root --key-stdin, before any request", async () => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch");
+      pipeStdin(`${KEY}\n`);
+
+      await run(["add", "openai", "--key-stdin", "-o", "table"]);
+
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("--key-stdin is your credential for the request");
+      expect(process.exit).toHaveBeenCalledWith(1);
+      expectNoKeyPrinted();
+    });
+
+    it("accepts an Ixora credential as the root --key", async () => {
+      setStdinTTY(true);
+      passwordFn.mockResolvedValueOnce(KEY);
+      requestFn.mockResolvedValueOnce(result(OPENAI));
+
+      await run(["add", "openai", "--key", "ixp_test", "-o", "table"]);
+
+      expect(bodyOf(0)).toEqual({ name: "openai", api_key: KEY });
+    });
 
     it("reads the key from --api-key-stdin", async () => {
       pipeStdin(`${KEY}\n`);
