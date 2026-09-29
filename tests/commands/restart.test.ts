@@ -50,7 +50,7 @@ describe("restart command", () => {
     consoleSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     writeFileSync(
       join(tmpDir, ".env"),
-      "DB2i_HOST='test'\nIXORA_VERSION='v1.0.0'\nSYSTEM_DEFAULT_HOST='test'\nSYSTEM_DEFAULT_USER='user'\nSYSTEM_DEFAULT_PASS='pass'\n",
+      "DB2i_HOST='test'\nIXORA_VERSION='v1.0.0'\nDB_PASS='s3cr3t'\nSYSTEM_DEFAULT_HOST='test'\nSYSTEM_DEFAULT_USER='user'\nSYSTEM_DEFAULT_PASS='pass'\n",
     );
     writeFileSync(
       join(tmpDir, "ixora-systems.yaml"),

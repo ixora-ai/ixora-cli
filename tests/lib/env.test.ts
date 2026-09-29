@@ -171,6 +171,17 @@ describe("env", () => {
   });
 
   describe("updateEnvKey", () => {
+    it("creates a missing config dir 0700 and the file 0600", () => {
+      const { statSync } = require("node:fs");
+      const dir = join(mkdtempSync(join(tmpdir(), "ixora-env-dir-")), "cfg");
+      const file = join(dir, ".env");
+
+      updateEnvKey("SYSTEM_PROD_AGENTOS_KEY", "ixp_secret", file);
+
+      expect(statSync(dir).mode & 0o777).toBe(0o700);
+      expect(statSync(file).mode & 0o777).toBe(0o600);
+    });
+
     it("updates existing key in place", () => {
       writeFileSync(envFile, SAMPLE_ENV);
       updateEnvKey("IXORA_PROFILE", "security", envFile);

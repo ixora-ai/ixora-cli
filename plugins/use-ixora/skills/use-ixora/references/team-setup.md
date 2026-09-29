@@ -27,7 +27,7 @@ ixora users invite alice -i prod                    # member; --role admin only 
 ixora users list -i prod -o table
 ```
 
-The invite prints a one-time code (72 hours) and the command alice runs to register the instance and set her password: `ixora instances add --id prod --agentos-url <url> --invite <code>`. She can also redeem it on the UI sign-in page.
+The invite prints a one-time code (72 hours) and the command alice runs to register the instance and set her password: `ixora instances add --id prod --agentos-url <url> --invite` (it asks for the code, masked). She can also redeem it on the UI sign-in page.
 
 ## Connections and bindings
 

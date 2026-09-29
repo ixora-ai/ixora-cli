@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CLI_NAME } from "../../src/lib/constants.js";
+import { CLI_NAME, IXORA_DIR_DISPLAY } from "../../src/lib/constants.js";
 
 // `ixora login`, `logout`, `whoami` and `ui` against the real SDK with fetch
 // stubbed, on an external instance `prod` registered in a temp ~/.ixora.
@@ -67,6 +67,7 @@ const { createProgram } = await import("../../src/cli.js");
 const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js");
 const { readCachedJwt, writeCachedJwt } = await import("../../src/lib/agentos-auth.js");
+const { keyringDelete, resolveRef, sealIfAvailable } = await import("../../src/lib/secrets.js");
 
 const KEY = "ixp_2mWcExampleExampleExampleExampleExample0aB3xY";
 const NEW_KEY = "ixp_9HsNewKeyExampleExampleExampleExampleExa0bC4zZ";
@@ -112,7 +113,7 @@ function stubFetch(routes: Record<string, (call: Call) => Response>): void {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
-      const path = url.replace("http://prod.test", "");
+      const path = url.replace("https://prod.test", "");
       const headers = (init?.headers ?? {}) as Record<string, string>;
       const call: Call = {
         method: init?.method ?? "GET",
@@ -169,7 +170,7 @@ describe("access commands", () => {
     rmSync(join(IXORA_DIR, "cache"), { recursive: true, force: true });
     writeFileSync(
       SYSTEMS_CONFIG,
-      "systems:\n  - id: prod\n    name: 'Prod'\n    kind: external\n    url: 'http://prod.test'\n",
+      "systems:\n  - id: prod\n    name: 'Prod'\n    kind: external\n    url: 'https://prod.test'\n",
     );
     writeFileSync(ENV_FILE, `SYSTEM_PROD_AGENTOS_KEY='${KEY}'\n`);
     vi.spyOn(process.stdout, "write").mockImplementation(((s: string) => {
@@ -211,9 +212,23 @@ describe("access commands", () => {
       expect(readFileSync(ENV_FILE, "utf-8")).toContain(`SYSTEM_PROD_AGENTOS_KEY='${NEW_KEY}'`);
       expect(readCachedJwt(NEW_KEY)).toBe("jwt-login");
       expect(stderr()).toBe(
-        `Success: Signed in to prod as bob (member). Sign-in key stored as SYSTEM_PROD_AGENTOS_KEY in ${ENV_FILE} (expires 2026-12-22).\n`,
+        `Success: Signed in to prod as bob (member). Sign-in key SYSTEM_PROD_AGENTOS_KEY (expires 2026-12-22) stored in ${IXORA_DIR_DISPLAY}/.env (plaintext, mode 0600: no OS keyring is usable).\n`,
       );
       expect(stdout()).toBe("");
+    });
+
+    it("stores the sign-in key in the OS keyring when one is usable", async () => {
+      vi.mocked(sealIfAvailable).mockImplementationOnce((account) => `ref+keyring://${account}`);
+      stdinSecretFn.mockResolvedValueOnce("correct horse battery");
+      stubFetch({ "POST /auth/login": () => reply(200, LOGIN) });
+
+      await run("login", "-i", "prod", "--user", "bob", "--password-stdin", "-o", "table");
+
+      expect(sealIfAvailable).toHaveBeenCalledWith("SYSTEM_PROD_AGENTOS_KEY", NEW_KEY);
+      const env = readFileSync(ENV_FILE, "utf-8");
+      expect(env).toContain("SYSTEM_PROD_AGENTOS_KEY='ref+keyring://SYSTEM_PROD_AGENTOS_KEY'");
+      expect(env).not.toContain(NEW_KEY);
+      expect(stderr()).toContain("Sign-in key SYSTEM_PROD_AGENTOS_KEY (expires 2026-12-22) stored in the OS keyring.");
     });
 
     it("with -o json reports the sign-in without the key or the JWT", async () => {
@@ -266,6 +281,28 @@ describe("access commands", () => {
       expect(validate("short")).toBe("Use 12 to 1024 characters.");
       expect(stderr()).toContain("Invited as alice (admin) on prod.\n");
       expect(stderr()).toContain("Signed in to prod as alice (admin).");
+    });
+
+    it("a bare --invite asks for the code at a masked prompt", async () => {
+      restoreTTY();
+      restoreTTY = setTTY(true);
+      passwordFn.mockResolvedValueOnce("ixc_code");
+      stubFetch({ "POST /auth/login": () => reply(200, LOGIN) });
+
+      await run("login", "-i", "prod", "--invite", "-o", "table");
+
+      expect(passwordFn.mock.calls[0]?.[0]).toMatchObject({ message: "Code (ixc_…):", mask: "*" });
+      expect(calls[0]?.body).toMatchObject({ code: "ixc_code" });
+    });
+
+    it("--invite-stdin with --password-stdin reads the code, then the password, from stdin", async () => {
+      stdinSecretFn.mockResolvedValueOnce("ixc_code\ncorrect horse battery");
+      stubFetch({ "POST /auth/login": () => reply(200, LOGIN) });
+
+      await run("login", "-i", "prod", "--invite-stdin", "--password-stdin", "-o", "table");
+
+      expect(stdinSecretFn).toHaveBeenCalledTimes(1);
+      expect(calls[0]?.body).toMatchObject({ code: "ixc_code", password: "correct horse battery" });
     });
 
     it("a confirm that does not match starts over from the first password", async () => {
@@ -328,10 +365,45 @@ describe("access commands", () => {
     });
 
     it("refuses a --url target: the key needs an instance to live under", async () => {
-      await run("login", "--url", "http://prod.test", "--user", "bob", "--password-stdin");
+      await run("login", "--url", "https://prod.test", "--user", "bob", "--password-stdin");
 
       expect(stderr()).toContain("pass -i <id> instead of --url");
       expect(process.exitCode).toBe(1);
+    });
+  });
+
+  describe("credential overrides", () => {
+    it("--key-stdin reads the credential from stdin; logout then keeps the stored key", async () => {
+      stdinSecretFn.mockResolvedValueOnce(NEW_KEY);
+      writeCachedJwt(NEW_KEY, "jwt-new", 900);
+      stubFetch({ "POST /auth/logout": () => reply(204) });
+
+      await run("logout", "-i", "prod", "--key-stdin", "-o", "table");
+
+      expect(stdinSecretFn).toHaveBeenCalledWith("--key-stdin");
+      expect(calls[0]?.auth).toBe(`Bearer ${NEW_KEY}`);
+      expect(readFileSync(ENV_FILE, "utf-8")).toContain(`SYSTEM_PROD_AGENTOS_KEY='${KEY}'`);
+      expect(stderr()).toBe("Success: Signed out of prod: sign-in key revoked.\n");
+    });
+
+    it("IXORA_KEY supplies the credential when no flag does", async () => {
+      vi.stubEnv("IXORA_KEY", PAT);
+      stubFetch({
+        "GET /auth/me": () =>
+          reply(200, { user_id: "sa:ci", name: "bob", kind: "service_account", role: "member", scopes: [], service_account: null, sign_in_key: null, default_connection: null }),
+      });
+
+      await run("whoami", "-i", "prod", "-o", "json");
+      vi.unstubAllEnvs();
+
+      expect(calls[0]?.auth).toBe(`Bearer ${PAT}`);
+    });
+
+    it("refuses --key with --key-stdin", async () => {
+      await run("whoami", "-i", "prod", "--key", PAT, "--key-stdin");
+
+      expect(stderr()).toContain("Pass --key or --key-stdin, not both.");
+      expect(calls).toEqual([]);
     });
   });
 
@@ -346,12 +418,25 @@ describe("access commands", () => {
       expect(readFileSync(ENV_FILE, "utf-8")).not.toContain("SYSTEM_PROD_AGENTOS_KEY");
       expect(readCachedJwt(KEY)).toBeNull();
       expect(stderr()).toBe(
-        `Success: Signed out of prod: sign-in key revoked and removed from ${ENV_FILE}.\n`,
+        `Success: Signed out of prod: sign-in key revoked and removed.\n`,
       );
     });
 
+    it("deletes the OS keyring entry of a keyring-stored key", async () => {
+      writeFileSync(ENV_FILE, "SYSTEM_PROD_AGENTOS_KEY='ref+keyring://SYSTEM_PROD_AGENTOS_KEY'\n");
+      vi.mocked(resolveRef).mockImplementation(() => KEY);
+      stubFetch({ "POST /auth/logout": () => reply(204) });
+
+      await run("logout", "-i", "prod", "-o", "table");
+      vi.mocked(resolveRef).mockReset();
+
+      expect(calls[0]?.auth).toBe(`Bearer ${KEY}`);
+      expect(keyringDelete).toHaveBeenCalledWith("SYSTEM_PROD_AGENTOS_KEY");
+      expect(readFileSync(ENV_FILE, "utf-8")).not.toContain("SYSTEM_PROD_AGENTOS_KEY");
+    });
+
     it("on a stack instance, says that a restart issues a new admin sign-in key", async () => {
-      stackTarget = { baseUrl: "http://prod.test", securityKey: KEY, timeout: 60, instanceId: "default", kind: "stack" };
+      stackTarget = { baseUrl: "https://prod.test", securityKey: KEY, timeout: 60, instanceId: "default", kind: "stack" };
       writeFileSync(ENV_FILE, `SYSTEM_DEFAULT_AGENTOS_KEY='${KEY}'\n`);
       stubFetch({ "POST /auth/logout": () => reply(204) });
 
@@ -359,7 +444,7 @@ describe("access commands", () => {
 
       expect(readFileSync(ENV_FILE, "utf-8")).not.toContain("SYSTEM_DEFAULT_AGENTOS_KEY");
       expect(stderr()).toBe(
-        `Success: Signed out of default: sign-in key revoked and removed from ${ENV_FILE}. \`${CLI_NAME} stack restart\` issues a new admin sign-in key.\n`,
+        `Success: Signed out of default: sign-in key revoked and removed. \`${CLI_NAME} stack restart\` issues a new admin sign-in key.\n`,
       );
     });
 
@@ -425,7 +510,7 @@ describe("access commands", () => {
           }),
       });
 
-      await run("--url", "http://prod.test", "--key", PAT, "whoami", "-o", "table");
+      await run("--url", "https://prod.test", "--key", PAT, "whoami", "-o", "table");
 
       expect(calls[0]?.auth).toBe(`Bearer ${PAT}`);
       const lines = stdout().split("\n");
@@ -434,7 +519,8 @@ describe("access commands", () => {
       expect(lines.some((l) => l.startsWith("Role:"))).toBe(false);
       expect(lines).toContain(detail("Scopes", "agents:run, sessions:read"));
       expect(lines).toContain(detail("Default connection", "prod-ro (bob's)"));
-      expect(lines).toContain(detail("Signed in with", "agno_pat_5vNq3Xk…, expires 2026-10-23"));
+      expect(lines).toContain(detail("Signed in with", "agno_pat_… (ci-nightly), expires 2026-10-23"));
+      expect(stdout()).not.toContain(PAT.slice(9, 12));
     });
   });
 
@@ -446,12 +532,12 @@ describe("access commands", () => {
         "POST /auth/login-links": () => reply(201, { code: "ixc_abc", expires_at: "2026-09-23T14:01:00Z" }),
       });
 
-      await run("ui", "-i", "prod", "--ui-url", "http://ui.test/", "-o", "table");
+      await run("ui", "-i", "prod", "--ui-url", "https://ui.test/", "-o", "table");
 
-      const url = "http://ui.test/login#code=ixc_abc&endpoint=http%3A%2F%2Fprod.test";
+      const url = "https://ui.test/login#code=ixc_abc&endpoint=https%3A%2F%2Fprod.test";
       expect(execaFn.mock.calls[0]?.[1]).toContain(url);
       expect(stderr()).toBe(
-        "Success: Opened http://ui.test/login#code=ixc_…&endpoint=http%3A%2F%2Fprod.test (single use, expires in 60 s)\n",
+        "Success: Opened https://ui.test/login#code=ixc_…&endpoint=https%3A%2F%2Fprod.test (single use, expires in 60 s)\n",
       );
     });
 
@@ -462,10 +548,50 @@ describe("access commands", () => {
         "POST /auth/login-links": () => reply(201, { code: "ixc_abc", expires_at: "2026-09-23T14:01:00Z" }),
       });
 
-      await run("ui", "-i", "prod", "--ui-url", "http://ui.test", "-o", "table");
+      await run("ui", "-i", "prod", "--ui-url", "https://ui.test", "-o", "table");
 
-      expect(stdout()).toBe("http://ui.test/login#code=ixc_abc&endpoint=http%3A%2F%2Fprod.test\n");
+      expect(stdout()).toBe("https://ui.test/login#code=ixc_abc&endpoint=https%3A%2F%2Fprod.test\n");
       expect(stderr()).toContain("Could not open a browser");
+    });
+
+    it("with -o json shows the link with its code redacted", async () => {
+      writeCachedJwt(KEY, "jwt-1", 900);
+      execaFn.mockResolvedValueOnce({});
+      stubFetch({
+        "POST /auth/login-links": () => reply(201, { code: "ixc_abc", expires_at: "2026-09-23T14:01:00Z" }),
+      });
+
+      await run("ui", "-i", "prod", "--ui-url", "https://ui.test", "-o", "json");
+
+      expect(JSON.parse(stdout())).toEqual({
+        url: "https://ui.test/login#code=ixc_…&endpoint=https%3A%2F%2Fprod.test",
+        expires_at: "2026-09-23T14:01:00Z",
+        opened: true,
+      });
+      expect(stdout()).not.toContain("ixc_abc");
+    });
+
+    it("--print-url prints the live link and opens no browser", async () => {
+      writeCachedJwt(KEY, "jwt-1", 900);
+      stubFetch({
+        "POST /auth/login-links": () => reply(201, { code: "ixc_abc", expires_at: "2026-09-23T14:01:00Z" }),
+      });
+
+      await run("ui", "-i", "prod", "--ui-url", "https://ui.test", "--print-url", "-o", "json");
+
+      expect(execaFn).not.toHaveBeenCalled();
+      expect(JSON.parse(stdout())).toMatchObject({
+        url: "https://ui.test/login#code=ixc_abc&endpoint=https%3A%2F%2Fprod.test",
+        opened: false,
+      });
+    });
+
+    it("refuses a plain-http UI address on another host", async () => {
+      await run("ui", "-i", "prod", "--ui-url", "http://ui.test");
+
+      expect(stderr()).toContain("Refusing to send credentials to ui.test over plain HTTP");
+      expect(calls).toEqual([]);
+      expect(process.exitCode).toBe(1);
     });
 
     it("needs --ui-url for an instance that is not a stack", async () => {

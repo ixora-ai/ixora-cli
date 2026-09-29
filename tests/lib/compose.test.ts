@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { CLI_NAME, DEFAULT_API_PORT, DEFAULT_UI_PORT } from "../../src/lib/flavor.js";
 import {
+  existsSync,
   mkdtempSync,
   mkdirSync,
   readdirSync,
@@ -62,6 +63,7 @@ vi.mock("execa", () => ({
 
 vi.mock("../../src/lib/ui.js", () => ({
   error: vi.fn(),
+  warn: vi.fn(),
   bold: (s: string) => s,
 }));
 
@@ -435,7 +437,7 @@ describe("compose", () => {
       );
       rmSync(CONSTANTS_DIR, { recursive: true, force: true });
       mkdirSync(CONSTANTS_DIR, { recursive: true });
-      writeFileSync(ENV_FILE, "IXORA_VERSION='v1.0.0'\n");
+      writeFileSync(ENV_FILE, "IXORA_VERSION='v1.0.0'\nDB_PASS='s3cr3t'\n");
       writeFileSync(SYSTEMS_CONFIG, SAMPLE_SYSTEMS_YAML_SINGLE);
 
       writeComposeFile();
@@ -461,13 +463,31 @@ describe("compose", () => {
       expect(readFileSync(ENV_FILE, "utf-8")).toBe(env);
     });
 
+    it.each(["", "DB_PASS='ai'\n"])(
+      "refuses a database on the default password (%j), writing nothing",
+      async (dbLine) => {
+        const { ENV_FILE, SYSTEMS_CONFIG, COMPOSE_FILE } = await import(
+          "../../src/lib/constants.js"
+        );
+        rmSync(CONSTANTS_DIR, { recursive: true, force: true });
+        mkdirSync(CONSTANTS_DIR, { recursive: true });
+        writeFileSync(ENV_FILE, `IXORA_VERSION='v1.0.0'\n${dbLine}`);
+        writeFileSync(SYSTEMS_CONFIG, SAMPLE_SYSTEMS_YAML_SINGLE);
+
+        expect(() => writeComposeFile()).toThrow(
+          /The stack's database uses the default password 'ai'.*"The database uses the default password" in the CLI's docs\/troubleshooting\.md/s,
+        );
+        expect(existsSync(COMPOSE_FILE)).toBe(false);
+      },
+    );
+
     it("creates the one shared vault key the compose mounts when instances share a database", async () => {
       const { ENV_FILE, SYSTEMS_CONFIG, COMPOSE_FILE } = await import(
         "../../src/lib/constants.js"
       );
       rmSync(CONSTANTS_DIR, { recursive: true, force: true });
       mkdirSync(CONSTANTS_DIR, { recursive: true });
-      writeFileSync(ENV_FILE, "IXORA_VERSION='v1.0.0'\nIXORA_DB_ISOLATION='shared'\n");
+      writeFileSync(ENV_FILE, "IXORA_VERSION='v1.0.0'\nDB_PASS='s3cr3t'\nIXORA_DB_ISOLATION='shared'\n");
       writeFileSync(
         SYSTEMS_CONFIG,
         "systems:\n  - id: default\n    name: 'A'\n  - id: dev\n    name: 'B'\n",

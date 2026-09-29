@@ -180,7 +180,7 @@ describe("users commands", () => {
       "Success: Invited bob (member) to test. One-time code, expires 2026-09-26 14:05 UTC:",
     );
     expect(stderr()).toContain(
-      "Send bob the code and the API URL (http://test). bob redeems it with\n    ixora instances add --id test --agentos-url http://test --invite <code>\n",
+      "Send bob the code and the API URL (http://test). bob redeems it with\n    ixora instances add --id test --agentos-url http://test --invite   (asks for the code)\n",
     );
   });
 

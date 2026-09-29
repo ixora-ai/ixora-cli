@@ -52,8 +52,13 @@ vi.mock("../../src/lib/health.js", async () => {
   return { ...actual, waitForHealthy: vi.fn().mockResolvedValue(true) };
 });
 
+// `volume inspect` fails: no data volume, so install generates DB_PASS.
 vi.mock("execa", () => ({
-  execa: vi.fn().mockResolvedValue({ stdout: "", stderr: "", exitCode: 0 }),
+  execa: vi.fn(async (_bin: string, args: string[]) => ({
+    stdout: "",
+    stderr: "",
+    exitCode: args[0] === "volume" ? 1 : 0,
+  })),
 }));
 
 vi.mock("../../src/lib/registry.js", async () => {
@@ -444,11 +449,11 @@ describe("install command - database password", () => {
   afterEach(async () => {
     consoleSpy.mockRestore();
     const { execa } = await import("execa");
-    vi.mocked(execa).mockReset().mockResolvedValue({
+    vi.mocked(execa).mockReset().mockImplementation((async (_bin: string, args: string[]) => ({
       stdout: "",
       stderr: "",
-      exitCode: 0,
-    } as never);
+      exitCode: args[0] === "volume" ? 1 : 0,
+    })) as never);
   });
 
   const dbPass = () =>
@@ -469,15 +474,24 @@ describe("install command - database password", () => {
     )).toBe(true);
   });
 
-  it("keeps the image default when the data volume already exists", async () => {
+  it("refuses an existing data volume without DB_PASS: it uses the image default", async () => {
     volumeExit = 0;
     await queuePromptsThroughVersionSelect();
     const { select } = await import("@inquirer/prompts");
     vi.mocked(select).mockResolvedValueOnce("v0.0.11");
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
+      throw new Error(`process.exit(${code})`);
+    }) as never);
     const { cmdInstall } = await import("../../src/commands/install.js");
-    await cmdInstall({ runtime: undefined, packs: "all" });
+    await expect(cmdInstall({ runtime: undefined, packs: "all" })).rejects.toThrow("process.exit(1)");
 
     expect(dbPass()).toBeUndefined();
+    expect(errSpy.mock.calls.map((c) => String(c[0])).join("\n")).toContain(
+      "The stack's database uses the default password 'ai'",
+    );
+    errSpy.mockRestore();
+    exitSpy.mockRestore();
   });
 
   it("keeps a DB_PASS already in .env", async () => {

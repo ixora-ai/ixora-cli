@@ -21,15 +21,15 @@ ixora models add [provider:model-id]
 ixora models remove [provider:model-id]
 ixora models default [provider:model-id] [--clear]
 ixora models providers list
-ixora models providers add [name] [--base-url <url>] [--key-stdin | --no-key] [--discover]
-ixora models providers update [name] [--base-url <url>] [--new-key | --key-stdin]
+ixora models providers add [name] [--base-url <url>] [--api-key-stdin | --no-api-key] [--discover]
+ixora models providers update [name] [--base-url <url>] [--new-api-key | --api-key-stdin]
 ixora models providers check [name]
 ixora models providers remove [name]
 ```
 
 An argument in `[…]` can be omitted in a terminal with table output: the CLI lists the choices. Without a terminal, or with `-o json` or `-o compact`, it is required and the command fails before any request. `default` is the exception: with no argument there, it shows the current default.
 
-`update` prompts for a key with `--new-key`: `--key` is the [global option](../global-options.md) that passes a credential for the request.
+The provider's key flags say `api-key`: `--key` and `--key-stdin` are the [global options](../global-options.md) that pass your credential for the request. `add` and `update` refuse a `--key` that is not an Ixora credential (`ixp_…` or `agno_pat_…`), before any request, so a provider key typed there is never sent.
 
 ---
 
@@ -204,22 +204,22 @@ The instance tests the key against the provider, then stores it. Nothing is stor
 ```bash
 ixora models providers add -i prod                                      # choose from a list
 ixora models providers add openai -i prod                               # masked prompt
-printf '%s' "$KEY" | ixora models providers add anthropic --key-stdin -i prod
-printf '%s' "$KEY" | ixora models providers add deepseek --key-stdin -i prod
-ixora models providers add vllm-lab --base-url https://vllm.lab.example.com/v1 --no-key -i prod
+printf '%s' "$KEY" | ixora models providers add anthropic --api-key-stdin -i prod
+printf '%s' "$KEY" | ixora models providers add deepseek --api-key-stdin -i prod
+ixora models providers add vllm-lab --base-url https://vllm.lab.example.com/v1 --no-api-key -i prod
 ixora models providers add vllm-lab --base-url https://vllm.lab.example.com/v1 --discover -i prod
 ```
 
 | Flag | Purpose |
 |---|---|
 | `--base-url <url>` | The OpenAI-compatible server's URL, including `/v1`. Required for an OpenAI-compatible server; built-in and custom API providers refuse it. |
-| `--key-stdin` | Read the key from stdin. One trailing newline is dropped. |
-| `--no-key` | An OpenAI-compatible server without auth. Built-in and custom API providers refuse it. |
+| `--api-key-stdin` | Read the key from stdin. One trailing newline is dropped. |
+| `--no-api-key` | An OpenAI-compatible server without auth. Built-in and custom API providers refuse it. |
 | `--discover` | Add every model the server serves to the catalog. OpenAI-compatible only. |
 
 - With no name, a terminal lists `anthropic`, `openai`, `google`, `Custom API provider (deepseek, xai, together, …)` and `OpenAI-compatible server`. A provider the instance already has is shown disabled, with the reason. A built-in then asks for its key. **Custom API provider** lists the instance's custom providers, each with its key variable, then asks for the key: `API key for deepseek (DEEPSEEK_API_KEY)`. A server asks for its name, its base URL, and an optional key. Without a terminal, or with `-o json` or `-o compact`, the name is required.
 - Any other name without `--base-url`: the CLI asks the instance whether it is a custom API provider. If not, it is an OpenAI-compatible server, and a terminal with table output asks for the URL. Without one, or with `-o json` or `-o compact`, give `--base-url`.
-- Without `--key-stdin` or `--no-key`, a terminal prompts for the key, masked. For an OpenAI-compatible server the prompt is optional: Enter sends no key. Without a terminal, the CLI stops before it stores anything.
+- Without `--api-key-stdin` or `--no-api-key`, a terminal prompts for the key, masked. For an OpenAI-compatible server the prompt is optional: Enter sends no key. Without a terminal, the CLI stops before it stores anything.
 - No flag takes the key on the command line, where it would end up in shell history.
 - The test for a built-in provider lists its models with the key. For a custom API provider or an OpenAI-compatible server it reads `GET <base_url>/models`; one that answers `404` or `405` is stored with a warning that the key was not checked.
 
@@ -245,19 +245,19 @@ Changes a stored provider's key or URL. Agents use the change on their next mode
 
 ```bash
 ixora models providers update -i prod                                   # choose the provider, then what to change
-ixora models providers update openai --new-key -i prod                  # masked prompt
-printf '%s' "$KEY" | ixora models providers update openai --key-stdin -i prod
+ixora models providers update openai --new-api-key -i prod                  # masked prompt
+printf '%s' "$KEY" | ixora models providers update openai --api-key-stdin -i prod
 ixora models providers update vllm-lab --base-url https://vllm2.lab.example.com/v1 -i prod
 ```
 
 | Flag | Purpose |
 |---|---|
 | `--base-url <url>` | A new URL for an OpenAI-compatible server. |
-| `--new-key` | Prompt for a new key, masked. |
-| `--key-stdin` | Read the new key from stdin. |
+| `--new-api-key` | Prompt for a new key, masked. |
+| `--api-key-stdin` | Read the new key from stdin. |
 
 - With no name, a terminal lists the stored providers (`SOURCE` `api`); with none, the CLI says to add one with `ixora models providers add`. With no flag, it then asks what to change: a new key, or, for an OpenAI-compatible server, a new URL. A built-in or custom API provider goes straight to the key prompt. With a name, give at least one flag.
-- The key is bound to the URL. With `--base-url` and no key flag, the CLI reads the provider first; if it has a key, a terminal prompts for it again, and without a terminal the CLI asks for `--key-stdin`. A new URL chosen in the terminal follows the same rule. The instance refuses a new URL without the key (`400 provider_key_required`).
+- The key is bound to the URL. With `--base-url` and no key flag, the CLI reads the provider first; if it has a key, a terminal prompts for it again, and without a terminal the CLI asks for `--api-key-stdin`. A new URL chosen in the terminal follows the same rule. The instance refuses a new URL without the key (`400 provider_key_required`).
 - The instance tests the new key or URL before it stores anything.
 
 ```text
@@ -368,7 +368,7 @@ Refusals print the instance's message and exit `1`.
 | `provider_key_required` | 400 | `update --base-url` of a provider with a key, without the key |
 | `provider_auth_failed` | 400 | The provider refused the key (HTTP 401 or 403). The message names the provider's error code when it gives one |
 | `provider_unreachable` | 400 | The test could not reach the provider, or it answered another error. The message names the status or the connection error |
-| `credential_unreadable` | 409 | `check`: the stored key no longer decrypts. Set it again with `update --new-key` |
+| `credential_unreadable` | 409 | `check`: the stored key no longer decrypts. Set it again with `update --new-api-key` |
 | `vault_unavailable` | 503 | The instance has no usable vault key file |
 
 ---

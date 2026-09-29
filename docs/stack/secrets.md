@@ -11,7 +11,7 @@ Four different places hold secrets:
 
 | What | Where it lives | Command |
 |---|---|---|
-| `.env` values on the machine running the CLI | OS keyring, referenced from `.env` | `ixora stack config set <KEY> <value> --secret` (this page) |
+| `.env` values on the machine running the CLI | OS keyring, referenced from `.env` | `ixora stack config set <KEY> --secret` (this page) |
 | Instance secrets, such as integration API keys | The instance's vault, encrypted | `ixora secrets set` ([`../runtime/secrets.md`](../runtime/secrets.md)) |
 | Model provider keys stored on the instance | The instance's vault, with the provider | `ixora models providers add` ([`../runtime/models.md`](../runtime/models.md#model-providers)) |
 | IBM i passwords | The instance's vault, with the connection | `ixora connections add` ([`../runtime/connections.md`](../runtime/connections.md)) |
@@ -40,14 +40,17 @@ Two backends:
 | `keyring` | `ref+keyring://<account>` | Reading the OS credential store, service `ixora` |
 | `cmd` | `ref+cmd://<command>` | Running `<command>` in your shell; its output, without trailing newlines, is the value |
 
-`ref+cmd://` works with any secret manager that prints a value, such as `op read …` or `vault kv get …`. The CLI never writes one; add it with `ixora stack config set` or `ixora stack config edit`.
+`ref+cmd://` works with any secret manager that prints a value, such as `op read …` or `vault kv get …`. When the command fails, the CLI reports only its exit code (`the command exited 1; run it yourself to see why`), never its output. The CLI never writes one; add it with `ixora stack config set` or `ixora stack config edit`.
 
 ### What the CLI stores in the keyring
 
-- The registry token from `ixora stack register` ([`register.md`](register.md)), when a keyring is available.
-- Any key you set with `ixora stack config set <KEY> <value> --secret`.
+- The registry token from `ixora stack register` ([`register.md`](register.md)).
+- Each instance's credential, `SYSTEM_<ID>_AGENTOS_KEY`: the bootstrap sign-in key a stack instance gets on its first start, the sign-in key from `ixora login` or `ixora instances add`, and a token stored with `ixora instances add --agentos-key`. `ixora logout` and `ixora instances remove` delete the keyring entry with the `.env` line.
+- Any key you set with `ixora stack config set <KEY> --secret`.
 
-Everything else stays in `.env` as plaintext, including provider API keys and each instance's sign-in key (`SYSTEM_<ID>_AGENTOS_KEY`). `.env` has mode `0600`.
+These go to the keyring when it is available. Without one, the CLI stores the value in `.env` as plaintext and says so (`… stored in ~/.ixora/.env (plaintext, mode 0600: no OS keyring is usable)`). A credential stored in plaintext before this stays there until it is written again (the next `ixora login`, for example).
+
+Everything else stays in `.env` as plaintext, including provider API keys. `.env` has mode `0600`.
 
 ---
 
@@ -78,7 +81,7 @@ Headless Linux servers often have no Secret Service daemon, and some platforms h
 - `stack register` stores the registry token as plaintext in `.env`.
 - `config set --secret` fails and suggests the plaintext form.
 - `secrets status` shows the reason.
-- To undo a reference that no longer resolves, set the key back to a plain value: `ixora stack config set <KEY> '<value>'`.
+- To undo a reference that no longer resolves, set the key back to a plain value: `ixora stack config set <KEY>` (prompts for it).
 
 ---
 

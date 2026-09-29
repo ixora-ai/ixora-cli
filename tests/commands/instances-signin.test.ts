@@ -40,7 +40,7 @@ vi.mock("../../src/lib/agentos-admin.js", async () => {
   return { ...actual, readStdinSecret: stdinSecretFn };
 });
 
-const { ENV_FILE, IXORA_DIR, SYSTEMS_CONFIG } = await import("../../src/lib/constants.js");
+const { ENV_FILE, IXORA_DIR, IXORA_DIR_DISPLAY, SYSTEMS_CONFIG } = await import("../../src/lib/constants.js");
 const { cmdInstancesAdd } = await import("../../src/commands/instances.js");
 const { readSystems } = await import("../../src/lib/systems.js");
 
@@ -127,7 +127,7 @@ describe("instances add: sign in", () => {
     expect(readFileSync(ENV_FILE, "utf-8")).toContain(`SYSTEM_PROD_AGENTOS_KEY='${KEY}'`);
     expect(logs).toContain("==> Added instance prod (external) → https://ixora-api.example.com");
     expect(logs).toContain(
-      `==> Signed in to prod as alice (admin). Sign-in key stored as SYSTEM_PROD_AGENTOS_KEY in ${ENV_FILE} (expires 2026-12-22).`,
+      `==> Signed in to prod as alice (admin). Sign-in key SYSTEM_PROD_AGENTOS_KEY (expires 2026-12-22) stored in ${IXORA_DIR_DISPLAY}/.env (plaintext, mode 0600: no OS keyring is usable).`,
     );
     expect(confirmFn).not.toHaveBeenCalled();
   });
@@ -135,8 +135,7 @@ describe("instances add: sign in", () => {
   it("in a terminal offers to sign in, then redeems the invite code with a chosen password", async () => {
     setTTY(true);
     confirmFn.mockResolvedValueOnce(true);
-    inputFn.mockResolvedValueOnce("ixc_9Hs1");
-    passwordFn.mockResolvedValue("correct horse battery");
+    passwordFn.mockResolvedValueOnce("ixc_9Hs1").mockResolvedValue("correct horse battery");
     stubLogin(
       reply(400, {
         detail: "Choose a password to redeem this code.",
@@ -151,8 +150,10 @@ describe("instances add: sign in", () => {
     await add();
 
     expect(confirmFn.mock.calls[0]?.[0]).toMatchObject({ message: "Sign in now?", default: true });
-    expect(inputFn.mock.calls[0]?.[0]).toMatchObject({
+    // The code is typed at a masked prompt.
+    expect(passwordFn.mock.calls[0]?.[0]).toMatchObject({
       message: "Invite code (blank to sign in with a password):",
+      mask: "*",
     });
     expect(bodies).toEqual([
       expect.not.objectContaining({ password: expect.anything() }),
@@ -164,8 +165,8 @@ describe("instances add: sign in", () => {
   it("a blank invite code signs in with a user name and password", async () => {
     setTTY(true);
     confirmFn.mockResolvedValueOnce(true);
-    inputFn.mockResolvedValueOnce("").mockResolvedValueOnce("alice");
-    passwordFn.mockResolvedValueOnce("correct horse battery");
+    passwordFn.mockResolvedValueOnce("").mockResolvedValueOnce("correct horse battery");
+    inputFn.mockResolvedValueOnce("alice");
     stubLogin(reply(200, LOGIN));
 
     await add();
@@ -182,6 +183,39 @@ describe("instances add: sign in", () => {
 
     expect(bodies).toEqual([]);
     expect(readFileSync(ENV_FILE, "utf-8")).not.toContain("SYSTEM_PROD_AGENTOS_KEY");
+  });
+
+  it("--agentos-key-stdin stores the piped credential and does not offer to sign in", async () => {
+    stdinSecretFn.mockResolvedValueOnce("agno_pat_piped\n");
+    stubLogin();
+
+    await add({ keyStdin: true });
+
+    expect(stdinSecretFn).toHaveBeenCalledWith("--agentos-key-stdin");
+    expect(readFileSync(ENV_FILE, "utf-8")).toContain("SYSTEM_PROD_AGENTOS_KEY='agno_pat_piped'");
+    expect(logs).toContain(
+      `  Credential SYSTEM_PROD_AGENTOS_KEY stored in ${IXORA_DIR_DISPLAY}/.env (plaintext, mode 0600: no OS keyring is usable)`,
+    );
+    expect(bodies).toEqual([]);
+  });
+
+  it("a bare --agentos-key prompts for the credential, masked", async () => {
+    setTTY(true);
+    passwordFn.mockResolvedValueOnce("agno_pat_typed");
+    stubLogin();
+
+    await add({ key: true });
+
+    expect(passwordFn.mock.calls[0]?.[0]).toMatchObject({ mask: "*" });
+    expect(readFileSync(ENV_FILE, "utf-8")).toContain("SYSTEM_PROD_AGENTOS_KEY='agno_pat_typed'");
+    expect(confirmFn).not.toHaveBeenCalled();
+  });
+
+  it("a bare --agentos-key without a terminal says to pipe it", async () => {
+    await expect(add({ key: true })).rejects.toThrow("exit 1");
+
+    expect(errors.join("\n")).toContain("Pipe it with --agentos-key-stdin");
+    expect(readSystems()).toEqual([]);
   });
 
   it("--password-stdin without --invite is refused before anything is written", async () => {

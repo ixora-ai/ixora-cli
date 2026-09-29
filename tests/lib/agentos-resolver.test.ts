@@ -612,7 +612,7 @@ describe("resolveAgentOSTarget — choosing an instance at a terminal", () => {
   - id: alpha
     name: 'A'
     kind: external
-    url: 'http://alpha.test:9001'
+    url: 'https://alpha.test:9001'
 `,
     );
     setTTY(true);
@@ -657,7 +657,7 @@ describe("resolveAgentOSTarget — choosing an instance at a terminal", () => {
     expect(selectFn).toHaveBeenCalledTimes(1);
     expect(selectFn.mock.calls[0]![0]).toMatchObject({ message: "Instance" });
     expect(choiceNames()).toEqual([
-      "alpha  external  http://alpha.test:9001",
+      "alpha  external  https://alpha.test:9001",
       `zeta  stack  http://localhost:${DEFAULT_API_PORT}`,
     ]);
     const urls = requestedUrls();
@@ -686,7 +686,7 @@ describe("resolveAgentOSTarget — choosing an instance at a terminal", () => {
   );
 
   it("--url and --instance never ask", async () => {
-    await runList(["--url", "http://direct.test:7000"]);
+    await runList(["--url", "https://direct.test:7000"]);
     await runList(["-i", "alpha"]);
     expect(selectFn).not.toHaveBeenCalled();
     expect(requestedUrls().map((u) => new URL(u).host)).toEqual([
@@ -715,7 +715,7 @@ describe("resolveAgentOSTarget — choosing an instance at a terminal", () => {
     await runList();
     expect(selectFn).not.toHaveBeenCalled();
     expect(stderr).not.toContain("Tip:");
-    expect(requestedUrls()[0]).toMatch(/^http:\/\/alpha\.test:9001\//);
+    expect(requestedUrls()[0]).toMatch(/^https:\/\/alpha\.test:9001\//);
   });
 
   it("Ctrl-C at the question propagates the prompt cancellation", async () => {

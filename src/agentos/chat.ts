@@ -14,6 +14,7 @@ import {
   type ResolverFlags,
 } from "../lib/agentos-resolver.js";
 import { setAgentOSContext } from "../lib/agentos-context.js";
+import { credentialOverride } from "../lib/agentos-client.js";
 import type { SystemConfig } from "../lib/systems.js";
 import type { EntityKind } from "../lib/chat/components/pickers.js";
 
@@ -114,7 +115,7 @@ export const chatCommand = new Command("chat")
       instance:
         typeof globals.instance === "string" ? globals.instance : undefined,
       url: typeof globals.url === "string" ? globals.url : undefined,
-      key: typeof globals.key === "string" ? globals.key : undefined,
+      key: await credentialOverride(globals),
       timeout:
         typeof globals.timeout === "number" ? globals.timeout : undefined,
     };

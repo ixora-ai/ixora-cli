@@ -141,6 +141,22 @@ describe("upgrade command", () => {
     expect(content).toContain("IXORA_VERSION='v0.0.11'");
   });
 
+  it("refuses a database on the default password before changing anything", async () => {
+    writeFileSync(ENV_FILE, SAMPLE_ENV.replace(/^DB_PASS=.*\n/m, ""));
+    const before = readFileSync(ENV_FILE, "utf-8");
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
+      throw new Error(`process.exit(${code})`);
+    }) as never);
+    const { cmdUpgrade } = await import("../../src/commands/upgrade.js");
+    await expect(cmdUpgrade({ runtime: undefined, version: "v2.0.0" })).rejects.toThrow("process.exit(1)");
+    exitSpy.mockRestore();
+
+    expect(readFileSync(ENV_FILE, "utf-8")).toBe(before);
+    expect(execaMock).not.toHaveBeenCalled();
+    const errors = consoleErrorSpy.mock.calls.map((c) => String(c[0])).join("\n");
+    expect(errors).toContain("The stack's database uses the default password 'ai'");
+  });
+
   it("pins version with explicit arg", async () => {
     const { cmdUpgrade } = await import("../../src/commands/upgrade.js");
     await cmdUpgrade({ runtime: undefined, version: "v2.0.0" });

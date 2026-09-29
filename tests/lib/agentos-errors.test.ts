@@ -2,12 +2,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   APIError,
   AuthenticationError,
+  BadRequestError,
   ConflictError,
   InternalServerError,
   RemoteServerUnavailableError,
+  UnprocessableEntityError,
 } from "@worksofadam/agentos-sdk";
 import { AuthRequestError } from "../../src/lib/agentos-auth.js";
-import { handleError } from "../../src/lib/agentos-errors.js";
+import { describeError, handleError, sanitizeServerMessage } from "../../src/lib/agentos-errors.js";
 import { CLI_NAME } from "../../src/lib/constants.js";
 
 // Regression: a 503 from AgentOS carries an actionable backend detail (e.g.
@@ -345,7 +347,7 @@ describe("handleError — auth and the instance's guards", () => {
     const err = new AuthenticationError("Authorization header missing");
     expect(() => handleError(err, { instanceId: "prod" })).toThrow("__exit__");
     expect(stderr()).toBe(
-      "Error: Authorization header missing. Sign in with `ixora login -i prod`, or pass a service-account token with --key. (401)\n",
+      "Error: Authorization header missing. Sign in with `ixora login -i prod`, or pass a service-account token with --key-stdin or IXORA_KEY. (401)\n",
     );
     expect(process.exitCode).toBe(1);
   });
@@ -404,5 +406,39 @@ describe("handleError — auth and the instance's guards", () => {
 
     expect(stderr()).toBe("Error: API error (409): Skill 'x' is referenced\n");
     expect(process.exitCode).toBe(1);
+  });
+});
+
+// Every 4xx/5xx body the CLI prints goes through one formatter: a JSON body is
+// reduced to its detail (validation items to field and message, never the
+// echoed `input` or `ctx`), and the text is capped.
+describe("sanitizeServerMessage and the error paths that use it", () => {
+  const PASSWORD = "correct-horse-battery-staple";
+  const validationBody = JSON.stringify({
+    detail: [
+      { loc: ["body", "password"], msg: "String too long", input: PASSWORD, ctx: { value: PASSWORD } },
+    ],
+  });
+
+  it("keeps only field and message of a validation list", () => {
+    expect(sanitizeServerMessage(validationBody)).toBe("password: String too long");
+  });
+
+  it("drops a JSON body without a detail and caps long text", () => {
+    expect(sanitizeServerMessage(JSON.stringify({ input: PASSWORD }))).toBe("(the response had no detail)");
+    const long = sanitizeServerMessage("x".repeat(1000));
+    expect(long).toHaveLength(301);
+    expect(long.endsWith("…")).toBe(true);
+  });
+
+  it.each([
+    ["422", new UnprocessableEntityError(validationBody)],
+    ["400", new BadRequestError(validationBody)],
+    ["500", new InternalServerError(validationBody)],
+    ["418", new APIError(418, validationBody)],
+  ])("a %s never prints the echoed input", (_what, err) => {
+    const { message } = describeError(err);
+    expect(message).not.toContain(PASSWORD);
+    expect(message).toContain("password");
   });
 });

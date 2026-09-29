@@ -97,7 +97,7 @@ A failed sign-on (wrong password, disabled profile, unreachable host) prints the
 | `--option key=value` | `access=read call` | JDBC option, repeatable ([below](#jdbc-options)) |
 | `--password-stdin` | off | Read the password from stdin: all of it, minus one trailing newline |
 | `--trust <fingerprint>` | none | Trust the certificate only if its fingerprint matches; no prompt |
-| `--yes` | off | Trust the presented certificate; no prompt |
+| `--yes` | off | Trust the presented certificate; no prompt. A warning on stderr names the fingerprint it pins and the `--trust` value that pins only that one. An expired certificate is refused: pass `--trust` for it |
 
 - A connection name is up to 64 letters, digits, `_`, `$`, `#`, `@`, `.`, or `-`. It cannot contain `/` or be a UUID.
 - There is no `--password` flag: a password on the command line ends up in shell history.
@@ -108,7 +108,7 @@ Without a terminal:
 
 - `--host` and `--user` are required.
 - The password must come from `--password-stdin`.
-- The certificate needs `--trust` or `--yes`, because stdin carries the password and cannot answer a prompt.
+- The certificate needs `--trust` (or `--yes`), because stdin carries the password and cannot answer a prompt. Prefer `--trust` with the fingerprint you verified: `--yes` pins whatever certificate is presented.
 - Without either, `add` prints the certificate to stderr, stores nothing, and exits `1` with the `--trust sha256:…` value to pass.
 
 Prefer `--trust`: get the fingerprint out of band and pin exactly that certificate.
@@ -240,7 +240,7 @@ With no name and flags, you choose only the connection.
 | `--unset-option <key>` | Remove a JDBC option (repeatable). Removing `access` restores `read call` |
 | `--password-stdin` | Read the new stored password from stdin |
 | `--trust-new-certificate` | Fetch the daemon's current certificate, show it, and pin it after you confirm. If it is already pinned, prints that it is unchanged and pins nothing |
-| `--trust <fingerprint>` / `--yes` | With `--trust-new-certificate`: confirm without a prompt. Required without a terminal |
+| `--trust <fingerprint>` / `--yes` | With `--trust-new-certificate`: confirm without a prompt. Required without a terminal. `--yes` warns with the fingerprint it pins and refuses an expired certificate |
 
 - The instance signs on with the new settings before it stores them. A failed sign-on changes nothing.
 - A change takes effect on the next IBM i job. Agents pick it up without a restart.

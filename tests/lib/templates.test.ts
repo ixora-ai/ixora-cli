@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { DEFAULT_API_PORT, DEFAULT_DB_PORT, DEFAULT_UI_PORT, IXORA_DIR_NAME } from "../../src/lib/flavor.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -47,9 +47,9 @@ describe("templates", () => {
 
       const content = generateMultiCompose(envFile, configFile);
 
-      expect(content).toContain(`"${DEFAULT_API_PORT}:8000"`);
-      expect(content).toContain(`"${DEFAULT_API_PORT + 1}:8000"`);
-      expect(content).toContain(`"${DEFAULT_API_PORT + 2}:8000"`);
+      expect(content).toContain(`"127.0.0.1:${DEFAULT_API_PORT}:8000"`);
+      expect(content).toContain(`"127.0.0.1:${DEFAULT_API_PORT + 1}:8000"`);
+      expect(content).toContain(`"127.0.0.1:${DEFAULT_API_PORT + 2}:8000"`);
     });
 
     it("includes shared DB service", () => {
@@ -247,8 +247,8 @@ describe("templates", () => {
       const content = generateMultiCompose(envFile, configFile);
       expect(content).toContain("api-default:");
       expect(content).toContain("ui:");
-      expect(content).toContain(`"${DEFAULT_API_PORT}:8000"`);
-      expect(content).not.toContain(`"${DEFAULT_API_PORT + 1}:8000"`);
+      expect(content).toContain(`"127.0.0.1:${DEFAULT_API_PORT}:8000"`);
+      expect(content).not.toContain(`"127.0.0.1:${DEFAULT_API_PORT + 1}:8000"`);
     });
 
     it("gives the UI no backend URL (it signs in to any instance at runtime)", () => {
@@ -270,8 +270,8 @@ describe("templates", () => {
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML_SINGLE);
 
       const content = generateMultiCompose(envFile, configFile);
-      expect(content).toContain('"9000:8000"');
-      expect(content).not.toContain(`"${DEFAULT_API_PORT}:8000"`);
+      expect(content).toContain('"127.0.0.1:9000:8000"');
+      expect(content).not.toContain(`"127.0.0.1:${DEFAULT_API_PORT}:8000"`);
     });
 
     it("preserves per-system stride above the configured base", () => {
@@ -282,9 +282,9 @@ describe("templates", () => {
       writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
 
       const content = generateMultiCompose(envFile, configFile);
-      expect(content).toContain('"9000:8000"');
-      expect(content).toContain('"9001:8000"');
-      expect(content).toContain('"9002:8000"');
+      expect(content).toContain('"127.0.0.1:9000:8000"');
+      expect(content).toContain('"127.0.0.1:9001:8000"');
+      expect(content).toContain('"127.0.0.1:9002:8000"');
     });
 
     it("defaults the DB and UI host ports", () => {
@@ -296,7 +296,37 @@ describe("templates", () => {
       // Published on loopback only: a database write bypasses sign-in.
       expect(content).toContain(`"127.0.0.1:\${DB_PORT:-${DEFAULT_DB_PORT}}:5432"`);
       // UI host port is fixed in the template
-      expect(content).toContain(`"${DEFAULT_UI_PORT}:3000"`);
+      expect(content).toContain(`"127.0.0.1:${DEFAULT_UI_PORT}:3000"`);
+    });
+
+    it("publishes the API and UI on IXORA_PUBLISH_ADDRESS when set; the database stays on loopback", () => {
+      writeFileSync(envFile, `${SAMPLE_ENV}IXORA_PUBLISH_ADDRESS='0.0.0.0'\n`);
+      writeFileSync(configFile, SAMPLE_SYSTEMS_YAML_SINGLE);
+
+      const content = generateMultiCompose(envFile, configFile);
+      expect(content).toContain(`"0.0.0.0:${DEFAULT_API_PORT}:8000"`);
+      expect(content).toContain(`"0.0.0.0:${DEFAULT_UI_PORT}:3000"`);
+      expect(content).toContain(`"127.0.0.1:\${DB_PORT:-${DEFAULT_DB_PORT}}:5432"`);
+    });
+
+    it("falls back to loopback for an IXORA_PUBLISH_ADDRESS that is not an IPv4 address", () => {
+      writeFileSync(envFile, `${SAMPLE_ENV}IXORA_PUBLISH_ADDRESS='everywhere'\n`);
+      writeFileSync(configFile, SAMPLE_SYSTEMS_YAML_SINGLE);
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      const content = generateMultiCompose(envFile, configFile);
+      expect(content).toContain(`"127.0.0.1:${DEFAULT_API_PORT}:8000"`);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("Invalid IXORA_PUBLISH_ADDRESS='everywhere'"));
+      warn.mockRestore();
+    });
+
+    it("gives the database password no default", () => {
+      writeFileSync(envFile, SAMPLE_ENV);
+      writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
+
+      const content = generateMultiCompose(envFile, configFile);
+      expect(content).not.toContain("DB_PASS:-");
+      expect(content.match(/\$\{DB_PASS:\?DB_PASS is not set in \.env\}/g)).toHaveLength(5);
     });
   });
 

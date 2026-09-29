@@ -1,6 +1,7 @@
 import { select } from "@inquirer/prompts";
 import { envGet, updateEnvKey } from "../lib/env.js";
 import {
+  dbPasswordRefusal,
   requireInstalled,
   writeComposeFile,
   runCompose,
@@ -142,9 +143,10 @@ export async function cmdUpgrade(opts: UpgradeOptions): Promise<void> {
   }
 
   // A stack pinned to another major's images (the preview) is not upgraded in
-  // place. Checked before anything changes, so a rollback below only ever
-  // re-pins a tag of this CLI's major.
-  const pinnedRefusal = imageVersionRefusal(envGet("IXORA_VERSION"));
+  // place, nor one whose database still uses the default password. Checked
+  // before anything changes, so a rollback below only ever re-pins a tag of
+  // this CLI's major.
+  const pinnedRefusal = imageVersionRefusal(envGet("IXORA_VERSION")) ?? dbPasswordRefusal();
   if (pinnedRefusal) die(pinnedRefusal);
 
   let composeCmd;

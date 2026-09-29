@@ -378,6 +378,23 @@ describe("connections commands", () => {
 
       expect(requestFn).toHaveBeenCalledTimes(2);
       expect(bodyOf(1)).toMatchObject({ password: "pw", fingerprint: CERT.fingerprint });
+      expect(stderr()).toContain(
+        `Warning: --yes pins ${CERT.fingerprint} without checking it. To pin only the certificate you expect, pass --trust ${CERT.fingerprint} instead.`,
+      );
+    });
+
+    it("refuses --yes for an expired certificate, naming its --trust value", async () => {
+      pipeStdin("pw");
+      requestFn.mockResolvedValueOnce({ ...CERT, not_after: "2020-01-01T00:00:00Z" });
+
+      await run(["connections", "add", "--host", "h", "--user", "ADAM", "--password-stdin", "--yes"]);
+
+      // Only the probe: nothing is stored.
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(stderr()).toContain(
+        `The certificate expired on 2020-01-01T00:00:00Z: --yes does not trust an expired certificate. If it is the one you expect, pass --trust ${CERT.fingerprint}.`,
+      );
+      expect(process.exitCode).toBe(1);
     });
 
     it("fails before any request without a terminal or --password-stdin", async () => {
@@ -404,7 +421,8 @@ describe("connections commands", () => {
       expect(err).toContain("Expires      2030-01-01T00:00:00Z");
       expect(err).toContain(`Fingerprint  sha256:${HEX}`);
       expect(err).toContain(`Error: Cannot confirm the certificate without a terminal`);
-      expect(err).toContain(`pass --trust sha256:${HEX} (or --yes)`);
+      expect(err).toContain(`pass --trust sha256:${HEX}. Nothing was stored.`);
+      expect(err).not.toContain("--yes");
       // The block comes before the error.
       expect(err.indexOf("Fingerprint")).toBeLessThan(err.indexOf("Error:"));
       expect(process.exitCode).toBe(1);

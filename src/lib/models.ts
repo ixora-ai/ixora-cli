@@ -1,7 +1,7 @@
 import { input, password, select } from "@inquirer/prompts";
 import type { AgentOSClient } from "@worksofadam/agentos-sdk";
 import { jsonBody } from "./agentos-admin.js";
-import { describeError } from "./agentos-errors.js";
+import { describeError, sanitizeServerMessage } from "./agentos-errors.js";
 import {
   CLI_NAME,
   AGNO_PROVIDER_PREFIXES,
@@ -215,7 +215,7 @@ function errorIdOf(err: unknown): string | undefined {
 
 /** The server's reason: a refusal's detail as it words it, anything else as the CLI describes it. */
 function reasonOf(err: unknown): string {
-  return errorIdOf(err) && err instanceof Error ? err.message : describeError(err).message;
+  return errorIdOf(err) && err instanceof Error ? sanitizeServerMessage(err.message) : describeError(err).message;
 }
 
 /**
@@ -239,7 +239,7 @@ export async function applyModelChoice(
   const url = store?.baseUrl ? ` --base-url ${store.baseUrl}` : "";
   let finish = store
     ? [
-        `ixora models providers add ${store.name}${url}${store.baseUrl && !store.apiKey ? " --no-key" : ""}${target}`,
+        `ixora models providers add ${store.name}${url}${store.baseUrl && !store.apiKey ? " --no-api-key" : ""}${target}`,
         setDefault,
       ]
     : [setDefault];
@@ -261,7 +261,7 @@ export async function applyModelChoice(
             : (CUSTOM_MODEL_PROVIDERS[store.name] ?? "<variable>");
           warn(`The key you entered for ${store.name} was not stored. ${reasonOf(err)}`);
           console.log("  To use the new key, set it in the environment:");
-          console.log(`    ${CLI_NAME} stack config set ${variable} <key> --secret && ${CLI_NAME} stack restart`);
+          console.log(`    ${CLI_NAME} stack config set ${variable} --secret && ${CLI_NAME} stack restart`);
           console.log(`  Or remove it from .env (${CLI_NAME} stack config edit), run ${CLI_NAME} stack restart, then:`);
           console.log(`    ixora models providers add ${store.name}${url}${target}`);
         } else if (id === "provider_from_environment") {
@@ -280,7 +280,7 @@ export async function applyModelChoice(
             info(`Model provider ${store.name} is already set up`);
           } else {
             finish = [
-              `ixora models providers update ${store.name}${url}${store.apiKey ? " --new-key" : ""}${target}`,
+              `ixora models providers update ${store.name}${url}${store.apiKey ? " --new-api-key" : ""}${target}`,
               setDefault,
             ];
             await client.request(

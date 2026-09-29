@@ -2,8 +2,10 @@ import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { crc32 } from "node:zlib";
-import { ENV_FILE, IXORA_DIR } from "./constants.js";
-import { envGetResolved, isSharedDb, updateEnvKey } from "./env.js";
+import { ENV_FILE, IXORA_DIR, IXORA_DIR_DISPLAY } from "./constants.js";
+import { envGet, envGetResolved, isSharedDb, removeEnvKey, updateEnvKey } from "./env.js";
+import { isRef, keyringDelete, parseRef, refBackend, sealIfAvailable } from "./secrets.js";
+import { warn } from "./ui.js";
 
 /**
  * The two keys every stack instance boots with, both generated when missing
@@ -13,8 +15,9 @@ import { envGetResolved, isSharedDb, updateEnvKey } from "./env.js";
  *     shared.vault.key for every instance under IXORA_DB_ISOLATION=shared),
  *     bind-mounted read-only into api-<id>; it encrypts the IBM i passwords
  *     the instance stores for its connections. Losing it loses those passwords.
- *   - the bootstrap sign-in key for the `admin` user (SYSTEM_<ID>_AGENTOS_KEY
- *     in .env), which the runtime commands exchange for short-lived JWTs
+ *   - the bootstrap sign-in key for the `admin` user (SYSTEM_<ID>_AGENTOS_KEY:
+ *     in the OS keyring when usable, else plaintext in .env), which the
+ *     runtime commands exchange for short-lived JWTs
  *     (lib/agentos-auth.ts). The container only ever gets its SHA-256
  *     (IXORA_ADMIN_TOKEN_SHA256). A value the API could never accept (not a
  *     well-formed `ixp_` key) counts as missing.
@@ -63,6 +66,34 @@ export function adminTokenKey(id: string): string {
 }
 
 /**
+ * Store instance `id`'s credential as its SYSTEM_<ID>_AGENTOS_KEY: in the OS
+ * keyring when one is usable (.env then holds `ref+keyring://<KEY>`), else in
+ * .env as plaintext (mode 0600). True when it went to the keyring; a caller
+ * says where it went.
+ */
+export function storeInstanceKey(id: string, value: string, envFile: string = ENV_FILE): boolean {
+  const key = adminTokenKey(id);
+  const stored = sealIfAvailable(key, value);
+  updateEnvKey(key, stored, envFile);
+  return isRef(stored);
+}
+
+/** Where a credential stored with `storeInstanceKey` rests, for messages. */
+export function keyStorageText(inKeyring: boolean): string {
+  return inKeyring
+    ? "in the OS keyring"
+    : `in ${IXORA_DIR_DISPLAY}/.env (plaintext, mode 0600: no OS keyring is usable)`;
+}
+
+/** Remove instance `id`'s credential from .env, and its keyring entry when it is a keyring reference. */
+export function removeInstanceKey(id: string, envFile: string = ENV_FILE): void {
+  const key = adminTokenKey(id);
+  const raw = envGet(key, envFile);
+  if (refBackend(raw) === "keyring") keyringDelete(parseRef(raw).path);
+  removeEnvKey(key, envFile);
+}
+
+/**
  * The vault key an instance mounts: its own, or under IXORA_DB_ISOLATION=shared
  * the one every instance mounts, since they share one database and so one vault
  * (an instance holding a different key refuses to boot on the others' secrets).
@@ -97,7 +128,9 @@ export function ensureAdminToken(
         .map((peer) => envGetResolved(adminTokenKey(peer), envFile))
         .find(isWellFormedToken)
     : undefined;
-  updateEnvKey(key, shared ?? generateAdminToken(), envFile);
+  if (!storeInstanceKey(id, shared ?? generateAdminToken(), envFile)) {
+    warn(`The admin sign-in key for ${id} is stored ${keyStorageText(false)}.`);
+  }
 }
 
 /**

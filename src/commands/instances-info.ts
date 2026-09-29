@@ -5,7 +5,7 @@ import { formatUptime, uptimeSeconds } from "../agentos/health.js";
 import type { ModelProvider } from "../agentos/model-providers.js";
 import { listServiceAccounts } from "../agentos/service-accounts.js";
 import type { Connection } from "../lib/agent-runtime.js";
-import { clientForContext } from "../lib/agentos-client.js";
+import { authHeaders, clientForContext, credentialOverride } from "../lib/agentos-client.js";
 import type { ResolvedAgentOSContext } from "../lib/agentos-context.js";
 import {
   describeError,
@@ -54,7 +54,7 @@ interface Health {
   error?: string;
 }
 
-/** Public `GET /info`. */
+/** `GET /info`. */
 interface ServerInfo {
   os_version: string;
   agno_version: string | null;
@@ -137,7 +137,7 @@ export async function cmdInstancesInfo(idArg: string | undefined, cmd: Command):
   try {
     ctx = await resolveAgentOSTarget({
       instance: sys.id,
-      key: typeof globals.key === "string" ? globals.key : undefined,
+      key: await credentialOverride(globals),
       timeout,
     });
   } catch (err) {
@@ -235,9 +235,11 @@ function networkCause(err: unknown, timeoutSeconds: number): string {
   return String(err);
 }
 
-/** Public `GET /info`: the server build and whether it serves MCP. */
-async function readServerInfo(baseUrl: string, timeoutSeconds: number): Promise<ServerInfo> {
-  const res = await fetch(`${baseUrl.replace(/\/$/, "")}/info`, {
+/** `GET /info`: the server build and whether it serves MCP. It needs a
+ * credential outside a dev instance, so it carries the command's bearer. */
+async function readServerInfo(ctx: ResolvedAgentOSContext, timeoutSeconds: number): Promise<ServerInfo> {
+  const res = await fetch(`${ctx.baseUrl.replace(/\/$/, "")}/info`, {
+    headers: await authHeaders(ctx),
     signal: AbortSignal.timeout(timeoutSeconds * 1000),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -281,7 +283,7 @@ async function readSections(ctx: ResolvedAgentOSContext, timeoutSeconds: number)
     schedules,
     serviceAccounts,
   ] = await Promise.all([
-    section(() => readServerInfo(ctx.baseUrl, timeoutSeconds)),
+    section(() => readServerInfo(ctx, timeoutSeconds)),
     client
       .request<Me>("GET", "/auth/me")
       .then(

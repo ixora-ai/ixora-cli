@@ -9,6 +9,7 @@ import {
   COMPOSE_PROJECT,
   ENV_FILE,
   IXORA_DIR,
+  IXORA_DIR_DISPLAY,
   SYSTEMS_CONFIG,
 } from "./constants.js";
 import type { StackProfile } from "./constants.js";
@@ -24,6 +25,7 @@ import {
   writeApiEnvFile,
 } from "./env.js";
 import { isRef, resolveEnvSecrets } from "./secrets.js";
+import { ensurePrivateDir } from "./private-file.js";
 import { ensureAdminToken, ensureVaultKeyFile, vaultKeyName } from "./stack-keys.js";
 import { getManagedSystems, readSystems } from "./systems.js";
 import { generateMultiCompose } from "./templates/multi-compose.js";
@@ -48,10 +50,11 @@ interface RunComposeOptions extends ExecaOptions {
 function resolveSecretEnv(args: string[]): Record<string, string> {
   const refs: Record<string, string> = {};
   for (const { key, value } of readEnvEntries()) {
-    // CLI-only keys (e.g. the GHCR pull token) are never consumed by compose:
-    // resolving them here would inject them into container envs and let a
-    // broken keyring wedge `up` over a credential it doesn't need.
-    if (isRef(value) && !isCliOnlyKey(key)) refs[key] = value;
+    // CLI-only keys (e.g. the GHCR pull token) and the SYSTEM_<ID>_* instance
+    // credentials are never consumed by compose: resolving them here would
+    // hand them to the compose process and let a broken keyring wedge `up`
+    // over a credential it doesn't need.
+    if (isRef(value) && !isCliOnlyKey(key) && !key.startsWith("SYSTEM_")) refs[key] = value;
   }
   if (Object.keys(refs).length === 0) return {};
 
@@ -63,7 +66,7 @@ function resolveSecretEnv(args: string[]): Record<string, string> {
       for (const line of lines) console.error(line);
       console.error(`\n  Diagnose with: ${bold(`${CLI_NAME} stack secrets status`)}`);
       console.error(
-        `  Or revert a key to plaintext: ${bold(`${CLI_NAME} stack config set <KEY> '<value>'`)}`,
+        `  Or store a key in .env as plaintext: ${bold(`${CLI_NAME} stack config set <KEY>`)} (prompts for the value)`,
       );
       process.exit(1);
     }
@@ -193,13 +196,31 @@ export async function runComposeCapture(
   return result.stdout;
 }
 
+/**
+ * Why the stack must not start on the database password it has, or null.
+ * `stack install` generates DB_PASS for a new volume; a stack without one (a
+ * volume older than that, or a lost .env) runs Postgres with the image
+ * default `ai`, which any local process could use to write to the database.
+ */
+export function dbPasswordRefusal(envFile: string = ENV_FILE): string | null {
+  const pass = envGet("DB_PASS", envFile);
+  if (pass !== "" && pass !== "ai") return null;
+  return (
+    `The stack's database uses the default password 'ai' (DB_PASS is ${pass ? "'ai'" : "not set"} in ${IXORA_DIR_DISPLAY}/.env), and ${CLI_NAME} no longer starts it that way.\n` +
+    `  Give it a generated password: see "The database uses the default password" in the CLI's docs/troubleshooting.md.\n` +
+    `  If its data can go: ${CLI_NAME} stack uninstall --purge, then ${CLI_NAME} stack install.`
+  );
+}
+
 export function writeComposeFile(envFile: string = ENV_FILE): void {
   // Every command that (re)starts containers writes the compose file first, so
   // refusing here keeps this CLI from rewriting (keys included) and running an
-  // install pinned to another major's images.
-  const refusal = imageVersionRefusal(envGet("IXORA_VERSION", envFile));
+  // install pinned to another major's images, or a database on the default
+  // password.
+  const refusal =
+    imageVersionRefusal(envGet("IXORA_VERSION", envFile)) ?? dbPasswordRefusal(envFile);
   if (refusal) throw new Error(refusal);
-  mkdirSync(IXORA_DIR, { recursive: true });
+  ensurePrivateDir(IXORA_DIR);
   // The api services bind-mount ~/.ixora/user_tools. We create it eagerly
   // rather than leaning on the compose bind's `create_host_path: true` — that
   // option is a no-op under Podman on Windows (the docker-compose shim in the

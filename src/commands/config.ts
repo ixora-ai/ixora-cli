@@ -11,6 +11,8 @@ import {
 } from "../lib/secrets.js";
 import { adminTokenKey, vaultKeyFile, vaultKeyName } from "../lib/stack-keys.js";
 import { readSystems } from "../lib/systems.js";
+import { promptSecret, readStdinSecret } from "../lib/agentos-admin.js";
+import { ConfigError } from "../lib/agentos-errors.js";
 import {
   die,
   success,
@@ -165,11 +167,32 @@ export function cmdConfigShow(): void {
   console.log();
 }
 
-export function cmdConfigSet(
+/**
+ * The value to set: the argument, else piped with --value-stdin, else typed at
+ * a masked prompt, so a secret never needs to be on the command line.
+ */
+async function readValue(key: string, value: string | undefined, valueStdin?: boolean): Promise<string> {
+  try {
+    if (valueStdin) {
+      if (value !== undefined) die("Pass the value or --value-stdin, not both.");
+      return await readStdinSecret("--value-stdin");
+    }
+    if (value !== undefined) return value;
+    if (!process.stdin.isTTY) {
+      die(`No value for ${key}, and no terminal to prompt for it. Pipe it with --value-stdin.`);
+    }
+    return await promptSecret(`Value for ${key}`);
+  } catch (err) {
+    if (err instanceof ConfigError) die(err.message);
+    throw err;
+  }
+}
+
+export async function cmdConfigSet(
   key: string,
-  value: string,
-  opts: { secret?: boolean } = {},
-): void {
+  valueArg: string | undefined,
+  opts: { secret?: boolean; valueStdin?: boolean } = {},
+): Promise<void> {
   if (!existsSync(ENV_FILE)) {
     die(`ixora is not installed. Run: ${CLI_NAME} stack install`);
   }
@@ -180,17 +203,17 @@ export function cmdConfigSet(
     if (!status.available) {
       die(
         `Keyring unavailable — cannot store ${key} as a secret. ${status.reason ?? ""}\n` +
-          `  Store as plaintext instead: ${CLI_NAME} stack config set ${key} '<value>'`,
+          `  Store it in .env as plaintext (mode 0600) instead: ${CLI_NAME} stack config set ${key} (prompts for the value)`,
       );
     }
-    const ref = sealSecret(key, value);
+    const ref = sealSecret(key, await readValue(key, valueArg, opts.valueStdin));
     updateEnvKey(key, ref);
     success(`Set ${key} ${dim(`(value in OS keyring — .env holds ${ref})`)}`);
     console.log(`  Restart to apply: ${bold(`${CLI_NAME} stack restart`)}`);
     return;
   }
 
-  updateEnvKey(key, value);
+  updateEnvKey(key, await readValue(key, valueArg, opts.valueStdin));
   success(`Set ${key}`);
   console.log(`  Restart to apply: ${bold(`${CLI_NAME} stack restart`)}`);
 }

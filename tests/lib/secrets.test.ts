@@ -1,4 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+
+// The real module (tests/setup.ts mocks it): the live tests below use the OS store.
+vi.unmock("../../src/lib/secrets.js");
+
 import {
   isRef,
   parseRef,
@@ -50,10 +54,14 @@ describe("secrets", () => {
       expect(resolveRef("ref+cmd://printf 'a b\\n'")).toBe("a b");
     });
 
-    it("throws with exit code and stderr detail on failure", () => {
-      expect(() =>
-        resolveRef("ref+cmd://sh -c 'echo broken >&2; exit 3'"),
-      ).toThrow(/exited 3.*broken/s);
+    it("throws with the exit code only, never the command's output", () => {
+      let message = "";
+      try {
+        resolveRef("ref+cmd://sh -c 'echo s3cret-in-stderr >&2; exit 3'");
+      } catch (err) {
+        message = (err as Error).message;
+      }
+      expect(message).toBe("the command exited 3; run it yourself to see why");
     });
 
     it("rejects an empty command", () => {

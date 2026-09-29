@@ -2,6 +2,8 @@
 
 Find the message you see, then apply the fix. The CLI prints errors on stderr as `Error: …`. Exit code `1` means a problem with the request or your access; `2` means a server, network or stack problem. See [Exit codes](global-options.md#exit-codes).
 
+A server's error text is shown as its detail only, cut at 300 characters. A validation error shows each field and its message, never the value the server echoes back, which could be a password you sent.
+
 ---
 
 ## Installation
@@ -32,6 +34,25 @@ The stack is pinned to an image of another major, such as a preview install unde
 
 Install has no tag to offer (the tag list could not be fetched, or holds no tag in the CLI's major) and no concrete tag is pinned. Name one: `ixora stack install --image-version <tag>`.
 
+### The database uses the default password
+
+`Error: The stack's database uses the default password 'ai' …` means `DB_PASS` is not set in `~/.ixora/.env`, or is `ai`. `stack install` generates `DB_PASS` for a new data volume, but Postgres keeps the password a volume was created with, so a volume created without one (an older install, or a lost `.env`) still uses the image default. `install`, `start`, `restart`, `upgrade` and `stack add` refuse such a stack before they change anything.
+
+If the data can go, remove it and install again: `ixora stack uninstall --purge`, then `ixora stack install`.
+
+To keep the data, change the password in Postgres, then store it. With the stack stopped, start Postgres alone on the data volume (use `podman` for `docker` on Podman; if you set `DB_USER`, use it for `ai`):
+
+```bash
+ixora stack stop
+NEW=$(openssl rand -hex 24)
+docker run -d --name ixora-dbfix -v ixora_pgdata:/var/lib/postgresql docker.io/agnohq/pgvector:18
+until docker exec ixora-dbfix pg_isready -U ai; do sleep 1; done
+printf "ALTER USER ai PASSWORD '%s';\n" "$NEW" | docker exec -i ixora-dbfix psql -U ai -d postgres
+docker rm -f ixora-dbfix
+printf '%s' "$NEW" | ixora stack config set DB_PASS --value-stdin
+ixora stack start
+```
+
 ### `API container failed to start` or `Services did not become healthy within 30s`
 
 `install`, `start` and `restart` wait 30 seconds for the API to report healthy; `upgrade` waits 10 minutes, because the first boot on a new image migrates the database. A container that exits, or keeps crashing and restarting (`API container failed to start: it keeps crashing (restarted N times in Ns)`), fails the wait within seconds. `install`, `start` and `restart` then exit `2`; `upgrade` rolls back to the previous version.
@@ -55,7 +76,9 @@ The stack publishes these host ports:
 
 - `13000`: web UI (fixed in the generated compose file)
 - `18000`: the first stack instance's API; later instances use `18001`, `18002`, …
-- `15432`: Postgres, on `127.0.0.1` only
+- `15432`: Postgres
+
+All three are on `127.0.0.1` (the API and UI move with `IXORA_PUBLISH_ADDRESS`).
 
 Stop the program that holds the port, or move the API and database ports:
 
@@ -135,7 +158,7 @@ The server did not answer within the timeout (60 seconds by default). A first ag
 
 Sign-in refusals print the server's message, then the HTTP status and an error id, for example `(401 session_revoked)`. Other refusals, such as `not_agent_owner`, print the message alone. All exit `1`. The full list is in [Errors](runtime/access.md#errors).
 
-### `Authorization header missing. Sign in with ixora login -i <instance>, or pass a service-account token with --key. (401)`
+### `Authorization header missing. Sign in with ixora login -i <instance>, or pass a service-account token with --key-stdin or IXORA_KEY. (401)`
 
 The CLI has no credential for this instance. Sign in:
 
@@ -143,7 +166,7 @@ The CLI has no credential for this instance. Sign in:
 ixora login -i <instance>
 ```
 
-Or pass a service-account token for one command with `--key agno_pat_…`.
+Or pass a service-account token for one command: `printf '%s' "$TOKEN" | ixora --key-stdin …`, or set `IXORA_KEY`.
 
 ### `Your sign-in on <instance> was revoked.` or `Your sign-in on <instance> is no longer valid.`
 
@@ -201,11 +224,15 @@ The daemon now presents a different certificate than the one pinned when the con
 ixora connections update <name> --trust-new-certificate
 ```
 
-It shows the new certificate and asks before pinning it. In a script, pass `--trust sha256:…` with the fingerprint you verified, or `--yes`. If the change is not expected, do not pin it: find out why the certificate changed.
+It shows the new certificate and asks before pinning it. In a script, pass `--trust sha256:…` with the fingerprint you verified. If the change is not expected, do not pin it: find out why the certificate changed.
 
 ### `Cannot confirm the certificate without a terminal.`
 
-`connections add` needs you to confirm the certificate, and there is no terminal to ask. Pass `--trust sha256:…` with the fingerprint you verified, or `--yes`. Nothing was stored.
+`connections add` needs you to confirm the certificate, and there is no terminal to ask. Pass `--trust sha256:…` with the fingerprint you verified. Nothing was stored.
+
+### `The certificate expired on <date>: --yes does not trust an expired certificate.`
+
+`--yes` pins only a certificate that has not expired. Renew the Mapepire server's certificate, or, if the expired one is the one you expect, pass `--trust sha256:…` with its fingerprint.
 
 ### `Connection '<name>' is bound to <agents>.`
 
@@ -246,7 +273,7 @@ ixora models providers add vllm-lab --base-url https://vllm.lab.example.com/v1  
 
 Or run another model: `--model <provider:model-id>`, or `ixora agents set-model`. See [Model providers](runtime/models.md#model-providers).
 
-`Model provider '<name>': its stored key cannot be read (…)` means the instance's vault key changed since the key was stored. An admin stores it again with `ixora models providers update <name> --new-key`.
+`Model provider '<name>': its stored key cannot be read (…)` means the instance's vault key changed since the key was stored. An admin stores it again with `ixora models providers update <name> --new-api-key`.
 
 ### `No cached paused state for run <run_id>.`
 

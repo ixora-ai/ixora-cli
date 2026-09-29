@@ -1,5 +1,7 @@
 import { writeWarning } from "./agentos-output.js";
 import { SCRIPT_VERSION, UPGRADE_GUIDE_URL } from "./constants.js";
+import { authHeaders } from "./agentos-client.js";
+import type { ResolvedAgentOSContext } from "./agentos-context.js";
 
 /**
  * An Ixora CLI pairs with images and servers of its own major only: a 1.x CLI
@@ -51,19 +53,21 @@ export function imageVersionRefusal(
 }
 
 /**
- * Warn, in one stderr line, when the server's `os_version` (public `GET /info`)
- * is outside the CLI's major. Silent when the server cannot be asked: the
- * command itself reports an unreachable server.
+ * Warn, in one stderr line, when the server's `os_version` (`GET /info`) is
+ * outside the CLI's major. `/info` needs a credential outside a dev instance,
+ * so it carries the command's bearer. Silent when the server cannot be asked,
+ * refuses, or the credential cannot be used: the command itself reports that.
  */
 export async function warnOnServerVersionSkew(
-  baseUrl: string,
+  ctx: ResolvedAgentOSContext,
   label: string,
   cliVersion: string = SCRIPT_VERSION,
 ): Promise<void> {
   if (!semverMajor(cliVersion)) return;
   let osVersion: unknown;
   try {
-    const res = await fetch(`${baseUrl.replace(/\/$/, "")}/info`, {
+    const res = await fetch(`${ctx.baseUrl.replace(/\/$/, "")}/info`, {
+      headers: await authHeaders(ctx),
       signal: AbortSignal.timeout(INFO_TIMEOUT_MS),
     });
     if (!res.ok) return;

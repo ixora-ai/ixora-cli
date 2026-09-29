@@ -1,6 +1,6 @@
 # Instances
 
-An **instance** is one AgentOS server the CLI can target. `~/.ixora/ixora-systems.yaml` lists them. Each instance's credential is one key in `~/.ixora/.env`: `SYSTEM_<ID>_AGENTOS_KEY`.
+An **instance** is one AgentOS server the CLI can target. `~/.ixora/ixora-systems.yaml` lists them. Each instance's credential is one key in `~/.ixora/.env`, `SYSTEM_<ID>_AGENTOS_KEY`, whose value the CLI keeps in the OS keyring when one is usable.
 
 | Kind | What it is | Added by | Started by |
 |---|---|---|---|
@@ -177,38 +177,41 @@ OTHER
 
 ## `ixora instances add` — register an external AgentOS
 
-Registers an AgentOS URL as an `external` instance, then signs you in. In a terminal it asks for anything you did not pass, then asks `Sign in now?` and for an invite code (leave it blank to sign in with a user name and password). The sign-in key is stored as `SYSTEM_<ID>_AGENTOS_KEY`.
+Registers an AgentOS URL as an `external` instance, then signs you in. In a terminal it asks for anything you did not pass, then asks `Sign in now?` and for an invite code at a masked prompt (leave it blank to sign in with a user name and password). The sign-in key is stored as `SYSTEM_<ID>_AGENTOS_KEY`.
 
 ```bash
 ixora instances add                                   # interactive
-ixora instances add --id prod --name Prod --agentos-url https://ixora-api.example.com --invite ixc_…
-printf '%s\n' "$PASSWORD" | ixora instances add --id prod --name Prod \
-  --agentos-url https://ixora-api.example.com --invite ixc_… --password-stdin
-ixora instances add --id ci --agentos-url https://ixora-api.example.com --agentos-key "$IXORA_SA_TOKEN"
+ixora instances add --id prod --name Prod --agentos-url https://ixora-api.example.com --invite   # asks for the code
+printf '%s\n%s\n' "$CODE" "$PASSWORD" | ixora instances add --id prod --name Prod \
+  --agentos-url https://ixora-api.example.com --invite-stdin --password-stdin
+printf '%s' "$IXORA_SA_TOKEN" | ixora instances add --id ci --agentos-url https://ixora-api.example.com --agentos-key-stdin
 ```
 
 ```text
 ==> Added instance prod (external) → https://ixora-api.example.com
 ✔ Sign in now? Yes
-✔ Invite code (blank to sign in with a password): ixc_…
+✔ Invite code (blank to sign in with a password): ************
 Invited as bob (member) on prod.
 ✔ Choose a password (12+ characters): ************
 ✔ Confirm password: ************
-==> Signed in to prod as bob (member). Sign-in key stored as SYSTEM_PROD_AGENTOS_KEY in ~/.ixora/.env (expires 2026-12-22).
+==> Signed in to prod as bob (member). Sign-in key SYSTEM_PROD_AGENTOS_KEY (expires 2026-12-22) stored in the OS keyring.
 ```
 
 | Flag | Meaning |
 |---|---|
 | `--id <id>` | Instance ID. Lowercased; characters other than letters, digits, and hyphens are dropped. |
 | `--name <name>` | Display name. Defaults to the ID. |
-| `--agentos-url <url>` | AgentOS URL. Must start with `http://` or `https://`. |
-| `--invite <code>` | Sign in with a one-time invite or reset code (`ixc_…`) from an admin, without the `Sign in now?` question. |
-| `--password-stdin` | Read the new password for `--invite` from stdin. Requires `--invite`. |
-| `--agentos-key <key>` | Store this credential instead of signing in: a service-account token (`agno_pat_…`) or a sign-in key (`ixp_…`). Cannot be combined with `--invite`. |
+| `--agentos-url <url>` | AgentOS URL. Must start with `https://`, or `http://` for this machine. A plain `http://` URL on another host is registered with a warning, and the CLI refuses to send it credentials unless you pass `--allow-insecure-http` ([Transport security](../global-options.md#transport-security)). |
+| `--invite [code]` | Sign in with a one-time invite or reset code (`ixc_…`) from an admin, without the `Sign in now?` question. Without a value, a terminal prompts for the code, masked. |
+| `--invite-stdin` | Read the code from stdin. With `--password-stdin`, stdin carries the code, a newline, then the new password. |
+| `--password-stdin` | Read the new password for the code from stdin. Requires `--invite` or `--invite-stdin`. |
+| `--agentos-key [key]` | Store this credential instead of signing in: a service-account token (`agno_pat_…`) or a sign-in key (`ixp_…`). Without a value, a terminal prompts for it, masked. Cannot be combined with `--invite`. |
+| `--agentos-key-stdin` | Read the credential to store from stdin. |
 
 - Without a terminal, `--id` and `--agentos-url` are required.
 - A failed sign-in keeps the instance. Sign in later with `ixora login -i <id>` ([`../runtime/access.md`](../runtime/access.md#login)).
-- The flags carry the `agentos-` prefix because `--url` and `--key` are global flags for a one-off target.
+- The flags carry the `agentos-` prefix because `--url`, `--key` and `--key-stdin` are global flags for a one-off target.
+- A code or a credential on the command line shows in the process list and shell history. Prefer the prompt or the `-stdin` flags.
 
 ---
 
@@ -224,7 +227,8 @@ ixora instances remove        # in a terminal: choose the instance, then confirm
 - **stack**: the compose file is regenerated. The instance's container goes away on the next `ixora stack restart`, which also moves later instances to their new ports. Its database, data volume, and vault key file (`~/.ixora/secrets/<id>.vault.key`) are kept: the database holds passwords encrypted with that key.
 - **workspace**: only the entry is removed. The files and the workspace record remain; remove the record with `ixora workspace delete`.
 - **external**: only the entry is removed.
-- With no ID, a terminal with table output lists the instances. After you choose one, the CLI asks to confirm (default no); a no prints `Nothing changed.` and exits `0`. An instance given by ID is removed without a prompt.
+- With no ID, a terminal with table output lists the instances. After you choose one, the CLI asks to confirm (default no); a no prints `Nothing changed.` and exits `0`. An instance given by ID is removed without that prompt.
+- When the credential is a sign-in key (`ixp_…`), its cached access token is deleted. A terminal with table output also asks `Sign out of <id> too (revokes its sign-in key on the server)?` (default yes); yes revokes the key as [`ixora logout`](../runtime/access.md#logout) does. If the instance cannot be reached, the instance is removed anyway and the key stays valid until it expires. Without a terminal, the CLI prints that the key stays valid and that `ixora logout -i <id>` before the removal revokes it.
 - Without a terminal, or with `-o json` or `-o compact`, the ID is required: `Error: Give an instance ID, or run in a terminal to be asked (ixora instances list)`.
 
 ---

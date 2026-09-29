@@ -8,7 +8,7 @@ import {
   writeEnvFile,
   type EnvConfig,
 } from "../lib/env.js";
-import { writeComposeFile, runCompose } from "../lib/compose.js";
+import { dbPasswordRefusal, writeComposeFile, runCompose } from "../lib/compose.js";
 import {
   addSystem,
   readSystems,
@@ -200,8 +200,10 @@ export async function cmdInstall(opts: InstallOptions): Promise<void> {
   writeEnvFile(envConfig);
   persistRuntime(composeCmd);
   // Postgres is published on the host: a new database gets its own password
-  // instead of the image default. An existing volume keeps the one it has.
-  if (!envGet("DB_PASS") && !(await pgdataVolumeExists(composeCmd))) {
+  // instead of the image default. An existing volume keeps the one it was
+  // created with, which without DB_PASS is that default: refused.
+  if (!envGet("DB_PASS")) {
+    if (await pgdataVolumeExists(composeCmd)) die(dbPasswordRefusal()!);
     updateEnvKey("DB_PASS", randomBytes(24).toString("hex"));
   }
   success("Wrote .env");

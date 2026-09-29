@@ -83,7 +83,7 @@ function signInCommand(ctx?: ErrorContext): string {
 }
 
 function signInHint(ctx?: ErrorContext): string {
-  return `Sign in with \`${signInCommand(ctx)}\`, or pass a service-account token with --key.`;
+  return `Sign in with \`${signInCommand(ctx)}\`, or pass a service-account token with --key-stdin or IXORA_KEY.`;
 }
 
 /** agno's 401 for a request with no credential: its middleware answers before ixora's. */
@@ -97,12 +97,13 @@ const MISSING_CREDENTIAL = "Authorization header missing";
  * (the SDK's, and `AuthRequestError` from the public `/auth` routes).
  */
 function describeAuthRefusal(err: unknown, ctx?: ErrorContext): DescribedError | null {
-  const { status, errorId, message } = (err ?? {}) as {
+  const { status, errorId, message: rawMessage } = (err ?? {}) as {
     status?: unknown;
     errorId?: unknown;
     message?: unknown;
   };
-  if (typeof status !== "number" || typeof message !== "string") return null;
+  if (typeof status !== "number" || typeof rawMessage !== "string") return null;
+  const message = sanitizeServerMessage(rawMessage);
   if (typeof errorId !== "string") {
     if (status === 401 && message === MISSING_CREDENTIAL) {
       return { message: `${message}. ${signInHint(ctx)} (401)`, exitCode: 1 };
@@ -179,28 +180,60 @@ export function isTimeoutError(err: unknown): boolean {
   );
 }
 
+/**
+ * FastAPI validation items as `field: message`. Their `input` and `ctx` are
+ * never shown: they echo what was sent, which can be a password.
+ */
+function validationItems(detail: unknown[]): string[] {
+  return detail.map((item) => {
+    const d = (item ?? {}) as { loc?: unknown; msg?: unknown };
+    // d.loc is typically ["body", "<field>", ...]. When the error is on the
+    // body as a whole (loc=["body"]), slice(1).join(".") collapses to "" —
+    // which would render as a bare "- : ..." line. Fall back through
+    // `raw -> first loc element -> "request body"` so we never emit an empty
+    // field name.
+    const loc = Array.isArray(d.loc) ? d.loc.map(String) : [];
+    const field = loc.slice(1).join(".") || loc[0] || "request body";
+    return `${field}: ${typeof d.msg === "string" ? d.msg : "invalid"}`;
+  });
+}
+
+const SERVER_MESSAGE_MAX = 300;
+
+/**
+ * A server's error text as the CLI prints it: a JSON body is reduced to its
+ * `detail` (a validation list to field and message only), and the text is cut
+ * at 300 characters. Every 4xx/5xx body the CLI shows goes through here.
+ */
+export function sanitizeServerMessage(message: string): string {
+  let text = message;
+  try {
+    const parsed: unknown = JSON.parse(message);
+    if (parsed && typeof parsed === "object") {
+      const detail = (parsed as { detail?: unknown }).detail;
+      text = Array.isArray(detail)
+        ? validationItems(detail).join("; ")
+        : typeof detail === "string"
+          ? detail
+          : "(the response had no detail)";
+    }
+  } catch {
+    // plain text
+  }
+  return text.length > SERVER_MESSAGE_MAX ? `${text.slice(0, SERVER_MESSAGE_MAX)}…` : text;
+}
+
 function formatValidationError(message: string): string {
   try {
     const parsed = JSON.parse(message);
     if (parsed && Array.isArray(parsed.detail)) {
-      const lines = parsed.detail.map(
-        (d: { loc?: string[]; msg?: string }) => {
-          // d.loc is typically ["body", "<field>", ...]. When the error is on
-          // the body as a whole (loc=["body"]), slice(1).join(".") collapses
-          // to "" — which would render as a bare "- : ..." line. Fall back
-          // through `raw -> first loc element -> "request body"` so we never
-          // emit an empty field name.
-          const raw = d.loc?.slice(1).join(".") ?? "";
-          const field = raw || d.loc?.[0] || "request body";
-          return `  - ${field}: ${d.msg ?? "invalid"}`;
-        },
-      );
+      const lines = validationItems(parsed.detail).map((line) => `  - ${line}`);
       return `Validation error:\n${lines.join("\n")}`;
     }
   } catch {
     /* not JSON */
   }
-  return `Validation error: ${message}`;
+  return `Validation error: ${sanitizeServerMessage(message)}`;
 }
 
 function writeErr(msg: string): void {
@@ -251,7 +284,7 @@ function reclassifyInternalServerError(
   err: InternalServerError,
   ctx?: ErrorContext,
 ): { message: string; exitCode: number } | null {
-  const match = /^(\d{3}):\s*(.*)$/s.exec(err.message);
+  const match = /^(\d{3}):\s*(.*)$/s.exec(sanitizeServerMessage(err.message));
   if (!match) return null;
   const status = Number.parseInt(match[1] ?? "", 10);
   const detail = (match[2] ?? "").trim();
@@ -316,7 +349,7 @@ export function describeError(err: unknown, ctx?: ErrorContext): DescribedError 
     return { message: formatNotFound(ctx), exitCode: 1 };
   }
   if (err instanceof BadRequestError) {
-    return { message: `Invalid request: ${err.message}`, exitCode: 1 };
+    return { message: `Invalid request: ${sanitizeServerMessage(err.message)}`, exitCode: 1 };
   }
   if (err instanceof UnprocessableEntityError) {
     return { message: formatValidationError(err.message), exitCode: 1 };
@@ -337,7 +370,7 @@ export function describeError(err: unknown, ctx?: ErrorContext): DescribedError 
       return { message: reclassified.message, exitCode: reclassified.exitCode };
     }
     return {
-      message: `Server error: ${err.message}\nRun \`${CLI_NAME} stack status\` for diagnostics.`,
+      message: `Server error: ${sanitizeServerMessage(err.message)}\nRun \`${CLI_NAME} stack status\` for diagnostics.`,
       exitCode: 2,
     };
   }
@@ -346,7 +379,7 @@ export function describeError(err: unknown, ctx?: ErrorContext): DescribedError 
     // missing optional dependency). Surface the backend detail instead of
     // masking every 503 as a generic outage — a truly-down server surfaces as
     // a connection error in the next branch, not a 503.
-    const detail = err.message?.trim();
+    const detail = sanitizeServerMessage(err.message ?? "").trim();
     return {
       message: detail
         ? `Server unavailable: ${detail}`
@@ -362,11 +395,11 @@ export function describeError(err: unknown, ctx?: ErrorContext): DescribedError 
   // `credential_unreadable`) and that no branch above words better: its
   // detail says what to fix, so it prints without the HTTP prefix.
   if (err instanceof APIError && err.errorId && err.status >= 400 && err.status < 500) {
-    return { message: err.message, exitCode: 1 };
+    return { message: sanitizeServerMessage(err.message), exitCode: 1 };
   }
   if (err instanceof APIError) {
     return {
-      message: `API error (${err.status}): ${err.message}`,
+      message: `API error (${err.status}): ${sanitizeServerMessage(err.message)}`,
       exitCode: err.status >= 500 ? 2 : 1,
     };
   }

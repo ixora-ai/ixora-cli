@@ -16,7 +16,7 @@ import {
   instanceLabel,
   urlContext,
 } from "../lib/agentos-client.js";
-import { handleError, isNotFoundError } from "../lib/agentos-errors.js";
+import { handleError, isNotFoundError, sanitizeServerMessage } from "../lib/agentos-errors.js";
 import { IXORA_DIR_DISPLAY } from "../lib/constants.js";
 import {
   ManifestError,
@@ -837,7 +837,7 @@ agentsCommand
       // The server names what is wrong (unknown slot, a connection that is
       // missing or not yours, an agent with no slots): say exactly that.
       if (err instanceof APIError && BIND_REFUSALS.has(err.errorId ?? "")) {
-        writeError(err.message);
+        writeError(sanitizeServerMessage(err.message));
         process.exitCode = 1;
         return;
       }
@@ -966,7 +966,7 @@ agentsCommand
         }
         // A model outside the catalog or unavailable: the server says which.
         if (err instanceof APIError && MODEL_REFUSALS.has(err.errorId ?? "")) {
-          writeError(err.message);
+          writeError(sanitizeServerMessage(err.message));
           process.exitCode = 1;
           return;
         }
@@ -1183,7 +1183,7 @@ skillsSubCommand
       reportMutation(cmd, { skill: name, action: "deleted" }, `Skill '${name}' deleted.`);
     } catch (err) {
       if (err instanceof APIError && err.status === 409) {
-        writeError(err.message);
+        writeError(sanitizeServerMessage(err.message));
         process.exitCode = 1;
         return;
       }
@@ -1540,7 +1540,7 @@ function handleManifestError(
     err instanceof BindError ||
     (err instanceof APIError && (err.status === 409 || err.errorId === "manifest_invalid"))
   ) {
-    writeError(err.message);
+    writeError(err instanceof APIError ? sanitizeServerMessage(err.message) : err.message);
     process.exitCode = 1;
     return;
   }

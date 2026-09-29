@@ -1,10 +1,4 @@
-import {
-  readFileSync,
-  writeFileSync,
-  existsSync,
-  mkdirSync,
-  chmodSync,
-} from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { dirname } from "node:path";
 import {
   CLI_NAME,
@@ -14,6 +8,7 @@ import {
   IXORA_DIR,
 } from "./constants.js";
 import { isRef, resolveRef } from "./secrets.js";
+import { ensurePrivateDir, writePrivateFile } from "./private-file.js";
 
 function sqEscape(value: string): string {
   return value.replace(/'/g, "'\\''");
@@ -60,7 +55,7 @@ export function writeEnvFile(
   config: EnvConfig,
   envFile: string = ENV_FILE,
 ): void {
-  mkdirSync(dirname(envFile), { recursive: true });
+  ensurePrivateDir(dirname(envFile));
 
   // Keys this write sets; every other existing line is preserved.
   const rewritten = [...CONFIG_KEYS];
@@ -106,8 +101,7 @@ IXORA_VERSION='${sqEscape(config.version)}'
     content += `\n# Preserved user settings\n${extra}\n`;
   }
 
-  writeFileSync(envFile, content, "utf-8");
-  chmodSync(envFile, 0o600);
+  writePrivateFile(envFile, content);
 }
 
 export function updateEnvKey(
@@ -131,23 +125,16 @@ export function updateEnvKey(
     });
 
     if (found) {
-      writeFileSync(envFile, updated.join("\n"), "utf-8");
+      writePrivateFile(envFile, updated.join("\n"));
     } else {
       // Ensure trailing newline before appending
-      const existing = readFileSync(envFile, "utf-8");
-      const suffix = existing.endsWith("\n") ? "" : "\n";
-      writeFileSync(
-        envFile,
-        `${existing}${suffix}${key}='${escaped}'\n`,
-        "utf-8",
-      );
+      const suffix = content.endsWith("\n") ? "" : "\n";
+      writePrivateFile(envFile, `${content}${suffix}${key}='${escaped}'\n`);
     }
   } else {
-    mkdirSync(dirname(envFile), { recursive: true });
-    writeFileSync(envFile, `${key}='${escaped}'\n`, "utf-8");
+    ensurePrivateDir(dirname(envFile));
+    writePrivateFile(envFile, `${key}='${escaped}'\n`);
   }
-
-  chmodSync(envFile, 0o600);
 }
 
 export function getApiPortBase(envFile: string = ENV_FILE): number {
@@ -161,6 +148,23 @@ export function getApiPortBase(envFile: string = ENV_FILE): number {
     return DEFAULT_API_PORT;
   }
   return n;
+}
+
+/**
+ * The host address the stack publishes the API and UI ports on
+ * (IXORA_PUBLISH_ADDRESS): 127.0.0.1 unless set. `0.0.0.0` reaches them from
+ * other machines, which then need a TLS proxy in front (the CLI refuses to
+ * send credentials over plain http to another host).
+ */
+export function getPublishAddress(envFile: string = ENV_FILE): string {
+  const raw = envGet("IXORA_PUBLISH_ADDRESS", envFile).trim();
+  if (!raw) return "127.0.0.1";
+  const octets = raw.split(".");
+  if (octets.length === 4 && octets.every((o) => /^\d{1,3}$/.test(o) && Number(o) <= 255)) return raw;
+  console.warn(
+    `Invalid IXORA_PUBLISH_ADDRESS='${raw}' (must be an IPv4 address such as 0.0.0.0); using 127.0.0.1`,
+  );
+  return "127.0.0.1";
 }
 
 /**
@@ -178,8 +182,7 @@ export function removeEnvKey(
   if (!existsSync(envFile)) return;
   const content = readFileSync(envFile, "utf-8");
   const lines = content.split("\n").filter((line) => !line.startsWith(`${key}=`));
-  writeFileSync(envFile, lines.join("\n"), "utf-8");
-  chmodSync(envFile, 0o600);
+  writePrivateFile(envFile, lines.join("\n"));
 }
 
 // Consumed by the CLI only (compose generation, instance targeting, the
@@ -191,6 +194,7 @@ const CLI_ONLY_KEYS = [
   "IXORA_PREVIOUS_VERSION",
   "IXORA_PROFILE",
   "IXORA_API_PORT",
+  "IXORA_PUBLISH_ADDRESS",
   "IXORA_DB_ISOLATION",
   "IXORA_DB_IMAGE",
   "GHCR_TOKEN",
@@ -299,7 +303,6 @@ export function writeApiEnvFile(
 # \`${CLI_NAME} stack config set <KEY> <value>\` and restart.
 ${passthrough.join("\n")}${passthrough.length > 0 ? "\n" : ""}`;
 
-  mkdirSync(dirname(outFile), { recursive: true });
-  writeFileSync(outFile, content, "utf-8");
-  chmodSync(outFile, 0o600);
+  ensurePrivateDir(dirname(outFile));
+  writePrivateFile(outFile, content);
 }

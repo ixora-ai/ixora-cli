@@ -41,6 +41,7 @@ vi.mock("@inquirer/prompts", async () => {
 const { ENV_FILE, SYSTEMS_CONFIG } = await import("../../src/lib/constants.js");
 const { createProgram } = await import("../../src/cli.js");
 const { readSystems } = await import("../../src/lib/systems.js");
+const { readCachedJwt, writeCachedJwt } = await import("../../src/lib/agentos-auth.js");
 
 const TWO = `systems:
   - id: dev
@@ -244,6 +245,49 @@ describe("instances default/remove with no ID", () => {
       expect(selectFn).not.toHaveBeenCalled();
       expect(errors()).toContain("Error: No instances configured. Add one first: ixora instances add");
       expect(exitSpy).toHaveBeenCalledWith(1);
+    });
+
+    describe("an instance signed in with a sign-in key", () => {
+      const KEY = "ixp_2mWcExampleExampleExampleExampleExample0aB3xY";
+      let fetchFn: ReturnType<typeof vi.fn>;
+
+      beforeEach(() => {
+        writeFileSync(ENV_FILE, `SYSTEM_PROD_AGENTOS_KEY='${KEY}'\n`);
+        writeCachedJwt(KEY, "jwt-1", 900);
+        fetchFn = vi.fn(async () => new Response(null, { status: 204 }));
+        vi.stubGlobal("fetch", fetchFn);
+      });
+
+      afterEach(() => vi.unstubAllGlobals());
+
+      it("in a terminal, offers to sign out, revokes the key, and drops the JWT cache", async () => {
+        setStdinTTY(true);
+        confirmFn.mockResolvedValueOnce(true);
+
+        await run(["remove", "prod", "-o", "table"]);
+
+        expect(confirmFn).toHaveBeenCalledWith(
+          { message: "Sign out of prod too (revokes its sign-in key on the server)?", default: true },
+          { output: process.stderr },
+        );
+        const [url, init] = fetchFn.mock.calls[0] as [string, RequestInit];
+        expect(url).toBe("https://prod.acmedev.example.com/auth/logout");
+        expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${KEY}`);
+        expect(readCachedJwt(KEY)).toBeNull();
+        expect(ids()).toEqual(["dev"]);
+        expect(envFile()).not.toContain("SYSTEM_PROD_AGENTOS_KEY");
+      });
+
+      it("without a terminal, drops the JWT cache and says the key stays valid", async () => {
+        await run(["remove", "prod", "-o", "table"]);
+
+        expect(fetchFn).not.toHaveBeenCalled();
+        expect(readCachedJwt(KEY)).toBeNull();
+        expect(stderrSpy).toHaveBeenCalledWith(
+          "The sign-in key for prod stays valid until it expires. To revoke it, run `ixora logout -i prod` before removing the instance.\n",
+        );
+        expect(ids()).toEqual(["dev"]);
+      });
     });
 
     it("propagates Ctrl-C at the picker", async () => {

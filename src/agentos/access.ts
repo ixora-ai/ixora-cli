@@ -1,4 +1,4 @@
-import { hostname, homedir } from "node:os";
+import { hostname } from "node:os";
 import { input, password } from "@inquirer/prompts";
 import { Command, InvalidArgumentError } from "commander";
 import { execa } from "execa";
@@ -32,9 +32,16 @@ import {
   writeSuccess,
   writeWarning,
 } from "../lib/agentos-output.js";
-import { CLI_NAME, DEFAULT_UI_PORT, ENV_FILE, IXORA_DIR_DISPLAY } from "../lib/constants.js";
-import { removeEnvKey, updateEnvKey } from "../lib/env.js";
-import { adminTokenKey } from "../lib/stack-keys.js";
+import { CLI_NAME, DEFAULT_UI_PORT } from "../lib/constants.js";
+import { envGet, envGetResolved } from "../lib/env.js";
+import { isRef } from "../lib/secrets.js";
+import {
+  adminTokenKey,
+  keyStorageText,
+  removeInstanceKey,
+  storeInstanceKey,
+} from "../lib/stack-keys.js";
+import { assertSecureTransport } from "../lib/transport.js";
 
 // Signing in and out of an instance, and who you are on it: `ixora login`,
 // `logout`, `whoami` and `ui`. A person signs in with a password or a
@@ -74,8 +81,10 @@ export interface SignInTarget {
 }
 
 export interface SignInOptions {
-  /** A one-time code (`ixc_…`): invite, reset, or login link. */
-  invite?: string;
+  /** A one-time code (`ixc_…`): invite, reset, or login link; `true` (a bare --invite) prompts for it, masked. */
+  invite?: string | true;
+  /** Read the code from stdin: its first line, with --password-stdin the password after it. */
+  inviteStdin?: boolean;
   user?: string;
   passwordStdin?: boolean;
   /** Names the sign-in key; default: the hostname. */
@@ -89,9 +98,13 @@ function parseLabel(value: string): string {
   return value;
 }
 
-function tildePath(path: string): string {
-  const home = homedir();
-  return path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+/** The credential stored for instance `id`, resolved; "" when none or unreadable. */
+function storedCredential(id: string): string {
+  try {
+    return envGetResolved(adminTokenKey(id));
+  } catch {
+    return "";
+  }
 }
 
 function requireTerminal(what: string): void {
@@ -123,6 +136,34 @@ async function choosePassword(): Promise<string> {
 }
 
 /**
+ * The one-time code, never from argv unless given there: `--invite <code>`, a
+ * masked prompt for a bare `--invite`, or the first line of stdin with
+ * `--invite-stdin` (whose next line is the password with `--password-stdin`).
+ * `piped` is a password read from stdin along the way.
+ */
+async function readCode(opts: SignInOptions): Promise<{ code?: string; piped?: string }> {
+  if (opts.inviteStdin) {
+    if (opts.invite !== undefined) throw new ConfigError("Pass --invite or --invite-stdin, not both.");
+    const input = await readStdinSecret("--invite-stdin");
+    const newline = input.indexOf("\n");
+    if (!opts.passwordStdin) return { code: (newline < 0 ? input : input.slice(0, newline)).trim() };
+    const piped = newline < 0 ? "" : input.slice(newline + 1).replace(/\r?\n$/, "");
+    if (!piped) {
+      throw new ConfigError("With --invite-stdin and --password-stdin, pipe the code, a newline, then the password.");
+    }
+    return { code: input.slice(0, newline).trim(), piped };
+  }
+  if (opts.invite === true) {
+    requireTerminal("No terminal to prompt for the code. Pipe it with --invite-stdin.");
+    const code = (await password({ message: "Code (ixc_…):", mask: "*" }, { output: process.stderr })).trim();
+    if (!code) throw new ConfigError("No code given.");
+    return { code, piped: opts.passwordStdin ? await readStdinSecret("--password-stdin") : undefined };
+  }
+  if (!opts.invite) return {};
+  return { code: opts.invite, piped: opts.passwordStdin ? await readStdinSecret("--password-stdin") : undefined };
+}
+
+/**
  * Sign in to `target` and store the sign-in key as its SYSTEM_<ID>_AGENTOS_KEY,
  * with the JWT that came with it cached. With a code, the first request sends
  * no password: an invite or reset code answers `password_required` (and stays
@@ -134,17 +175,21 @@ export async function signIn(target: SignInTarget, opts: SignInOptions): Promise
     postAuth<LoginResponse>(target.baseUrl, "/auth/login", { body: { ...body, ...client } });
 
   let response: LoginResponse;
-  if (opts.invite) {
-    const piped = opts.passwordStdin ? await readStdinSecret("--password-stdin") : undefined;
+  const { code, piped } = await readCode(opts);
+  if (code) {
     try {
-      response = await login(piped ? { code: opts.invite, password: piped } : { code: opts.invite });
+      response = await login(piped ? { code, password: piped } : { code });
     } catch (err) {
       if (!(err instanceof AuthRequestError && err.errorId === "password_required")) throw err;
       const { name, role, purpose } = err.body as { name?: string; role?: string; purpose?: string };
       const intro = purpose === "reset" ? "Resetting the password of" : "Invited as";
       process.stderr.write(`${intro} ${name} (${role}) on ${target.instanceId}.\n`);
-      requireTerminal("The code sets a new password. Pipe one with --password-stdin.");
-      response = await login({ code: opts.invite, password: await choosePassword() });
+      requireTerminal(
+        opts.inviteStdin
+          ? "The code sets a new password. Pipe it after the code, on the next line, with --password-stdin."
+          : "The code sets a new password. Pipe one with --password-stdin.",
+      );
+      response = await login({ code, password: await choosePassword() });
     }
   } else {
     let name = opts.user;
@@ -161,15 +206,17 @@ export async function signIn(target: SignInTarget, opts: SignInOptions): Promise
     response = await login({ name, password: secret });
   }
 
-  updateEnvKey(adminTokenKey(target.instanceId), response.sign_in_key);
+  storeInstanceKey(target.instanceId, response.sign_in_key);
   writeCachedJwt(response.sign_in_key, response.access_token, response.expires_in);
   return response;
 }
 
-/** `Signed in to prod as bob (member). Sign-in key stored as … (expires 2026-12-22).` */
+/** `Signed in to prod as bob (member). Sign-in key SYSTEM_PROD_AGENTOS_KEY (expires 2026-12-22) stored in the OS keyring.` */
 export function signedInMessage(target: SignInTarget, response: LoginResponse): string {
   const expires = formatMinute(response.sign_in_key_expires_at, "");
-  return `Signed in to ${target.instanceId} as ${response.user.name} (${response.user.role}). Sign-in key stored as ${adminTokenKey(target.instanceId)} in ${tildePath(ENV_FILE)} (${expires ? `expires ${expires.slice(0, 10)}` : "no expiry"}).`;
+  const key = adminTokenKey(target.instanceId);
+  const where = keyStorageText(isRef(envGet(key)));
+  return `Signed in to ${target.instanceId} as ${response.user.name} (${response.user.role}). Sign-in key ${key} (${expires ? `expires ${expires.slice(0, 10)}` : "no expiry"}) stored ${where}.`;
 }
 
 /** What `login` reports with `-o json`: never the key or the JWT. */
@@ -185,7 +232,8 @@ function signInResult(target: SignInTarget, response: LoginResponse): JsonObject
 
 export const loginCommand = new Command("login")
   .description("Sign in to the instance with a password or a one-time code; stores a sign-in key")
-  .option("--invite <code>", "Redeem a one-time invite or reset code (ixc_…)")
+  .option("--invite [code]", "Redeem a one-time invite or reset code (ixc_…); without a value, prompts for it masked")
+  .option("--invite-stdin", "Read the code from stdin (with --password-stdin: the code, a newline, then the password)")
   .option("--user <name>", "User to sign in as (prompted in a terminal)")
   .option("--password-stdin", "Read the password from stdin")
   .option("--label <label>", "Name for this sign-in key (default: the hostname)", parseLabel)
@@ -208,7 +256,7 @@ export const loginCommand = new Command("login")
   });
 
 export const logoutCommand = new Command("logout")
-  .description(`Sign out: revoke the instance's sign-in key and remove it from ${IXORA_DIR_DISPLAY}/.env`)
+  .description("Sign out: revoke the instance's sign-in key and remove it from the CLI (.env and the OS keyring)")
   .action(async (_options, cmd: Command) => {
     try {
       const label = instanceLabel(cmd);
@@ -221,10 +269,10 @@ export const logoutCommand = new Command("logout")
       }
       await postAuth(getBaseUrl(cmd), "/auth/logout", { bearer: credential });
       dropCachedJwt(credential);
-      // The key came from .env unless --key named it.
+      // The key came from .env unless --key, --key-stdin or IXORA_KEY named another.
       const { instanceId, kind } = getAgentOSContext();
-      const fromEnv = instanceId !== undefined && typeof cmd.optsWithGlobals().key !== "string";
-      if (fromEnv) removeEnvKey(adminTokenKey(instanceId));
+      const fromEnv = instanceId !== undefined && credential === storedCredential(instanceId);
+      if (fromEnv) removeInstanceKey(instanceId);
       // A stack's admin has no password; a restart generates a new bootstrap key.
       const recovery =
         fromEnv && kind === "stack" ? ` \`${CLI_NAME} stack restart\` issues a new admin sign-in key.` : "";
@@ -232,7 +280,7 @@ export const logoutCommand = new Command("logout")
         cmd,
         { instance: label, action: "signed_out", env_key_removed: fromEnv },
         fromEnv
-          ? `Signed out of ${label}: sign-in key revoked and removed from ${tildePath(ENV_FILE)}.${recovery}`
+          ? `Signed out of ${label}: sign-in key revoked and removed.${recovery}`
           : `Signed out of ${label}: sign-in key revoked.`,
       );
     } catch (err) {
@@ -253,7 +301,9 @@ function scopesText(scopes: string[]): string {
 
 function signedInWith(me: Me, credential: string | undefined): string {
   if (me.service_account) {
-    return `${(credential ?? "").slice(0, 16)}…, ${expiryText(me.service_account.expires_at)}`;
+    // The prefix only: any part of the secret after it would be a clue.
+    const prefix = credential?.startsWith("agno_pat_") ? "agno_pat_" : "";
+    return `${prefix}… (${me.service_account.name}), ${expiryText(me.service_account.expires_at)}`;
   }
   const key = me.sign_in_key;
   if (!key) return "(no credential: the instance does not require sign-in)";
@@ -318,6 +368,7 @@ export const uiCommand = new Command("ui")
     "--ui-url <url>",
     `The UI's address (default for a stack instance: http://localhost:${DEFAULT_UI_PORT})`,
   )
+  .option("--print-url", "Print the sign-in link, one-time code included, instead of opening a browser")
   .action(async (_options, cmd: Command) => {
     try {
       const uiUrl =
@@ -328,6 +379,8 @@ export const uiCommand = new Command("ui")
           "Pass --ui-url <url>: the CLI knows the UI address of a stack instance only.",
         );
       }
+      // The link carries a one-time sign-in code: never to a page served over plain http.
+      assertSecureTransport(uiUrl);
       const base = uiUrl.replace(/\/$/, "");
       let url = base;
       let shown = base;
@@ -344,10 +397,15 @@ export const uiCommand = new Command("ui")
         // An instance without auth needs no sign-in: open the UI itself.
         if ((err as { errorId?: unknown }).errorId !== "auth_disabled") throw err;
       }
-      const opened = await openBrowser(url);
+      const printUrl = cmd.opts().printUrl === true;
+      const opened = !printUrl && (await openBrowser(url));
       const note = expiresAt ? "single use, expires in 60 s" : "the instance does not require sign-in";
       if (getOutputFormat(cmd) !== "table") {
-        printJson({ url, expires_at: expiresAt, opened });
+        // The live code only when asked for: JSON output ends up in logs.
+        printJson({ url: printUrl ? url : shown, expires_at: expiresAt, opened });
+      } else if (printUrl) {
+        process.stdout.write(`${url}\n`);
+        writeSuccess(`Printed the sign-in link (${note})`);
       } else if (opened) {
         writeSuccess(`Opened ${shown} (${note})`);
       } else {

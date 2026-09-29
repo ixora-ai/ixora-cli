@@ -6,10 +6,10 @@ Two kinds of callers reach an instance:
 - **Service accounts** are machine identities for a product, a client application, a CI job, or a business process that calls the agents API. A person mints one with scopes they hold. It runs as `sa:<name>` with its own sessions, memories, and traces. Its IBM i tools use its owner's connections.
 
 ```bash
-ixora login [--invite <code>] [--user <name>] [--password-stdin] [--label <label>]
+ixora login [--invite [code] | --invite-stdin] [--user <name>] [--password-stdin] [--label <label>]
 ixora logout
 ixora whoami
-ixora ui [--ui-url <url>]
+ixora ui [--ui-url <url>] [--print-url]
 
 ixora users list
 ixora users invite [name] [--role member|admin] [--expires-in-hours <n>]
@@ -41,7 +41,7 @@ ixora sa rotate [name]
 | Access token | JWT | 15 minutes | Sent on every request; the CLI manages it |
 | Service-account token | `agno_pat_…` | Default 90 days; 1 to 3650 days, or never | Sent as is by a machine |
 
-The CLI sends the `--key` value when you pass one. Otherwise it uses the instance's `SYSTEM_<ID>_AGENTOS_KEY` in `~/.ixora/.env`.
+The CLI sends the `--key` value when you pass one. Otherwise it uses the instance's `SYSTEM_<ID>_AGENTOS_KEY` in `~/.ixora/.env`, whose value the CLI keeps in the OS keyring when one is usable (else as plaintext in `.env`, mode `0600`).
 
 - **Sign-in key (`ixp_…`).** The CLI never sends it to an agent route. It exchanges the key at `POST /auth/token` for a 15-minute access token, caches the token in `~/.ixora/cache/jwt/` (mode `0600`), and reuses it until 60 seconds before it expires. If a request with the cached token gets a 401, the CLI exchanges the key once more and retries once. If the exchange itself gets a 401, the key is revoked or expired, or its user is disabled, and the CLI prints `Your sign-in on <instance> is no longer valid. Sign in again: ixora login -i <instance>`. A 404 means the instance runs a pre-v1 image, which has no `POST /auth/token`; the CLI prints `<instance> runs a pre-v1 image, which this CLI cannot sign in to. See <guide>`.
 - **Any other value**, such as a service-account token, is sent as the bearer token unchanged.
@@ -82,11 +82,11 @@ prod · devuser · member
 
 ## `login`
 
-Signs in to a configured instance and stores the new sign-in key as its `SYSTEM_<ID>_AGENTOS_KEY` in `~/.ixora/.env`.
+Signs in to a configured instance and stores the new sign-in key as its `SYSTEM_<ID>_AGENTOS_KEY`: in the OS keyring, with a reference in `~/.ixora/.env`. Without a usable keyring the key is stored in `.env` as plaintext, and the message says so.
 
 ```bash
 ixora login -i prod                                   # prompts for the user and password
-ixora login -i prod --invite ixc_4GkT0vR8…            # redeems an invite or reset code
+ixora login -i prod --invite                          # redeems an invite or reset code, typed at a masked prompt
 printf '%s\n' "$PASSWORD" | ixora login -i prod --user bob --password-stdin
 ```
 
@@ -94,14 +94,15 @@ printf '%s\n' "$PASSWORD" | ixora login -i prod --user bob --password-stdin
 Invited as bob (member) on prod.
 ? Choose a password (12+ characters): ************
 ? Confirm password: ************
-Success: Signed in to prod as bob (member). Sign-in key stored as SYSTEM_PROD_AGENTOS_KEY in ~/.ixora/.env (expires 2026-12-22).
+Success: Signed in to prod as bob (member). Sign-in key SYSTEM_PROD_AGENTOS_KEY (expires 2026-12-22) stored in the OS keyring.
 ```
 
 | Flag | Purpose |
 |---|---|
-| `--invite <code>` | Redeem a one-time invite or reset code (`ixc_…`) and set a new password |
+| `--invite [code]` | Redeem a one-time invite or reset code (`ixc_…`) and set a new password. Without a value, a terminal prompts for the code, masked |
+| `--invite-stdin` | Read the code from stdin. With `--password-stdin`, stdin carries the code, a newline, then the new password |
 | `--user <name>` | User to sign in as; prompted in a terminal |
-| `--password-stdin` | Read the password from stdin (all of it, minus one trailing newline). With `--invite`, it is the new password |
+| `--password-stdin` | Read the password from stdin (all of it, minus one trailing newline). With `--invite` or `--invite-stdin`, it is the new password |
 | `--label <label>` | Name of the sign-in key, 1 to 64 characters; default: the host name |
 
 - With `--invite`, the CLI first sends only the code. The instance answers that a new password is needed, and the CLI prompts for one. The code stays unused until the password is set.
@@ -115,13 +116,13 @@ Success: Signed in to prod as bob (member). Sign-in key stored as SYSTEM_PROD_AG
 
 ```bash
 ixora instances add --id prod --name Prod --agentos-url https://ixora-api.example.com
-printf '%s\n' "$PASSWORD" | ixora instances add --id prod --name Prod \
-    --agentos-url https://ixora-api.example.com --invite ixc_9Hs1… --password-stdin
+printf '%s\n%s\n' "$CODE" "$PASSWORD" | ixora instances add --id prod --name Prod \
+    --agentos-url https://ixora-api.example.com --invite-stdin --password-stdin
 ```
 
-- In a terminal, `instances add` asks `Sign in now?`, then asks for an invite code. Leave the code blank to sign in with a user name and password.
-- `--invite` signs in without asking. `--password-stdin` works only with `--invite`.
-- `--agentos-key` stores a credential instead, such as a service-account token.
+- In a terminal, `instances add` asks `Sign in now?`, then asks for an invite code at a masked prompt. Leave the code blank to sign in with a user name and password.
+- `--invite` or `--invite-stdin` signs in without asking. `--password-stdin` works only with one of them.
+- `--agentos-key` (or `--agentos-key-stdin`) stores a credential instead, such as a service-account token.
 
 See [`instances add`](../stack/systems.md#ixora-instances-add--register-an-external-agentos).
 
@@ -136,11 +137,11 @@ ixora logout -i prod
 ```
 
 ```text
-Success: Signed out of prod: sign-in key revoked and removed from ~/.ixora/.env.
+Success: Signed out of prod: sign-in key revoked and removed.
 ```
 
 - A service-account token is refused. Revoke it with `ixora sa revoke`.
-- A key passed with `--key` is revoked but not removed from `~/.ixora/.env`.
+- `logout` removes the `.env` line and its OS keyring entry. A key passed with `--key`, `--key-stdin` or `IXORA_KEY` is revoked but not removed.
 - On a stack instance, the `admin` user has no password, so `ixora login` cannot sign it in again. Run `ixora stack restart` to generate a new bootstrap sign-in key. `logout` prints this hint on a stack instance.
 
 ---
@@ -162,17 +163,18 @@ Signed in with:      cli key ixp_2mWc… (bob-laptop), expires 2026-12-22
 With a service-account token:
 
 ```text
-$ ixora --url https://ixora-api.example.com --key "$IXORA_SA_TOKEN" whoami
+$ printf '%s' "$IXORA_SA_TOKEN" | ixora --url https://ixora-api.example.com --key-stdin whoami
 User:                sa:ci-nightly
 Kind:                service account (owner bob)
 Scopes:              agents:run, sessions:read
 Default connection:  bob@acmedev (bob's)
-Signed in with:      agno_pat_5vNq3Xk…, expires 2026-10-23
+Signed in with:      agno_pat_… (ci-nightly), expires 2026-10-23
 ```
 
 - An admin's scopes show as `agent_os:admin`.
 - A service account shows its owner's default connection, because its IBM i tools run on its owner's connections.
 - A stack's bootstrap key shows as `bootstrap key (ixp_…), never expires`.
+- A service-account token shows as its `agno_pat_` prefix and the service account's name, never any part of the secret.
 - `-o json` prints the `/auth/me` payload with every scope.
 
 ---
@@ -192,8 +194,9 @@ Success: Opened http://localhost:13000/login#code=ixc_…&endpoint=http%3A%2F%2F
 
 - The CLI asks the instance for a single-use sign-in code, valid for 60 seconds, and opens the UI with it.
 - The browser gets a 7-day browser sign-in key. After 7 days, run `ixora ui` again.
-- A stack instance's UI is `http://localhost:13000`. Any other instance needs `--ui-url`.
+- A stack instance's UI is `http://localhost:13000`. Any other instance needs `--ui-url`, over `https://` unless it is on this machine ([Transport security](../global-options.md#transport-security)).
 - If no browser opens, the command prints the URL.
+- `--print-url` prints the URL, code included, instead of opening a browser. Without it, `-o json` shows the URL with the code replaced by `ixc_…`: `{url, expires_at, opened}`.
 - Only people get codes. A service-account token is refused with `403 people_only`.
 
 ---
@@ -218,7 +221,7 @@ ixora users invite -i prod                 # type the name, choose the role
 Success: Invited bob (member) to prod. One-time code, expires 2026-09-26 14:05 UTC:
     ixc_4GkT0vR8yM2nQ6wZ1sD5fH9jL3pX7bC0eA4uI8oK2tQ2Hs7Dm1
   Send bob the code and the API URL (https://ixora-api.example.com). bob redeems it with
-    ixora instances add --id prod --agentos-url https://ixora-api.example.com --invite <code>
+    ixora instances add --id prod --agentos-url https://ixora-api.example.com --invite   (asks for the code)
   or on the UI sign-in page under "Have an invite code?".
 ```
 
@@ -472,7 +475,7 @@ The product's runs use your connections: the agent's bindings, or your default c
 | ``Your sign-in on <instance> was revoked. Sign in again with `ixora login -i <instance>`.`` | `401 session_revoked` | You signed out, an admin disabled you, or your key expired. Sign in again |
 | `Your sign-in on <instance> is no longer valid. Sign in again: ixora login -i <instance>` | 401 from the key exchange | Same as above |
 | `<instance> runs a pre-v1 image, which this CLI cannot sign in to. See <guide>` | 404 from the key exchange | Move the instance to v1 with the linked cutover guide |
-| ``Authorization header missing. Sign in with `ixora login -i <instance>`, or pass a service-account token with --key.`` | `401` | The CLI has no credential for the instance. Sign in, or pass a token |
+| ``Authorization header missing. Sign in with `ixora login -i <instance>`, or pass a service-account token with --key-stdin or IXORA_KEY.`` | `401` | The CLI has no credential for the instance. Sign in, or pass a token |
 | `Insufficient permissions. Required scope(s): …` | `403` | Your role or the token's scopes lack that scope |
 | `Invalid or expired service account token` | `401` | The token was revoked or expired, or its owner was disabled |
 | `… (401 service_account_exceeds_owner)` | `401` | The token holds a scope its owner's role no longer has. Mint a narrower one |

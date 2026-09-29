@@ -6,7 +6,7 @@ import { type LoadedManifest, loadManifest, ManifestError } from "../lib/agent-m
 import type { Connection } from "../lib/agent-runtime.js";
 import { jsonBody } from "../lib/agentos-admin.js";
 import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
-import { handleError } from "../lib/agentos-errors.js";
+import { handleError, sanitizeServerMessage } from "../lib/agentos-errors.js";
 import { parsePositiveInt } from "../lib/agentos-options.js";
 import {
   getJsonFields,
@@ -275,7 +275,7 @@ function reportExploreRefusal(err: unknown, cmd: Command): boolean {
     err instanceof ManifestError ||
     (err instanceof APIError && REFUSALS.has(err.errorId ?? ""))
   ) {
-    writeError(err.message);
+    writeError(err instanceof APIError ? sanitizeServerMessage(err.message) : err.message);
   } else {
     return false;
   }

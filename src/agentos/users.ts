@@ -227,7 +227,7 @@ usersCommand
         issued.code,
         [
           `  Send ${issued.name} the code and the API URL (${api}). ${issued.name} redeems it with`,
-          `    ixora instances add --id ${instance} --agentos-url ${api} --invite <code>`,
+          `    ixora instances add --id ${instance} --agentos-url ${api} --invite   (asks for the code)`,
           `  or on the UI sign-in page under "Have an invite code?".`,
         ],
       );

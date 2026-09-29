@@ -169,6 +169,8 @@ The old names `mcp`, `api`, and `cli` still work as aliases for `headless`, with
 | `-i, --instance <name>` | Target a configured instance |
 | `--url <url>` | Target an AgentOS URL directly, skipping instance resolution |
 | `--key <key>` | Credential for this command: a service-account token (`agno_pat_…`) or a sign-in key (`ixp_…`) |
+| `--key-stdin` | Read that credential from stdin instead (or set `IXORA_KEY`), keeping it off the command line |
+| `--allow-insecure-http` | Allow credentials over plain `http://` to a host other than this machine (refused by default) |
 | `-o, --output <format>` | `table`, `wide`, `json`, or `compact`; tables in a terminal, JSON when piped |
 | `--json [fields]` | JSON output; `--json id,name` projects fields |
 | `--timeout <seconds>` | Request timeout |

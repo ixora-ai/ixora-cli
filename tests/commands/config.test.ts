@@ -23,6 +23,16 @@ vi.mock("../../src/lib/constants.js", async () => {
   };
 });
 
+const { promptSecretFn, stdinSecretFn } = vi.hoisted(() => ({
+  promptSecretFn: vi.fn(),
+  stdinSecretFn: vi.fn(),
+}));
+vi.mock("../../src/lib/agentos-admin.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/lib/agentos-admin.js")>()),
+  promptSecret: promptSecretFn,
+  readStdinSecret: stdinSecretFn,
+}));
+
 describe("config commands", () => {
   let consoleSpy: ReturnType<typeof vi.spyOn>;
   let ENV_FILE: string;
@@ -138,10 +148,59 @@ describe("config commands", () => {
     it("updates a key in the env file", async () => {
       writeFileSync(ENV_FILE, SAMPLE_ENV);
       const { cmdConfigSet } = await import("../../src/commands/config.js");
-      cmdConfigSet("IXORA_PROFILE", "security");
+      await cmdConfigSet("IXORA_PROFILE", "security");
 
       const content = readFileSync(ENV_FILE, "utf-8");
       expect(content).toContain("IXORA_PROFILE='security'");
+    });
+
+    it("reads the value from --value-stdin", async () => {
+      writeFileSync(ENV_FILE, SAMPLE_ENV);
+      stdinSecretFn.mockResolvedValueOnce("sk-piped");
+      const { cmdConfigSet } = await import("../../src/commands/config.js");
+      await cmdConfigSet("OPENAI_API_KEY", undefined, { valueStdin: true });
+
+      expect(stdinSecretFn).toHaveBeenCalledWith("--value-stdin");
+      expect(readFileSync(ENV_FILE, "utf-8")).toContain("OPENAI_API_KEY='sk-piped'");
+    });
+
+    it("prompts for an omitted value, masked, in a terminal", async () => {
+      writeFileSync(ENV_FILE, SAMPLE_ENV);
+      const desc = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+      Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+      promptSecretFn.mockResolvedValueOnce("sk-typed");
+      try {
+        const { cmdConfigSet } = await import("../../src/commands/config.js");
+        await cmdConfigSet("OPENAI_API_KEY", undefined);
+      } finally {
+        if (desc) Object.defineProperty(process.stdin, "isTTY", desc);
+        else delete (process.stdin as { isTTY?: boolean }).isTTY;
+      }
+
+      expect(promptSecretFn).toHaveBeenCalledWith("Value for OPENAI_API_KEY");
+      expect(readFileSync(ENV_FILE, "utf-8")).toContain("OPENAI_API_KEY='sk-typed'");
+    });
+
+    it("without a value or a terminal, says to pipe it", async () => {
+      writeFileSync(ENV_FILE, SAMPLE_ENV);
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const exitSpy = vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
+        throw new Error(`exit ${code}`);
+      }) as never);
+      const desc = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+      Object.defineProperty(process.stdin, "isTTY", { value: false, configurable: true });
+      try {
+        const { cmdConfigSet } = await import("../../src/commands/config.js");
+        await expect(cmdConfigSet("OPENAI_API_KEY", undefined)).rejects.toThrow("exit 1");
+      } finally {
+        if (desc) Object.defineProperty(process.stdin, "isTTY", desc);
+        else delete (process.stdin as { isTTY?: boolean }).isTTY;
+      }
+
+      expect(errSpy.mock.calls.map((c) => String(c[0])).join("\n")).toContain("Pipe it with --value-stdin");
+      expect(readFileSync(ENV_FILE, "utf-8")).not.toContain("OPENAI_API_KEY");
+      errSpy.mockRestore();
+      exitSpy.mockRestore();
     });
   });
 });

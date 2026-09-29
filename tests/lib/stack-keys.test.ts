@@ -24,16 +24,44 @@ vi.mock("../../src/lib/constants.js", async () => {
   return { ...actual, IXORA_DIR: tmpDir, ENV_FILE: join(tmpDir, ".env") };
 });
 
+// An in-memory OS keyring: `keyringUsable` false is a machine without one.
+const { keyring, state } = vi.hoisted(() => ({
+  keyring: new Map<string, string>(),
+  state: { keyringUsable: false },
+}));
+vi.mock("../../src/lib/secrets.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/lib/secrets.js")>();
+  return {
+    ...actual,
+    sealIfAvailable: (account: string, value: string) => {
+      if (!state.keyringUsable) return value;
+      keyring.set(account, value);
+      return `ref+keyring://${account}`;
+    },
+    resolveRef: (ref: string) => {
+      const value = keyring.get(actual.parseRef(ref).path);
+      if (value === undefined) throw new Error("not found");
+      return value;
+    },
+    keyringDelete: (account: string) => {
+      keyring.delete(account);
+    },
+  };
+});
+
 import {
   adminTokenKey,
   ensureAdminToken,
   ensureVaultKeyFile,
   generateAdminToken,
+  removeInstanceKey,
   sha256Hex,
+  storeInstanceKey,
   vaultKeyFile,
   vaultKeyName,
 } from "../../src/lib/stack-keys.js";
 
+const { IXORA_DIR_DISPLAY } = await import("../../src/lib/constants.js");
 const BASE62 = /^[0-9A-Za-z]+$/;
 
 describe("stack keys", () => {
@@ -78,6 +106,49 @@ describe("stack keys", () => {
     expect(adminTokenKey("my-prod")).toBe("SYSTEM_MY_PROD_AGENTOS_KEY");
   });
 
+  describe("storeInstanceKey / removeInstanceKey", () => {
+    const tempEnv = (): string => {
+      const envFile = join(mkdtempSync(join(tmpdir(), "ixora-sk-store-")), ".env");
+      writeFileSync(envFile, "IXORA_VERSION='latest'\n");
+      return envFile;
+    };
+
+    beforeEach(() => {
+      keyring.clear();
+      state.keyringUsable = true;
+    });
+
+    it("stores the credential in the OS keyring; .env holds only the reference", () => {
+      const envFile = tempEnv();
+
+      expect(storeInstanceKey("prod", "ixp_secret", envFile)).toBe(true);
+
+      const env = readFileSync(envFile, "utf-8");
+      expect(env).toContain("SYSTEM_PROD_AGENTOS_KEY='ref+keyring://SYSTEM_PROD_AGENTOS_KEY'");
+      expect(env).not.toContain("ixp_secret");
+      expect(keyring.get("SYSTEM_PROD_AGENTOS_KEY")).toBe("ixp_secret");
+    });
+
+    it("falls back to plaintext in .env without a usable keyring", () => {
+      state.keyringUsable = false;
+      const envFile = tempEnv();
+
+      expect(storeInstanceKey("prod", "ixp_secret", envFile)).toBe(false);
+
+      expect(readFileSync(envFile, "utf-8")).toContain("SYSTEM_PROD_AGENTOS_KEY='ixp_secret'");
+    });
+
+    it("removal deletes the keyring entry with the .env line", () => {
+      const envFile = tempEnv();
+      storeInstanceKey("prod", "ixp_secret", envFile);
+
+      removeInstanceKey("prod", envFile);
+
+      expect(readFileSync(envFile, "utf-8")).not.toContain("SYSTEM_PROD_AGENTOS_KEY");
+      expect(keyring.has("SYSTEM_PROD_AGENTOS_KEY")).toBe(false);
+    });
+  });
+
   describe("ensureAdminToken", () => {
     const tempEnv = (content: string): string => {
       const envFile = join(mkdtempSync(join(tmpdir(), "ixora-sk-env-")), ".env");
@@ -86,6 +157,33 @@ describe("stack keys", () => {
     };
     const stored = (envFile: string): string | undefined =>
       /^SYSTEM_DEFAULT_AGENTOS_KEY='([^']*)'$/m.exec(readFileSync(envFile, "utf-8"))?.[1];
+
+    it("stores a generated token in the OS keyring when one is usable", () => {
+      keyring.clear();
+      state.keyringUsable = true;
+      const envFile = tempEnv("IXORA_VERSION='latest'\n");
+
+      ensureAdminToken("default", envFile);
+      const env = readFileSync(envFile, "utf-8");
+      expect(stored(envFile)).toBe("ref+keyring://SYSTEM_DEFAULT_AGENTOS_KEY");
+      expect(keyring.get("SYSTEM_DEFAULT_AGENTOS_KEY")).toMatch(/^ixp_[0-9A-Za-z]{49}$/);
+
+      ensureAdminToken("default", envFile);
+      expect(readFileSync(envFile, "utf-8")).toBe(env);
+      state.keyringUsable = false;
+    });
+
+    it("announces a generated token stored in plaintext", () => {
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      const envFile = tempEnv("IXORA_VERSION='latest'\n");
+
+      ensureAdminToken("default", envFile);
+
+      expect(log.mock.calls.map((c) => String(c[0])).join("\n")).toContain(
+        `The admin sign-in key for default is stored in ${IXORA_DIR_DISPLAY}/.env (plaintext, mode 0600: no OS keyring is usable).`,
+      );
+      log.mockRestore();
+    });
 
     it("generates a token into .env once and never replaces it", () => {
       const envFile = tempEnv("IXORA_VERSION='latest'\n");

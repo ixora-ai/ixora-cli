@@ -20,7 +20,7 @@ vi.mock("../../src/lib/constants.js", async () => {
 const { IXORA_DIR } = await import("../../src/lib/constants.js");
 const { getClient, resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext, setAgentOSContext } = await import("../../src/lib/agentos-context.js");
-const { readCachedJwt, writeCachedJwt } = await import("../../src/lib/agentos-auth.js");
+const { postAuth, readCachedJwt, writeCachedJwt } = await import("../../src/lib/agentos-auth.js");
 
 const KEY = "ixp_signinkeyexampleexampleexampleexample0123456";
 const PAT = "agno_pat_5vNq3XkR9tLm2WcY7bP0dJ4hF8sA1gE6uZ3iO5nK7qT";
@@ -51,7 +51,7 @@ function stubFetch(handler: (url: string, auth: string | undefined) => Response)
 
 function target(credential: string): void {
   setAgentOSContext({
-    baseUrl: "http://prod.test",
+    baseUrl: "https://prod.test",
     securityKey: credential,
     timeout: 60,
     instanceId: "prod",
@@ -84,8 +84,8 @@ describe("credential exchange", () => {
     await getClient().request("GET", "/agents");
 
     expect(calls).toEqual([
-      { url: "http://prod.test/auth/token", auth: `Bearer ${KEY}` },
-      { url: "http://prod.test/agents", auth: "Bearer jwt-1" },
+      { url: "https://prod.test/auth/token", auth: `Bearer ${KEY}` },
+      { url: "https://prod.test/agents", auth: "Bearer jwt-1" },
     ]);
     const dir = join(IXORA_DIR, "cache", "jwt");
     const [file] = readdirSync(dir);
@@ -115,7 +115,7 @@ describe("credential exchange", () => {
 
     await getClient().request("GET", "/agents");
 
-    expect(calls).toEqual([{ url: "http://prod.test/agents", auth: `Bearer ${PAT}` }]);
+    expect(calls).toEqual([{ url: "https://prod.test/agents", auth: `Bearer ${PAT}` }]);
   });
 
   it("on a 401 drops the cache, exchanges once more, and retries once", async () => {
@@ -133,7 +133,7 @@ describe("credential exchange", () => {
     const agents = await getClient().request<unknown[]>("GET", "/agents");
 
     expect(agents).toEqual([{ id: "a" }]);
-    expect(calls.map((c) => [c.url.replace("http://prod.test", ""), c.auth])).toEqual([
+    expect(calls.map((c) => [c.url.replace("https://prod.test", ""), c.auth])).toEqual([
       ["/agents", "Bearer jwt-old"],
       ["/auth/token", `Bearer ${KEY}`],
       ["/agents", "Bearer jwt-new"],
@@ -195,7 +195,29 @@ describe("credential exchange", () => {
 
     await getClient().request("GET", "/agents");
 
-    expect(calls[1]).toEqual({ url: "http://prod.test/agents", auth: `Bearer ${KEY}` });
+    expect(calls[1]).toEqual({ url: "https://prod.test/agents", auth: `Bearer ${KEY}` });
+  });
+
+  it.each([KEY, PAT])("sends nothing over plain http to a remote host (%s)", async (credential) => {
+    stubFetch(() => reply(200, []));
+    setAgentOSContext({ baseUrl: "http://prod.test", securityKey: credential, timeout: 60, instanceId: "prod", kind: "external" });
+
+    await expect(getClient().request("GET", "/agents")).rejects.toThrow(
+      /^Refusing to send credentials to prod\.test over plain HTTP/,
+    );
+    expect(calls).toEqual([]);
+  });
+
+  it("a refusal from an /auth route never carries the echoed input", async () => {
+    const password = "correct-horse-battery-staple";
+    stubFetch(() =>
+      reply(422, { detail: [{ loc: ["body", "password"], msg: "String too long", input: password }] }),
+    );
+
+    const err = await postAuth("https://prod.test", "/auth/login", { body: { name: "bob", password } }).catch(
+      (e: unknown) => e as Error,
+    );
+
+    expect((err as Error).message).toBe("password: String too long");
   });
 });
-

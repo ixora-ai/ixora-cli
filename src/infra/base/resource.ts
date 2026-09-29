@@ -1,8 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { stringify as stringifyYaml, parse as parseYaml } from "yaml";
 
+import { writePrivateFile } from "../../lib/private-file.js";
 import { logger } from "../logging.js";
 import { InfraBase, type InfraBaseOptions } from "./base.js";
 
@@ -114,7 +115,8 @@ export class InfraResource extends InfraBase {
     if (outputFilePath == null) return false;
     try {
       mkdirSync(dirname(outputFilePath), { recursive: true });
-      writeFileSync(outputFilePath, stringifyYaml(this.activeResource ?? null));
+      // `docker inspect` output carries the container's Env, secrets included.
+      writePrivateFile(outputFilePath, stringifyYaml(this.activeResource ?? null));
       logger.info(`Resource saved to: ${outputFilePath}`);
       return true;
     } catch (e) {
