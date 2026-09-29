@@ -42,8 +42,9 @@ import { BUILT_IN_MODEL_PROVIDERS } from "../lib/constants.js";
 //
 // The provider's key flags say `api-key`: the root program owns `--key` and
 // `--key-stdin` (the credential for the request) and consumes them wherever
-// they appear. A `--key` that is not an Ixora credential is refused here, so
-// a provider key typed there is never sent as the bearer.
+// they appear. The root's preAction hook refuses one that is not an Ixora
+// credential (refuseProviderKeyAsCredential) before any request, so a
+// provider key typed there is never sent as the bearer.
 
 type JsonObject = Record<string, unknown>;
 
@@ -144,15 +145,15 @@ function servedCount(ids: string[]): string {
 }
 
 /**
- * Refuse a root `--key` that is not an Ixora credential (`ixp_…`,
- * `agno_pat_…`): on this command it is most likely the provider's key, which
- * must not become the request's bearer.
+ * Refuse a credential from the root `--key` or `--key-stdin` that is not an
+ * Ixora credential (`ixp_…`, `agno_pat_…`): on these commands it is most
+ * likely the provider's key, which must not become the request's bearer.
+ * Called by the preAction hook, before the version check sends GET /info.
  */
-function refuseProviderKeyAsCredential(cmd: Command): void {
-  const key = cmd.optsWithGlobals().key;
-  if (typeof key === "string" && !/^(ixp_|agno_pat_)/.test(key)) {
+export function refuseProviderKeyAsCredential(key: string | undefined, flag: string): void {
+  if (key !== undefined && !/^(ixp_|agno_pat_)/.test(key)) {
     throw new ConfigError(
-      "--key is your credential for the request (ixp_… or agno_pat_…), not the provider's API key. Nothing was sent. Give the API key at the prompt or with --api-key-stdin.",
+      `${flag} is your credential for the request (ixp_… or agno_pat_…), not the provider's API key. Nothing was sent. Give the API key at the prompt or with --api-key-stdin.`,
     );
   }
 }
@@ -444,7 +445,6 @@ providersCommand
     // Local options: the root owns --key and --key-stdin (the request credential).
     const opts = cmd.opts<AddOptions>();
     try {
-      refuseProviderKeyAsCredential(cmd);
       const client = getClient(cmd);
       let name = nameArg;
       let baseUrl = opts.baseUrl;
@@ -547,7 +547,6 @@ providersCommand
     const opts = cmd.opts<UpdateOptions>();
     let name = nameArg;
     try {
-      refuseProviderKeyAsCredential(cmd);
       let baseUrl = opts.baseUrl;
       let newKey = Boolean(opts.newApiKey);
       const nothing = baseUrl === undefined && !newKey && !opts.apiKeyStdin;

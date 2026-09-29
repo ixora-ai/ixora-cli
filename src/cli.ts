@@ -27,6 +27,7 @@ import { learningsCommand } from "./agentos/learnings.js";
 import { memoriesCommand } from "./agentos/memories.js";
 import { metricsCommand } from "./agentos/metrics.js";
 import { modelsCommand as agnoModelsCommand } from "./agentos/models.js";
+import { refuseProviderKeyAsCredential } from "./agentos/model-providers.js";
 import { registriesCommand } from "./agentos/registries.js";
 import { schedulesCommand } from "./agentos/schedules.js";
 import { secretsCommand } from "./agentos/secrets.js";
@@ -408,6 +409,10 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     let key: string | undefined;
     try {
       key = await credentialOverride(opts);
+      // Before the version check sends the credential with GET /info.
+      if (isUnderModelProviders(actionCmd) && (typeof opts.key === "string" || opts.keyStdin)) {
+        refuseProviderKeyAsCredential(key, typeof opts.key === "string" ? "--key" : "--key-stdin");
+      }
     } catch (err) {
       process.stderr.write(`${chalk.red("Error:")} ${err instanceof Error ? err.message : String(err)}\n`);
       process.exit(1);
@@ -1007,6 +1012,16 @@ function isUnderWorkspace(cmd: Command): boolean {
  * Walk a command's parent chain looking for the `instances` group. Used by the
  * preAction hook to skip AgentOS resolution for registry-management commands.
  */
+/** `ixora models providers …`, whose root --key is easily mistaken for the provider's key. */
+function isUnderModelProviders(cmd: Command): boolean {
+  let c: Command | null = cmd;
+  while (c) {
+    if (c.name() === "providers" && c.parent?.name() === "models") return true;
+    c = c.parent;
+  }
+  return false;
+}
+
 function isUnderInstances(cmd: Command): boolean {
   let c: Command | null = cmd;
   while (c) {
