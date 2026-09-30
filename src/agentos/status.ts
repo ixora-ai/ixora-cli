@@ -2,7 +2,7 @@ import chalk from "chalk";
 import { Command } from "commander";
 import { probeHealth, readServerInfo, type ServerInfo } from "../commands/instances-info.js";
 import {
-  fetchRuntimes,
+  fetchAgentsWithRuntime,
   findAttention,
   overviewRow,
   stateText,
@@ -67,20 +67,14 @@ export const statusCommand = new Command("status")
       const [server, me, agents, teams, workflows, connections, providers] = await Promise.all([
         readServerInfo({ ...getAgentOSContext(), baseUrl }, timeout).catch((): ServerInfo | null => null),
         optional(client.request<Me>("GET", "/auth/me")),
-        client.agents.list(),
+        fetchAgentsWithRuntime(client),
         optional(client.teams.list()),
         optional(client.workflows.list()),
         optional(client.request<Connection[]>("GET", "/connections")),
         optional(client.request<ProviderKey[]>("GET", "/model-providers")),
       ]);
-      const runtimes = await fetchRuntimes(
-        client,
-        agents.map((a) => a.id ?? "").filter((id) => id.length > 0),
-      );
-      const rows = agents.map((a) => overviewRow(a, runtimes.get(a.id ?? "") ?? null));
-      const known = agents
-        .map((a) => runtimes.get(a.id ?? ""))
-        .filter((rt): rt is AgentRuntime => rt != null);
+      const rows = agents.map(({ agent, runtime }) => overviewRow(agent, runtime));
+      const known = agents.map((a) => a.runtime).filter((rt): rt is AgentRuntime => rt !== null);
       const attention = findAttention({ runtimes: known, me, connections, providers });
       const unused = connections ? unusedConnections(connections) : [];
 

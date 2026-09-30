@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // `ixora status`: the server (GET /health, /info), who you are (GET /auth/me),
-// each agent with who it runs as for you (GET /agents + /agents/{id}/runtime),
+// each agent with who it runs as for you (GET /agents:runtime, one request),
 // and what needs attention. A section the caller may not read (403) is left out.
 
 const requestFn = vi.fn();
@@ -68,8 +68,7 @@ function serve(me: Record<string, unknown>, runtimes: Record<string, unknown>): 
     if (path === "/auth/me") return me;
     if (path === "/connections") return [];
     if (path === "/model-providers") throw new APIError(403, "Forbidden");
-    const match = /^\/agents\/([^/]+)\/runtime$/.exec(path);
-    if (match) return runtimes[decodeURIComponent(match[1] ?? "")];
+    if (path === "/agents:runtime") return Object.values(runtimes);
     throw new Error(`unexpected ${path}`);
   });
 }
@@ -103,10 +102,6 @@ describe("status", () => {
         return realFetch(input, init);
       }),
     );
-    agentsListFn.mockResolvedValue([
-      { id: "ibmi-agent", name: "IBM i Agent" },
-      { id: "docs-agent", name: "Docs" },
-    ]);
     teamsListFn.mockResolvedValue([{ id: "ops-team" }]);
     workflowsListFn.mockResolvedValue([]);
   });

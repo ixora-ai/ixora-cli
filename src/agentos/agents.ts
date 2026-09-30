@@ -51,7 +51,7 @@ import {
   type Connection,
   type RollbackResult,
 } from "../lib/agent-runtime.js";
-import { fetchRuntimes, overviewRow, stateText } from "../lib/agent-overview.js";
+import { fetchAgentsWithRuntime, overviewRow, stateText } from "../lib/agent-overview.js";
 import { formatTimestamp, isPromptCancellation, jsonBody } from "../lib/agentos-admin.js";
 import { canPick, needArgument, pickOne } from "../lib/agentos-pick.js";
 import {
@@ -130,20 +130,16 @@ agentsCommand
     try {
       const opts = cmd.optsWithGlobals();
       const client = getClient(cmd);
-      const agents = await client.agents.list();
-
       const limit = opts.limit as number;
       const page = opts.page as number;
       const start = (page - 1) * limit;
-      const paged = agents.slice(start, start + limit);
-      const meta = {
-        page,
-        limit,
-        total_pages: Math.ceil(agents.length / limit),
-        total_count: agents.length,
-      };
+      const pageOf = <T>(all: T[]) => ({
+        paged: all.slice(start, start + limit),
+        meta: { page, limit, total_pages: Math.ceil(all.length / limit), total_count: all.length },
+      });
 
       if (getOutputFormat(cmd) !== "table") {
+        const { paged, meta } = pageOf(await client.agents.list());
         await outputList(cmd, paged as unknown as Record<string, unknown>[], {
           columns: [],
           keys: [],
@@ -154,13 +150,10 @@ agentsCommand
 
       // The table says how each agent stands for you: who it runs as, its
       // model, whether it can run. The description is in `-o wide`.
-      const runtimes = await fetchRuntimes(
-        client,
-        paged.map((a) => a.id ?? "").filter((id) => id.length > 0),
-      );
-      const rows = paged.map((a) => ({
-        ...overviewRow(a, runtimes.get(a.id ?? "") ?? null),
-        description: a.description ?? "",
+      const { paged } = pageOf(await fetchAgentsWithRuntime(client));
+      const rows = paged.map(({ agent, runtime }) => ({
+        ...overviewRow(agent, runtime),
+        description: agent.description ?? "",
       }));
       if (rows.length === 0) {
         process.stderr.write("No items found.\n");

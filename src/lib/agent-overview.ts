@@ -9,9 +9,6 @@ import { isNotFoundError } from "./agentos-errors.js";
 import { bindCommandFor, type AgentRuntime, type Connection } from "./agent-runtime.js";
 import { parseModelId } from "./models.js";
 
-/** `/runtime` reads in flight at once: one per agent, so a page of agents stays quick. */
-const RUNTIME_CONCURRENCY = 6;
-
 export interface AgentOverview {
   id: string;
   name: string;
@@ -27,6 +24,7 @@ export interface AgentOverview {
 export interface ListedAgent {
   id?: string | null;
   name?: string | null;
+  description?: string | null;
   model?: { model?: string | null; provider?: string | null } | null;
 }
 
@@ -37,29 +35,28 @@ export interface Attention {
   fix: string | null;
 }
 
+/** An agent and the caller's runtime view of it; null where the instance has none. */
+export interface AgentWithRuntime {
+  agent: ListedAgent;
+  runtime: AgentRuntime | null;
+}
+
 /**
- * `GET /agents/{id}/runtime` for each agent, a few at a time. null for an
- * agent the instance has no runtime view of (plain agno, a workspace).
+ * Every agent with its runtime view, in `GET /agents` order, in one request:
+ * `GET /agents:runtime`. An instance without that route (plain agno, a
+ * workspace) lists its agents with no runtime view.
  */
-export async function fetchRuntimes(
-  client: AgentOSClient,
-  ids: string[],
-): Promise<Map<string, AgentRuntime | null>> {
-  const out = new Map<string, AgentRuntime | null>();
-  let next = 0;
-  const worker = async (): Promise<void> => {
-    while (next < ids.length) {
-      const id = ids[next++] as string;
-      try {
-        out.set(id, await client.request<AgentRuntime>("GET", `/agents/${encodeURIComponent(id)}/runtime`));
-      } catch (err) {
-        if (!isNotFoundError(err)) throw err;
-        out.set(id, null);
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(RUNTIME_CONCURRENCY, ids.length) }, worker));
-  return out;
+export async function fetchAgentsWithRuntime(client: AgentOSClient): Promise<AgentWithRuntime[]> {
+  try {
+    const views = await client.request<AgentRuntime[]>("GET", "/agents:runtime");
+    return views.map((runtime) => ({
+      agent: { id: runtime.id, name: runtime.name, description: runtime.description ?? null },
+      runtime,
+    }));
+  } catch (err) {
+    if (!isNotFoundError(err)) throw err;
+    return (await client.agents.list()).map((agent) => ({ agent, runtime: null }));
+  }
 }
 
 /** Who the agent runs as for the caller, slot by slot. */

@@ -33,6 +33,8 @@ const agentsList = vi.fn(async () => []);
 vi.mock("@worksofadam/agentos-sdk", () => {
   class AgentOSClient {
     agents = { list: agentsList };
+    // The table of `agents list` reads GET /agents:runtime: the same stub.
+    request = () => agentsList();
   }
   return { AgentOSClient };
 });

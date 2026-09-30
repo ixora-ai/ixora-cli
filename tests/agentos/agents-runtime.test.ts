@@ -694,35 +694,45 @@ describe("agents bind/get/versions/rollback", () => {
 
   // ------------------------------------------------------------------ list
 
-  it("list shows who each agent runs as for you, its model and state; the description under -o wide", async () => {
-    agentsListFn.mockResolvedValue([
-      { id: "order-holds", name: "Order holds", description: "Finds held orders." },
-      { id: "plain", name: "Plain", description: "No runtime view.", model: { model: "gpt-4o" } },
-    ]);
+  it("list shows who each agent runs as for you, its model and state, from one GET /agents:runtime; the description under -o wide", async () => {
     requestFn.mockImplementation(async (_method: string, path: string) => {
-      if (path === "/agents/order-holds/runtime") {
-        return {
-          ...RUNTIME,
-          id: "order-holds",
-          profiles: [slot("default", null, null, ADAM)],
-          runnable: true,
-          schedules: [{ id: "s1", name: "Nightly", cron: "0 2 * * *", enabled: true }],
-        };
+      if (path === "/agents:runtime") {
+        return [
+          {
+            ...RUNTIME,
+            id: "order-holds",
+            description: "Finds held orders.",
+            profiles: [slot("default", null, null, ADAM)],
+            runnable: true,
+            schedules: [{ id: "s1", name: "Nightly", cron: "0 2 * * *", enabled: true }],
+          },
+        ];
       }
-      throw new APIError(404, "Not found");
+      throw new Error(`unexpected ${path}`);
     });
     await run("list");
 
     const lines = screen();
     expect(lines[0]).toBe("ID  RUNS AS  MODEL  STATE");
     expect(lines).toContain("order-holds  adam@acmedev (your default)  anthropic:claude-sonnet-4-6  ready · 1 schedule");
-    expect(lines).toContain("plain  -  gpt-4o  -");
     expect(stdout()).not.toContain("Finds held orders.");
+    expect(requestFn).toHaveBeenCalledTimes(1);
+    expect(agentsListFn).not.toHaveBeenCalled();
 
     stdoutSpy.mockClear();
     await run("list", "-o", "wide");
     expect(screen()[0]).toBe("ID  RUNS AS  MODEL  STATE  DESCRIPTION");
     expect(stdout()).toContain("Finds held orders.");
+  });
+
+  it("list falls back to GET /agents with no runtime view where the instance has no /agents:runtime", async () => {
+    requestFn.mockRejectedValue(new APIError(404, "Not found"));
+    agentsListFn.mockResolvedValue([
+      { id: "plain", name: "Plain", description: "No runtime view.", model: { model: "gpt-4o" } },
+    ]);
+    await run("list");
+
+    expect(screen()).toContain("plain  -  gpt-4o  -");
   });
 
   it("list -o json is the /agents payload, with no runtime reads", async () => {
