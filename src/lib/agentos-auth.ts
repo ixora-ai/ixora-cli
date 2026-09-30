@@ -177,7 +177,21 @@ export async function bearerForSignInKey(
   else {
     const cached = readCachedJwt(key);
     if (cached) return cached;
+    // The version check and the command start together: one exchange serves both.
+    const pending = exchanges.get(key);
+    if (pending) return pending;
   }
+  const exchange = exchangeSignInKey(key, target).finally(() => {
+    if (exchanges.get(key) === exchange) exchanges.delete(key);
+  });
+  exchanges.set(key, exchange);
+  return exchange;
+}
+
+/** Exchanges in flight, by sign-in key. */
+const exchanges = new Map<string, Promise<string>>();
+
+async function exchangeSignInKey(key: string, target: CredentialTarget): Promise<string> {
   try {
     const token = await postAuth<TokenResponse>(target.baseUrl, "/auth/token", { bearer: key });
     writeCachedJwt(key, token.access_token, token.expires_in);

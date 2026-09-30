@@ -21,12 +21,12 @@ vi.mock("../../src/lib/constants.js", async () => {
   };
 });
 
-// A 1.x CLI asks the server for its version (GET /info) before a runtime
+// A 1.x CLI asks the server for its version (GET /info) alongside a runtime
 // command; that check has its own test (preaction-version.test.ts) and would
 // add a request to every fetch this file asserts on.
 vi.mock("../../src/lib/version-gate.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/lib/version-gate.js")>()),
-  warnOnServerVersionSkew: async () => {},
+  startServerVersionCheck: () => async () => {},
 }));
 
 const agentsList = vi.fn(async () => []);

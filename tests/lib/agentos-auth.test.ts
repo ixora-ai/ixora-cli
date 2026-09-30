@@ -109,6 +109,25 @@ describe("credential exchange", () => {
     expect(readCachedJwt(KEY)).toBeNull();
   });
 
+  it("shares one exchange between clients that start together", async () => {
+    stubFetch((url) =>
+      url.endsWith("/auth/token")
+        ? reply(200, { access_token: "jwt-1", token_type: "bearer", expires_in: 900, user: { name: "bob", role: "member" } })
+        : reply(200, []),
+    );
+    target(KEY);
+
+    const first = getClient().request("GET", "/agents");
+    resetClient();
+    await Promise.all([first, getClient().request("GET", "/teams")]);
+
+    expect(calls.filter((c) => c.url.endsWith("/auth/token"))).toHaveLength(1);
+    expect(calls.filter((c) => !c.url.endsWith("/auth/token")).map((c) => c.auth)).toEqual([
+      "Bearer jwt-1",
+      "Bearer jwt-1",
+    ]);
+  });
+
   it("sends any other credential as the bearer, with no exchange", async () => {
     stubFetch(() => reply(200, []));
     target(PAT);
