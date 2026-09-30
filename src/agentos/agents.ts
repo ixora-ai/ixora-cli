@@ -6,7 +6,7 @@ import {
 } from "../lib/agentos-options.js";
 import { AgentStream, APIError } from "@worksofadam/agentos-sdk";
 import type { AgentOSClient } from "@worksofadam/agentos-sdk";
-import { confirm, select } from "@inquirer/prompts";
+import { confirm, select } from "../lib/lazy-deps.js";
 import chalk from "chalk";
 import { Command, InvalidArgumentError } from "commander";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";

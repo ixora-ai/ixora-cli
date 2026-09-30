@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { execa } from "execa";
-import { confirm, password } from "@inquirer/prompts";
+import { execa } from "./lazy-deps.js";
+import { confirm, password } from "./lazy-deps.js";
 import { CLI_NAME, COMPOSE_FILE, IXORA_DIR_DISPLAY } from "./constants.js";
 import { envGetResolved, removeEnvKey, updateEnvKey } from "./env.js";
 import { isRef, sealIfAvailable } from "./secrets.js";

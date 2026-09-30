@@ -1,4 +1,4 @@
-import { input, select } from "@inquirer/prompts";
+import { input, select } from "./lazy-deps.js";
 import type { Command } from "commander";
 import { confirmPrompt } from "./agentos-admin.js";
 import { ConfigError } from "./agentos-errors.js";

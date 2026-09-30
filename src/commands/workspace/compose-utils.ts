@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { execa } from "execa";
+import { execa } from "../../lib/lazy-deps.js";
 
 import { logger } from "../../infra/logging.js";
 import { detectComposeCmd, getComposeParts } from "../../lib/platform.js";

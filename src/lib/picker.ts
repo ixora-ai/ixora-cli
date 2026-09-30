@@ -1,5 +1,5 @@
 import readline from "node:readline";
-import { checkbox } from "@inquirer/prompts";
+import { checkbox } from "./lazy-deps.js";
 import type { Manifest, ManifestPack } from "./manifest.js";
 import { packComponentTable, packContentsSummary } from "./manifest.js";
 import { dim } from "./ui.js";

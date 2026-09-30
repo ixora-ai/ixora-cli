@@ -1,5 +1,5 @@
 import { arch } from "node:os";
-import { execa } from "execa";
+import { execa } from "./lazy-deps.js";
 import { envGet, updateEnvKey } from "./env.js";
 
 export type ComposeCmd = "docker compose" | "podman compose" | "docker-compose";

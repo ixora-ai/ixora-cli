@@ -1,4 +1,4 @@
-import { checkbox } from "@inquirer/prompts";
+import { checkbox } from "../lib/lazy-deps.js";
 import type { AgentOSClient } from "@worksofadam/agentos-sdk";
 import chalk from "chalk";
 import { Command, InvalidArgumentError, Option } from "commander";

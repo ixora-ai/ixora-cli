@@ -1,4 +1,4 @@
-import { execa } from "execa";
+import { execa } from "./lazy-deps.js";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { renderTable, terminalWidth } from "./agentos-output.js";

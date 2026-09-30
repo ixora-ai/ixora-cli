@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
-import { confirm, input, password } from "@inquirer/prompts";
+import { confirm, input, password } from "../lib/lazy-deps.js";
 import chalk from "chalk";
 import type { Command } from "commander";
 import {

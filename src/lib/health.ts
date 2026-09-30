@@ -1,5 +1,5 @@
-import { execa } from "execa";
 import ora from "ora";
+import { execa } from "./lazy-deps.js";
 import { type ComposeCmd, getRuntimeBin } from "./platform.js";
 import { parseComposePs, runComposeCapture } from "./compose.js";
 import { success, warn, error, bold } from "./ui.js";

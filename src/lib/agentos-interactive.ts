@@ -3,7 +3,7 @@
 // without dragging in the whole agents command tree.
 
 import type { AgentOSClient, AgentStream } from "@worksofadam/agentos-sdk";
-import { select } from "@inquirer/prompts";
+import { select } from "./lazy-deps.js";
 import chalk from "chalk";
 import type { Command } from "commander";
 import {

@@ -6,7 +6,7 @@
 // controller's discovery is the first client use.
 
 import { Command, Option } from "commander";
-import { select } from "@inquirer/prompts";
+import { select } from "../lib/lazy-deps.js";
 import { writeError } from "../lib/agentos-output.js";
 import {
   ResolverError,
