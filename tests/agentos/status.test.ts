@@ -139,6 +139,27 @@ describe("status", () => {
     expect(out).toContain("→ ixora connections add");
   });
 
+  it("reports an instance that is not answering as that, not as the first read that failed", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      throw new TypeError("fetch failed", { cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }) });
+    }));
+    requestFn.mockRejectedValue(new TypeError("fetch failed"));
+    teamsListFn.mockRejectedValue(new TypeError("fetch failed"));
+    workflowsListFn.mockRejectedValue(new TypeError("fetch failed"));
+    const stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => {
+      throw new Error("__exit__");
+    }) as never);
+    try {
+      await expect(runStatus()).rejects.toThrow("__exit__");
+      expect(exitSpy).toHaveBeenCalledWith(2);
+      expect(stderrSpy.mock.calls.map((c) => String(c[0])).join("")).toContain("is not answering: connect ECONNREFUSED");
+    } finally {
+      stderrSpy.mockRestore();
+      exitSpy.mockRestore();
+    }
+  });
+
   it("emits the summary as JSON, without the 403'd providers", async () => {
     serve(
       { name: "devuser", kind: "user", role: "member", default_connection: "svc@acmedev", scopes: ["x"] },

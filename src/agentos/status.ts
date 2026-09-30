@@ -57,14 +57,12 @@ export const statusCommand = new Command("status")
       const globals = cmd.optsWithGlobals();
       const timeout = typeof globals.timeout === "number" ? globals.timeout : PROBE_TIMEOUT_SECONDS;
       const baseUrl = getBaseUrl(cmd);
-      const health = await probeHealth(baseUrl, timeout);
-      if (!health.reachable) {
-        writeError(`${instanceLabel(cmd)} (${baseUrl}) is not answering: ${health.error ?? "unknown error"}`);
-        process.exit(2);
-      }
-
       const client = getClient(cmd);
-      const [server, me, agents, teams, workflows, connections, providers] = await Promise.all([
+      // Everything is read at once, health included: a round trip each saved
+      // over a WAN. An instance that is not answering is reported as that, not
+      // as whichever read failed first.
+      const healthRead = probeHealth(baseUrl, timeout);
+      const reads = Promise.all([
         readServerInfo({ ...getAgentOSContext(), baseUrl }, timeout).catch((): ServerInfo | null => null),
         optional(client.request<Me>("GET", "/auth/me")),
         fetchAgentsWithRuntime(client),
@@ -73,6 +71,13 @@ export const statusCommand = new Command("status")
         optional(client.request<Connection[]>("GET", "/connections")),
         optional(client.request<ProviderKey[]>("GET", "/model-providers")),
       ]);
+      reads.catch(() => {});
+      const health = await healthRead;
+      if (!health.reachable) {
+        writeError(`${instanceLabel(cmd)} (${baseUrl}) is not answering: ${health.error ?? "unknown error"}`);
+        process.exit(2);
+      }
+      const [server, me, agents, teams, workflows, connections, providers] = await reads;
       const rows = agents.map(({ agent, runtime }) => overviewRow(agent, runtime));
       const known = agents.map((a) => a.runtime).filter((rt): rt is AgentRuntime => rt !== null);
       const attention = findAttention({ runtimes: known, me, connections, providers });
