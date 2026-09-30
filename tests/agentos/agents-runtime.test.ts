@@ -721,7 +721,7 @@ describe("agents bind/get/versions/rollback", () => {
 
     stdoutSpy.mockClear();
     await run("list", "-o", "wide");
-    expect(screen()[0]).toBe("ID  RUNS AS  MODEL  STATE  NAME  DESCRIPTION");
+    expect(screen()[0]).toBe("ID  RUNS AS  MODEL  STATE  DESCRIPTION");
     expect(stdout()).toContain("Finds held orders.");
   });
 

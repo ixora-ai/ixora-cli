@@ -246,6 +246,8 @@ export async function writeTable(
   data: Record<string, unknown>[],
   spec: TableSpec,
   wide = false,
+  /** Where the hidden columns are: `-o wide` unless the table is already wide. */
+  hiddenHint = "-o wide",
 ): Promise<void> {
   const { text, hidden } = await renderTable(data, spec, {
     wide,
@@ -255,7 +257,7 @@ export async function writeTable(
   if (hidden.length > 0) {
     const noun = hidden.length === 1 ? "column" : "columns";
     process.stderr.write(
-      `${chalk.dim(`${hidden.length} ${noun} hidden (${hidden.join(", ")}): -o wide`)}\n`,
+      `${chalk.dim(`${hidden.length} ${noun} hidden (${hidden.join(", ")}): ${hiddenHint}`)}\n`,
     );
   }
 }

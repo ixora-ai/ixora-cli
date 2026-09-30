@@ -75,6 +75,7 @@ import {
   writeSuccess,
   writeTable,
   writeWarning,
+  type TableSpec,
 } from "../lib/agentos-output.js";
 import {
   deletePausedRun,
@@ -161,17 +162,42 @@ agentsCommand
         ...overviewRow(a, runtimes.get(a.id ?? "") ?? null),
         description: a.description ?? "",
       }));
+      if (rows.length === 0) {
+        process.stderr.write("No items found.\n");
+        return;
+      }
+      const state = { format: (v: unknown) => stateText(String(v ?? "")) };
+      // `-o wide` adds the description, and the table still fits the
+      // terminal: the other columns whole, the description wrapped in the
+      // room left, or hidden when there is too little.
       const wide = isWideOutput(cmd);
-      await outputList(cmd, rows as unknown as Record<string, unknown>[], {
-        columns: ["ID", "RUNS AS", "MODEL", "STATE", ...(wide ? ["NAME", "DESCRIPTION"] : [])],
-        keys: ["id", "runs_as", "model", "state", ...(wide ? ["name", "description"] : [])],
-        hints: {
-          id: { protected: true },
-          runs_as: { overflow: "truncate-middle" },
-          state: { format: (v) => stateText(String(v ?? "")) },
-        },
-        meta,
-      });
+      const spec: TableSpec = wide
+        ? {
+            columns: ["ID", "RUNS AS", "MODEL", "STATE", "DESCRIPTION"],
+            keys: ["id", "runs_as", "model", "state", "description"],
+            hints: {
+              id: { protected: true },
+              runs_as: { protected: true },
+              model: { protected: true },
+              state: { protected: true, ...state },
+              description: { overflow: "wrap" },
+            },
+          }
+        : {
+            columns: ["ID", "RUNS AS", "MODEL", "STATE"],
+            keys: ["id", "runs_as", "model", "state"],
+            hints: {
+              id: { protected: true },
+              runs_as: { overflow: "truncate-middle" },
+              state,
+            },
+          };
+      await writeTable(
+        rows as unknown as Record<string, unknown>[],
+        spec,
+        false,
+        wide ? "widen the terminal, or ixora agents get <id>" : undefined,
+      );
     } catch (err) {
       handleError(err, urlContext(cmd));
     }
