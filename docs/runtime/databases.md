@@ -23,7 +23,7 @@ ixora databases migrate --all --target-version 2.5.6
 
 | Argument / flag | Purpose |
 |---|---|
-| `<db_id>` | One database. IDs are listed by `ixora status`; an Ixora instance has one, `agentos-db`. `all` means the same as `--all`. |
+| `<db_id>` | One database. An Ixora instance has one, `agentos-db`. `all` means the same as `--all`. |
 | `--all` | Every local database the instance owns. Databases owned by another AgentOS are skipped and named in a `Skipped remote databases` warning after the success line. |
 | `--target-version <v>` | Migrate to this agno schema version instead of the latest. `2.5.6` is the schema before agno 3.0. |
 
@@ -58,7 +58,7 @@ agno stops a database's migration at the first failing table and records the tab
 ### What it covers
 
 - The `agentos-db` tables: sessions, runs, memories, metrics, evals, schedules, components, and learnings.
-- Not the knowledge contents tables (`agentos-db:<table>` in `ixora status`). Only the boot migration reaches them; `migrate agentos-db:<table>` fails as not found.
+- Not the knowledge contents tables (`agentos-db:<table>`). Only the boot migration reaches them; `migrate agentos-db:<table>` fails as not found.
 - One instance. By default each stack instance has its own `ai_<id>` Postgres database, so run the command once per instance (`-i <instance>`).
 
 ---

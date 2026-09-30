@@ -51,6 +51,7 @@ import {
   type Connection,
   type RollbackResult,
 } from "../lib/agent-runtime.js";
+import { fetchRuntimes, overviewRow, stateText } from "../lib/agent-overview.js";
 import { formatTimestamp, isPromptCancellation, jsonBody } from "../lib/agentos-admin.js";
 import { canPick, needArgument, pickOne } from "../lib/agentos-pick.js";
 import {
@@ -64,7 +65,6 @@ import {
 import { interactiveResume } from "../lib/agentos-interactive.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
-  fmt,
   getOutputFormat,
   isWideOutput,
   outputDetail,
@@ -142,12 +142,33 @@ agentsCommand
         total_count: agents.length,
       };
 
-      await outputList(cmd, paged as unknown as Record<string, unknown>[], {
-        columns: ["ID", "NAME", "DESCRIPTION"],
-        keys: ["id", "name", "description"],
+      if (getOutputFormat(cmd) !== "table") {
+        await outputList(cmd, paged as unknown as Record<string, unknown>[], {
+          columns: [],
+          keys: [],
+          meta,
+        });
+        return;
+      }
+
+      // The table says how each agent stands for you: who it runs as, its
+      // model, whether it can run. The description is in `-o wide`.
+      const runtimes = await fetchRuntimes(
+        client,
+        paged.map((a) => a.id ?? "").filter((id) => id.length > 0),
+      );
+      const rows = paged.map((a) => ({
+        ...overviewRow(a, runtimes.get(a.id ?? "") ?? null),
+        description: a.description ?? "",
+      }));
+      const wide = isWideOutput(cmd);
+      await outputList(cmd, rows as unknown as Record<string, unknown>[], {
+        columns: ["ID", "RUNS AS", "MODEL", "STATE", ...(wide ? ["NAME", "DESCRIPTION"] : [])],
+        keys: ["id", "runs_as", "model", "state", ...(wide ? ["name", "description"] : [])],
         hints: {
           id: { protected: true },
-          description: { format: fmt.firstLine, priority: 1 },
+          runs_as: { overflow: "truncate-middle" },
+          state: { format: (v) => stateText(String(v ?? "")) },
         },
         meta,
       });

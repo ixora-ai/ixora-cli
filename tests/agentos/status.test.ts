@@ -1,101 +1,160 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-// `ixora status` renders the MODELS section from `/config.available_models`,
-// which agno 3.0 changed from a list of names to `{id, provider}` objects.
+// `ixora status`: the server (GET /health, /info), who you are (GET /auth/me),
+// each agent with who it runs as for you (GET /agents + /agents/{id}/runtime),
+// and what needs attention. A section the caller may not read (403) is left out.
 
-const CONFIG_WITH_MODELS = {
-  os_id: "test-os",
-  available_models: [
-    { id: "claude-sonnet-4-6", provider: "Anthropic" },
-    { id: "gpt-4o", provider: "OpenAI" },
-  ],
-  agents: [{ id: "sql-agent", name: "SQL Services" }],
-};
-
-const CONFIG_WITHOUT_MODELS = {
-  os_id: "test-os",
-  agents: [{ id: "sql-agent", name: "SQL Services" }],
-};
-
-const getConfig = vi.fn();
+const requestFn = vi.fn();
+const agentsListFn = vi.fn();
+const teamsListFn = vi.fn();
+const workflowsListFn = vi.fn();
 
 vi.mock("@worksofadam/agentos-sdk", () => {
   class AgentOSClient {
-    getConfig = getConfig;
+    request = requestFn;
+    agents = { list: agentsListFn };
+    teams = { list: teamsListFn };
+    workflows = { list: workflowsListFn };
   }
-  return { AgentOSClient };
+  class APIError extends Error {
+    status: number;
+    constructor(status: number, message = "") {
+      super(message);
+      this.status = status;
+    }
+  }
+  class StubError extends Error {}
+  return {
+    AgentOSClient,
+    APIError,
+    AuthenticationError: StubError,
+    BadRequestError: StubError,
+    InternalServerError: StubError,
+    NotFoundError: StubError,
+    RateLimitError: StubError,
+    RemoteServerUnavailableError: StubError,
+    UnprocessableEntityError: StubError,
+  };
 });
 
 const { createProgram } = await import("../../src/cli.js");
 const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js");
+const { APIError } = await import("@worksofadam/agentos-sdk");
 
-async function runStatus(config: unknown, format = "table"): Promise<string> {
-  getConfig.mockResolvedValue(config);
-  const stdoutSpy = vi
-    .spyOn(process.stdout, "write")
-    .mockImplementation(() => true);
+const SVC = { name: "svc@acmedev", user: "SVC", special_authorities: [] };
+
+function runtime(id: string, effective: typeof SVC | null) {
+  return {
+    id,
+    profiles: [
+      {
+        slot: "default",
+        connection: null,
+        allow_override: false,
+        effective: effective ? { connection: effective, via: "default" } : null,
+      },
+    ],
+    runnable: effective !== null,
+    schedulable: false,
+    can_bind: false,
+    model: { id: "anthropic:claude-sonnet-4-6", rule: "default" },
+    schedules: [],
+  };
+}
+
+function serve(me: Record<string, unknown>, runtimes: Record<string, unknown>): void {
+  requestFn.mockImplementation(async (_method: string, path: string) => {
+    if (path === "/auth/me") return me;
+    if (path === "/connections") return [];
+    if (path === "/model-providers") throw new APIError(403, "Forbidden");
+    const match = /^\/agents\/([^/]+)\/runtime$/.exec(path);
+    if (match) return runtimes[decodeURIComponent(match[1] ?? "")];
+    throw new Error(`unexpected ${path}`);
+  });
+}
+
+async function runStatus(format = "table"): Promise<string> {
+  const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
   try {
-    const program = createProgram();
-    await program.parseAsync([
-      "node",
-      "ixora",
-      "status",
-      "-o",
-      format,
-      "--url",
-      "http://test",
-    ]);
+    await createProgram().parseAsync(["node", "ixora", "status", "-o", format, "--url", "http://test"]);
     return stdoutSpy.mock.calls.map((c) => String(c[0])).join("");
   } finally {
     stdoutSpy.mockRestore();
   }
 }
 
-describe("status MODELS section", () => {
+describe("status", () => {
   beforeEach(() => {
     resetClient();
     clearAgentOSContext();
-    getConfig.mockReset();
+    process.env.IXORA_NO_IDENTITY = "1";
+    // The test server's /health and /info; anything else (the table
+    // renderer loads its wasm with fetch) goes to the real fetch.
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input);
+        if (url === "http://test/health") {
+          return new Response(JSON.stringify({ status: "ok", instantiated_at: new Date().toISOString() }));
+        }
+        if (url === "http://test/info") return new Response(JSON.stringify({ os_version: "1.2.3" }));
+        return realFetch(input, init);
+      }),
+    );
+    agentsListFn.mockResolvedValue([
+      { id: "ibmi-agent", name: "IBM i Agent" },
+      { id: "docs-agent", name: "Docs" },
+    ]);
+    teamsListFn.mockResolvedValue([{ id: "ops-team" }]);
+    workflowsListFn.mockResolvedValue([]);
   });
 
-  it("renders available_models with ID and PROVIDER columns before AGENTS", async () => {
-    const out = await runStatus(CONFIG_WITH_MODELS);
-
-    expect(out).toContain("MODELS (2)");
-    expect(out).toContain("PROVIDER");
-    expect(out).toContain("claude-sonnet-4-6");
-    expect(out).toContain("Anthropic");
-    expect(out).toContain("gpt-4o");
-    expect(out.indexOf("MODELS (2)")).toBeLessThan(out.indexOf("AGENTS (1)"));
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete process.env.IXORA_NO_IDENTITY;
+    requestFn.mockReset();
   });
 
-  it("omits the MODELS section when available_models is absent", async () => {
-    const out = await runStatus(CONFIG_WITHOUT_MODELS);
+  it("shows the server, who you are, and each agent's connection, model and state", async () => {
+    serve(
+      { name: "devuser", kind: "user", role: "member", default_connection: "svc@acmedev" },
+      { "ibmi-agent": runtime("ibmi-agent", SVC), "docs-agent": { ...runtime("docs-agent", null), profiles: [], runnable: true } },
+    );
+    const out = await runStatus();
 
-    expect(out).not.toContain("MODELS");
-    expect(out).toContain("AGENTS (1)");
-  });
-});
-
-describe("status descriptions", () => {
-  const LONG = `Answers questions about ${"system health ".repeat(10)}end.`;
-
-  beforeEach(() => {
-    resetClient();
-    clearAgentOSContext();
-    getConfig.mockReset();
+    expect(out).toContain("1.2.3 · ok");
+    expect(out).toContain("devuser (member) · default connection svc@acmedev");
+    expect(out).toMatch(/ibmi-agent\s+svc@acmedev \(your default\)\s+anthropic:claude-sonnet-4-6\s+ready/);
+    expect(out).toMatch(/docs-agent\s+no IBM i/);
+    expect(out).toContain("ops-team");
+    expect(out).toContain("Nothing needs attention.");
   });
 
-  it("caps descriptions in a table and shows them whole under -o wide", async () => {
-    const config = {
-      os_id: "test-os",
-      agents: [{ id: "sql-agent", name: "SQL Services", description: LONG }],
-      teams: [{ id: "ops-team", name: "Ops", description: LONG }],
-    };
+  it("names what needs attention with the command that fixes it", async () => {
+    serve(
+      { name: "devuser", kind: "user", role: "member", default_connection: null },
+      { "ibmi-agent": runtime("ibmi-agent", null), "docs-agent": runtime("docs-agent", null) },
+    );
+    const out = await runStatus();
 
-    expect(await runStatus(config, "table")).not.toContain(LONG);
-    const wide = await runStatus(config, "wide");
-    expect(wide.split(LONG).length - 1).toBe(2);
+    expect(out).toContain("NEEDS ATTENTION (1)");
+    expect(out).toContain("ibmi-agent, docs-agent  not runnable: no connection to run as");
+    expect(out).toContain("→ ixora connections add");
+  });
+
+  it("emits the summary as JSON, without the 403'd providers", async () => {
+    serve(
+      { name: "devuser", kind: "user", role: "member", default_connection: "svc@acmedev", scopes: ["x"] },
+      { "ibmi-agent": runtime("ibmi-agent", SVC), "docs-agent": runtime("docs-agent", SVC) },
+    );
+    const json = JSON.parse(await runStatus("json"));
+
+    expect(json.server).toMatchObject({ status: "ok", version: "1.2.3" });
+    expect(json.you).toEqual({ name: "devuser", kind: "user", role: "member", default_connection: "svc@acmedev" });
+    expect(json.agents[0]).toMatchObject({ id: "ibmi-agent", runs_as: "svc@acmedev (your default)", runnable: true });
+    expect(json.teams).toEqual(["ops-team"]);
+    expect(json.attention).toEqual([]);
   });
 });

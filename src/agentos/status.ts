@@ -1,295 +1,179 @@
 import chalk from "chalk";
 import { Command } from "commander";
-import { getClient, urlContext } from "../lib/agentos-client.js";
+import { probeHealth, readServerInfo, type ServerInfo } from "../commands/instances-info.js";
+import {
+  fetchRuntimes,
+  findAttention,
+  overviewRow,
+  stateText,
+  unusedConnections,
+  type Attention,
+  type ProviderKey,
+} from "../lib/agent-overview.js";
+import type { AgentRuntime, Connection } from "../lib/agent-runtime.js";
+import { getBaseUrl, getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
+import { getAgentOSContext } from "../lib/agentos-context.js";
 import { handleError } from "../lib/agentos-errors.js";
 import {
   getOutputFormat,
-  outputDetail,
-  outputList,
+  isWideOutput,
   printJson,
+  writeError,
+  writeTable,
 } from "../lib/agentos-output.js";
+import { CLI_NAME } from "../lib/constants.js";
 
-interface DbRef {
-  db_id?: string;
+// `ixora status`: where you stand on one instance. The server and who you are
+// on it, each agent with the IBM i user it runs as for you, its model and
+// whether it can run, and what needs your attention with the command that
+// fixes it. `ixora instances info` lists everything on the instance.
+
+/** Per-request timeout for the health and /info probes unless `--timeout` says otherwise. */
+const PROBE_TIMEOUT_SECONDS = 15;
+
+/** `GET /auth/me`, the fields shown. */
+interface Me {
+  name: string;
+  kind: string;
+  role: string;
+  default_connection: string | null;
 }
 
-interface DomainConfig {
-  dbs?: DbRef[];
-}
-
-export interface KnowledgeInstance {
-  id?: string;
-  name?: string;
-  db_id?: string;
-  table?: string;
-}
-
-interface KnowledgeConfig extends DomainConfig {
-  knowledge_instances?: KnowledgeInstance[];
-}
-
-interface ResourceSummary {
-  id?: string;
-  name?: string;
-  description?: string;
-  db_id?: string;
-}
-
-interface TeamSummary extends ResourceSummary {
-  mode?: string;
-}
-
-interface InterfaceSummary {
-  type?: string;
-  version?: string;
-  route?: string;
-}
-
-interface ModelSummary {
-  id?: string | null;
-  provider?: string | null;
-}
-
-export interface ConfigShape {
-  os_id?: string;
-  name?: string;
-  description?: string;
-  os_database?: string;
-  databases?: string[];
-  session?: DomainConfig;
-  metrics?: DomainConfig;
-  memory?: DomainConfig;
-  knowledge?: KnowledgeConfig;
-  evals?: DomainConfig;
-  traces?: DomainConfig;
-  agents?: ResourceSummary[];
-  teams?: TeamSummary[];
-  workflows?: ResourceSummary[];
-  interfaces?: InterfaceSummary[];
-  available_models?: ModelSummary[];
+/** A section the caller may not read (403) or the server lacks (404): null, not a failure. */
+function optional<T>(load: Promise<T>): Promise<T | null> {
+  return load.catch((err: unknown) => {
+    const status = (err as { status?: unknown } | null)?.status;
+    if (status === 403 || status === 404) return null;
+    throw err;
+  });
 }
 
 export const statusCommand = new Command("status")
-  .description("Show AgentOS server status and resource overview")
-  .action(async (_options, cmd) => {
+  .description(
+    "Show where you stand on the instance: who you are, each agent and the IBM i user it runs as for you, and what needs attention",
+  )
+  .action(async (_options, cmd: Command) => {
     try {
-      const client = getClient(cmd);
-      const raw = (await client.getConfig()) as unknown as Record<
-        string,
-        unknown
-      >;
+      const globals = cmd.optsWithGlobals();
+      const timeout = typeof globals.timeout === "number" ? globals.timeout : PROBE_TIMEOUT_SECONDS;
+      const baseUrl = getBaseUrl(cmd);
+      const health = await probeHealth(baseUrl, timeout);
+      if (!health.reachable) {
+        writeError(`${instanceLabel(cmd)} (${baseUrl}) is not answering: ${health.error ?? "unknown error"}`);
+        process.exit(2);
+      }
 
-      const format = getOutputFormat(cmd);
-      if (format === "json") {
-        printJson(raw);
+      const client = getClient(cmd);
+      const [server, me, agents, teams, workflows, connections, providers] = await Promise.all([
+        readServerInfo({ ...getAgentOSContext(), baseUrl }, timeout).catch((): ServerInfo | null => null),
+        optional(client.request<Me>("GET", "/auth/me")),
+        client.agents.list(),
+        optional(client.teams.list()),
+        optional(client.workflows.list()),
+        optional(client.request<Connection[]>("GET", "/connections")),
+        optional(client.request<ProviderKey[]>("GET", "/model-providers")),
+      ]);
+      const runtimes = await fetchRuntimes(
+        client,
+        agents.map((a) => a.id ?? "").filter((id) => id.length > 0),
+      );
+      const rows = agents.map((a) => overviewRow(a, runtimes.get(a.id ?? "") ?? null));
+      const known = agents
+        .map((a) => runtimes.get(a.id ?? ""))
+        .filter((rt): rt is AgentRuntime => rt != null);
+      const attention = findAttention({ runtimes: known, me, connections, providers });
+      const unused = connections ? unusedConnections(connections) : [];
+
+      const summary = {
+        instance: { id: getAgentOSContext().instanceId ?? null, url: baseUrl },
+        server: {
+          status: health.status,
+          latency_ms: health.latency_ms,
+          version: server?.os_version ?? null,
+        },
+        you: me && { name: me.name, kind: me.kind, role: me.role, default_connection: me.default_connection },
+        agents: rows,
+        teams: teams?.map((t) => t.id ?? "") ?? null,
+        workflows: workflows?.map((w) => w.id ?? "") ?? null,
+        attention,
+        unused_connections: unused,
+      };
+
+      if (getOutputFormat(cmd) !== "table") {
+        printJson(summary);
         return;
       }
 
-      const config = raw as ConfigShape;
-      renderOsIdentity(cmd, config);
-      renderDatabases(config);
-      renderStorage(cmd, config);
-      await renderModels(cmd, config.available_models);
-      await renderAgents(cmd, config.agents);
-      await renderTeams(cmd, config.teams);
-      await renderWorkflows(cmd, config.workflows);
-      await renderKnowledge(cmd, config.knowledge?.knowledge_instances);
-      await renderInterfaces(cmd, config.interfaces);
+      const out = (line = ""): void => {
+        process.stdout.write(`${line}\n`);
+      };
+      const label = (text: string): string => chalk.dim(text.padEnd(9));
+      const statusWord = health.ok ? chalk.green(health.status ?? "ok") : chalk.red(health.status ?? "unknown");
+      out();
+      out(`${chalk.bold(instanceLabel(cmd))}  ${chalk.dim(baseUrl)}`);
+      out(
+        `${label("Server")}${[server?.os_version ?? "version unknown", statusWord, `${health.latency_ms} ms`].join(" · ")}`,
+      );
+      out(`${label("You")}${youText(me)}`);
+
+      heading("AGENTS", rows.length);
+      if (rows.length === 0) {
+        out("  (none)");
+      } else {
+        await writeTable(
+          rows as unknown as Record<string, unknown>[],
+          {
+            columns: ["ID", "RUNS AS", "MODEL", "STATE"],
+            keys: ["id", "runs_as", "model", "state"],
+            hints: {
+              id: { protected: true },
+              runs_as: { overflow: "truncate-middle" },
+              state: { format: (v) => stateText(String(v ?? "")) },
+            },
+          },
+          isWideOutput(cmd),
+        );
+      }
+      if (teams?.length) out(`\n${label("Teams")}${teams.map((t) => t.id ?? "").join(", ")}`);
+      if (workflows?.length) out(`${label("Workflows")}${workflows.map((w) => w.id ?? "").join(", ")}`);
+
+      renderAttention(attention);
+      if (unused.length > 0) {
+        out(chalk.dim(`Not used by any agent: ${unused.join(", ")} (not bound, not your default)`));
+      }
+      const id = getAgentOSContext().instanceId;
+      out(chalk.dim(`Everything on the instance: ${CLI_NAME} instances info${id ? ` ${id}` : ""}`));
+      out();
+      if (!health.ok) process.exit(1);
     } catch (err) {
       handleError(err, urlContext(cmd));
     }
   });
 
-function printSection(title: string, count?: number): void {
+function heading(title: string, count?: number): void {
   const suffix = typeof count === "number" ? ` (${count})` : "";
   process.stdout.write(`\n${chalk.bold.cyan(title + suffix)}\n`);
 }
 
-// Descriptions cap at 80 columns in a table; `-o wide` shows them whole.
-const DESCRIPTION_HINTS = { description: { width: 80 } };
-
-function dbIdsFor(domain: DomainConfig | undefined): string {
-  if (!domain?.dbs?.length) return "";
-  return domain.dbs
-    .map((d) => d.db_id ?? "")
-    .filter((id) => id.length > 0)
-    .join(", ");
+/** `admin (admin) · default connection ashedivy@acmedev`, or a service account and its owner. */
+function youText(me: Me | null): string {
+  if (!me) return chalk.dim("unknown (the instance would not say)");
+  const who =
+    me.kind === "service_account" ? `service account (owner ${me.name})` : `${me.name} (${me.role})`;
+  const conn = me.default_connection
+    ? `default connection ${me.default_connection}`
+    : chalk.yellow("no default connection");
+  return `${who} · ${conn}`;
 }
 
-function renderOsIdentity(cmd: Command, config: ConfigShape): void {
-  const display: Record<string, unknown> = {
-    os_id: config.os_id ?? "unknown",
-  };
-  const labels: string[] = ["OS ID"];
-  const keys: string[] = ["os_id"];
-
-  if (config.name) {
-    display.name = config.name;
-    labels.push("Name");
-    keys.push("name");
+function renderAttention(items: Attention[]): void {
+  if (items.length === 0) {
+    process.stdout.write(`\n${chalk.green("✓")} Nothing needs attention.\n`);
+    return;
   }
-  if (config.description) {
-    display.description = config.description;
-    labels.push("Description");
-    keys.push("description");
+  heading("NEEDS ATTENTION", items.length);
+  for (const item of items) {
+    process.stdout.write(`  ${chalk.yellow("!")} ${chalk.bold(item.subject)}  ${item.problem}\n`);
+    if (item.fix) process.stdout.write(`    ${chalk.dim("→")} ${item.fix}\n`);
   }
-
-  outputDetail(cmd, display, { labels, keys });
-}
-
-function renderDatabases(config: ConfigShape): void {
-  const dbs = config.databases ?? [];
-  if (dbs.length === 0) return;
-
-  printSection("DATABASES", dbs.length);
-  for (const db of dbs) {
-    const marker =
-      db === config.os_database ? chalk.dim(" (primary)") : "";
-    process.stdout.write(`  - ${db}${marker}\n`);
-  }
-}
-
-function renderStorage(cmd: Command, config: ConfigShape): void {
-  const rows: Array<{ label: string; key: string; value: string }> = [
-    { label: "Sessions", key: "sessions", value: dbIdsFor(config.session) },
-    { label: "Metrics", key: "metrics", value: dbIdsFor(config.metrics) },
-    { label: "Memory", key: "memory", value: dbIdsFor(config.memory) },
-    { label: "Knowledge", key: "knowledge", value: dbIdsFor(config.knowledge) },
-    { label: "Evals", key: "evals", value: dbIdsFor(config.evals) },
-    { label: "Traces", key: "traces", value: dbIdsFor(config.traces) },
-  ].filter((r) => r.value.length > 0);
-
-  if (rows.length === 0) return;
-
-  printSection("STORAGE");
-  const display: Record<string, unknown> = {};
-  for (const r of rows) display[r.key] = r.value;
-  outputDetail(cmd, display, {
-    labels: rows.map((r) => r.label),
-    keys: rows.map((r) => r.key),
-  });
-}
-
-async function renderModels(
-  cmd: Command,
-  models: ModelSummary[] | undefined,
-): Promise<void> {
-  if (!models?.length) return;
-  printSection("MODELS", models.length);
-  await outputList(
-    cmd,
-    models.map((m) => ({
-      id: m.id ?? "",
-      provider: m.provider ?? "",
-    })),
-    {
-      columns: ["ID", "PROVIDER"],
-      keys: ["id", "provider"],
-    },
-  );
-}
-
-async function renderAgents(
-  cmd: Command,
-  agents: ResourceSummary[] | undefined,
-): Promise<void> {
-  if (!agents?.length) return;
-  printSection("AGENTS", agents.length);
-  await outputList(
-    cmd,
-    agents.map((a) => ({
-      id: a.id ?? "",
-      name: a.name ?? "",
-      db_id: a.db_id ?? "",
-      description: a.description ?? "",
-    })),
-    {
-      columns: ["ID", "NAME", "DB", "DESCRIPTION"],
-      keys: ["id", "name", "db_id", "description"],
-      hints: DESCRIPTION_HINTS,
-    },
-  );
-}
-
-async function renderTeams(cmd: Command, teams: TeamSummary[] | undefined): Promise<void> {
-  if (!teams?.length) return;
-  printSection("TEAMS", teams.length);
-  await outputList(
-    cmd,
-    teams.map((t) => ({
-      id: t.id ?? "",
-      name: t.name ?? "",
-      mode: t.mode ?? "",
-      db_id: t.db_id ?? "",
-      description: t.description ?? "",
-    })),
-    {
-      columns: ["ID", "NAME", "MODE", "DB", "DESCRIPTION"],
-      keys: ["id", "name", "mode", "db_id", "description"],
-      hints: DESCRIPTION_HINTS,
-    },
-  );
-}
-
-async function renderWorkflows(
-  cmd: Command,
-  workflows: ResourceSummary[] | undefined,
-): Promise<void> {
-  if (!workflows?.length) return;
-  printSection("WORKFLOWS", workflows.length);
-  await outputList(
-    cmd,
-    workflows.map((w) => ({
-      id: w.id ?? "",
-      name: w.name ?? "",
-      db_id: w.db_id ?? "",
-      description: w.description ?? "",
-    })),
-    {
-      columns: ["ID", "NAME", "DB", "DESCRIPTION"],
-      keys: ["id", "name", "db_id", "description"],
-      hints: DESCRIPTION_HINTS,
-    },
-  );
-}
-
-async function renderKnowledge(
-  cmd: Command,
-  instances: KnowledgeInstance[] | undefined,
-): Promise<void> {
-  if (!instances?.length) return;
-  printSection("KNOWLEDGE", instances.length);
-  await outputList(
-    cmd,
-    instances.map((k) => ({
-      id: k.id ?? "",
-      name: k.name ?? "",
-      db_id: k.db_id ?? "",
-      table: k.table ?? "",
-    })),
-    {
-      columns: ["ID", "NAME", "DB", "TABLE"],
-      keys: ["id", "name", "db_id", "table"],
-    },
-  );
-}
-
-async function renderInterfaces(
-  cmd: Command,
-  interfaces: InterfaceSummary[] | undefined,
-): Promise<void> {
-  if (!interfaces?.length) return;
-  printSection("INTERFACES", interfaces.length);
-  await outputList(
-    cmd,
-    interfaces.map((i) => ({
-      type: i.type ?? "",
-      version: i.version ?? "",
-      route: i.route ?? "",
-    })),
-    {
-      columns: ["TYPE", "VERSION", "ROUTE"],
-      keys: ["type", "version", "route"],
-    },
-  );
 }

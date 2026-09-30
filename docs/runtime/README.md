@@ -39,7 +39,7 @@ Groups marked *gated* are hidden until you run `ixora features enable <group>`. 
 
 ### Observe
 
-- [`status`](status.md): the server's resources.
+- [`status`](status.md): who you are, what you can run and as whom, and what needs attention.
 - [`health`](health.md): ping `/health`; exits non-zero when unhealthy.
 - [`traces`](traces.md): list, get, search, and browse run traces.
 - [`metrics`](metrics.md): aggregated daily metrics.

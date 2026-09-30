@@ -8,7 +8,7 @@ ixora -i prod health
 ixora health -o json
 ```
 
-No subcommands and no flags of its own. For the agents, teams, and knowledge bases an instance serves, use [`ixora status`](status.md).
+No subcommands and no flags of its own. For what you can run on the instance and what needs attention, use [`ixora status`](status.md).
 
 ---
 
@@ -90,6 +90,6 @@ done
 
 ## See also
 
-- [`status.md`](status.md): the resources the instance serves
+- [`status.md`](status.md): what you can run, as whom, and what needs attention
 - [`../stack/lifecycle.md#status`](../stack/lifecycle.md#status): container status of a local stack
 - [`../troubleshooting.md`](../troubleshooting.md): what to check when `health` fails

@@ -63,9 +63,15 @@ ixora agents list --json id,name
 | `--limit <n>` | `20` | Results per page |
 | `--page <n>` | `1` | Page number |
 
-Columns: `ID`, `NAME`, `DESCRIPTION`. When stdout is not a terminal, the output
-is the full JSON agent objects, which can be large. Project fields with
-`--json id,name` in scripts.
+Columns: `ID`, `RUNS AS`, `MODEL`, `STATE`, the same as in
+[`ixora status`](status.md#output): the connection each agent runs on for you,
+the model it resolves to, and whether you can run it. `-o wide` adds `NAME`
+and `DESCRIPTION`. [`get`](#get-agent_id) has the detail for one agent.
+
+When stdout is not a terminal, the output is the full JSON agent objects from
+`GET /agents`, which can be large, and without the runtime columns. Project
+fields with `--json id,name` in scripts; `ixora status -o json` has
+`runs_as`, `model`, `state` and `runnable` for every agent.
 
 ---
 

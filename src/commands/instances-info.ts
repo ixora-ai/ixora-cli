@@ -45,7 +45,7 @@ const DEFAULT_IBMI_PORT = 8076;
 type Failed = { error: string };
 type Section<T> = T | Failed;
 
-interface Health {
+export interface Health {
   ok: boolean;
   reachable: boolean;
   status: string | null;
@@ -55,7 +55,7 @@ interface Health {
 }
 
 /** `GET /info`. */
-interface ServerInfo {
+export interface ServerInfo {
   os_version: string;
   agno_version: string | null;
   auth_mode: string | null;
@@ -188,7 +188,7 @@ export async function cmdInstancesInfo(idArg: string | undefined, cmd: Command):
 }
 
 /** `GET /health` with its round trip. Unreachable carries the underlying cause. */
-async function probeHealth(baseUrl: string, timeoutSeconds: number): Promise<Health> {
+export async function probeHealth(baseUrl: string, timeoutSeconds: number): Promise<Health> {
   const started = Date.now();
   try {
     const res = await fetch(`${baseUrl.replace(/\/$/, "")}/health`, {
@@ -237,7 +237,7 @@ function networkCause(err: unknown, timeoutSeconds: number): string {
 
 /** `GET /info`: the server build and whether it serves MCP. It needs a
  * credential outside a dev instance, so it carries the command's bearer. */
-async function readServerInfo(ctx: ResolvedAgentOSContext, timeoutSeconds: number): Promise<ServerInfo> {
+export async function readServerInfo(ctx: ResolvedAgentOSContext, timeoutSeconds: number): Promise<ServerInfo> {
   const res = await fetch(`${ctx.baseUrl.replace(/\/$/, "")}/info`, {
     headers: await authHeaders(ctx),
     signal: AbortSignal.timeout(timeoutSeconds * 1000),

@@ -12,7 +12,19 @@ import {
   reportMutation,
   writeError,
 } from "../lib/agentos-output.js";
-import type { ConfigShape, KnowledgeInstance } from "./status.js";
+
+/** A knowledge base as `GET /config` lists it. */
+interface KnowledgeInstance {
+  id?: string;
+  name?: string;
+  db_id?: string;
+  table?: string;
+}
+
+/** `GET /config`, the part `knowledge bases` reads. */
+interface ConfigShape {
+  knowledge?: { knowledge_instances?: KnowledgeInstance[] };
+}
 
 /**
  * Build the discovery command that points a user at the content in their

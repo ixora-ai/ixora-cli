@@ -437,14 +437,15 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     // command that fails (a 403, say) still says who ran it, and it reads the
     // token this command just exchanged. Not for JSON or compact output, and not
     // for commands that show it themselves: whoami, login and logout report the
-    // identity, and the browse views draw their own header.
+    // identity (status says who you are in its header), and the browse views
+    // draw their own header.
     const leaf = actionCmd.name();
     const group = actionCmd.parent?.name();
     if (
       process.stderr.isTTY &&
       !process.env.IXORA_NO_IDENTITY &&
       getOutputFormat(actionCmd) === "table" &&
-      !(actionCmd.parent === program && ["whoami", "login", "logout"].includes(leaf)) &&
+      !(actionCmd.parent === program && ["whoami", "login", "logout", "status"].includes(leaf)) &&
       !(leaf === "browse" && (group === "sessions" || group === "traces"))
     ) {
       const instance = instanceLabel(actionCmd);
