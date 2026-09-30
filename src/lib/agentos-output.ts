@@ -192,7 +192,7 @@ function relativeTime(ms: number, now: number): string {
 /**
  * Render a list of records as either JSON or a table.
  *
- * Tables (`-o table`, or a TTY) render through @oclif/table: a header rule,
+ * Tables (`-o table`, or a TTY) render through `plainTable`: a header rule,
  * no box, columns sized to their content and fitted to the terminal width
  * (see `calculateColWidths`), with a dim stderr footer naming any columns
  * that did not fit. `-o wide` shows every column at full width.
@@ -277,13 +277,13 @@ export function terminalWidth(): number | undefined {
   return columns > 1 ? columns - 1 : undefined;
 }
 
-type TableModule = typeof import("@oclif/table");
-let tableModule: Promise<TableModule> | undefined;
+type PlainTableModule = typeof import("./plain-table.js");
+let plainTableModule: Promise<PlainTableModule> | undefined;
 
 /**
  * Render rows as a headers-only table string (no trailing newline) and name
- * the columns that were hidden to fit `layout.width`. Ink, React and
- * @oclif/table load here, on first use, so JSON output never pays for them.
+ * the columns that were hidden to fit `layout.width`. The renderer loads here,
+ * on first use, so JSON output never pays for it.
  */
 export async function renderTable(
   rows: Record<string, unknown>[],
@@ -303,24 +303,18 @@ export async function renderTable(
   const widths = calculateColWidths(columns, layout.width, wide);
   const shown = spec.keys.flatMap((_, i) => (widths[i] === null ? [] : [i]));
 
-  tableModule ??= import("@oclif/table");
-  const { makeTable } = await tableModule;
-  const text = makeTable({
-    data: cells.map((r) => Object.fromEntries(shown.map((i) => [`c${i}`, r[i] ?? ""]))),
-    columns: shown.map((i) => ({
+  plainTableModule ??= import("./plain-table.js");
+  const { plainTable } = await plainTableModule;
+  const text = plainTable(
+    cells.map((r) => Object.fromEntries(shown.map((i) => [`c${i}`, r[i] ?? ""]))),
+    shown.map((i) => ({
       key: `c${i}`,
-      name: spec.columns[i],
-      // @oclif/table widths include one space of padding on each side.
+      name: spec.columns[i] ?? "",
+      // Widths include one space of padding on each side.
       width: (widths[i] ?? 0) + 2,
       overflow: hints[i]?.overflow ?? defaultOverflow(spec.keys[i] ?? "", spec.columns[i] ?? ""),
     })),
-    borderStyle: "headers-only-with-underline",
-    borderColor: "gray",
-    headerOptions: { bold: true, color: undefined },
-    // Widths are already fitted to the terminal; stop @oclif/table re-fitting
-    // them (it only knows process.stdout.columns, not COLUMNS or -o wide).
-    maxWidth: "none",
-  });
+  );
   return {
     text: text.replace(/\n+$/, ""),
     hidden: spec.columns.filter((_, i) => widths[i] === null),
