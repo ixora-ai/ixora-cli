@@ -52,7 +52,7 @@ export interface ServiceAccount {
   clamped: boolean;
 }
 
-interface CreatedServiceAccount extends ServiceAccount {
+export interface CreatedServiceAccount extends ServiceAccount {
   token: string;
 }
 
@@ -68,12 +68,12 @@ interface CreateOptions {
   neverExpires?: boolean;
 }
 
-function parseAccountName(value: string): string {
+export function parseAccountName(value: string): string {
   if (!ACCOUNT_NAME.test(value)) throw new InvalidArgumentError(NAME_RULE);
   return value;
 }
 
-function parseDays(value: string): number {
+export function parseDays(value: string): number {
   const n = Number(value);
   if (!Number.isInteger(n) || n < 1 || n > 3650) {
     throw new InvalidArgumentError("Use a whole number of days from 1 to 3650.");
@@ -85,7 +85,7 @@ function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 
-function expiresText(expiresAt: number | null): string {
+export function expiresText(expiresAt: number | null): string {
   return expiresAt === null ? "never expires" : `expires ${formatMinute(expiresAt)} UTC`;
 }
 
@@ -175,14 +175,14 @@ function printToken(headline: string, intro: string, account: CreatedServiceAcco
  * The server's `privileged_scopes` refusal with the flag that allows it: its
  * list of scopes can run past the print cap, and the flag with it.
  */
-function privilegedRefusal(cmd: Command, err: unknown): boolean {
+export function privilegedRefusal(cmd: Command, err: unknown): boolean {
   if ((err as { errorId?: unknown } | null)?.errorId !== "privileged_scopes") return false;
   writeError(`${describeError(err, urlContext(cmd)).message}\n  Re-run with --allow-privileged.`);
   process.exitCode = 1;
   return true;
 }
 
-const allowPrivilegedHelp = "Allow a role that grants write, delete or service_accounts scopes";
+export const allowPrivilegedHelp = "Allow a role that grants write, delete or service_accounts scopes";
 
 export const serviceAccountsCommand = new Command("service-accounts")
   .alias("sa")

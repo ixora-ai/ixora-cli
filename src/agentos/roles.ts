@@ -96,7 +96,7 @@ function unique(items: string[]): string[] {
   return [...new Set(items)];
 }
 
-function plural(n: number, word: string): string {
+export function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 
@@ -168,10 +168,16 @@ export async function listRoles(client: AgentOSClient): Promise<Role[]> {
  */
 export async function pickRole(
   roles: Role[],
-  opts: { empty: string; message?: string; disable?: (role: Role) => string | false },
+  opts: {
+    empty: string;
+    message?: string;
+    disable?: (role: Role) => string | false;
+    /** The text beside a role's name, in place of its description. */
+    detail?: (role: Role) => string;
+  },
 ): Promise<Role> {
   const choices = roles.map((r) => ({
-    name: `${r.name}  ${chalk.dim(r.description ?? plural(r.scopes.length, "scope"))}`,
+    name: `${r.name}  ${chalk.dim(opts.detail?.(r) ?? r.description ?? plural(r.scopes.length, "scope"))}`,
     value: r,
     disabled: opts.disable?.(r) ?? false,
   }));
