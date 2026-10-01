@@ -25,6 +25,7 @@ import { exploreCommand } from "./agentos/explore.js";
 import { healthCommand } from "./agentos/health.js";
 import { knowledgeCommand } from "./agentos/knowledge.js";
 import { learningsCommand } from "./agentos/learnings.js";
+import { mcpCommand } from "./agentos/mcp.js";
 import { memoriesCommand } from "./agentos/memories.js";
 import { metricsCommand } from "./agentos/metrics.js";
 import { modelsCommand as agnoModelsCommand } from "./agentos/models.js";
@@ -796,9 +797,9 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     });
 
   // Instance access, listed under Management: who you are on the target
-  // instance, signing in and out, the users, roles and service accounts, your IBM i
-  // sign-ons, the external MCP servers agents call, instance secrets, and the
-  // audit trail. They resolve a target through the
+  // instance, signing in and out, the users, roles and service accounts, the MCP
+  // client setup, your IBM i sign-ons, the external MCP servers agents call,
+  // instance secrets, and the audit trail. They resolve a target through the
   // preAction hook like every AgentOS command — the help sections group by
   // job, not by whether a running AgentOS is needed.
   program.addCommand(whoamiCommand);
@@ -808,6 +809,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   program.addCommand(usersCommand);
   program.addCommand(rolesCommand);
   program.addCommand(serviceAccountsCommand);
+  program.addCommand(mcpCommand);
   program.addCommand(connectionsCommand);
   program.addCommand(toolkitsCommand);
   program.addCommand(secretsCommand);
@@ -933,8 +935,8 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   // Split the top-level `--help` listing into three sections by job:
   // "Management:" (set up and administer — the local stack, the instance
   // registry, feature flags, and access to the target instance: whoami,
-  // sign-in, users, roles, service accounts, IBM i connections, toolkits, secrets,
-  // audit),
+  // sign-in, users, roles, service accounts, MCP client setup, IBM i connections,
+  // toolkits, secrets, audit),
   // "Development:" (build agents — workspaces, skills bundle, explore), and
   // "Runtime:" (run and watch agents — chat plus
   // the resource commands ported from agno-cli). The grouping is cosmetic:
@@ -955,6 +957,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     "users",
     "roles",
     "service-accounts",
+    "mcp",
     "connections",
     "toolkits",
     "secrets",
