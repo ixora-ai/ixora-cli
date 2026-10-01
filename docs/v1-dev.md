@@ -15,7 +15,13 @@ The build's version is `1.0.0-dev.0`. It runs 1.x images and `dev-<sha7>` images
 
 ## Install
 
-Requirements: Node.js 22 or later, read access to `ibmi-agi/ixora-cli`. A local stack also needs Docker or Podman with Compose.
+### Testers: install the build
+
+Every push to `v1-dev` publishes the built CLI to `ghcr.io/ibmi-agi/ixora-v1-cli:dev` (the `v1-cli.yml` workflow; each build is versioned `1.0.0-dev.<build>`). Testers install it with `scripts/install-cli.sh` in `ibmi-agi/ixora-v1-sandbox` and an access token with read access to that package; re-running the script updates to the latest build. They do not need access to this repo. The sandbox README covers the rest of their setup.
+
+### Developers: build from source
+
+Requirements: Node.js 22.15 or later, read access to `ibmi-agi/ixora-cli`. A local stack also needs Docker or Podman with Compose.
 
 ```sh
 git clone https://github.com/ibmi-agi/ixora-cli.git
