@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// `ixora service-accounts` (alias `sa`) drives agno's /service-accounts and
-// /auth/scopes through client.request: the scope matrix, client-side scope
-// validation (per-agent forms included), the create body, the checklist when
-// no --scope is given in a terminal, agno's privileged refusal, list columns
-// and paging, revoke by name, and rotate.
+// `ixora service-accounts` (alias `sa`) drives ixora's /auth/service-accounts
+// (mint, list, role) and agno's DELETE /service-accounts/{id} (revoke) through
+// client.request: the create and role bodies, the role picker and its
+// privileged confirmation in a terminal, the refusals (privileged_scopes with
+// the flag that allows it), the list's ROLE and SCOPES columns, and rotate's
+// checks before it revokes.
 
 const requestFn = vi.fn();
 const checkboxFn = vi.fn();
@@ -16,6 +17,7 @@ vi.mock("@worksofadam/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
   }
+  // The real SDK's signature: (status, message, requestId, headers, {errorId}).
   class APIError extends Error {
     status: number;
     errorId?: string;
@@ -58,61 +60,60 @@ const { APIError } = await import("@worksofadam/agentos-sdk");
 const { createProgram } = await import("../../src/cli.js");
 const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js");
+const { CLI_NAME } = await import("../../src/lib/constants.js");
 
 const BASE = ["--url", "http://test"];
 const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
 
-const cell = (scope: string, held: boolean) => ({
-  scope,
-  held,
-  privileged: /:(write|delete)$/.test(scope) || scope.startsWith("service_accounts:"),
+const role = (overrides: Record<string, unknown>) => ({
+  name: "ops",
+  description: null,
+  builtin: false,
+  locked: false,
+  default: false,
+  privileged: false,
+  scopes: ["agents:read", "agents:run", "connections:read"],
+  users: null,
+  service_accounts: null,
+  grantable: true,
+  ...overrides,
 });
 
-/** A member's catalog, trimmed to a few rows. */
-const CATALOG = {
-  resources: [
-    {
-      resource: "agents",
-      actions: {
-        read: cell("agents:read", true),
-        write: cell("agents:write", false),
-        delete: cell("agents:delete", false),
-        run: cell("agents:run", true),
-      },
-    },
-    { resource: "config", actions: { read: cell("config:read", true), write: cell("config:write", false) } },
-    {
-      resource: "sessions",
-      actions: {
-        read: cell("sessions:read", true),
-        write: cell("sessions:write", true),
-        delete: cell("sessions:delete", true),
-      },
-    },
-    { resource: "registry", actions: { read: cell("registry:read", false) } },
-    {
-      resource: "service_accounts",
-      actions: {
-        read: cell("service_accounts:read", true),
-        write: cell("service_accounts:write", true),
-        delete: cell("service_accounts:delete", true),
-      },
-    },
-  ],
-};
+/** What a member sees: admin (not grantable), member (the default; two privileged scopes), ops. */
+const ADMIN = role({
+  name: "admin",
+  description: "Administers the instance: every scope.",
+  builtin: true,
+  locked: true,
+  privileged: true,
+  scopes: ["agent_os:admin"],
+  grantable: false,
+});
+const MEMBER = role({
+  name: "member",
+  description: "Builds and runs agents on their own connections.",
+  builtin: true,
+  default: true,
+  privileged: true,
+  scopes: ["agents:delete", "agents:read", "agents:run", "agents:write", "sessions:read"],
+});
+const OPS = role({});
+const ROLES = [ADMIN, MEMBER, OPS];
 
 const CREATED = {
   id: "3f0c2b1e-8a4d-4c7e-9b1f-2d6e0a7c5b90",
   name: "ci-nightly",
   principal: "sa:ci-nightly",
-  user_id: "bob",
+  user_id: "devuser",
   token_prefix: "agno_pat_5vNq3Xk",
-  scopes: [{ raw: "agents:run" }, { raw: "sessions:read" }],
+  scopes: [{ raw: "agents:read" }, { raw: "agents:run" }, { raw: "connections:read" }],
   created_at: 1790172600,
   expires_at: 1792764600,
   last_used_at: null,
   revoked_at: null,
-  created_by: "bob",
+  created_by: "devuser",
+  role: "ops",
+  clamped: false,
   token: "agno_pat_5vNq3XkR9tLm2WcY7bP0dJ4hF8sA1gE6uZ3iO5nK7qT",
 };
 
@@ -121,29 +122,39 @@ function account(overrides: Record<string, unknown>): Record<string, unknown> {
   return { ...row, ...overrides };
 }
 
-/** bob's active ci-nightly, alice's never-expiring deploy-bot, and bob's expired old-bot. */
+/** devuser's active ci-nightly, admin's never-expiring deploy-bot, and devuser's expired old-bot. */
 const ACCOUNTS = [
   account({}),
-  account({ id: "1a7f", name: "deploy-bot", principal: "sa:deploy-bot", user_id: "alice", expires_at: null }),
+  account({ id: "1a7f", name: "deploy-bot", principal: "sa:deploy-bot", user_id: "admin", expires_at: null }),
   account({ id: "9e2d", name: "old-bot", principal: "sa:old-bot", expires_at: 1700000000 }),
 ];
+
+const refusal = (status: number, errorId: string, detail: string) =>
+  new APIError(status, detail, undefined, undefined, { errorId });
 
 /** A select answer: the choice whose label starts with `label`. */
 const choose =
   (label: string) =>
   async ({ choices }: { choices: Array<{ name: string; value: unknown }> }) =>
     choices.find((c) => strip(c.name).split(" ")[0] === label)?.value;
-const offered = () =>
-  (selectFn.mock.calls[0]?.[0].choices as Array<{ name: string }>).map((c) => strip(c.name));
+/** The labels a select call offered, and whether each was enabled. */
+const offered = (call = 0) =>
+  (selectFn.mock.calls[call]?.[0].choices as Array<{ name: string; disabled?: unknown }>).map((c) => ({
+    name: strip(c.name),
+    enabled: !c.disabled,
+  }));
 
 describe("service-accounts commands", () => {
   let outSpy: ReturnType<typeof vi.spyOn>;
   let errSpy: ReturnType<typeof vi.spyOn>;
+  let exitSpy: ReturnType<typeof vi.spyOn>;
   let ttyDesc: PropertyDescriptor | undefined;
   let errTtyDesc: PropertyDescriptor | undefined;
 
   const stdout = () => strip(outSpy.mock.calls.map((c) => String(c[0])).join(""));
   const stderr = () => strip(errSpy.mock.calls.map((c) => String(c[0])).join(""));
+  const requests = (method: string) => requestFn.mock.calls.filter((c) => c[0] === method);
+  const body = (method: string) => requests(method)[0]?.[2]?.body;
 
   async function run(...args: string[]): Promise<void> {
     const program = createProgram();
@@ -162,7 +173,16 @@ describe("service-accounts commands", () => {
     if (value) process.env.IXORA_NO_IDENTITY = "1";
   }
 
-  const posted = () => requestFn.mock.calls.find((c) => c[0] === "POST")?.[2]?.body;
+  /** Answer requests by method and path, from `routes` keyed `METHOD /path`; an Error is thrown. */
+  function serve(routes: Record<string, unknown>): void {
+    requestFn.mockImplementation(async (method: string, path: string) => {
+      const key = `${method} ${path}`;
+      if (!(key in routes)) throw new Error(`unrouted ${key}`);
+      const answer = routes[key];
+      if (answer instanceof Error) throw answer;
+      return answer;
+    });
+  }
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -175,7 +195,7 @@ describe("service-accounts commands", () => {
     setTTY(false);
     outSpy = vi.spyOn(process.stdout, "write").mockImplementation((() => true) as never);
     errSpy = vi.spyOn(process.stderr, "write").mockImplementation((() => true) as never);
-    vi.spyOn(process, "exit").mockImplementation((() => {
+    exitSpy = vi.spyOn(process, "exit").mockImplementation((() => {
       throw new Error("__exit__");
     }) as never);
   });
@@ -190,281 +210,403 @@ describe("service-accounts commands", () => {
     process.exitCode = 0;
   });
 
-  it("scopes prints the matrix, the legend and the per-agent form", async () => {
-    requestFn.mockResolvedValueOnce(CATALOG);
+  describe("removed surface", () => {
+    it("sa scopes is gone: roles scopes replaces it", async () => {
+      await run("sa", "scopes");
 
-    await run("sa", "scopes", "-o", "table");
-
-    expect(requestFn).toHaveBeenCalledWith("GET", "/auth/scopes");
-    expect(stdout()).toBe(
-      [
-        "RESOURCE          READ  WRITE  DELETE  RUN",
-        "agents            ✓     ·      ·       ✓",
-        "config            ✓     ·      -       -",
-        "sessions          ✓     ✓      ✓       -",
-        "registry          ·     -      -       -",
-        "service_accounts  ✓     ✓      ✓       -",
-        "✓ you can grant   · you cannot grant   - not a scope",
-        "WRITE, DELETE and every service_accounts scope are privileged: grant them with --allow-privileged.",
-        "One agent: agents:<agent-id>:run or agents:<agent-id>:read (teams and workflows take the same form).",
-        "",
-      ].join("\n"),
-    );
-  });
-
-  it("create validates scopes, POSTs them as grants, and prints the token once on stdout", async () => {
-    requestFn.mockResolvedValueOnce(CATALOG).mockResolvedValueOnce(CREATED);
-
-    await run(
-      "service-accounts", "create", "ci-nightly",
-      "--scope", "agents:run", "--scope", "sessions:read", "--expires-in-days", "30", "-o", "table",
-    );
-
-    expect(posted()).toEqual({
-      name: "ci-nightly",
-      scopes: [
-        { scope: "agents:run", effect: "allow" },
-        { scope: "sessions:read", effect: "allow" },
-      ],
-      expires_in_days: 30,
-    });
-    expect(stdout()).toBe(`  ${CREATED.token}\n`);
-    expect(stderr()).toBe(
-      [
-        "Success: Created service account ci-nightly (principal sa:ci-nightly, owner bob), expires 2026-10-23 14:10 UTC.",
-        "Token (shown once; put it in your CI secret store now):",
-        "Scopes: agents:run, sessions:read",
-        "Runs as sa:ci-nightly. IBM i tools use bob's connections: the agent's bindings, or bob's",
-        "default connection for agents bob applied.",
-        "",
-      ].join("\n"),
-    );
-  });
-
-  it("create accepts the per-agent form of a listed scope", async () => {
-    requestFn.mockResolvedValueOnce(CATALOG).mockResolvedValueOnce({
-      ...CREATED,
-      name: "orders-portal",
-      scopes: [{ raw: "agents:order-status:run" }],
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toMatch(/^Error: unknown command 'scopes'/m);
+      expect(exitSpy).toHaveBeenCalledWith(1);
     });
 
-    await run("sa", "create", "orders-portal", "--scope", "agents:order-status:run", "-o", "json");
+    it.each([["--scope", "agents:run"], ["--yes"]])("sa create %s is an unknown option", async (...flag) => {
+      await run("sa", "create", "ci-nightly", "--role", "ops", ...flag);
 
-    expect(posted()).toMatchObject({ scopes: [{ scope: "agents:order-status:run", effect: "allow" }] });
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toMatch(new RegExp(`^Error: unknown option '${flag[0]}'`, "m"));
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
   });
 
-  it.each(["agnets:run", "agents:x:y:run", "config:x:read", "registry:write"])(
-    "create refuses the unknown scope %s before minting",
-    async (scope) => {
-      requestFn.mockResolvedValueOnce(CATALOG);
+  describe("create", () => {
+    it("POSTs the name, role and lifetime, and prints the token once on stdout", async () => {
+      serve({ "POST /auth/service-accounts": CREATED });
 
-      await run("sa", "create", "ci-x", "--scope", scope);
+      await run("service-accounts", "create", "ci-nightly", "--role", "ops", "--expires-in-days", "30", "-o", "table");
 
-      expect(requestFn.mock.calls.some((c) => c[0] === "POST")).toBe(false);
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(body("POST")).toEqual({ name: "ci-nightly", role: "ops", expires_in_days: 30 });
+      expect(stdout()).toBe(`  ${CREATED.token}\n`);
       expect(stderr()).toBe(
-        `Error: Unknown scope '${scope}'. List the scopes you can grant with: ixora sa scopes\n`,
+        [
+          "Success: Created service account ci-nightly (principal sa:ci-nightly, owner devuser), expires 2026-10-23 14:10 UTC.",
+          "Token (shown once; put it in your CI secret store now):",
+          "Role: ops (3 scopes)",
+          "Runs as sa:ci-nightly. IBM i tools use devuser's connections: the agent's bindings, or devuser's",
+          "default connection for agents devuser applied.",
+          "",
+        ].join("\n"),
+      );
+    });
+
+    it("--allow-privileged and --never-expires go in the body", async () => {
+      serve({ "POST /auth/service-accounts": { ...CREATED, role: "member", expires_at: null } });
+
+      await run("sa", "create", "ci-bind", "--role", "member", "--allow-privileged", "--never-expires", "-o", "json");
+
+      expect(body("POST")).toEqual({ name: "ci-bind", role: "member", allow_privileged: true, never_expires: true });
+      expect(JSON.parse(stdout())).toMatchObject({ role: "member", token: CREATED.token });
+    });
+
+    it("without --role off a terminal says to pass one, before any request", async () => {
+      await run("sa", "create", "ci-nightly");
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toBe(`Error: Pass --role <role>. List roles with \`${CLI_NAME} roles list\`.\n`);
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("prints the privileged_scopes refusal with the flag that allows it", async () => {
+      const detail =
+        "Role 'member' grants privileged scope(s): agents:delete, agents:write. Pass allow_privileged (`--allow-privileged`).";
+      serve({ "POST /auth/service-accounts": refusal(400, "privileged_scopes", detail) });
+
+      await run("sa", "create", "ci-bind", "--role", "member");
+
+      expect(stderr()).toBe(`Error: ${detail} (400 privileged_scopes)\n  Re-run with --allow-privileged.\n`);
+      expect(process.exitCode).toBe(1);
+    });
+
+    it.each([
+      [403, "role_exceeds_owner", "Role 'ops' grants scopes devuser's role does not: connections:read."],
+      [404, "role_not_found", "No role 'nope'. List roles with `ixora roles list`."],
+      [409, "service_account_exists", "An active service account named 'ci-nightly' exists."],
+      [409, "service_account_name_taken", "The name 'ci-nightly' belongs to another user's service account."],
+      [403, "service_account_lifetime", "A member's service account expires within 90 days."],
+      [403, "people_only", "Only people mint service accounts."],
+    ])("prints the %i %s refusal with its status and id", async (status, errorId, detail) => {
+      serve({ "POST /auth/service-accounts": refusal(status, errorId, detail) });
+
+      await run("sa", "create", "ci-nightly", "--role", "ops");
+
+      expect(stderr()).toBe(`Error: ${detail} (${status} ${errorId})\n`);
+      expect(process.exitCode).toBe(1);
+    });
+  });
+
+  describe("role", () => {
+    it("PATCHes the role and says how many scopes the account now holds", async () => {
+      serve({ "PATCH /auth/service-accounts/ci-nightly": account({}) });
+
+      await run("sa", "role", "ci-nightly", "ops", "-o", "table");
+
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(body("PATCH")).toEqual({ role: "ops" });
+      expect(stderr()).toBe("Success: ci-nightly now holds role ops: 3 scopes.\n");
+    });
+
+    it("--allow-privileged goes in the body; -o json prints the account", async () => {
+      const view = account({ role: "member", scopes: MEMBER.scopes.map((raw) => ({ raw })) });
+      serve({ "PATCH /auth/service-accounts/ci-nightly": view });
+
+      await run("sa", "role", "ci-nightly", "member", "--allow-privileged", "-o", "json");
+
+      expect(body("PATCH")).toEqual({ role: "member", allow_privileged: true });
+      expect(JSON.parse(stdout())).toEqual(view);
+    });
+
+    it.each([
+      [404, "service_account_not_found", "No active service account 'nope' of yours. Run `ixora sa list`."],
+      [403, "role_exceeds_owner", "Role 'ops' grants scopes devuser's role does not: connections:read."],
+    ])("prints the %i %s refusal with its status and id", async (status, errorId, detail) => {
+      serve({ "PATCH /auth/service-accounts/nope": refusal(status, errorId, detail) });
+
+      await run("sa", "role", "nope", "ops");
+
+      expect(stderr()).toBe(`Error: ${detail} (${status} ${errorId})\n`);
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("prints the privileged_scopes refusal with the flag that allows it", async () => {
+      const detail = "Role 'member' grants privileged scope(s): agents:delete. Pass allow_privileged (`--allow-privileged`).";
+      serve({ "PATCH /auth/service-accounts/ci-nightly": refusal(400, "privileged_scopes", detail) });
+
+      await run("sa", "role", "ci-nightly", "member");
+
+      expect(stderr()).toBe(`Error: ${detail} (400 privileged_scopes)\n  Re-run with --allow-privileged.\n`);
+    });
+  });
+
+  describe("list", () => {
+    it("reads one listing; an admin sees OWNER, --all adds STATUS, ROLE marks legacy and clamped accounts", async () => {
+      serve({
+        "GET /auth/me": { name: "admin", scopes: ["agent_os:admin"] },
+        "GET /auth/service-accounts?include_revoked=true": [
+          account({ revoked_at: 1790200000 }),
+          account({ id: "1a7f", name: "deploy-bot", user_id: "admin", expires_at: null, role: null }),
+          account({ id: "5c3b", name: "etl", user_id: "devuser", role: "member", clamped: true, scopes: [{ raw: "agents:run" }] }),
+        ],
+      });
+
+      // Two hours after the fixture's created_at (2026-09-23 14:10 UTC).
+      vi.setSystemTime(new Date("2026-09-23T16:10:00Z"));
+      await run("sa", "list", "--all", "-o", "table");
+      vi.useRealTimers();
+
+      expect(requestFn).toHaveBeenCalledTimes(2);
+      const out = stdout();
+      expect(out).toMatch(/OWNER.*NAME.*ROLE.*SCOPES.*TOKEN.*ACCOUNT-ID.*CREATED AT.*LAST USED.*EXPIRES.*STATUS/);
+      expect(out).toMatch(/devuser\s+ci-nightly\s+ops\s+3\s+agno_pat_5vNq3Xk.*2h ago.*-.*in 29d.*revoked/);
+      expect(out).toMatch(/admin\s+deploy-bot\s+-\s+3\s.*never.*active/);
+      expect(out).toMatch(/devuser\s+etl\s+member \(clamped\)\s+1\s.*active/);
+    });
+
+    it("for a member hides expired accounts and has no OWNER or STATUS column", async () => {
+      vi.setSystemTime(new Date("2026-09-23T16:10:00Z"));
+      serve({
+        "GET /auth/me": { name: "devuser", scopes: ["agents:run"] },
+        "GET /auth/service-accounts?include_revoked=false": [account({}), ACCOUNTS[2]],
+      });
+
+      await run("sa", "list", "-o", "table");
+      vi.useRealTimers();
+
+      const out = stdout();
+      expect(out).toContain("ci-nightly");
+      expect(out).not.toContain("old-bot");
+      expect(out).not.toContain("OWNER");
+      expect(out).not.toContain("STATUS");
+    });
+
+    it("-o json is the {data} envelope of the accounts as listed", async () => {
+      vi.setSystemTime(new Date("2026-09-23T16:10:00Z"));
+      serve({
+        "GET /auth/me": { name: "devuser", scopes: [] },
+        "GET /auth/service-accounts?include_revoked=false": [account({ role: null })],
+      });
+
+      await run("sa", "list", "-o", "json");
+      vi.useRealTimers();
+
+      expect(JSON.parse(stdout())).toEqual({ data: [account({ role: null })] });
+    });
+  });
+
+  describe("revoke", () => {
+    it("resolves the name among active accounts and DELETEs by id with agno's route", async () => {
+      serve({
+        "GET /auth/service-accounts?include_revoked=false": [account({})],
+        [`DELETE /service-accounts/${CREATED.id}`]: undefined,
+      });
+
+      await run("sa", "revoke", "ci-nightly", "-o", "table");
+
+      expect(requestFn).toHaveBeenLastCalledWith("DELETE", `/service-accounts/${CREATED.id}`);
+      expect(confirmFn).not.toHaveBeenCalled();
+      expect(stderr()).toBe(
+        "Success: Revoked ci-nightly (sa:ci-nightly). Its token is refused from now on; schedules it created stop firing.\n",
+      );
+    });
+
+    it("of an unknown name sends no DELETE", async () => {
+      serve({ "GET /auth/service-accounts?include_revoked=false": [] });
+
+      await run("sa", "revoke", "nope");
+
+      expect(requests("DELETE")).toHaveLength(0);
+      expect(stderr()).toContain("No active service account 'nope'");
+    });
+  });
+
+  describe("rotate", () => {
+    const routes = (overrides: Record<string, unknown> = {}) => ({
+      "GET /auth/me": { name: "devuser", scopes: [] },
+      "GET /auth/service-accounts?include_revoked=false": [account({})],
+      "GET /auth/roles/ops": OPS,
+      [`DELETE /service-accounts/${CREATED.id}`]: undefined,
+      "POST /auth/service-accounts": { ...CREATED, created_at: 1790175720, expires_at: 1792767720 },
+      ...overrides,
+    });
+
+    it("checks the role, revokes, then re-mints with the same role and lifetime", async () => {
+      serve(routes());
+
+      await run("sa", "rotate", "ci-nightly", "-o", "table");
+
+      expect(requestFn.mock.calls.filter((c) => c[0] !== "GET").map((c) => c[0])).toEqual(["DELETE", "POST"]);
+      expect(requestFn.mock.calls.findIndex((c) => c[1] === "/auth/roles/ops")).toBeLessThan(
+        requestFn.mock.calls.findIndex((c) => c[0] === "DELETE"),
+      );
+      expect(body("POST")).toEqual({ name: "ci-nightly", role: "ops", expires_in_days: 30 });
+      expect(stdout()).toBe(`  ${CREATED.token}\n`);
+      expect(stderr()).toBe(
+        "Success: Rotated ci-nightly (still sa:ci-nightly, owner devuser), expires 2026-10-23 15:02 UTC.\nToken (shown once):\n",
+      );
+    });
+
+    it("re-mints a privileged role with allow_privileged, and a never-expiring account as one", async () => {
+      serve(
+        routes({
+          "GET /auth/service-accounts?include_revoked=false": [account({ role: "member", expires_at: null })],
+          "GET /auth/roles/member": MEMBER,
+        }),
+      );
+
+      await run("sa", "rotate", "ci-nightly", "-o", "json");
+
+      expect(body("POST")).toEqual({ name: "ci-nightly", role: "member", allow_privileged: true, never_expires: true });
+    });
+
+    it("refuses an account minted before roles before revoking", async () => {
+      serve(routes({ "GET /auth/service-accounts?include_revoked=false": [account({ role: null })] }));
+
+      await run("sa", "rotate", "ci-nightly");
+
+      expect(requests("DELETE")).toHaveLength(0);
+      expect(requests("POST")).toHaveLength(0);
+      expect(stderr()).toBe(
+        `Error: ci-nightly has no role (minted before roles). Set one first: \`${CLI_NAME} sa role ci-nightly <role>\`.\n`,
       );
       expect(process.exitCode).toBe(1);
-    },
-  );
-
-  it("create with --never-expires and --allow-privileged sends both flags", async () => {
-    requestFn.mockResolvedValueOnce(CATALOG).mockResolvedValueOnce({ ...CREATED, expires_at: null });
-
-    await run("sa", "create", "ci-bind", "--scope", "sessions:write", "--allow-privileged", "--never-expires", "-o", "json");
-
-    expect(posted()).toEqual({
-      name: "ci-bind",
-      scopes: [{ scope: "sessions:write", effect: "allow" }],
-      allow_privileged_scopes: true,
-      never_expires: true,
-    });
-  });
-
-  it("create without --scope, off a terminal, sends no scopes (agno's defaults)", async () => {
-    requestFn.mockResolvedValueOnce(CREATED);
-
-    await run("sa", "create", "ci-nightly", "-o", "json");
-
-    expect(requestFn).toHaveBeenCalledTimes(1);
-    expect(posted()).toEqual({ name: "ci-nightly" });
-  });
-
-  it("create without --scope in a terminal offers only the held, non-privileged cells", async () => {
-    setTTY(true);
-    checkboxFn.mockResolvedValueOnce(["agents:run"]);
-    requestFn.mockResolvedValueOnce(CATALOG).mockResolvedValueOnce(CREATED);
-
-    await run("sa", "create", "ci-nightly", "-o", "json");
-
-    expect(checkboxFn.mock.calls[0]?.[0].choices.map((c: { value: string }) => c.value)).toEqual([
-      "agents:read",
-      "agents:run",
-      "config:read",
-      "sessions:read",
-    ]);
-    expect(posted()).toMatchObject({ scopes: [{ scope: "agents:run", effect: "allow" }] });
-  });
-
-  it("create prints agno's privileged refusal with the flag that allows it", async () => {
-    requestFn.mockResolvedValueOnce(CATALOG).mockRejectedValueOnce(
-      new APIError(
-        400,
-        "Privileged scope(s) require allow_privileged_scopes=true: sessions:write. Privileged tokens must be deliberate, never accidental.",
-      ),
-    );
-
-    await run("sa", "create", "ci-bind", "--scope", "sessions:write");
-
-    expect(stderr()).toBe(
-      "Error: Privileged scope(s) require allow_privileged_scopes=true: sessions:write. Privileged tokens must be deliberate, never accidental. (400)\n  Re-run with --allow-privileged.\n",
-    );
-    expect(process.exitCode).toBe(1);
-  });
-
-  it("create prints agno's grant refusal verbatim with its status", async () => {
-    requestFn.mockResolvedValueOnce(CATALOG).mockRejectedValueOnce(
-      new APIError(403, "Cannot grant scope(s) you do not hold: config:write"),
-    );
-
-    await run("sa", "create", "ci-cfg", "--scope", "config:write", "--allow-privileged");
-
-    expect(stderr()).toBe("Error: Cannot grant scope(s) you do not hold: config:write (403)\n");
-  });
-
-  it("list pages through every account; an admin sees OWNER, --all adds STATUS", async () => {
-    requestFn.mockImplementation(async (_method: string, path: string) => {
-      if (path === "/auth/me") return { name: "alice", scopes: ["agent_os:admin"] };
-      const page = Number(new URL(`http://x${path}`).searchParams.get("page"));
-      return page === 1
-        ? { data: [account({ name: "ci-nightly", revoked_at: 1790200000 })], meta: { total_pages: 2 } }
-        : { data: [account({ id: "1a7f", name: "deploy-bot", user_id: "alice", expires_at: null })], meta: { total_pages: 2 } };
     });
 
-    // Two hours after the fixture's created_at (2026-09-23 14:10 UTC).
-    vi.setSystemTime(new Date("2026-09-23T16:10:00Z"));
-    await run("sa", "list", "--all", "-o", "table");
-    vi.useRealTimers();
+    it.each([
+      ["not grantable", { ...OPS, grantable: false }],
+      ["hidden from you (404)", refusal(404, "role_not_found", "No role 'ops'.")],
+    ])("refuses a role that is %s before revoking", async (_what, answer) => {
+      serve(routes({ "GET /auth/roles/ops": answer }));
 
-    const paths = requestFn.mock.calls.map((c) => c[1]);
-    expect(paths).toContain("/service-accounts?include_revoked=true&limit=100&page=1");
-    expect(paths).toContain("/service-accounts?include_revoked=true&limit=100&page=2");
-    const out = stdout();
-    expect(out).toMatch(/OWNER.*NAME.*TOKEN.*ACCOUNT-ID.*CREATED AT.*LAST USED.*EXPIRES.*STATUS/);
-    expect(out).toMatch(/bob.*ci-nightly.*agno_pat_5vNq3Xk.*2h ago.*-.*in 29d.*revoked/);
-    expect(out).toMatch(/alice.*deploy-bot.*never.*active/);
-  });
+      await run("sa", "rotate", "ci-nightly");
 
-  it("list for a member hides revoked accounts and has no OWNER column", async () => {
-    requestFn.mockImplementation(async (_method: string, path: string) =>
-      path === "/auth/me"
-        ? { name: "bob", scopes: ["agents:run"] }
-        : { data: [account({})], meta: { total_pages: 1 } },
-    );
-
-    await run("sa", "list", "-o", "table");
-
-    expect(requestFn.mock.calls.map((c) => c[1])).toContain(
-      "/service-accounts?include_revoked=false&limit=100&page=1",
-    );
-    expect(stdout()).not.toContain("OWNER");
-    expect(stdout()).not.toContain("STATUS");
-  });
-
-  it("revoke resolves the name among active accounts and DELETEs by id", async () => {
-    requestFn
-      .mockResolvedValueOnce({ data: [account({})], meta: { total_pages: 1 } })
-      .mockResolvedValueOnce(undefined);
-
-    await run("sa", "revoke", "ci-nightly", "-o", "table");
-
-    expect(requestFn).toHaveBeenLastCalledWith("DELETE", `/service-accounts/${CREATED.id}`);
-    expect(stderr()).toBe(
-      "Success: Revoked ci-nightly (sa:ci-nightly). Its token is refused from now on; schedules it created stop firing.\n",
-    );
-  });
-
-  it("revoke of an unknown name sends no DELETE", async () => {
-    requestFn.mockResolvedValueOnce({ data: [], meta: { total_pages: 0 } });
-
-    await run("sa", "revoke", "nope");
-
-    expect(requestFn.mock.calls.some((c) => c[0] === "DELETE")).toBe(false);
-    expect(stderr()).toContain("No active service account 'nope'");
-  });
-
-  it("rotate revokes, then re-mints with the same scopes and lifetime", async () => {
-    requestFn.mockImplementation(async (method: string, path: string) => {
-      if (path === "/auth/me") return { name: "bob", scopes: [] };
-      if (method === "GET") {
-        return {
-          data: [account({ scopes: [{ raw: "agents:run" }, { raw: "sessions:write" }] })],
-          meta: { total_pages: 1 },
-        };
-      }
-      if (method === "DELETE") return undefined;
-      return { ...CREATED, created_at: 1790175720, expires_at: 1792767720 };
+      expect(requests("DELETE")).toHaveLength(0);
+      expect(stderr()).toBe(
+        `Error: Your role no longer covers role ops, so a new token cannot be minted. Pick another: \`${CLI_NAME} sa role ci-nightly <role>\`.\n`,
+      );
+      expect(process.exitCode).toBe(1);
     });
 
-    await run("sa", "rotate", "ci-nightly", "-o", "table");
+    it("when the re-mint fails after the revoke, prints the create command that restores it", async () => {
+      serve(
+        routes({
+          "GET /auth/service-accounts?include_revoked=false": [account({ role: "member" })],
+          "GET /auth/roles/member": MEMBER,
+          "POST /auth/service-accounts": refusal(503, "auth_unavailable", "Authentication is unavailable."),
+        }),
+      );
 
-    const methods = requestFn.mock.calls.filter((c) => c[0] !== "GET").map((c) => c[0]);
-    expect(methods).toEqual(["DELETE", "POST"]);
-    expect(posted()).toEqual({
-      name: "ci-nightly",
-      scopes: [
-        { scope: "agents:run", effect: "allow" },
-        { scope: "sessions:write", effect: "allow" },
-      ],
-      allow_privileged_scopes: true,
-      expires_in_days: 30,
+      await run("sa", "rotate", "ci-nightly");
+
+      expect(stderr()).toContain(
+        `Error: Revoked ci-nightly, but minting its replacement failed. Mint it again with: ${CLI_NAME} sa create ci-nightly --role member --allow-privileged --expires-in-days 30\n`,
+      );
+      expect(stderr()).toContain("Error: Authentication is unavailable. (503 auth_unavailable)");
     });
-    expect(stdout()).toBe(`  ${CREATED.token}\n`);
-    expect(stderr()).toBe(
-      "Success: Rotated ci-nightly (still sa:ci-nightly, owner bob), expires 2026-10-23 15:02 UTC.\nToken (shown once):\n",
-    );
-  });
 
-  it("rotate refuses another owner's account before revoking it", async () => {
-    requestFn.mockImplementation(async (_method: string, path: string) =>
-      path === "/auth/me"
-        ? { name: "alice", scopes: ["agent_os:admin"] }
-        : { data: [account({})], meta: { total_pages: 1 } },
-    );
+    it("refuses another owner's account before revoking it", async () => {
+      serve(routes({ "GET /auth/me": { name: "admin", scopes: ["agent_os:admin"] } }));
 
-    await run("sa", "rotate", "ci-nightly");
+      await run("sa", "rotate", "ci-nightly");
 
-    expect(requestFn.mock.calls.some((c) => c[0] === "DELETE")).toBe(false);
-    expect(stderr()).toContain("Only bob can rotate ci-nightly");
-    expect(process.exitCode).toBe(1);
-  });
-
-  it("revoke by name asks for no confirmation", async () => {
-    requestFn
-      .mockResolvedValueOnce({ data: [account({})], meta: { total_pages: 1 } })
-      .mockResolvedValueOnce(undefined);
-
-    await run("sa", "revoke", "ci-nightly", "-o", "table");
-
-    expect(confirmFn).not.toHaveBeenCalled();
-    expect(requestFn).toHaveBeenLastCalledWith("DELETE", `/service-accounts/${CREATED.id}`);
+      expect(requests("DELETE")).toHaveLength(0);
+      expect(stderr()).toContain("Only devuser can rotate ci-nightly");
+      expect(process.exitCode).toBe(1);
+    });
   });
 
   describe("in a terminal, a missing argument is chosen or typed", () => {
-    it("create types the name, then offers the scope checklist", async () => {
+    it("create types the name, then picks among the roles you can grant", async () => {
       setTTY(true);
       inputFn.mockResolvedValueOnce("ci-nightly");
-      checkboxFn.mockResolvedValueOnce(["agents:run"]);
-      requestFn.mockResolvedValueOnce(CATALOG).mockResolvedValueOnce(CREATED);
+      selectFn.mockImplementationOnce(choose("ops"));
+      serve({ "GET /auth/roles": ROLES, "POST /auth/service-accounts": CREATED });
 
       await run("sa", "create", "-o", "table");
 
       const check = inputFn.mock.calls[0]?.[0].validate as (v: string) => true | string;
       expect(check("Bad.Name")).toContain("lowercase letters");
       expect(check("ci-nightly")).toBe(true);
-      expect(checkboxFn).toHaveBeenCalledTimes(1);
-      expect(posted()).toEqual({ name: "ci-nightly", scopes: [{ scope: "agents:run", effect: "allow" }] });
+      expect(offered()).toEqual([
+        { name: "admin  Administers the instance: every scope.", enabled: false },
+        { name: "member  Builds and runs agents on their own connections.", enabled: true },
+        { name: "ops  3 scopes", enabled: true },
+      ]);
+      expect(selectFn.mock.calls[0]?.[0].choices[0].disabled).toBe("exceeds your role");
+      expect(selectFn.mock.calls[0]?.[0].default).toEqual(MEMBER);
+      expect(confirmFn).not.toHaveBeenCalled();
+      expect(body("POST")).toEqual({ name: "ci-nightly", role: "ops" });
       expect(stdout()).toBe(`  ${CREATED.token}\n`);
+    });
+
+    it("create confirms a privileged role, then sends allow_privileged", async () => {
+      setTTY(true);
+      selectFn.mockImplementationOnce(choose("member"));
+      confirmFn.mockResolvedValueOnce(true);
+      serve({ "GET /auth/roles": ROLES, "POST /auth/service-accounts": { ...CREATED, role: "member" } });
+
+      await run("sa", "create", "ci-nightly", "-o", "table");
+
+      expect(confirmFn.mock.calls[0]?.[0]).toMatchObject({
+        message: "Role member grants write or delete scopes (2). Grant them to ci-nightly?",
+        default: false,
+      });
+      expect(body("POST")).toEqual({ name: "ci-nightly", role: "member", allow_privileged: true });
+    });
+
+    it("create declined at the privileged confirmation mints nothing", async () => {
+      setTTY(true);
+      selectFn.mockImplementationOnce(choose("member"));
+      confirmFn.mockResolvedValueOnce(false);
+      serve({ "GET /auth/roles": ROLES });
+
+      await run("sa", "create", "ci-nightly", "-o", "table");
+
+      expect(requests("POST")).toHaveLength(0);
+      expect(stderr()).toBe("Nothing changed.\n");
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("create with --allow-privileged picks a privileged role without asking", async () => {
+      setTTY(true);
+      selectFn.mockImplementationOnce(choose("member"));
+      serve({ "GET /auth/roles": ROLES, "POST /auth/service-accounts": { ...CREATED, role: "member" } });
+
+      await run("sa", "create", "ci-nightly", "--allow-privileged", "-o", "table");
+
+      expect(confirmFn).not.toHaveBeenCalled();
+      expect(body("POST")).toEqual({ name: "ci-nightly", role: "member", allow_privileged: true });
+    });
+
+    it("role picks the account, then the role", async () => {
+      setTTY(true);
+      vi.setSystemTime(new Date("2026-09-23T16:10:00Z"));
+      selectFn.mockImplementationOnce(choose("deploy-bot")).mockImplementationOnce(choose("ops"));
+      serve({
+        "GET /auth/service-accounts?include_revoked=false": ACCOUNTS,
+        "GET /auth/roles": ROLES,
+        "PATCH /auth/service-accounts/deploy-bot": account({ name: "deploy-bot" }),
+      });
+
+      await run("sa", "role", "-o", "table");
+      vi.useRealTimers();
+
+      expect(offered(0).map((c) => c.name)).toEqual([
+        "ci-nightly  owner devuser, expires 2026-10-23 14:10 UTC",
+        "deploy-bot  owner admin, never expires",
+      ]);
+      expect(body("PATCH")).toEqual({ role: "ops" });
+      expect(stderr()).toBe("Success: deploy-bot now holds role ops: 3 scopes.\n");
+    });
+
+    it("role with a name picks only the role", async () => {
+      setTTY(true);
+      selectFn.mockImplementationOnce(choose("ops"));
+      serve({ "GET /auth/roles": ROLES, "PATCH /auth/service-accounts/ci-nightly": account({}) });
+
+      await run("sa", "role", "ci-nightly", "-o", "table");
+
+      expect(selectFn).toHaveBeenCalledTimes(1);
+      expect(requests("GET").map((c) => c[1])).toEqual(["/auth/roles"]);
+      expect(body("PATCH")).toEqual({ role: "ops" });
     });
 
     it("revoke offers the active accounts with their owner, confirms, then DELETEs", async () => {
@@ -472,16 +614,14 @@ describe("service-accounts commands", () => {
       vi.setSystemTime(new Date("2026-09-23T16:10:00Z"));
       selectFn.mockImplementationOnce(choose("deploy-bot"));
       confirmFn.mockResolvedValueOnce(true);
-      requestFn
-        .mockResolvedValueOnce({ data: ACCOUNTS, meta: { total_pages: 1 } })
-        .mockResolvedValueOnce(undefined);
+      serve({ "GET /auth/service-accounts?include_revoked=false": ACCOUNTS, "DELETE /service-accounts/1a7f": undefined });
 
       await run("sa", "revoke", "-o", "table");
       vi.useRealTimers();
 
-      expect(offered()).toEqual([
-        "ci-nightly  owner bob, expires 2026-10-23 14:10 UTC",
-        "deploy-bot  owner alice, never expires",
+      expect(offered().map((c) => c.name)).toEqual([
+        "ci-nightly  owner devuser, expires 2026-10-23 14:10 UTC",
+        "deploy-bot  owner admin, never expires",
       ]);
       expect(confirmFn.mock.calls[0]?.[0]).toMatchObject({
         message: "Revoke deploy-bot (sa:deploy-bot)? Its token stops working.",
@@ -495,18 +635,18 @@ describe("service-accounts commands", () => {
       setTTY(true);
       selectFn.mockImplementationOnce(choose("ci-nightly"));
       confirmFn.mockResolvedValueOnce(false);
-      requestFn.mockResolvedValueOnce({ data: ACCOUNTS, meta: { total_pages: 1 } });
+      serve({ "GET /auth/service-accounts?include_revoked=false": ACCOUNTS });
 
       await run("sa", "revoke", "-o", "table");
 
-      expect(requestFn.mock.calls.some((c) => c[0] === "DELETE")).toBe(false);
+      expect(requests("DELETE")).toHaveLength(0);
       expect(stderr()).toBe("Nothing changed.\n");
       expect(process.exitCode).toBe(0);
     });
 
     it("revoke with no active account says to create one", async () => {
       setTTY(true);
-      requestFn.mockResolvedValueOnce({ data: [], meta: { total_pages: 0 } });
+      serve({ "GET /auth/service-accounts?include_revoked=false": [] });
 
       await run("sa", "revoke", "-o", "table");
 
@@ -519,48 +659,48 @@ describe("service-accounts commands", () => {
       setTTY(true);
       vi.setSystemTime(new Date("2026-09-23T16:10:00Z"));
       selectFn.mockImplementationOnce(choose("ci-nightly"));
-      requestFn.mockImplementation(async (method: string, path: string) => {
-        if (path === "/auth/me") return { name: "bob", scopes: [] };
-        if (method === "GET") return { data: ACCOUNTS, meta: { total_pages: 1 } };
-        if (method === "DELETE") return undefined;
-        return CREATED;
+      serve({
+        "GET /auth/me": { name: "devuser", scopes: [] },
+        "GET /auth/service-accounts?include_revoked=false": ACCOUNTS,
+        "GET /auth/roles/ops": OPS,
+        [`DELETE /service-accounts/${CREATED.id}`]: undefined,
+        "POST /auth/service-accounts": CREATED,
       });
 
       await run("sa", "rotate", "-o", "table");
       vi.useRealTimers();
 
-      expect(offered()).toEqual(["ci-nightly  owner bob, expires 2026-10-23 14:10 UTC"]);
+      expect(offered().map((c) => c.name)).toEqual(["ci-nightly  owner devuser, expires 2026-10-23 14:10 UTC"]);
       expect(confirmFn).not.toHaveBeenCalled();
       expect(requestFn.mock.calls.filter((c) => c[0] !== "GET").map((c) => c[0])).toEqual(["DELETE", "POST"]);
-      expect(posted()).toMatchObject({ name: "ci-nightly" });
+      expect(body("POST")).toMatchObject({ name: "ci-nightly", role: "ops" });
     });
 
     it("rotate with none of your own says to create one", async () => {
       setTTY(true);
-      requestFn.mockImplementation(async (_method: string, path: string) =>
-        path === "/auth/me"
-          ? { name: "carol", scopes: [] }
-          : { data: ACCOUNTS, meta: { total_pages: 1 } },
-      );
+      serve({
+        "GET /auth/me": { name: "carol", scopes: [] },
+        "GET /auth/service-accounts?include_revoked=false": ACCOUNTS,
+      });
 
       await run("sa", "rotate", "-o", "table");
 
       expect(selectFn).not.toHaveBeenCalled();
-      expect(requestFn.mock.calls.some((c) => c[0] === "DELETE")).toBe(false);
+      expect(requests("DELETE")).toHaveLength(0);
       expect(stderr()).toBe(
         "Error: You have no active service accounts on test. Create one first: ixora sa create\n",
       );
     });
 
-    it("Ctrl-C at the revoke picker propagates and revokes nothing", async () => {
+    it("Ctrl-C at the role picker propagates and mints nothing", async () => {
       setTTY(true);
-      requestFn.mockResolvedValueOnce({ data: ACCOUNTS, meta: { total_pages: 1 } });
+      serve({ "GET /auth/roles": ROLES });
       const cancelled = Object.assign(new Error("User force closed the prompt"), { name: "ExitPromptError" });
       selectFn.mockRejectedValueOnce(cancelled);
 
-      await expect(run("sa", "revoke", "-o", "table")).rejects.toBe(cancelled);
+      await expect(run("sa", "create", "ci-nightly", "-o", "table")).rejects.toBe(cancelled);
 
-      expect(requestFn.mock.calls.some((c) => c[0] === "DELETE")).toBe(false);
+      expect(requests("POST")).toHaveLength(0);
       expect(stderr()).not.toContain("Error:");
     });
   });
@@ -568,6 +708,8 @@ describe("service-accounts commands", () => {
   describe("without a terminal, or with -o json, the argument stays required", () => {
     it.each([
       [["create"], "Give an account name, or run in a terminal to be asked\n"],
+      [["role"], `Give an account name and a role, or run in a terminal to be asked (${CLI_NAME} sa list)\n`],
+      [["role", "ci-nightly"], `Give a role, or run in a terminal to be asked (${CLI_NAME} roles list)\n`],
       [["revoke"], "Give an account name or ID, or run in a terminal to be asked (ixora sa list)\n"],
       [["rotate"], "Give an account name, or run in a terminal to be asked (ixora sa list --mine)\n"],
     ])("sa %j with no terminal errors before any request", async (args, message) => {
@@ -580,7 +722,7 @@ describe("service-accounts commands", () => {
       expect(process.exitCode).toBe(1);
     });
 
-    it.each([["create"], ["revoke"], ["rotate"]])(
+    it.each([["create"], ["role"], ["revoke"], ["rotate"]])(
       "sa %s with -o json in a terminal errors without a prompt",
       async (sub) => {
         setTTY(true);
@@ -595,5 +737,15 @@ describe("service-accounts commands", () => {
         expect(process.exitCode).toBe(1);
       },
     );
+
+    it("create with a name but no --role, with -o json in a terminal, says to pass one", async () => {
+      setTTY(true);
+
+      await run("sa", "create", "ci-nightly", "-o", "json");
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(stderr()).toBe(`Error: Pass --role <role>. List roles with \`${CLI_NAME} roles list\`.\n`);
+    });
   });
 });

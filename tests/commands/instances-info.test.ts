@@ -136,13 +136,10 @@ function serve(overrides: Record<string, unknown> = {}): void {
       },
     ],
     "/toolkits": [{ name: "web", scope: "builtin" }],
-    "/service-accounts?include_revoked=false&limit=100&page=1": {
-      data: [
-        { id: "1", name: "ci", revoked_at: null, expires_at: null },
-        { id: "2", name: "old", revoked_at: null, expires_at: 1 },
-      ],
-      meta: { total_pages: 1 },
-    },
+    "/auth/service-accounts?include_revoked=false": [
+      { id: "1", name: "ci", revoked_at: null, expires_at: null, role: "member", clamped: false },
+      { id: "2", name: "old", revoked_at: null, expires_at: 1, role: null, clamped: false },
+    ],
     ...overrides,
   };
   requestFn.mockImplementation(async (_method: string, path: string) => {
@@ -336,6 +333,17 @@ describe("instances info", () => {
     expect(out).toContain("agno_pat_");
     expect(out).not.toContain("DESCRIPTION");
     expect(exitSpy).not.toHaveBeenCalled();
+  });
+
+  it("a user who holds no role shows - in the users table and null in JSON", async () => {
+    serve({ "/auth/users": [{ name: "devuser", role: null, status: "active", service_accounts: 0 }] });
+
+    await run("instances", "info", "dev", "-o", "table");
+    expect(stdout()).toMatch(/devuser\s+-\s+active/);
+
+    outSpy.mockClear();
+    await run("instances", "info", "dev", "-o", "json");
+    expect(json().users).toEqual([{ name: "devuser", role: null, status: "active" }]);
   });
 
   it("a member gets an 'admin only' note for users and providers, not an error", async () => {

@@ -94,7 +94,7 @@ export interface InstanceInfo {
   signed_in_as: Section<Me>;
   models: Section<ModelsSection>;
   providers: Section<Array<{ name: string; kind: string; source: string; active: boolean }>>;
-  users: Section<Array<{ name: string; role: string; status: string }>>;
+  users: Section<Array<{ name: string; role: string | null; status: string }>>;
   agents: Section<Array<{ id: string; model: string | null }>>;
   teams: Section<Array<{ id: string; model: string | null }>>;
   workflows: Section<Array<{ id: string }>>;
@@ -311,7 +311,7 @@ async function readSections(ctx: ResolvedAgentOSContext, timeoutSeconds: number)
     section(
       async () =>
         (
-          await client.request<Array<{ name: string; role: string; status: string }>>(
+          await client.request<Array<{ name: string; role: string | null; status: string }>>(
             "GET",
             "/auth/users",
           )
@@ -561,7 +561,7 @@ async function renderInfo(info: InstanceInfo, wide: boolean, mcpDisabled: boolea
     info.users,
     { columns: ["NAME", "ROLE", "STATUS"], keys: ["name", "role", "status"] },
     wide,
-    (u) => u,
+    (u) => ({ ...u, role: u.role ?? "-" }),
   );
   const idModel: TableSpec = {
     columns: ["ID", "MODEL"],

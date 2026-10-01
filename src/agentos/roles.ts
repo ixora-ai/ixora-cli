@@ -23,17 +23,17 @@ import { CLI_NAME } from "../lib/constants.js";
 // `/auth/roles` reads and writes the roles.
 
 export const ADMIN_SCOPE = "agent_os:admin";
-export const ACTIONS = ["read", "write", "delete", "run"] as const;
+const ACTIONS = ["read", "write", "delete", "run"] as const;
 /** Resources agno scopes per id: `agents:<agent-id>:run`. */
 const PER_RESOURCE = new Set(["agents", "teams", "workflows"]);
 /** The built-in roles `reset` restores. */
 const BUILTIN_ROLES = ["admin", "member"];
 const ROLE_NAME = /^[a-z][a-z0-9_-]{0,31}$/;
 
-export type Action = (typeof ACTIONS)[number];
+type Action = (typeof ACTIONS)[number];
 type JsonObject = Record<string, unknown>;
 
-export interface ScopeCell {
+interface ScopeCell {
   scope: string;
   privileged: boolean;
   /** Only the admin role may hold it: it cannot be put in a role. */
@@ -42,7 +42,7 @@ export interface ScopeCell {
 }
 
 /** `GET /auth/scopes`: the scope matrix, rows in display order. */
-export interface ScopeCatalog {
+interface ScopeCatalog {
   resources: { resource: string; actions: Partial<Record<Action, ScopeCell>> }[];
 }
 
@@ -125,7 +125,7 @@ function cellOf(catalog: ScopeCatalog, scope: string): ScopeCell | undefined {
 }
 
 /** A scope the catalog lists, or its per-agent/team/workflow form (`agents:<id>:run`). */
-export function isKnownScope(catalog: ScopeCatalog, scope: string): boolean {
+function isKnownScope(catalog: ScopeCatalog, scope: string): boolean {
   return scope === ADMIN_SCOPE || cellOf(catalog, scope) !== undefined;
 }
 

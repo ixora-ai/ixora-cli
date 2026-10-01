@@ -61,9 +61,17 @@ interface Me {
   /** The person: for a service account, its owner. */
   name: string;
   kind: "user" | "service_account" | "scheduler";
-  role: string;
+  /** The person's role: for a service account, its owner's. */
+  role: string | null;
+  /** What the caller may do: the role's scopes, or a service account's own (its role within its owner's). */
   scopes: string[];
-  service_account: { id: string; name: string; expires_at: string | number | null } | null;
+  service_account: {
+    id: string;
+    name: string;
+    expires_at: string | number | null;
+    /** null for an account minted before roles. */
+    role: string | null;
+  } | null;
   sign_in_key: {
     id: string;
     kind: string;
@@ -329,10 +337,16 @@ export const whoamiCommand = new Command("whoami")
           ? `${me.default_connection} (${me.name}'s)`
           : me.default_connection
         : "(none: set one with `ixora connections default <name>`)";
+      const roles: [string, string][] = isServiceAccount
+        ? [
+            ["Role", me.service_account?.role ?? "(none: minted before roles)"],
+            ["Owner role", me.role ?? "-"],
+          ]
+        : [["Role", me.role ?? "-"]];
       const rows: [string, string][] = [
         ["User", me.user_id],
         ["Kind", isServiceAccount ? `service account (owner ${me.name})` : me.kind],
-        ...(isServiceAccount ? [] : ([["Role", me.role]] as [string, string][])),
+        ...roles,
         ["Scopes", scopesText(me.scopes)],
         ["Default connection", defaultConnection],
         ["Signed in with", signedInWith(me, getCredential(cmd))],

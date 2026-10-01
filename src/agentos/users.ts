@@ -1,5 +1,5 @@
 import chalk from "chalk";
-import { Argument, Command, InvalidArgumentError, Option } from "commander";
+import { Command, InvalidArgumentError } from "commander";
 import {
   confirmPrompt,
   formatMinute,
@@ -19,26 +19,28 @@ import {
 } from "../lib/agentos-output.js";
 import { askText, canPick, confirmAction, needArgument, pickOne } from "../lib/agentos-pick.js";
 import { CLI_NAME } from "../lib/constants.js";
+import { listRoles, pickRole } from "./roles.js";
 import { listServiceAccounts, type ServiceAccount } from "./service-accounts.js";
 
 // `ixora users` (admin: users:read / users:write / users:delete): the people
-// who sign in to the instance. An admin invites a user with a role and hands
-// them the one-time code; the user redeems it with a new password (`ixora
-// login --invite`, `ixora instances add --invite`, or the UI sign-in page).
-// `users remove` deletes a user and all their data for good. Service accounts
-// are not users: see `ixora service-accounts`.
+// who sign in to the instance. An admin invites a user with a role (any role
+// from `ixora roles`; the default role when none is given) and hands them the
+// one-time code; the user redeems it with a new password (`ixora login
+// --invite`, `ixora instances add --invite`, or the UI sign-in page). `users
+// remove` deletes a user and all their data for good. Service accounts are not
+// users: see `ixora service-accounts`.
 
 const PRINCIPAL_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const NAME_RULE =
   "Use up to 64 lowercase letters, digits, '.', '_' or '-', starting with a letter or digit.";
-const ROLES = ["member", "admin"];
 
 type JsonObject = Record<string, unknown>;
 
 /** A `GET /auth/users` row. */
 interface UserRow {
   name: string;
-  role: string;
+  /** null for a user who holds no role. */
+  role: string | null;
   status: "invited" | "active" | "disabled";
   created_at: string;
   activated_at: string | null;
@@ -70,7 +72,7 @@ interface DisableResult {
 /** `DELETE /auth/users/{name}` 200, for a dry run or a removal. */
 interface RemoveResult {
   name: string;
-  role: string;
+  role: string | null;
   status: string;
   dry_run: boolean;
   connections: string[];
@@ -120,7 +122,7 @@ function notFound(name: string): ConfigError {
 async function pickUser(users: UserRow[], empty: string): Promise<UserRow> {
   return pickOne(
     "User",
-    users.map((u) => ({ name: `${u.name}  ${chalk.dim(`${u.role}, ${u.status}`)}`, value: u })),
+    users.map((u) => ({ name: `${u.name}  ${chalk.dim(`${u.role ?? "-"}, ${u.status}`)}`, value: u })),
     { empty },
   );
 }
@@ -140,13 +142,15 @@ async function resolveUser(
   return (await pickUser((await listUsers(cmd)).filter(keep), empty)).name;
 }
 
-/** Choose a role; the user's `current` role shows, disabled. */
-async function chooseRole(current?: string): Promise<string> {
-  return pickOne(
-    current ? `Role (now ${current})` : "Role",
-    ROLES.map((r) => ({ name: r, value: r, disabled: r === current ? "current role" : false })),
-    { empty: `The user is already ${current}.` },
-  );
+/** Choose a role for `name`, the default role first; their `current` role shows, disabled. */
+async function chooseRole(cmd: Command, name: string, current?: string | null): Promise<string> {
+  const roles = [...(await listRoles(getClient(cmd)))].sort((a, b) => Number(b.default) - Number(a.default));
+  const role = await pickRole(roles, {
+    message: current ? `Role (now ${current})` : "Role",
+    disable: (r) => r.name === current && "current role",
+    empty: `No other role to give ${name}. \`${CLI_NAME} roles list\` shows the roles.`,
+  });
+  return role.name;
 }
 
 /** The code alone on stdout (scriptable); what it is for on stderr. */
@@ -170,7 +174,7 @@ usersCommand
         getOutputFormat(cmd) === "table"
           ? users.map((u) => ({
               name: u.name,
-              role: u.role,
+              role: u.role ?? "-",
               status: u.status,
               last_sign_in: u.last_sign_in_at ?? "-",
               service_accounts: String(u.service_accounts),
@@ -199,11 +203,11 @@ usersCommand
     parseUserName,
   )
   .description("Invite a user; prints a one-time code they redeem with a new password")
-  .addOption(new Option("--role <role>", "Role").choices(ROLES).default("member"))
+  .option("--role <role>", `Role (see \`${CLI_NAME} roles list\`; default: the instance's default role)`)
   .option("--expires-in-hours <n>", "Hours until the code expires (1-720; default 72)", parseHours)
   .action(async (nameArg: string | undefined, _options, cmd: Command) => {
     try {
-      const opts = cmd.opts<{ role: string; expiresInHours?: number }>();
+      const opts = cmd.opts<{ role?: string; expiresInHours?: number }>();
       let name = nameArg;
       let role = opts.role;
       if (name === undefined) {
@@ -211,9 +215,10 @@ usersCommand
         name = await askText("User name", {
           validate: (v) => PRINCIPAL_NAME.test(v) || NAME_RULE,
         });
-        if (cmd.getOptionValueSource("role") === "default") role = await chooseRole();
+        if (role === undefined) role = await chooseRole(cmd, name);
       }
-      const body: JsonObject = { name, role };
+      // No role: the server gives the instance's default role.
+      const body: JsonObject = role === undefined ? { name } : { name, role };
       if (opts.expiresInHours !== undefined) body.expires_in_hours = opts.expiresInHours;
       const issued = await getClient(cmd).request<IssuedCode>("POST", "/auth/users", jsonBody(body));
       if (getOutputFormat(cmd) !== "table") {
@@ -223,7 +228,7 @@ usersCommand
       const instance = instanceLabel(cmd);
       const api = getBaseUrl(cmd);
       printCode(
-        `Invited ${issued.name} (${issued.role ?? role}) to ${instance}. One-time code, expires ${utc(issued.expires_at)}:`,
+        `Invited ${issued.name} (${issued.role}) to ${instance}. One-time code, expires ${utc(issued.expires_at)}:`,
         issued.code,
         [
           `  Send ${issued.name} the code and the API URL (${api}). ${issued.name} redeems it with`,
@@ -240,18 +245,17 @@ usersCommand
 usersCommand
   .command("role")
   .argument("[name]", "User name; omit it to choose in a terminal", parseUserName)
-  .addArgument(new Argument("[role]", "New role; omit it to choose in a terminal").choices(ROLES))
-  .description("Change a user's role; a demotion revokes their service accounts that exceed it")
+  .argument("[role]", `New role (see \`${CLI_NAME} roles list\`); omit it to choose in a terminal`)
+  .description("Change a user's role; their service accounts are re-scoped to fit it")
   .action(async (nameArg: string | undefined, roleArg: string | undefined, _options, cmd: Command) => {
     try {
       let name = nameArg;
       let role = roleArg;
       if (name === undefined || role === undefined) {
         if (!canPick(cmd)) {
-          throw needArgument(
-            name === undefined ? "a user name and a role" : "a role (member or admin)",
-            name === undefined ? "ixora users list" : undefined,
-          );
+          throw name === undefined
+            ? needArgument("a user name and a role", "ixora users list")
+            : needArgument("a role", `${CLI_NAME} roles list`);
         }
         const users = await listUsers(cmd);
         const user =
@@ -260,18 +264,20 @@ usersCommand
             : users.find((u) => u.name === name);
         if (!user) throw notFound(name as string);
         name = user.name;
-        role = await chooseRole(user.role);
+        role = await chooseRole(cmd, name, user.role);
       }
       const result = await getClient(cmd).request<{
         user: JsonObject;
-        revoked_service_accounts: string[];
+        resynced_service_accounts: string[];
       }>("PATCH", userPath(name), jsonBody({ role }));
-      const revoked = result.revoked_service_accounts;
+      const resynced = result.resynced_service_accounts;
       const lines = [`${name} is now ${role}.`];
-      if (revoked.length) {
-        lines[0] += ` Revoked ${revoked.length} service account${revoked.length === 1 ? "" : "s"} whose scopes exceed the ${role} role: ${revoked.join(", ")}.`;
+      if (resynced.length) {
+        lines.push(
+          `  Re-scoped ${plural(resynced.length, "service account")} to ${name}'s new role: ${resynced.join(", ")}.`,
+        );
       }
-      lines.push(`  ${name}'s open sessions pick up the new scopes on their next request.`);
+      lines.push(`  ${name}'s open sessions pick up the new role on their next request.`);
       reportMutation(cmd, result, lines.join("\n"));
     } catch (err) {
       if (isPromptCancellation(err)) throw err;
@@ -490,7 +496,7 @@ usersCommand
         }
         const preview = await client.request<RemoveResult>("DELETE", `${userPath(name)}?dry_run=true`);
         process.stderr.write(
-          `Remove ${name} (${preview.role}, ${preview.status}) from ${instanceLabel(cmd)}? This deletes, for good:\n${removalLines(preview).join("\n")}\n`,
+          `Remove ${name} (${preview.role ?? "-"}, ${preview.status}) from ${instanceLabel(cmd)}? This deletes, for good:\n${removalLines(preview).join("\n")}\n`,
         );
         if (!(await confirmAction("Continue?"))) {
           process.stderr.write("Nothing changed.\n");

@@ -335,6 +335,29 @@ describe("handleError — auth and the instance's guards", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it.each([
+    [400, "privileged_scopes", "Role 'member' grants privileged scope(s): agents:delete. Pass allow_privileged (`--allow-privileged`)."],
+    [409, "service_account_exists", "An active service account named 'ci' exists. Rotate it with `ixora sa rotate ci`, or revoke it first."],
+    [404, "service_account_not_found", "No active service account 'ci' of yours. Run `ixora sa list`."],
+    [403, "service_account_lifetime", "A member's service account must expire within 90 days."],
+    [403, "service_account_mint_moved", "Mint service accounts with a role: POST /auth/service-accounts (`ixora sa create <name> --role <role>`)."],
+    [401, "service_account_exceeds_role", "Service account 'ci' holds scopes its owner's role or its own role no longer grants."],
+    [403, "schedule_owner_denied", "Schedule owner 'devuser' no longer holds agents:run for POST /agents/x/runs."],
+    [403, "authz_read_only", "agno's /authz API is read-only here. Change roles with `ixora roles`."],
+    [403, "no_role", "`devuser` holds no role. An admin sets one: `ixora users role devuser <role>`."],
+  ])("prints a service-account or role-plane refusal (%i %s) with its status and id", (status, errorId, detail) => {
+    const err = new APIError(status, detail, undefined, undefined, { errorId });
+    expect(() => handleError(err)).toThrow("__exit__");
+    expect(stderr()).toBe(`Error: ${detail} (${status} ${errorId})\n`);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("service_account_exceeds_owner is no longer an auth id: its detail prints bare", () => {
+    const detail = "Service account 'ci' holds scopes its owner no longer has.";
+    const err = new APIError(401, detail, undefined, undefined, { errorId: "service_account_exceeds_owner" });
+    expect(describeError(err).message).toBe(detail);
+  });
+
   it("session_revoked names the instance and the sign-in command", () => {
     const err = new AuthenticationError("Session revoked", undefined, undefined, {
       errorId: "session_revoked",
