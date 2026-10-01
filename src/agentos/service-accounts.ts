@@ -15,6 +15,7 @@ import {
   writeSuccess,
 } from "../lib/agentos-output.js";
 import { askText, canPick, confirmAction, needArgument, pickOne } from "../lib/agentos-pick.js";
+import { ACTIONS, ADMIN_SCOPE, type Action, isKnownScope, isPrivileged, type ScopeCatalog } from "./roles.js";
 
 // `ixora service-accounts` (alias `sa`): agno service accounts, the machine
 // identities a product, CI job, or business process calls the instance with.
@@ -23,28 +24,12 @@ import { askText, canPick, confirmAction, needArgument, pickOne } from "../lib/a
 // its IBM i tools use its owner's connections. agno's `/service-accounts`
 // routes do the work; `GET /auth/scopes` lists what the caller can grant.
 
-const ADMIN_SCOPE = "agent_os:admin";
 /** agno's name rule: a lowercase slug, so `sa:<name>` cannot spoof another principal. */
 const ACCOUNT_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 const NAME_RULE = "Use up to 63 lowercase letters, digits, '_' or '-', starting with a letter or digit.";
-const ACTIONS = ["read", "write", "delete", "run"] as const;
-/** Resources agno scopes per id: `agents:<agent-id>:run`. */
-const PER_RESOURCE = new Set(["agents", "teams", "workflows"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-type Action = (typeof ACTIONS)[number];
 type JsonObject = Record<string, unknown>;
-
-interface ScopeCell {
-  scope: string;
-  privileged: boolean;
-  held: boolean;
-}
-
-/** `GET /auth/scopes`: the scope matrix, rows in display order. */
-interface ScopeCatalog {
-  resources: { resource: string; actions: Partial<Record<Action, ScopeCell>> }[];
-}
 
 /** An agno `/service-accounts` row. Times are epoch seconds. */
 export interface ServiceAccount {
@@ -93,24 +78,6 @@ function parseDays(value: string): number {
 
 function collect(value: string, previous: string[]): string[] {
   return [...previous, value];
-}
-
-/** agno's `get_privileged_scopes`: write or delete, the admin scope, or any service_accounts scope. */
-function isPrivileged(scope: string): boolean {
-  const parts = scope.split(":");
-  const action = parts[parts.length - 1];
-  return scope === ADMIN_SCOPE || action === "write" || action === "delete" || parts[0] === "service_accounts";
-}
-
-/** A scope the catalog lists, or its per-agent/team/workflow form (`agents:<id>:run`). */
-function isKnownScope(catalog: ScopeCatalog, scope: string): boolean {
-  if (scope === ADMIN_SCOPE) return true;
-  const parts = scope.split(":");
-  let resource: string | undefined;
-  let action: string | undefined;
-  if (parts.length === 2) [resource, action] = parts;
-  else if (parts.length === 3 && parts[1] && PER_RESOURCE.has(parts[0] ?? "")) [resource, , action] = parts;
-  return catalog.resources.some((r) => r.resource === resource && action !== undefined && action in r.actions);
 }
 
 function expiresText(expiresAt: number | null): string {

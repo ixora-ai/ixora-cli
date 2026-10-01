@@ -316,6 +316,25 @@ describe("handleError — auth and the instance's guards", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it.each([
+    [404, "role_not_found", "No role 'nope'. List roles with `ixora roles list`."],
+    [409, "role_exists", "Role 'ops' exists. Change it with `ixora roles edit ops`."],
+    [400, "invalid_role_name", "Invalid role name 'Ops': 1-32 characters of a-z, 0-9, '_' and '-', starting with a letter."],
+    [400, "invalid_scope", "Unknown scope(s): agnets:run. List the scopes with `ixora roles scopes`."],
+    [400, "scope_reserved", "users:write belong to the admin role only."],
+    [409, "role_locked", "The admin role is locked: it always holds agent_os:admin."],
+    [409, "role_default", "'member' is the default role for invites."],
+    [409, "role_in_use", "Role 'ops' is held by 2 user(s) and 1 service account(s)."],
+    [409, "role_not_builtin", "Only the built-in roles admin and member can be reset."],
+    [400, "role_required", "No default role is set. Pass a role."],
+    [403, "role_exceeds_owner", "Role 'ops' grants scopes devuser's role does not: sessions:delete."],
+  ])("prints a role refusal (%i %s) with its status and id", (status, errorId, detail) => {
+    const err = new APIError(status, detail, undefined, undefined, { errorId });
+    expect(() => handleError(err)).toThrow("__exit__");
+    expect(stderr()).toBe(`Error: ${detail} (${status} ${errorId})\n`);
+    expect(process.exitCode).toBe(1);
+  });
+
   it("session_revoked names the instance and the sign-in command", () => {
     const err = new AuthenticationError("Session revoked", undefined, undefined, {
       errorId: "session_revoked",

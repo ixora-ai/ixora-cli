@@ -29,6 +29,7 @@ import { metricsCommand } from "./agentos/metrics.js";
 import { modelsCommand as agnoModelsCommand } from "./agentos/models.js";
 import { refuseProviderKeyAsCredential } from "./agentos/model-providers.js";
 import { registriesCommand } from "./agentos/registries.js";
+import { rolesCommand } from "./agentos/roles.js";
 import { schedulesCommand } from "./agentos/schedules.js";
 import { secretsCommand } from "./agentos/secrets.js";
 import { serviceAccountsCommand } from "./agentos/service-accounts.js";
@@ -794,7 +795,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     });
 
   // Instance access, listed under Management: who you are on the target
-  // instance, signing in and out, the users and service accounts, your IBM i
+  // instance, signing in and out, the users, roles and service accounts, your IBM i
   // sign-ons, the external MCP servers agents call, and instance secrets. They resolve a target through the
   // preAction hook like every AgentOS command — the help sections group by
   // job, not by whether a running AgentOS is needed.
@@ -803,6 +804,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   program.addCommand(logoutCommand);
   program.addCommand(uiCommand);
   program.addCommand(usersCommand);
+  program.addCommand(rolesCommand);
   program.addCommand(serviceAccountsCommand);
   program.addCommand(connectionsCommand);
   program.addCommand(toolkitsCommand);
@@ -928,7 +930,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   // Split the top-level `--help` listing into three sections by job:
   // "Management:" (set up and administer — the local stack, the instance
   // registry, feature flags, and access to the target instance: whoami,
-  // sign-in, users, service accounts, IBM i connections, toolkits, secrets),
+  // sign-in, users, roles, service accounts, IBM i connections, toolkits, secrets),
   // "Development:" (build agents — workspaces, skills bundle, explore), and
   // "Runtime:" (run and watch agents — chat plus
   // the resource commands ported from agno-cli). The grouping is cosmetic:
@@ -947,6 +949,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     "logout",
     "ui",
     "users",
+    "roles",
     "service-accounts",
     "connections",
     "toolkits",
