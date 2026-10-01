@@ -1,4 +1,4 @@
-import { confirm, password } from "@inquirer/prompts";
+import { confirm, password } from "../lib/lazy-deps.js";
 import { envGet } from "../lib/env.js";
 import {
   GHCR_TOKEN_KEY,

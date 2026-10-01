@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
 import readline from "node:readline";
-import { checkbox } from "@inquirer/prompts";
+import { checkbox } from "../lib/lazy-deps.js";
 import { Command } from "commander";
-import { execa } from "execa";
+import { execa } from "../lib/lazy-deps.js";
 import { fmt, outputList } from "../lib/agentos-output.js";
 import {
   bundledSkillsDir,

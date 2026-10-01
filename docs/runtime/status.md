@@ -1,13 +1,13 @@
 # `ixora status`
 
-Show what the targeted instance serves: its databases, storage, models, built-in agents and teams, and knowledge bases. The data comes from `GET /config`.
+Show where you stand on the targeted instance: the server, who you are on it, each agent and the IBM i user it runs as for you, and what needs your attention.
 
 ```bash
 ixora status
 ixora status -o json
 ```
 
-No subcommands and no flags of its own. Members can run it (`config:read`). To check only that the API is up, use [`ixora health`](health.md). For the containers of a local stack, use [`ixora stack status`](../stack/lifecycle.md#status).
+No subcommands and no flags of its own. Anyone signed in can run it. It shows your own view: another user sees their own connections and fixes. To check only that the API is up, use [`ixora health`](health.md). For everything on the instance (users, providers, the model catalog, counts), use [`ixora instances info`](../stack/systems.md#ixora-instances-info-id). For the containers of a local stack, use [`ixora stack status`](../stack/lifecycle.md#status).
 
 ---
 
@@ -15,80 +15,76 @@ No subcommands and no flags of its own. Members can run it (`config:read`). To c
 
 ```text
 $ ixora status
-OS ID:  94f6aaf9-809e-5615-b50d-1bca2fc02a0e
 
-DATABASES (1)
-  - agentos-db (primary)
-
-STORAGE
-Sessions:   agentos-db
-Metrics:    agentos-db
-Memory:     agentos-db
-Knowledge:  agentos-db:security_knowledge_contents, agentos-db:user_knowledge_contents,
-            agentos-db:ibmi_learned_knowledge_contents
-Evals:      agentos-db
-Traces:     agentos-db
-
-MODELS (1)
-  ID                  PROVIDER
- ───────────────────────────────
-  claude-sonnet-4-6   Anthropic
+prod  https://ixora.example.com
+Server   1.0.0 · ok · 120 ms
+You      devuser (member) · default connection devuser@acmedev
 
 AGENTS (4)
-  ID                     NAME                    DB           DESCRIPTION
- ──────────────────────────────────────────────────────────────────────────────────────────────────
-  ibmi-agent             IBM i Agent             agentos-db   Generalist IBM i agent. Talks to Db…
-  ibmi-security-agent    IBM i Security Agent    agentos-db   Investigates IBM i security posture…
-  ibmi-sysadmin-agent    IBM i Sys Admin Agent   agentos-db   Reference sys admin agent for IBM i…
-  ibmi-knowledge-agent   IBM i Knowledge Agent   agentos-db   Answers questions about IBM i (AS/4…
+  ID                     RUNS AS                          MODEL                         STATE
+ ────────────────────────────────────────────────────────────────────────────────────────────────────
+  ibmi-agent             devuser@acmedev (your default)   anthropic:claude-sonnet-4-6   ready
+  ibmi-knowledge-agent   no IBM i                         anthropic:claude-sonnet-4-6   ready
+  system-status          svc@acmedev                      anthropic:claude-sonnet-4-6   ready · 1 schedule
+  order-holds            release: no connection           anthropic:claude-sonnet-4-6   not runnable
 
-TEAMS (1)
-  ID          NAME         MODE         DB           DESCRIPTION
- ──────────────────────────────────────────────────────────────────────────────────────────────────
-  ibmi-team   IBM i Team   coordinate   agentos-db   Coordinated IBM i team with four specialist …
+Teams    ibmi-team
 
-KNOWLEDGE (3)
-  ID                       NAME                     DB                       TABLE
- ──────────────────────────────────────────────────────────────────────────────────────────────────
-  5f1bd8f7-b3…264842d3d5   IBM i Secur… Knowledge   agentos-db:…e_contents   security_knowledge_c…
-  caf2e29e-82…d86a75970d   User Documents           agentos-db:…e_contents   user_knowledge_conte…
-  f7eb2451-35…3f60235c80   IBM i Learn… Knowledge   agentos-db:…e_contents   ibmi_learned_knowled…
+NEEDS ATTENTION (1)
+  ! order-holds  not runnable: no connection for release
+    → ixora agents bind order-holds release=<connection>
+Not used by any agent: old@acmedev (not bound, not your default)
+Everything on the instance: ixora instances info prod
 ```
 
-| Section | Shows |
+| Part | Shows |
 |---|---|
-| `OS ID` | The instance's AgentOS ID, followed by `Name` and `Description` when the instance sets them |
-| `DATABASES` | Database IDs; `(primary)` marks the one AgentOS stores its own data in |
-| `STORAGE` | Which database holds sessions, metrics, memory, knowledge, evals, and traces |
-| `MODELS` | The models the built-in agents and team leaders use right now |
-| `AGENTS`, `TEAMS`, `WORKFLOWS` | Components built into the image |
-| `KNOWLEDGE` | Knowledge bases, the same list as [`ixora knowledge bases`](knowledge.md#bases) |
-| `INTERFACES` | Extra HTTP interfaces the instance mounts |
+| `Server` | The server version (`GET /info`), its health, and the round trip of `GET /health` |
+| `You` | Your name and role, or a service account and its owner, and your default connection |
+| `RUNS AS` | The connection the agent runs on for you: a bound connection, `(your default)`, `no connection`, or `no IBM i` for an agent without a profile slot. An agent with several slots names each one |
+| `MODEL` | The model the agent resolves to: its override, its manifest preference, or the instance default |
+| `STATE` | `ready` when you can run it, `not runnable` when a slot has no connection for you, and how many schedules it has |
+| `NEEDS ATTENTION` | What to fix, each with the command that fixes it (below). `✓ Nothing needs attention.` when there is nothing |
 
-A section with no entries is left out: an Ixora instance has no workflows or interfaces by default.
+`NEEDS ATTENTION` lists:
 
-- **Agents you apply from a manifest do not appear here.** `status` lists what the image defines. [`ixora agents list`](agents.md) lists every agent, applied ones included.
-- **`MODELS` is not a catalog.** It lists the models in use. [`ixora models list`](models.md) lists the ones you can pick.
-- **Tables fit the terminal.** Long IDs and descriptions are shortened, and descriptions stop at 80 characters. `-o wide` shows every column, descriptions included, in full.
+- **An agent you cannot run.** A profile slot has no binding and you have no default connection. The agent's owner or an admin gets the `agents bind` line. Anyone else gets `connections default` or `connections add`. Agents with the same problem share one line.
+- **Schedules that cannot run.** Schedules never use a default connection, so every slot needs a binding.
+- **A model whose provider has no key.** Shown only to callers who can read the providers.
 
-`-o json` prints the raw `/config` payload, unchanged. Use it in scripts:
+The table fits the terminal; `-o wide` shows every column in full. [`ixora agents get <id>`](agents.md#get-agent_id) has the detail for one agent: its version, each slot's special authorities, and its schedules.
+
+`-o json` prints the same summary:
 
 ```bash
-ixora status -o json | jq -r '.agents[].id'
-ixora status -o json | jq -r '.knowledge.knowledge_instances[] | "\(.id) \(.name)"'
+ixora status -o json | jq -r '.agents[] | select(.runnable == false) | .id'
+ixora status -o json | jq '.attention'
 ```
+
+| Field | Holds |
+|---|---|
+| `instance` | `id` and `url` |
+| `server` | `status`, `latency_ms`, `version` |
+| `you` | `name`, `kind`, `role`, `default_connection`; null when the instance would not say |
+| `agents[]` | `id`, `name`, `runs_as`, `model`, `state`, `runnable` (null for an agent the instance has no runtime view of) |
+| `teams`, `workflows` | IDs; null when you may not list them |
+| `attention[]` | `subject`, `problem`, `fix` |
+| `unused_connections` | Your connections no agent is bound to that are not your default |
+
+Exit codes: `0` when the API answers `ok`, `1` for another health status or a refused request, `2` when the instance does not answer.
 
 ---
 
 ## When to use it
 
-- After an install or `ixora stack restart`: confirm the agents and teams you expect are loaded.
-- When you need a database ID, for [`ixora databases migrate`](databases.md) or a `--db-id` flag.
-- When the image's components look wrong: compare with `ixora stack packs list`, which shows the packs the image enables. See [`../stack/config.md#stack-packs`](../stack/config.md#stack-packs).
+- When you switch to an instance: see what you can run there, and as whom.
+- After you add a connection, bind an agent, or change a model: confirm it took.
+- When an agent will not run: the fix is in `NEEDS ATTENTION`.
 
 ---
 
 ## See also
 
+- [`agents.md`](agents.md): `agents list` shows the same columns, `agents get` the detail
+- [`connections.md`](connections.md): your connections and your default
 - [`health.md`](health.md): up or down, uptime, latency
-- [`docs.md`](docs.md): every HTTP endpoint the instance serves

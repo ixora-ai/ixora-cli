@@ -1,6 +1,6 @@
 import { readdirSync } from "node:fs";
 
-import { execa } from "execa";
+import { execa } from "../../../lib/lazy-deps.js";
 
 import { printInfo } from "../../console.js";
 import { logger } from "../../logging.js";

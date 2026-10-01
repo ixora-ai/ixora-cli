@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { input, select } from "@inquirer/prompts";
-import { execa } from "execa";
+import { input, select } from "../lib/lazy-deps.js";
+import { execa } from "../lib/lazy-deps.js";
 import {
   envGet,
   updateEnvKey,

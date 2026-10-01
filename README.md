@@ -123,7 +123,7 @@ These options belong to the commands listed and go after the command name (`ixor
 | `models list\|add\|remove` | List the instance's model catalog; add and remove models with no restart (`add`, `remove`: admin) |
 | `models default [model]` | Show or set the instance's default model; `--clear` goes back to the environment default (setting: admin) |
 | `models providers list\|add\|update\|check\|remove` | Manage the model providers (API keys, custom API providers, OpenAI-compatible servers) models run on, with no restart (admin) |
-| `status` | Show the AgentOS server status and resources |
+| `status` | Show where you stand: who you are, each agent and the IBM i user it runs as, and what needs attention |
 | `health` | Ping `/health` and report status, uptime, and latency |
 | `docs` | Inspect the raw HTTP API through `/openapi.json` |
 

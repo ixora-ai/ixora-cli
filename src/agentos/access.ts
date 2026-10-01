@@ -1,7 +1,7 @@
 import { hostname } from "node:os";
-import { input, password } from "@inquirer/prompts";
+import { input, password } from "../lib/lazy-deps.js";
 import { Command, InvalidArgumentError } from "commander";
-import { execa } from "execa";
+import { execa } from "../lib/lazy-deps.js";
 import {
   formatMinute,
   isPromptCancellation,

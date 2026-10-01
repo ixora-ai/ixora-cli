@@ -48,7 +48,7 @@ import {
   resolveAgentOSTargetOrExit,
 } from "./lib/agentos-resolver.js";
 import { CLI_NAME, IXORA_DIR_DISPLAY, SCRIPT_VERSION } from "./lib/constants.js";
-import { warnOnServerVersionSkew } from "./lib/version-gate.js";
+import { startServerVersionCheck } from "./lib/version-gate.js";
 import { cmdVersion } from "./commands/version.js";
 import { cmdStatus } from "./commands/status.js";
 import { cmdStart } from "./commands/start.js";
@@ -366,6 +366,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   // AgentOS target from --instance / .env / running-container state and stash
   // it on the process-level context. Stack commands skip this — they have
   // their own targeting (positional system IDs, etc).
+  let finishVersionCheck: (() => Promise<void>) | undefined;
   program.hook("preAction", async (thisCmd, actionCmd) => {
     if (isUnderStack(actionCmd)) return;
     // `ixora workspace` manages workspaces via Docker directly; it has no AgentOS
@@ -426,10 +427,11 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     // The command lets the resolver ask which instance, in a terminal only.
     const ctx = await resolveAgentOSTargetOrExit(flags, { cmd: actionCmd });
     setAgentOSContext(ctx);
-    // One `GET /info` for the target: a server of another major gets a
-    // one-line warning. A workspace runs its own AgentOS, not Ixora.
+    // One `GET /info` for the target, alongside the command: a server of
+    // another major gets a one-line warning. A workspace runs its own
+    // AgentOS, not Ixora.
     if (ctx.kind !== "workspace") {
-      await warnOnServerVersionSkew(ctx, ctx.instanceId ?? ctx.baseUrl);
+      finishVersionCheck = startServerVersionCheck(ctx, ctx.instanceId ?? ctx.baseUrl);
     }
 
     // One dim stderr line naming the instance and who you are on it, for a
@@ -437,14 +439,15 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     // command that fails (a 403, say) still says who ran it, and it reads the
     // token this command just exchanged. Not for JSON or compact output, and not
     // for commands that show it themselves: whoami, login and logout report the
-    // identity, and the browse views draw their own header.
+    // identity (status says who you are in its header), and the browse views
+    // draw their own header.
     const leaf = actionCmd.name();
     const group = actionCmd.parent?.name();
     if (
       process.stderr.isTTY &&
       !process.env.IXORA_NO_IDENTITY &&
       getOutputFormat(actionCmd) === "table" &&
-      !(actionCmd.parent === program && ["whoami", "login", "logout"].includes(leaf)) &&
+      !(actionCmd.parent === program && ["whoami", "login", "logout", "status"].includes(leaf)) &&
       !(leaf === "browse" && (group === "sessions" || group === "traces"))
     ) {
       const instance = instanceLabel(actionCmd);
@@ -452,6 +455,11 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
         process.stderr.write(`${identityLine(instance, signedInAs(ctx.securityKey))}\n`);
       });
     }
+  });
+  // A version check still in flight when the command returns must not hold
+  // up exit.
+  program.hook("postAction", async () => {
+    await finishVersionCheck?.();
   });
 
   // ── `ixora instances` — the unified AgentOS directory ─────────────────────

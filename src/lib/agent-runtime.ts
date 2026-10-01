@@ -77,6 +77,7 @@ export interface BindResponse {
 export interface AgentRuntime {
   id: string;
   name: string | null;
+  description?: string | null;
   source: "manifest" | "code" | "stored";
   version: number | null;
   source_ref: string | null;

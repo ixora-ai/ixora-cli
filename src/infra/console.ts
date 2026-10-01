@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 
-import { confirm } from "@inquirer/prompts";
+import { confirm } from "../lib/lazy-deps.js";
 import chalk from "chalk";
 
 import { logger } from "./logging.js";

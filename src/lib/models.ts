@@ -1,4 +1,4 @@
-import { input, password, select } from "@inquirer/prompts";
+import { input, password, select } from "./lazy-deps.js";
 import type { AgentOSClient } from "@worksofadam/agentos-sdk";
 import { jsonBody } from "./agentos-admin.js";
 import { describeError, sanitizeServerMessage } from "./agentos-errors.js";

@@ -6,7 +6,8 @@ import {
   inCliMajor,
   semverMajor,
   tagsForCli,
-  warnOnServerVersionSkew,
+  serverVersionSkew,
+  startServerVersionCheck,
 } from "../../src/lib/version-gate.js";
 
 describe("version gate", () => {
@@ -57,17 +58,10 @@ describe("version gate", () => {
     expect(imageVersionRefusal("", "1.0.0")).toBeNull();
   });
 
-  describe("warnOnServerVersionSkew", () => {
+  describe("serverVersionSkew", () => {
     const ctx = (baseUrl: string) => ({ kind: "external", baseUrl, timeout: 30 }) as ResolvedAgentOSContext;
 
-    let stderr: ReturnType<typeof vi.spyOn>;
-
-    beforeEach(() => {
-      stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-    });
-
     afterEach(() => {
-      stderr.mockRestore();
       vi.unstubAllGlobals();
     });
 
@@ -79,48 +73,96 @@ describe("version gate", () => {
       return fetchMock;
     }
 
-    it("warns once when the server's major differs", async () => {
+    it("names the skew when the server's major differs", async () => {
       const fetchMock = stubInfo({ os_version: "0.0.42" });
-      await warnOnServerVersionSkew(ctx("http://localhost:18000/"), "default", "1.0.0");
+      const line = await serverVersionSkew(ctx("http://localhost:18000/"), "default", "1.0.0");
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(fetchMock.mock.calls[0][0]).toBe("http://localhost:18000/info");
-      expect(stderr).toHaveBeenCalledTimes(1);
-      const line = String(stderr.mock.calls[0][0]);
       expect(line).toContain("default runs Ixora 0.0.42");
       expect(line).toContain("built for 1.x");
       expect(line).toContain(UPGRADE_GUIDE_URL);
     });
 
-    it("is silent when the majors match", async () => {
+    it("is null when the majors match", async () => {
       stubInfo({ os_version: "1.2.0" });
-      await warnOnServerVersionSkew(ctx("http://localhost:18000"), "default", "1.0.0");
-      expect(stderr).not.toHaveBeenCalled();
+      expect(await serverVersionSkew(ctx("http://localhost:18000"), "default", "1.0.0")).toBeNull();
     });
 
-    it("is silent when /info fails or cannot be reached", async () => {
+    it("is null when /info fails or cannot be reached", async () => {
       stubInfo({ detail: "Unauthorized" }, 401);
-      await warnOnServerVersionSkew(ctx("http://localhost:18000"), "default", "1.0.0");
+      expect(await serverVersionSkew(ctx("http://localhost:18000"), "default", "1.0.0")).toBeNull();
       vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("ECONNREFUSED")));
-      await warnOnServerVersionSkew(ctx("http://localhost:18000"), "default", "1.0.0");
-      expect(stderr).not.toHaveBeenCalled();
+      expect(await serverVersionSkew(ctx("http://localhost:18000"), "default", "1.0.0")).toBeNull();
     });
 
     it("sends no request while the CLI is 0.x", async () => {
       const fetchMock = stubInfo({ os_version: "1.0.0" });
-      await warnOnServerVersionSkew(ctx("http://localhost:18000"), "default", "0.7.9");
+      expect(await serverVersionSkew(ctx("http://localhost:18000"), "default", "0.7.9")).toBeNull();
       expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("startServerVersionCheck", () => {
+    const ctx = { kind: "external", baseUrl: "http://localhost:18000", timeout: 30 } as ResolvedAgentOSContext;
+
+    let stderr: ReturnType<typeof vi.spyOn>;
+    let once: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+      // Capture the exit handler instead of registering it with the test process.
+      once = vi.spyOn(process, "once").mockImplementation(() => process);
+    });
+
+    afterEach(() => {
+      stderr.mockRestore();
+      once.mockRestore();
+      vi.unstubAllGlobals();
+    });
+
+    const onExit = (): (() => void) => {
+      const call = once.mock.calls.find(([event]) => event === "exit");
+      return call?.[1] as () => void;
+    };
+
+    it("writes the warning on exit, not before", async () => {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ os_version: "0.0.42" }))));
+      const finish = startServerVersionCheck(ctx, "default", "1.0.0");
+      await finish();
       expect(stderr).not.toHaveBeenCalled();
+      onExit()();
+      expect(stderr).toHaveBeenCalledTimes(1);
+      expect(String(stderr.mock.calls[0][0])).toContain("default runs Ixora 0.0.42");
+    });
+
+    it("drops a check that has not answered shortly after the command returns", async () => {
+      let signal: AbortSignal | undefined;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn((_url: string, init: RequestInit) => {
+          signal = init.signal ?? undefined;
+          return new Promise((_resolve, reject) => {
+            signal?.addEventListener("abort", () => reject(signal?.reason));
+          });
+        }),
+      );
+      const finish = startServerVersionCheck(ctx, "default", "1.0.0");
+      const started = Date.now();
+      await finish();
+      expect(Date.now() - started).toBeLessThan(1_000);
+      expect(signal?.aborted).toBe(true);
+      expect(once).not.toHaveBeenCalled();
     });
   });
 });
 
-describe("warnOnServerVersionSkew credential", () => {
+describe("serverVersionSkew credential", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("sends the instance credential with GET /info", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ os_version: "1.0.0" })));
     vi.stubGlobal("fetch", fetchMock);
-    await warnOnServerVersionSkew(
+    await serverVersionSkew(
       { kind: "external", baseUrl: "http://localhost:18000", timeout: 30, securityKey: "agno_pat_x" } as ResolvedAgentOSContext,
       "default",
       "1.0.0",

@@ -1,8 +1,8 @@
 import { cpSync, existsSync, rmSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
 
-import { input, select } from "@inquirer/prompts";
-import { execa } from "execa";
+import { input, select } from "../lib/lazy-deps.js";
+import { execa } from "../lib/lazy-deps.js";
 
 import { IxoraInfraConfig } from "./cli-config.js";
 import { InfraConfig } from "./config.js";

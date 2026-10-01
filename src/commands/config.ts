@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { execa } from "execa";
+import { execa } from "../lib/lazy-deps.js";
 import chalk from "chalk";
 import { envGet, getApiPortBase, updateEnvKey } from "../lib/env.js";
 import { CLI_NAME, DEFAULT_DB_ISOLATION, ENV_FILE } from "../lib/constants.js";

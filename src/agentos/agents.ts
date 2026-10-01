@@ -6,7 +6,7 @@ import {
 } from "../lib/agentos-options.js";
 import { AgentStream, APIError } from "@worksofadam/agentos-sdk";
 import type { AgentOSClient } from "@worksofadam/agentos-sdk";
-import { confirm, select } from "@inquirer/prompts";
+import { confirm, select } from "../lib/lazy-deps.js";
 import chalk from "chalk";
 import { Command, InvalidArgumentError } from "commander";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -51,6 +51,7 @@ import {
   type Connection,
   type RollbackResult,
 } from "../lib/agent-runtime.js";
+import { fetchAgentsWithRuntime, overviewRow, stateText } from "../lib/agent-overview.js";
 import { formatTimestamp, isPromptCancellation, jsonBody } from "../lib/agentos-admin.js";
 import { canPick, needArgument, pickOne } from "../lib/agentos-pick.js";
 import {
@@ -64,7 +65,6 @@ import {
 import { interactiveResume } from "../lib/agentos-interactive.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
-  fmt,
   getOutputFormat,
   isWideOutput,
   outputDetail,
@@ -75,6 +75,7 @@ import {
   writeSuccess,
   writeTable,
   writeWarning,
+  type TableSpec,
 } from "../lib/agentos-output.js";
 import {
   deletePausedRun,
@@ -129,28 +130,67 @@ agentsCommand
     try {
       const opts = cmd.optsWithGlobals();
       const client = getClient(cmd);
-      const agents = await client.agents.list();
-
       const limit = opts.limit as number;
       const page = opts.page as number;
       const start = (page - 1) * limit;
-      const paged = agents.slice(start, start + limit);
-      const meta = {
-        page,
-        limit,
-        total_pages: Math.ceil(agents.length / limit),
-        total_count: agents.length,
-      };
-
-      await outputList(cmd, paged as unknown as Record<string, unknown>[], {
-        columns: ["ID", "NAME", "DESCRIPTION"],
-        keys: ["id", "name", "description"],
-        hints: {
-          id: { protected: true },
-          description: { format: fmt.firstLine, priority: 1 },
-        },
-        meta,
+      const pageOf = <T>(all: T[]) => ({
+        paged: all.slice(start, start + limit),
+        meta: { page, limit, total_pages: Math.ceil(all.length / limit), total_count: all.length },
       });
+
+      if (getOutputFormat(cmd) !== "table") {
+        const { paged, meta } = pageOf(await client.agents.list());
+        await outputList(cmd, paged as unknown as Record<string, unknown>[], {
+          columns: [],
+          keys: [],
+          meta,
+        });
+        return;
+      }
+
+      // The table says how each agent stands for you: who it runs as, its
+      // model, whether it can run. The description is in `-o wide`.
+      const { paged } = pageOf(await fetchAgentsWithRuntime(client));
+      const rows = paged.map(({ agent, runtime }) => ({
+        ...overviewRow(agent, runtime),
+        description: agent.description ?? "",
+      }));
+      if (rows.length === 0) {
+        process.stderr.write("No items found.\n");
+        return;
+      }
+      const state = { format: (v: unknown) => stateText(String(v ?? "")) };
+      // `-o wide` adds the description, and the table still fits the
+      // terminal: the other columns whole, the description wrapped in the
+      // room left, or hidden when there is too little.
+      const wide = isWideOutput(cmd);
+      const spec: TableSpec = wide
+        ? {
+            columns: ["ID", "RUNS AS", "MODEL", "STATE", "DESCRIPTION"],
+            keys: ["id", "runs_as", "model", "state", "description"],
+            hints: {
+              id: { protected: true },
+              runs_as: { protected: true },
+              model: { protected: true },
+              state: { protected: true, ...state },
+              description: { overflow: "wrap" },
+            },
+          }
+        : {
+            columns: ["ID", "RUNS AS", "MODEL", "STATE"],
+            keys: ["id", "runs_as", "model", "state"],
+            hints: {
+              id: { protected: true },
+              runs_as: { overflow: "truncate-middle" },
+              state,
+            },
+          };
+      await writeTable(
+        rows as unknown as Record<string, unknown>[],
+        spec,
+        false,
+        wide ? "widen the terminal, or ixora agents get <id>" : undefined,
+      );
     } catch (err) {
       handleError(err, urlContext(cmd));
     }

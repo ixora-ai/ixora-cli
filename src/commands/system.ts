@@ -1,4 +1,4 @@
-import { input, confirm } from "@inquirer/prompts";
+import { input, confirm } from "../lib/lazy-deps.js";
 import chalk from "chalk";
 import {
   readSystems,

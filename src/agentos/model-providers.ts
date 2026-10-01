@@ -1,4 +1,4 @@
-import { checkbox, password } from "@inquirer/prompts";
+import { checkbox, password } from "../lib/lazy-deps.js";
 import { type AgentOSClient, APIError } from "@worksofadam/agentos-sdk";
 import chalk from "chalk";
 import { Command } from "commander";

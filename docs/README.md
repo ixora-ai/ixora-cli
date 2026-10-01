@@ -58,7 +58,7 @@ Custom agents are built with `agents init`, `diff`, `apply` and `bind`; see [`ag
 - [`registries`](runtime/registries.md): `list`.
 - [`components`](runtime/components.md): `list`, `get`, `create`, `update`, `delete`, `restore`, `config`.
 - [`models`](runtime/models.md): `list`, `add`, `remove`, the model catalog; `default`, the instance's default model; `providers` (`list`, `add`, `update`, `check`, `remove`), the model providers (admin).
-- [`status`](runtime/status.md): the instance's resources at a glance.
+- [`status`](runtime/status.md): who you are, what you can run and as whom, and what needs attention.
 - [`health`](runtime/health.md): ping `/health` and report status, uptime and latency.
 - [`docs`](runtime/docs.md): read the instance's HTTP API from `/openapi.json`.
 

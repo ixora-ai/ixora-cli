@@ -1,4 +1,4 @@
-import { select } from "@inquirer/prompts";
+import { select } from "../lib/lazy-deps.js";
 import { envGet } from "../lib/env.js";
 import {
   ensureManifest,

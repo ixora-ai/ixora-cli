@@ -1,4 +1,4 @@
-import { execaSync } from "execa";
+import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { CLI_NAME, IXORA_DIR_DISPLAY, KEYRING_SERVICE } from "./flavor.js";
 
@@ -183,19 +183,21 @@ export function resolveRef(value: string): string {
       return keyringGet(path);
     case "cmd": {
       if (!path.trim()) throw new Error("ref+cmd:// has an empty command");
-      try {
-        const result = execaSync(path, { shell: true, stdio: "pipe" });
-        return String(result.stdout ?? "").replace(/\n+$/, "");
-      } catch (err) {
-        // Only the exit code: the command's own output (stderr, or execa's
-        // message quoting it) can carry the secret or a token of its tool.
-        const { exitCode } = err as { exitCode?: number };
+      // node:child_process, not execa: this module is on every command's
+      // startup path, and execa costs ~25 ms to import.
+      const result = spawnSync(path, { shell: true, encoding: "utf8" });
+      if (result.error || result.status !== 0) {
+        // Only the exit code: the command's own output (stderr) can carry the
+        // secret or a token of its tool.
         throw new Error(
-          exitCode === undefined
+          result.error || result.status === null
             ? "the command did not run to completion; run it yourself to see why"
-            : `the command exited ${exitCode}; run it yourself to see why`,
+            : `the command exited ${result.status}; run it yourself to see why`,
         );
       }
+      // execa stripped one final (CR)LF before this trim; keep that for
+      // Windows shells.
+      return result.stdout.replace(/\r?\n$/, "").replace(/\n+$/, "");
     }
     default:
       throw new Error(

@@ -1,4 +1,5 @@
-import { execa, type Options as ExecaOptions } from "execa";
+import type { Options as ExecaOptions } from "execa";
+import { execa } from "./lazy-deps.js";
 import { existsSync, mkdirSync } from "node:fs";
 import { writeFileSync } from "node:fs";
 import { homedir } from "node:os";

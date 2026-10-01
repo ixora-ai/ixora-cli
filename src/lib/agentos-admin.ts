@@ -1,4 +1,4 @@
-import { confirm, password } from "@inquirer/prompts";
+import { confirm, password } from "./lazy-deps.js";
 import { ConfigError } from "./agentos-errors.js";
 
 // Shared by the instance-administration commands (`connections`, `secrets`,

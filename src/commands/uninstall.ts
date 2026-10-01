@@ -1,5 +1,5 @@
 import { existsSync, rmSync } from "node:fs";
-import { confirm } from "@inquirer/prompts";
+import { confirm } from "../lib/lazy-deps.js";
 import chalk from "chalk";
 import { runCompose } from "../lib/compose.js";
 import {

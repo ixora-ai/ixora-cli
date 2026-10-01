@@ -52,32 +52,59 @@ export function imageVersionRefusal(
   return `Image version ${tag} cannot run under CLI ${cliVersion}, which runs ${semverMajor(cliVersion)}.x images only. See ${UPGRADE_GUIDE_URL}`;
 }
 
+/** How long an unanswered version check may hold up exit once the command is done. */
+const EXIT_GRACE_MS = 250;
+
 /**
- * Warn, in one stderr line, when the server's `os_version` (`GET /info`) is
- * outside the CLI's major. `/info` needs a credential outside a dev instance,
- * so it carries the command's bearer. Silent when the server cannot be asked,
- * refuses, or the credential cannot be used: the command itself reports that.
+ * The one-line warning when the server's `os_version` (`GET /info`) is outside
+ * the CLI's major; null when it is not. `/info` needs a credential outside a
+ * dev instance, so it carries the command's bearer. Null too when the server
+ * cannot be asked, refuses, or the credential cannot be used: the command
+ * itself reports that.
  */
-export async function warnOnServerVersionSkew(
+export async function serverVersionSkew(
   ctx: ResolvedAgentOSContext,
   label: string,
   cliVersion: string = SCRIPT_VERSION,
-): Promise<void> {
-  if (!semverMajor(cliVersion)) return;
+  signal?: AbortSignal,
+): Promise<string | null> {
+  if (!semverMajor(cliVersion)) return null;
   let osVersion: unknown;
   try {
+    const timeout = AbortSignal.timeout(INFO_TIMEOUT_MS);
     const res = await fetch(`${ctx.baseUrl.replace(/\/$/, "")}/info`, {
       headers: await authHeaders(ctx),
-      signal: AbortSignal.timeout(INFO_TIMEOUT_MS),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
-    if (!res.ok) return;
+    if (!res.ok) return null;
     osVersion = ((await res.json()) as { os_version?: unknown }).os_version;
   } catch {
-    return;
+    return null;
   }
   if (typeof osVersion === "string" && !inCliMajor(osVersion, cliVersion)) {
-    writeWarning(
-      `${label} runs Ixora ${osVersion}; CLI ${cliVersion} is built for ${semverMajor(cliVersion)}.x. See ${UPGRADE_GUIDE_URL}`,
-    );
+    return `${label} runs Ixora ${osVersion}; CLI ${cliVersion} is built for ${semverMajor(cliVersion)}.x. See ${UPGRADE_GUIDE_URL}`;
   }
+  return null;
+}
+
+/**
+ * Check the server's version alongside the command instead of before it. The
+ * warning, if any, is written to stderr when the process exits, under the
+ * command's output, whether the command returned or exited. Returns `finish`,
+ * for when the command's action returns: it gives a check still in flight
+ * `EXIT_GRACE_MS` more, then drops it, so a slow `/info` never delays exit.
+ */
+export function startServerVersionCheck(
+  ctx: ResolvedAgentOSContext,
+  label: string,
+  cliVersion: string = SCRIPT_VERSION,
+): () => Promise<void> {
+  const abandon = new AbortController();
+  const done = serverVersionSkew(ctx, label, cliVersion, abandon.signal).then((warning) => {
+    if (warning) process.once("exit", () => writeWarning(warning));
+  });
+  return async () => {
+    await Promise.race([done, new Promise((r) => setTimeout(r, EXIT_GRACE_MS).unref())]);
+    abandon.abort();
+  };
 }
