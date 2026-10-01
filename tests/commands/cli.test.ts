@@ -248,6 +248,7 @@ describe("CLI program", () => {
       "connections",
       "toolkits",
       "secrets",
+      "audit",
       "features",
       "help",
     ]) {
@@ -305,6 +306,7 @@ describe("CLI program", () => {
       "connections",
       "toolkits",
       "secrets",
+      "audit",
       "features",
       "help",
     ]);
