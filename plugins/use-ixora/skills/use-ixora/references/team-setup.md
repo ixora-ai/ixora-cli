@@ -1,6 +1,6 @@
 # Set up an instance for several people
 
-Preparing one instance for a team or a product: provider keys, people, their IBM i connections, shared agents, toolkits, and service accounts. Flags: [models.md](../docs/runtime/models.md), [access.md](../docs/runtime/access.md), [connections.md](../docs/runtime/connections.md), [secrets.md](../docs/runtime/secrets.md).
+Preparing one instance for a team or a product: provider keys, people and their roles, their IBM i connections, shared agents, toolkits, and service accounts. Flags: [models.md](../docs/runtime/models.md), [access.md](../docs/runtime/access.md), [roles.md](../docs/runtime/roles.md), [mcp.md](../docs/runtime/mcp.md), [audit.md](../docs/runtime/audit.md), [connections.md](../docs/runtime/connections.md), [secrets.md](../docs/runtime/secrets.md).
 
 Most steps need the admin role; check with `ixora whoami -i <id>`. Do only the steps the request needs. Invite codes and tokens are credentials: have the user run the commands that print them, so the value lands in their terminal and not in your context.
 
@@ -22,8 +22,13 @@ A provider the operator set in the instance environment is listed with source `e
 
 ## People
 
+Every person and every service account holds one role. `member` is the default for invites; `admin` is for people who administer the instance. An admin defines others, and a change to a role applies to its holders on their next request.
+
 ```bash
-ixora users invite alice -i prod                    # member; --role admin only for people who administer
+ixora roles list -i prod -o table                   # admin, member and any custom role, with their holders
+ixora roles create analyst --scope agents:read --scope agents:run --scope sessions:read -i prod   # ixora roles scopes lists every scope
+ixora users invite alice -i prod                    # the default role (member); --role <role> picks another
+ixora users role alice analyst -i prod              # change a person's role
 ixora users list -i prod -o table
 ```
 
@@ -60,16 +65,22 @@ Toolkits are the external MCP servers agents call ([toolkits.md](../docs/runtime
 
 Platform skills work the same way: `ixora agents skills push <dir>` keeps a skill personal, and an admin shares one with `--scope instance`. Skills carry no credentials, so every member can already read a personal skill and use it as `owner/name`; instance scope is for a skill a bare name should reach for everyone. An instance skill with a builtin's name (an `ibmi` tailored to the shop) replaces the builtin for everyone without a personal skill of that name.
 
-## Products and CI
+## Products, CI and MCP clients
 
-Give each product, client application or job its own service account with only the scopes it needs. It runs as `sa:<name>` with its own sessions and traces, on its owner's connections.
+Give each product, client application, job or MCP client its own service account. The account holds a role, so an admin first defines a role with only the scopes it needs. The account runs as `sa:<name>` with its own sessions and traces, on its owner's connections. The person who mints it must hold the role's scopes, and the account's scopes follow later edits to the role.
 
 ```bash
-ixora sa scopes -i prod                                       # what you can grant
-ixora sa create orders-portal --scope agents:order-holds:run -i prod
+ixora roles scopes -i prod                                    # the scopes a role can hold
+ixora roles create orders-portal --scope agents:order-holds:run -i prod   # an admin, once
+ixora sa create orders-portal --role orders-portal -i prod
+ixora mcp add generic --role mcp-client -i prod               # an MCP client: mints the account, prints the client config (claude-code, bob, langflow, generic)
 ```
 
-The token prints once; the user stores it in the product's secret store. Rotate with `ixora sa rotate <name>`, which changes the token. Follow a product's runs as an admin with `ixora traces list --user-id sa:orders-portal`.
+The token prints once; the user stores it in the product's secret store or the client's configuration. Rotate with `ixora sa rotate <name>`, which changes the token. Follow a product's runs as an admin with `ixora traces list --user-id sa:orders-portal`, and its requests with `ixora audit decisions --search sa:orders-portal`. `ixora mcp add` refuses a role that holds the admin scope, and its output carries the token, so have the user run it.
+
+## Who changed what
+
+An admin reads the audit trail: `ixora audit -i prod -o table` lists who changed a role or gave one out, and `ixora audit decisions --since 24h -i prod -o table` what each request was allowed or denied.
 
 ## When someone leaves
 
