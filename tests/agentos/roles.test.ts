@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // `ixora roles` drives /auth/roles and /auth/scopes through client.request:
 // the list and detail tables and their JSON, the scope matrix for what you
@@ -425,6 +428,70 @@ describe("roles commands", () => {
       });
       await run("roles", "scopes", "--role", "nope", "-o", "json");
       expect(stderr()).toBe("Error: No role 'nope'. (404 role_not_found)\n");
+    });
+  });
+
+  describe("the samples in docs/runtime/roles.md", () => {
+    // The instance's scope matrix (ixora auth/scopes.py): the cells some route
+    // requires, as r, w, d and x for read, write, delete and run, in row order.
+    const CELLS: Record<string, string> = {
+      agents: "rwdx", approvals: "rwd", components: "rwd", config: "rw", evals: "rwd", knowledge: "rwd",
+      learnings: "rwd", memories: "rwd", metrics: "rw", registry: "r", schedules: "rwd", service_accounts: "rwd",
+      sessions: "rwd", teams: "rwdx", traces: "r", workflows: "rwdx", connections: "rwdx", skills: "rwd",
+      toolkits: "rwd", users: "rwd", vault: "rwd",
+    };
+    // The shipped member role (ixora auth/roles.py), the caller in the sample.
+    const MEMBER_SCOPES = [
+      "agents:delete", "agents:read", "agents:run", "approvals:read", "approvals:write", "components:delete",
+      "components:read", "components:write", "config:read", "connections:delete", "connections:read",
+      "connections:run", "connections:write", "evals:delete", "evals:read", "evals:write", "knowledge:delete",
+      "knowledge:read", "knowledge:write", "learnings:delete", "learnings:read", "learnings:write",
+      "memories:delete", "memories:read", "memories:write", "metrics:read", "schedules:delete", "schedules:read",
+      "schedules:write", "service_accounts:delete", "service_accounts:read", "service_accounts:write",
+      "sessions:delete", "sessions:read", "sessions:write", "skills:delete", "skills:read", "skills:write",
+      "teams:read", "teams:run", "toolkits:delete", "toolkits:read", "toolkits:write", "traces:read",
+      "workflows:read", "workflows:run",
+    ];
+    const ACTION_LETTERS = { read: "r", write: "w", delete: "d", run: "x" } as const;
+    const instanceCatalog = (held: (scope: string) => boolean) => ({
+      resources: Object.entries(CELLS).map(([resource, letters]) => ({
+        resource,
+        actions: Object.fromEntries(
+          Object.entries(ACTION_LETTERS)
+            .filter(([, letter]) => letters.includes(letter))
+            .map(([action]) => [action, cell(`${resource}:${action}`, held(`${resource}:${action}`))]),
+        ),
+      })),
+    });
+
+    const page = readFileSync(join(fileURLToPath(import.meta.url), "..", "..", "..", "docs/runtime/roles.md"), "utf8");
+    /** What the page shows under `$ <command>`, up to the end of its code block. */
+    const sample = (command: string): string => page.split(`$ ${command}\n`)[1]?.split("```")[0] ?? "";
+
+    it("shows `roles scopes` as the CLI prints a member's matrix, with a `-` only where no scope exists", async () => {
+      requestFn.mockResolvedValueOnce(instanceCatalog((scope) => MEMBER_SCOPES.includes(scope)));
+
+      await run("roles", "scopes", "-o", "table");
+
+      expect(sample("ixora roles scopes -i prod")).not.toBe("");
+      expect(stdout()).toBe(sample("ixora roles scopes -i prod"));
+    });
+
+    it("shows `roles show` as the CLI prints a role that holds one agent's scope", async () => {
+      serve({
+        "GET /auth/roles/orders-portal": role({
+          name: "orders-portal",
+          description: "The orders portal runs one agent.",
+          scopes: ["agents:order-holds:run"],
+          service_accounts: 1,
+        }),
+        "GET /auth/scopes": instanceCatalog(() => false),
+      });
+
+      await run("roles", "show", "orders-portal", "-o", "table");
+
+      expect(sample("ixora roles show orders-portal -i prod")).not.toBe("");
+      expect(stdout()).toBe(sample("ixora roles show orders-portal -i prod"));
     });
   });
 

@@ -47,17 +47,27 @@ A scope is `<resource>:<action>`. The actions are `read`, `write`, `delete`, and
 ```text
 $ ixora roles scopes -i prod
 RESOURCE          READ  WRITE  DELETE  RUN
-agents            ✓     ✓      ✓       ✓
-approvals         ✓     ✓      -       -
-components        ✓     ✓      -       -
+agents            ✓     ·      ✓       ✓
+approvals         ✓     ✓      ·       -
+components        ✓     ✓      ✓       -
 config            ✓     ·      -       -
+evals             ✓     ✓      ✓       -
+knowledge         ✓     ✓      ✓       -
+learnings         ✓     ✓      ✓       -
+memories          ✓     ✓      ✓       -
+metrics           ✓     ·      -       -
+registry          ·     -      -       -
+schedules         ✓     ✓      ✓       -
+service_accounts  ✓     ✓      ✓       -
+sessions          ✓     ✓      ✓       -
+teams             ✓     ·      ·       ✓
+traces            ✓     -      -       -
+workflows         ✓     ·      ·       ✓
 connections       ✓     ✓      ✓       ✓
-…
-teams             ✓     -      -       ✓
+skills            ✓     ✓      ✓       -
 toolkits          ✓     ✓      ✓       -
 users             ·     ·      ·       -
 vault             ·     ·      ·       -
-workflows         ✓     -      -       ✓
 ✓ you hold it   · you do not   - not a scope
 WRITE, DELETE and every service_accounts scope are privileged: a service account gets them only with --allow-privileged.
 users:write, users:delete, config:write, vault:write and vault:delete belong to the admin role only.
@@ -107,9 +117,26 @@ You can grant:     yes
 
 RESOURCE          READ  WRITE  DELETE  RUN
 agents            ·     ·      ·       ·
-approvals         ·     ·      -       -
-…
-workflows         ·     -      -       ·
+approvals         ·     ·      ·       -
+components        ·     ·      ·       -
+config            ·     ·      -       -
+evals             ·     ·      ·       -
+knowledge         ·     ·      ·       -
+learnings         ·     ·      ·       -
+memories          ·     ·      ·       -
+metrics           ·     ·      -       -
+registry          ·     -      -       -
+schedules         ·     ·      ·       -
+service_accounts  ·     ·      ·       -
+sessions          ·     ·      ·       -
+teams             ·     ·      ·       ·
+traces            ·     -      -       -
+workflows         ·     ·      ·       ·
+connections       ·     ·      ·       ·
+skills            ·     ·      ·       -
+toolkits          ·     ·      ·       -
+users             ·     ·      ·       -
+vault             ·     ·      ·       -
 ✓ granted   · not granted   - not a scope
 Per resource: agents:order-holds:run
 ```
