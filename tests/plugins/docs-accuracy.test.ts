@@ -227,3 +227,26 @@ describe("the agents list samples", () => {
     expect(lines[at + 1]?.trim().split(/\s{2,}/)).toEqual(["ID", "RUNS AS", "MODEL", "STATE"]);
   });
 });
+
+describe("the orders-portal role", () => {
+  // A role reaches one agent only with both :read (list, get) and :run, so every
+  // sample that defines the role grants both (access.md and the recipes agree).
+  const roles = read("docs/runtime/roles.md");
+  const BOTH = ["agents:order-holds:read", "agents:order-holds:run"];
+
+  it("is created with read and run in every sample", () => {
+    const creates = [
+      ...roles.split("\n"),
+      ...read("docs/runtime/access.md").split("\n"),
+      ...read("plugins/use-ixora/skills/use-ixora/references/team-setup.md").split("\n"),
+    ].filter((l) => l.includes("ixora roles create orders-portal"));
+    expect(creates.length).toBeGreaterThanOrEqual(4);
+    for (const line of creates) for (const scope of BOTH) expect(line).toContain(`--scope ${scope}`);
+  });
+
+  it("shows both scopes under Per resource and counts two in the roles list", () => {
+    expect(roles).toContain(`Per resource: ${BOTH.join(", ")}`);
+    const row = roles.split("\n").find((l) => l.trim().startsWith("orders-portal ")) ?? "";
+    expect(row.trim().split(/\s{2,}/)[1]).toBe("2");
+  });
+});

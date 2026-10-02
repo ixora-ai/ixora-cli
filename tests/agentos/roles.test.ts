@@ -485,12 +485,12 @@ describe("roles commands", () => {
       expect(stdout()).toBe(sample("ixora roles scopes -i prod"));
     });
 
-    it("shows `roles show` as the CLI prints a role that holds one agent's scope", async () => {
+    it("shows `roles show` as the CLI prints a role that holds one agent's scopes", async () => {
       serve({
         "GET /auth/roles/orders-portal": role({
           name: "orders-portal",
           description: "The orders portal runs one agent.",
-          scopes: ["agents:order-holds:run"],
+          scopes: ["agents:order-holds:read", "agents:order-holds:run"],
           service_accounts: 1,
         }),
         "GET /auth/scopes": instanceCatalog(() => false),

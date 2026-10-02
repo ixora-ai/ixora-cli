@@ -91,7 +91,7 @@ $ ixora roles list -i prod
  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   admin (locked)             1        1       0                  ✓           Administers the instance: every scope.
   member           ✓         46       3       1                  ✓           Builds and runs agents on their own connections.
-  orders-portal              1        0       1                  ✓           The orders portal runs one agent.
+  orders-portal              2        0       1                  ✓           The orders portal runs one agent.
 ```
 
 - `DEFAULT` marks the role `users invite` gives when you name none.
@@ -138,7 +138,7 @@ toolkits          ·     ·      ·       -
 users             ·     ·      ·       -
 vault             ·     ·      ·       -
 ✓ granted   · not granted   - not a scope
-Per resource: agents:order-holds:run
+Per resource: agents:order-holds:read, agents:order-holds:run
 ```
 
 - Shows who holds the role and what it grants. `Built in` reads `yes (locked)` for `admin`.
@@ -151,7 +151,7 @@ Per resource: agents:order-holds:run
 ## `create <name>`
 
 ```bash
-ixora roles create orders-portal --scope agents:order-holds:run -i prod
+ixora roles create orders-portal --scope agents:order-holds:read --scope agents:order-holds:run -i prod
 ixora roles create analyst --scope agents:read --scope agents:run --scope sessions:read \
   --description 'Runs agents and reads sessions' -i prod
 ixora roles create viewer -i prod          # in a terminal: choose the scopes
