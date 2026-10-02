@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { execa } from "../lib/lazy-deps.js";
 import chalk from "chalk";
-import { ENV_KEY, envGet, getApiPortBase, updateEnvKey } from "../lib/env.js";
+import { ENV_KEY, envGet, getApiPortBase, hasLineBreak, updateEnvKey } from "../lib/env.js";
 import { CLI_NAME, DEFAULT_DB_ISOLATION, ENV_FILE } from "../lib/constants.js";
 import {
   isRef,
@@ -235,7 +235,14 @@ export async function cmdConfigSet(
     return;
   }
 
-  updateEnvKey(key, await readValue(key, valueArg, opts.valueStdin));
+  const value = await readValue(key, valueArg, opts.valueStdin);
+  if (hasLineBreak(value)) {
+    die(
+      `The value for ${key} contains a line break, and .env holds one line per key.\n` +
+        `  Store it with --secret instead: ${CLI_NAME} stack config set ${key} --secret`,
+    );
+  }
+  updateEnvKey(key, value);
   success(`Set ${key}`);
   console.log(`  Restart to apply: ${bold(`${CLI_NAME} stack restart`)}`);
 }

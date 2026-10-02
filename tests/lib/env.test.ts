@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
@@ -223,6 +223,22 @@ describe("env", () => {
 
       const content = readFileSync(envFile, "utf-8");
       expect(content).toContain("new'\\''val");
+    });
+
+    it.each(["a\nb", "a\rb", "a\r\nb"])("refuses the value %j, which would span lines, and writes nothing", (value) => {
+      writeFileSync(envFile, SAMPLE_ENV);
+      expect(() => updateEnvKey("X", value, envFile)).toThrow("contains a line break");
+      expect(readFileSync(envFile, "utf-8")).toBe(SAMPLE_ENV);
+
+      const newFile = join(tmpDir, "never", ".env");
+      expect(() => updateEnvKey("X", value, newFile)).toThrow("contains a line break");
+      expect(existsSync(newFile)).toBe(false);
+    });
+
+    it("never echoes the refused value", () => {
+      expect(() => updateEnvKey("X", "sk-one\nsk-two", envFile)).toThrow(
+        expect.objectContaining({ message: expect.not.stringContaining("sk-one") }),
+      );
     });
   });
 

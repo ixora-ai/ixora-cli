@@ -16,6 +16,14 @@ import { ensurePrivateDir, writePrivateFile } from "./private-file.js";
  */
 export const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
+/**
+ * `.env` and `api.env` hold one line per key and are read line by line, so a
+ * value cannot span lines.
+ */
+export function hasLineBreak(value: string): boolean {
+  return /[\r\n]/.test(value);
+}
+
 function sqEscape(value: string): string {
   return value.replace(/'/g, "'\\''");
 }
@@ -115,6 +123,10 @@ export function updateEnvKey(
   value: string,
   envFile: string = ENV_FILE,
 ): void {
+  // Never echo the value: it may be a secret.
+  if (hasLineBreak(value)) {
+    throw new Error(`The value for ${key} contains a line break; ${envFile} holds one line per key.`);
+  }
   const escaped = sqEscape(value);
 
   if (existsSync(envFile)) {
