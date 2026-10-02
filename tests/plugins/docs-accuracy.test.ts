@@ -13,18 +13,21 @@ describe("the audit page", () => {
   const page = read("docs/runtime/audit.md");
   const notRecorded = page.split("\n").find((line) => line.startsWith("Not recorded:")) ?? "";
 
-  it("says a bad service-account token is recorded as denied, with no actor", () => {
+  // The instance records a service account only when agno verified its token
+  // (ixora auth/decisions.py), so a bad token writes no row.
+  it("lists an unknown, revoked, or expired service-account token as not recorded", () => {
     expect(notRecorded).toContain(
-      "A service-account token that is invalid, revoked, or expired is recorded as denied, with no actor (`-` in `ACTOR`).",
+      "requests with no valid credential (no credential, a person's expired or invalid access token, or an unknown, revoked, or expired service-account token)",
     );
   });
 
-  it("names the 429 throttle that bounds those rows", () => {
-    expect(notRecorded).toContain("`429` after 20 failed tokens a minute from one address, and a `429` is not recorded.");
+  it("says a caller without a valid credential cannot grow the trail", () => {
+    expect(notRecorded).toContain("A caller without a valid credential cannot grow the trail.");
   });
 
-  it("never says a caller without a valid credential cannot grow the trail", () => {
-    expect(page).not.toMatch(/cannot grow the trail/);
+  it("never says a bad service-account token is recorded as denied", () => {
+    expect(page).not.toMatch(/recorded as denied/);
+    expect(page).not.toMatch(/no actor/);
   });
 });
 
