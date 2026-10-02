@@ -92,7 +92,7 @@ $ ixora audit decisions --limit 4 -i prod
 - **MCP.** Every message an MCP client sends is one `POST /mcp` row. Each tool call adds a row for the route the tool maps to, such as `POST /agents/{agent_id}/runs`. The tool's name is not recorded.
 - **Scopes.** On a denied row, `-o json` shows the scopes the instance recorded for the caller in `metadata.scopes`. An allowed row stores none.
 
-Not recorded: requests with no credential, a person's expired or invalid access token, `429` responses, public paths, `OPTIONS` requests, and WebSockets. A caller without a valid credential cannot grow the trail.
+Not recorded: requests with no credential, a person's expired or invalid access token, `429` responses, public paths, `OPTIONS` requests, and WebSockets. A service-account token that is invalid, revoked, or expired is recorded as denied, with no actor (`-` in `ACTOR`). The instance answers `429` after 20 failed tokens a minute from one address, and a `429` is not recorded.
 
 **Retention.** The instance deletes decision rows older than `IXORA_AUDIT_RETENTION_DAYS`, 30 by default. The operator sets it in the instance's environment.
 
