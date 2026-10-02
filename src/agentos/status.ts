@@ -154,7 +154,7 @@ function heading(title: string, count?: number): void {
   process.stdout.write(`\n${chalk.bold.cyan(title + suffix)}\n`);
 }
 
-/** `admin (admin) · default connection ashedivy@acmedev`, or a service account and its owner. */
+/** `admin (admin) · default connection devuser@acmedev`, or a service account and its owner. */
 function youText(me: Me | null): string {
   if (!me) return chalk.dim("unknown (the instance would not say)");
   const who =

@@ -219,7 +219,7 @@ export async function signIn(target: SignInTarget, opts: SignInOptions): Promise
   return response;
 }
 
-/** `Signed in to prod as bob (member). Sign-in key SYSTEM_PROD_AGENTOS_KEY (expires 2026-12-22) stored in the OS keyring.` */
+/** `Signed in to prod as devuser (member). Sign-in key SYSTEM_PROD_AGENTOS_KEY (expires 2026-12-22) stored in the OS keyring.` */
 export function signedInMessage(target: SignInTarget, response: LoginResponse): string {
   const expires = formatMinute(response.sign_in_key_expires_at, "");
   const key = adminTokenKey(target.instanceId);
