@@ -364,7 +364,7 @@ A service account holds one [role](roles.md), and its token carries that role's 
 
 - **Minting.** `sa create --role <role>` gives the account the role. `sa role` changes it later. The role must be within your own: you can give an account only a role whose scopes your role holds.
 - **Its scopes.** The account's scopes are its role's scopes, narrowed to what its owner's role grants. `sa list` marks a narrowed account `(clamped)`.
-- **What it reaches.** Within its role, the account sees and runs every published agent, team, and workflow, its owner's and the instance's included, as `sa:<name>`. A role with `agents:<agent-id>:read` and `agents:<agent-id>:run` reaches that agent, over REST and over [MCP](mcp.md), and nothing else.
+- **What it reaches.** Within its role, the account sees and runs every published agent, team, and workflow, its owner's and the instance's included, as `sa:<name>`. A role with `agents:<agent-id>:read` and `agents:<agent-id>:run` reaches that agent, over REST and over [MCP](mcp.md), and nothing else. Listing it with `get_agentos_config` also needs `config:read`.
 - **What it changes.** Only the components it created, which it owns as `sa:<name>`. A write to its owner's agent, team, or workflow is `403`. Its owner's drafts stay the owner's: the account gets `404`, as every other caller does.
 - **Its own history.** Its sessions, memories, and traces are stored under `sa:<name>`, apart from its owner's. The account cannot read its owner's. An admin follows the account with `--user-id sa:<name>`.
 - **Following the role.** When an admin edits the role, or the owner's role changes, the instance re-scopes the account at once. A re-scope narrows or widens the account and never revokes it.
