@@ -10,6 +10,12 @@ import {
 import { isRef, resolveRef } from "./secrets.js";
 import { ensurePrivateDir, writePrivateFile } from "./private-file.js";
 
+/**
+ * A name `.env` accepts: a shell identifier, the form every env-file parser
+ * and the generated compose file agree on.
+ */
+export const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
 function sqEscape(value: string): string {
   return value.replace(/'/g, "'\\''");
 }
@@ -270,7 +276,7 @@ export function getSecretPassthroughKeys(envFile: string = ENV_FILE): string[] {
         isRef(e.value) &&
         !e.key.startsWith("SYSTEM_") &&
         !CLI_ONLY_KEYS.includes(e.key) &&
-        /^[A-Za-z_][A-Za-z0-9_]*$/.test(e.key),
+        ENV_KEY.test(e.key),
     )
     .map((e) => e.key);
 }
