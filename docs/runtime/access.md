@@ -402,7 +402,7 @@ Refusals:
 
 ```text
 Error: No role 'analyts'. List roles with `ixora roles list`. (404 role_not_found)
-Error: Role 'member' grants privileged scope(s): agents:delete, agents:write, … (400 privileged_scopes)
+Error: Role 'member' grants privileged scope(s): agents:delete, approvals:write, components:delete, … (400 privileged_scopes)
   Re-run with --allow-privileged.
 Error: Role 'admin' grants scopes devuser's role does not: agent_os:admin. (403 role_exceeds_owner)
 Error: An active service account named 'ci-nightly' exists. Rotate it with `ixora sa rotate ci-nightly`, or revoke it first. (409 service_account_exists)

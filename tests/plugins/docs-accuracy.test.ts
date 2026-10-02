@@ -64,3 +64,18 @@ describe("the MCP page's mcp-client role", () => {
     expect(page).not.toMatch(/needed only to poll/);
   });
 });
+
+describe("the access page's privileged_scopes refusal", () => {
+  const line =
+    read("docs/runtime/access.md")
+      .split("\n")
+      .find((l) => l.includes("grants privileged scope(s)")) ?? "";
+
+  it("lists the member role's first privileged scopes, sorted as the instance sorts them", () => {
+    // The instance's member template holds agents:read, run and delete but not
+    // agents:write, so its sorted privileged scopes begin with these three.
+    expect(/scope\(s\): (.+), … \(400 privileged_scopes\)$/.exec(line)?.[1]).toBe(
+      "agents:delete, approvals:write, components:delete",
+    );
+  });
+});
