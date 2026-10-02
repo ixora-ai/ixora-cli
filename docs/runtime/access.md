@@ -62,9 +62,9 @@ In a terminal, every command that talks to an instance ends with a dim line on s
 
 ```text
 $ ixora agents list -i prod
-  ID            NAME          DESCRIPTION
- ────────────────────────────────────────────────────
-  order-holds   Order Holds   Finds orders on hold …
+  ID            RUNS AS                          MODEL                         STATE
+ ────────────────────────────────────────────────────────────────────────────────────
+  order-holds   devuser@acmedev (your default)   anthropic:claude-sonnet-4-6   ready
 prod · devuser · member
 ```
 
