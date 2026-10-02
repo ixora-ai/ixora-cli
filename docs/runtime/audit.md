@@ -94,7 +94,7 @@ $ ixora audit decisions --limit 4 -i prod
 
 Not recorded: requests with no valid credential (no credential, a person's expired or invalid access token, or an unknown, revoked, or expired service-account token), `429` responses, public paths, `OPTIONS` requests, and WebSockets. A caller without a valid credential cannot grow the trail.
 
-**Retention.** The instance deletes decision rows older than `IXORA_AUDIT_RETENTION_DAYS`, 30 by default. The operator sets it in the instance's environment.
+**Retention.** The instance deletes decision rows older than `IXORA_AUDIT_RETENTION_DAYS`, 30 by default (1 to 3650). On a local stack, run `ixora stack config set IXORA_AUDIT_RETENTION_DAYS 7`, then `ixora stack restart`. On any other instance, the operator sets it in the instance's environment.
 
 **Reading the trail is recorded.** Each call to `audit` writes one `allowed` row for the admin who made it, so polling the trail grows it.
 
