@@ -13,6 +13,8 @@ The `v1-dev` branch builds `ixora-v1`, a development build of the Ixora 1.0 CLI 
 
 The build's version is `1.0.0-dev.0`. It runs 1.x images and `dev-<sha7>` images, and refuses 0.x images and `latest` (which stays at the last preview image).
 
+The 1.x images run agno 3.1; `ixora-v1 instances info <id>` shows the instance's agno version on its `Build` line. This build's `roles`, `audit`, and `mcp add` commands, and its role-based `users` and `sa` commands, need an instance on an agno 3.1 image. An earlier `dev-<sha7>` image lacks the routes behind them.
+
 ## Install
 
 ### Testers: install the build
@@ -56,7 +58,7 @@ The shared v1 instance runs at `https://ixora-v1.up.railway.app`.
 1. An admin of the instance invites you. The code expires in 72 hours; `ixora-v1 users reset alice` issues a new one.
 
    ```sh
-   ixora-v1 users invite alice                # add --role admin for an admin
+   ixora-v1 users invite alice                # the default role; add --role <role> for another, such as admin
    ```
 
    The command prints a one-time code and the `instances add` line that redeems it.
