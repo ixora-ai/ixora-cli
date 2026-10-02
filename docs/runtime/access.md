@@ -523,7 +523,7 @@ The product's runs use your connections: the agent's bindings, or your default c
 | `… (403 service_account_mint_moved)` | `403` | The instance mints service accounts only with a role. Use `ixora sa create --role` |
 | `… (403 schedule_owner_denied)` | `403` | A schedule's owner no longer holds a scope its run needs. Give the owner's role that scope, or move the schedule |
 | `… (403 authz_read_only)` | `403` | The instance's `/authz` API is read-only. Change roles with `ixora roles` |
-| `… (403 filesystem_disabled)` | `403` | The instance refuses agno's `/filesystem` routes for every caller, admins included, because no agent has a filesystem. Nothing to fix. A caller without `filesystem:read`, which every role but `admin` lacks, gets the plain `Insufficient permissions` `403` instead |
+| `… (403 filesystem_disabled)` | `403` | The instance refuses agno's `/filesystem` routes for every caller, admins and service accounts included, because no agent has a filesystem. Nothing to fix. A request without a valid credential gets `401` first |
 | `… (403 people_only)` | `403` | A service account tried something only a person may do, such as minting an account or changing a role |
 | `… (409 last_admin)` | `409` | Promote another user first |
 | `… (429 rate_limited)` | `429` | Too many sign-in attempts. Wait, then try again |
