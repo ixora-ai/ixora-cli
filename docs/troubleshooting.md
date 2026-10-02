@@ -216,7 +216,7 @@ The model must be in the instance's catalog (`ixora models list`), written as `p
 
 ### `… (409 auth_disabled)`
 
-The instance runs with authentication off (`IXORA_AUTH=none`, for local development). Every request acts as the built-in admin, and the commands that issue or check credentials are refused: `login`, `logout`, `ui`, `users`, `roles`, `sa`, and `mcp add`. `audit` reports that the trail is not available.
+The instance runs with authentication off (`IXORA_AUTH=none`, for local development). Every request acts as the built-in admin, and the commands that issue or check credentials are refused: `login`, `logout`, `ui`, `users`, `sa`, `mcp add`, and `roles` (except a plain `roles scopes`). `audit` reports that the trail is not available.
 
 ---
 

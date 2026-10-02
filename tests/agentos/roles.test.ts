@@ -396,6 +396,14 @@ describe("roles commands", () => {
       );
     });
 
+    it("without --role reads only GET /auth/scopes, the one roles request an instance without authentication answers", async () => {
+      requestFn.mockResolvedValueOnce(CATALOG);
+
+      await run("roles", "scopes", "-o", "table");
+
+      expect(requestFn.mock.calls.map(([method, path]) => `${method} ${path}`)).toEqual(["GET /auth/scopes"]);
+    });
+
     it("with --role marks what the role grants and lists its per-agent scopes", async () => {
       serve({ "GET /auth/scopes": CATALOG, "GET /auth/roles/ops": OPS });
 

@@ -79,3 +79,14 @@ describe("the access page's privileged_scopes refusal", () => {
     );
   });
 });
+
+describe("the pages that list what an instance with authentication off refuses", () => {
+  // Only the /auth/roles tree is refused there. `roles scopes` without --role
+  // reads GET /auth/scopes, which any caller may (see tests/agentos/roles.test.ts).
+  it.each(["docs/runtime/access.md", "docs/troubleshooting.md"])("%s excepts a plain roles scopes", (page) => {
+    const refused = read(page)
+      .split("\n")
+      .find((line) => line.includes("`logout`") && line.includes("`mcp add`"));
+    expect(refused).toContain("`roles` (except a plain `roles scopes`)");
+  });
+});

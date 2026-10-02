@@ -52,7 +52,7 @@ The CLI sends the `--key` value when you pass one. Otherwise it uses the instanc
 
 On a local stack, `ixora stack install` generates a bootstrap sign-in key for the `admin` user, so the laptop needs no sign-in. The API receives only the key's SHA-256.
 
-An instance started with `IXORA_AUTH=none` (local development only) runs every request as the built-in admin `local`. On such an instance, `login`, `logout`, `users`, `roles`, `sa`, and `mcp add` fail with `409 auth_disabled`, `audit` reports that the trail is not available, and `ixora ui` opens the UI without a sign-in code.
+An instance started with `IXORA_AUTH=none` (local development only) runs every request as the built-in admin `local`. On such an instance, `login`, `logout`, `users`, `sa`, `mcp add`, and `roles` (except a plain `roles scopes`) fail with `409 auth_disabled`, `audit` reports that the trail is not available, and `ixora ui` opens the UI without a sign-in code.
 
 ---
 
