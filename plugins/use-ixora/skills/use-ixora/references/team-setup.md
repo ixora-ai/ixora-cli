@@ -67,11 +67,11 @@ Platform skills work the same way: `ixora agents skills push <dir>` keeps a skil
 
 ## Products, CI and MCP clients
 
-Give each product, client application, job or MCP client its own service account. The account holds a role, so an admin first defines a role with only the scopes it needs. The account runs as `sa:<name>` with its own sessions and traces, on its owner's connections. The person who mints it must hold the role's scopes, and the account's scopes follow later edits to the role.
+Give each product, client application, job or MCP client its own service account. The account holds a role, so an admin first defines a role with only the scopes it needs. The account runs as `sa:<name>` with its own sessions and traces, on its owner's connections. Within its role it sees and runs every published agent, team and workflow, its owner's and the instance's included, and changes only what it created. The person who mints it must hold the role's scopes, and the account's scopes follow later edits to the role.
 
 ```bash
 ixora roles scopes -i prod                                    # the scopes a role can hold
-ixora roles create orders-portal --scope agents:order-holds:run -i prod   # an admin, once
+ixora roles create orders-portal --scope agents:order-holds:read --scope agents:order-holds:run -i prod   # an admin, once
 ixora sa create orders-portal --role orders-portal -i prod
 ixora mcp add generic --role mcp-client -i prod               # an MCP client: mints the account, prints the client config (claude-code, bob, langflow, generic)
 ```

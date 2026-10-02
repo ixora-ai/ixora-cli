@@ -3,7 +3,7 @@
 Two kinds of callers reach an instance:
 
 - **People** sign in with a password or a one-time code. Each person holds one [role](roles.md): `admin`, `member`, or a role an admin defines. People own connections and bindings.
-- **Service accounts** are machine identities for a product, a client application, a CI job, an MCP client, or a business process that calls the agents API. A person mints one that holds a role their own role covers. It runs as `sa:<name>` with its own sessions, memories, and traces. Its IBM i tools use its owner's connections.
+- **Service accounts** are machine identities for a product, a client application, a CI job, an MCP client, or a business process that calls the agents API. A person mints one that holds a role their own role covers. It runs as `sa:<name>` with its own sessions, memories, and traces. Its IBM i tools use its owner's connections. It reaches the agents, teams, and workflows its role allows, its owner's included.
 
 A role is a named set of scopes. An admin defines roles with [`ixora roles`](roles.md), and what a person or a service account may do follows from the role it holds.
 
@@ -364,9 +364,12 @@ A service account holds one [role](roles.md), and its token carries that role's 
 
 - **Minting.** `sa create --role <role>` gives the account the role. `sa role` changes it later. The role must be within your own: you can give an account only a role whose scopes your role holds.
 - **Its scopes.** The account's scopes are its role's scopes, narrowed to what its owner's role grants. `sa list` marks a narrowed account `(clamped)`.
+- **What it reaches.** Within its role, the account sees and runs every published agent, team, and workflow, its owner's and the instance's included, as `sa:<name>`. A role with `agents:<agent-id>:read` and `agents:<agent-id>:run` reaches that agent, over REST and over [MCP](mcp.md), and nothing else.
+- **What it changes.** Only the components it created, which it owns as `sa:<name>`. A write to its owner's agent, team, or workflow is `403`. Its owner's drafts stay the owner's: the account gets `404`, as every other caller does.
+- **Its own history.** Its sessions, memories, and traces are stored under `sa:<name>`, apart from its owner's. The account cannot read its owner's. An admin follows the account with `--user-id sa:<name>`.
 - **Following the role.** When an admin edits the role, or the owner's role changes, the instance re-scopes the account at once. A re-scope narrows or widens the account and never revokes it.
 - **Before roles.** An account minted before roles shows `-` as its role. It keeps its stored scopes, is not re-scoped, and is refused with `401 service_account_exceeds_role` if its owner's role stops covering them. `sa role` gives it a role. `sa rotate` refuses it until then.
-- **Who.** Only people mint service accounts: a service-account token gets `403 people_only`. A role is the only way to give an account scopes. There is no per-account scope flag: for one agent, an admin creates a role with `agents:<agent-id>:run` ([example](#give-each-product-its-own-service-account)).
+- **Who.** Only people mint service accounts: a service-account token gets `403 people_only`. A role is the only way to give an account scopes. There is no per-account scope flag: for one agent, an admin creates a role with `agents:<agent-id>:read` and `agents:<agent-id>:run` ([example](#give-each-product-its-own-service-account)).
 
 ### `sa create [name]`
 
@@ -478,7 +481,7 @@ Mint one service account per product, client application, or business process th
 1. An admin creates a role that grants only what the product needs, once:
 
    ```bash
-   ixora roles create orders-portal --scope agents:order-holds:run
+   ixora roles create orders-portal --scope agents:order-holds:read --scope agents:order-holds:run
    ```
 
 2. Mint the account with that role. The person who mints it must hold the role's scopes. An admin holds every scope:
@@ -499,6 +502,8 @@ Mint one service account per product, client application, or business process th
 For a member, the instance ignores `--user-id` and lists the member's own sessions and traces.
 
 To widen or narrow what the product may do later, edit the role: `ixora roles edit orders-portal --add agents:read`. The account follows at once, with no new token.
+
+The product runs `order-holds` whoever applied it, because the role grants it and the agent is published. If you applied it, you stay its owner: the account can run it but not change it.
 
 The product's runs use your connections: the agent's bindings, or your default connection for built-in agents and agents you applied.
 

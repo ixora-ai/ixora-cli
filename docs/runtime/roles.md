@@ -253,6 +253,7 @@ A service account holds one role, chosen when it is minted (`ixora sa create --r
 
 - The account's scopes are its role's scopes, narrowed to what its owner's role grants. `sa list` marks a narrowed account `(clamped)`.
 - A role edit, a change to the owner's role, and `roles reset` re-scope every account they touch. A re-scope narrows or widens the account. It never revokes it. If the owner's role no longer covers anything the account's role grants, the account keeps working as a token with no scopes.
+- A role bounds what the account reaches. The account sees and runs every published agent, team, and workflow the role covers, its owner's included, and changes only what it created. See [What it reaches](access.md#service-accounts-sa).
 - A member can give their service accounts only roles whose scopes their own role holds (`403 role_exceeds_owner`). An admin holds every scope, so an admin can give any role. A role with privileged scopes, `admin` included, also needs `--allow-privileged`.
 - Service accounts minted before roles have no role. They keep their stored scopes until `ixora sa role` gives them one.
 
@@ -265,7 +266,7 @@ See [Service accounts](access.md#service-accounts-sa).
 One role per product. An admin defines what the product may do, then anyone who holds those scopes mints its account:
 
 ```bash
-ixora roles create orders-portal --scope agents:order-holds:run -i prod
+ixora roles create orders-portal --scope agents:order-holds:read --scope agents:order-holds:run -i prod
 ixora sa create orders-portal --role orders-portal -i prod
 ```
 

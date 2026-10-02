@@ -42,6 +42,7 @@ show member` lists what your instance's role holds.
   scoped to one agent (`agents:<agent-id>:read` and `agents:<agent-id>:run`)
   needs no global agents scope: `list` shows that agent only, and `get` and
   `run` work on it.
+- **A service account** lists, gets, and runs the published agents its role reads and runs, its owner's and the instance's included, as `sa:<name>`. It owns only the agents it creates, so on its owner's agent it gets `403 not_agent_owner`, as anyone else does. Its owner's drafts stay the owner's (`404`). See [`access.md`](access.md#service-accounts-sa).
 - **The agent's owner or an admin** can apply new versions, roll back, bind
   profile slots, set the default model, and delete (archive) it. The owner is
   whoever first applied the agent. Anyone else gets `403 not_agent_owner`.
