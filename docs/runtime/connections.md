@@ -167,7 +167,7 @@ ixora connections list --json name,user,special_authorities
 
 ```bash
 ixora connections get devuser@acmedev
-ixora connections get alice/alice@acmedev     # admin: another user's connection
+ixora connections get devuser2/devuser2@acmedev     # admin: another user's connection
 ```
 
 ```text

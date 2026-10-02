@@ -1004,9 +1004,9 @@ ixora agents skills push ./skills/ops-runbook
 # Re-apply their manifests to move them to version 2.
 ixora agents skills push ./skills/ibmi --scope instance   # admin: the shop's own ibmi
 ixora agents skills list
-ixora agents skills get ops-runbook --owner bob --files   # bob's personal skill
+ixora agents skills get ops-runbook --owner devuser2 --files   # devuser2's personal skill
 ixora agents skills get ops-runbook --version 1 --files
-ixora agents skills delete ops-runbook --owner bob         # admin: bob's personal skill
+ixora agents skills delete ops-runbook --owner devuser2         # admin: devuser2's personal skill
 ```
 
 Reference a skill from a manifest by name, by scope, by pinned version, by
@@ -1017,7 +1017,7 @@ skills:
   - ibmi                               # yours, else the instance's, else the built-in; latest version, pinned at apply
   - {name: ibmi, scope: builtin}       # the built-in, even when an instance or personal ibmi exists
   - {name: ops-runbook, version: 3}    # pinned
-  - bob/order-rules                    # bob's personal skill; same as {name: order-rules, owner: bob}
+  - devuser2/order-rules               # devuser2's personal skill; same as {name: order-rules, owner: devuser2}
   - {path: ./skills/my-skill}          # pushed to your personal scope by apply first (relative to the manifest)
 ```
 
