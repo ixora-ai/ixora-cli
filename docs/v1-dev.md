@@ -55,10 +55,10 @@ npm unlink -g @ibm/ixora-v1
 
 The shared v1 instance runs at `https://ixora-v1.up.railway.app`.
 
-1. An admin of the instance invites you. The code expires in 72 hours; `ixora-v1 users reset alice` issues a new one.
+1. An admin of the instance invites you. The code expires in 72 hours; `ixora-v1 users reset devuser` issues a new one.
 
    ```sh
-   ixora-v1 users invite alice                # the default role; add --role <role> for another, such as admin
+   ixora-v1 users invite devuser              # the default role; add --role <role> for another, such as admin
    ```
 
    The command prints a one-time code and the `instances add` line that redeems it.

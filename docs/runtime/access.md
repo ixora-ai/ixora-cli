@@ -91,14 +91,14 @@ Signs in to a configured instance and stores the new sign-in key as its `SYSTEM_
 ```bash
 ixora login -i prod                                   # prompts for the user and password
 ixora login -i prod --invite                          # redeems an invite or reset code, typed at a masked prompt
-printf '%s\n' "$PASSWORD" | ixora login -i prod --user bob --password-stdin
+printf '%s\n' "$PASSWORD" | ixora login -i prod --user devuser --password-stdin
 ```
 
 ```text
-Invited as bob (member) on prod.
+Invited as devuser (member) on prod.
 ? Choose a password (12+ characters): ************
 ? Confirm password: ************
-Success: Signed in to prod as bob (member). Sign-in key SYSTEM_PROD_AGENTOS_KEY (expires 2026-12-22) stored in the OS keyring.
+Success: Signed in to prod as devuser (member). Sign-in key SYSTEM_PROD_AGENTOS_KEY (expires 2026-12-22) stored in the OS keyring.
 ```
 
 | Flag | Purpose |
@@ -220,16 +220,16 @@ Admins invite people and manage their access.
 ### `users invite [name]`
 
 ```bash
-ixora users invite bob -i prod
-ixora users invite alice --role admin --expires-in-hours 24 -i prod
-ixora users invite carol --role analyst -i prod
-ixora users invite -i prod                 # type the name, choose the role
+ixora users invite devuser -i prod                                     # the default role
+ixora users invite devuser --role admin --expires-in-hours 24 -i prod  # another role, a 24-hour code
+ixora users invite devuser --role analyst -i prod                      # a role an admin defined
+ixora users invite -i prod                                             # type the name, choose the role
 ```
 
 ```text
-Success: Invited bob (member) to prod. One-time code, expires 2026-09-26 14:05 UTC:
+Success: Invited devuser (member) to prod. One-time code, expires 2026-09-26 14:05 UTC:
     ixc_4GkT0vR8yM2nQ6wZ1sD5fH9jL3pX7bC0eA4uI8oK2tQ2Hs7Dm1
-  Send bob the code and the API URL (https://ixora-api.example.com). bob redeems it with
+  Send devuser the code and the API URL (https://ixora-api.example.com). devuser redeems it with
     ixora instances add --id prod --agentos-url https://ixora-api.example.com --invite   (asks for the code)
   or on the UI sign-in page under "Have an invite code?".
 ```
@@ -245,10 +245,10 @@ Success: Invited bob (member) to prod. One-time code, expires 2026-09-26 14:05 U
 ### `users list`
 
 ```text
-  NAME    ROLE     STATUS    LAST SIGN-IN   SERVICE ACCOUNTS   INVITED BY
- ─────────────────────────────────────────────────────────────────────────
-  admin   admin    active    2m ago         0                  -
-  bob     member   invited   -              0                  admin
+  NAME      ROLE     STATUS    LAST SIGN-IN   SERVICE ACCOUNTS   INVITED BY
+ ───────────────────────────────────────────────────────────────────────────
+  admin     admin    active    2m ago         0                  -
+  devuser   member   invited   -              0                  admin
 ```
 
 - `SERVICE ACCOUNTS` counts the user's active service accounts.
@@ -257,39 +257,39 @@ Success: Invited bob (member) to prod. One-time code, expires 2026-09-26 14:05 U
 ### `users role [name] [role]`
 
 ```bash
-ixora users role bob analyst -i prod
+ixora users role devuser analyst -i prod
 ```
 
 ```text
-Success: bob is now analyst.
-  Re-scoped 1 service account to bob's new role: deploy-bot.
-  bob's open sessions pick up the new role on their next request.
+Success: devuser is now analyst.
+  Re-scoped 1 service account to devuser's new role: deploy-bot.
+  devuser's open sessions pick up the new role on their next request.
 ```
 
 - `role` is any role on the instance. A role that does not exist fails with `404 role_not_found`.
-- The change applies on bob's next request, in the CLI and the UI, with no new sign-in.
-- **Service accounts follow the owner.** Every service account bob owns that holds a role is re-scoped to that role's scopes within bob's new role. A narrower role narrows them and a wider one widens them. None is revoked. The line `Re-scoped …` names them.
-- An account minted before roles is not re-scoped. If bob's new role no longer covers its scopes, its token is refused (`401 service_account_exceeds_role`) until `ixora sa role` gives it a role.
+- The change applies on devuser's next request, in the CLI and the UI, with no new sign-in.
+- **Service accounts follow the owner.** Every service account devuser owns that holds a role is re-scoped to that role's scopes within devuser's new role. A narrower role narrows them and a wider one widens them. None is revoked. The line `Re-scoped …` names them.
+- An account minted before roles is not re-scoped. If devuser's new role no longer covers its scopes, its token is refused (`401 service_account_exceeds_role`) until `ixora sa role` gives it a role.
 - The last active admin cannot be moved to another role (`409 last_admin`).
 - With no name, a terminal lists every user with their role and status. With no role, it lists the roles, default first, and shows the current one disabled.
 
 ### `users disable [name]`
 
 ```text
-Disable bob on prod? This will:
-  - sign bob out everywhere
-  - revoke bob's 1 active service account: ci-nightly
-  - make 1 binding on bob's connections refuse at the next tool call: order-holds → bob/bob@acmedev
-  - refuse schedules owned by bob or sa:ci-nightly when they fire
+Disable devuser on prod? This will:
+  - sign devuser out everywhere
+  - revoke devuser's 1 active service account: ci-nightly
+  - make 1 binding on devuser's connections refuse at the next tool call: order-holds → devuser/devuser@acmedev
+  - refuse schedules owned by devuser or sa:ci-nightly when they fire
 Continue? (y/N) y
-Success: Disabled bob.
+Success: Disabled devuser.
   Sign-in keys:      2 revoked
   Service accounts:  revoked ci-nightly
-  Bindings:          order-holds/default (bob/bob@acmedev) refuses with connection_owner_disabled.
+  Bindings:          order-holds/default (devuser/devuser@acmedev) refuses with connection_owner_disabled.
                      Rebind: ixora agents bind order-holds default=<connection>
-  Schedules:         owners bob, sa:ci-nightly are refused when they fire
-  Kept:              bob's connections bob@acmedev and their sealed passwords.
-                     Remove them with: ixora connections remove bob/bob@acmedev
+  Schedules:         owners devuser, sa:ci-nightly are refused when they fire
+  Kept:              devuser's connections devuser@acmedev and their sealed passwords.
+                     Remove them with: ixora connections remove devuser/devuser@acmedev
 ```
 
 - Revokes every sign-in key and service account the user owns.
@@ -302,12 +302,12 @@ Success: Disabled bob.
 ### `users enable [name]` and `users reset [name]`
 
 ```bash
-ixora users enable bob -i prod && ixora users reset bob -i prod
+ixora users enable devuser -i prod && ixora users reset devuser -i prod
 ```
 
 ```text
-Success: Enabled bob.
-Success: Reset code for bob, expires 2026-09-24 15:20 UTC:
+Success: Enabled devuser.
+Success: Reset code for devuser, expires 2026-09-24 15:20 UTC:
     ixc_…
 ```
 
@@ -320,12 +320,12 @@ Success: Reset code for bob, expires 2026-09-24 15:20 UTC:
 ### `users remove [name]`
 
 ```text
-Remove bob (member, active) from prod? This deletes, for good:
-  Connections:       bob@acmedev
+Remove devuser (member, active) from prod? This deletes, for good:
+  Connections:       devuser@acmedev
   Service accounts:  ci-nightly
   Toolkits:          github
   Agents:            order-holds
-  Bindings:          order-holds/default (bob@acmedev)
+  Bindings:          order-holds/default (devuser@acmedev)
   Rows:              41 rows in 11 tables
     ai.agno_memories          6
     ai.agno_runs              12
@@ -333,7 +333,7 @@ Remove bob (member, active) from prod? This deletes, for good:
     ai.agno_sessions          12
     …
 Continue? (y/N) y
-Success: Removed bob. The name is free for a new invite.
+Success: Removed devuser. The name is free for a new invite.
   …
 ```
 

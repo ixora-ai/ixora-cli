@@ -27,12 +27,12 @@ Every person and every service account holds one role. `member` is the default f
 ```bash
 ixora roles list -i prod -o table                   # admin, member and any custom role, with their holders
 ixora roles create analyst --scope agents:read --scope agents:run --scope sessions:read -i prod   # ixora roles scopes lists every scope
-ixora users invite alice -i prod                    # the default role (member); --role <role> picks another
-ixora users role alice analyst -i prod              # change a person's role
+ixora users invite devuser -i prod                  # the default role (member); --role <role> picks another
+ixora users role devuser analyst -i prod            # change a person's role
 ixora users list -i prod -o table
 ```
 
-The invite prints a one-time code (72 hours) and the command alice runs to register the instance and set her password: `ixora instances add --id prod --agentos-url <url> --invite` (it asks for the code, masked). She can also redeem it on the UI sign-in page.
+The invite prints a one-time code (72 hours) and the command devuser runs to register the instance and set a password: `ixora instances add --id prod --agentos-url <url> --invite` (it asks for the code, masked). They can also redeem it on the UI sign-in page.
 
 ## Connections and bindings
 
@@ -51,7 +51,7 @@ ixora agents bind order-holds ordsvc@acmedev -i prod -o table
 - `bind` prints each authority the bound user profile lacks, with the grant that fixes it.
 - A binding holds for the tools and statements the agent had when it was bound. When someone else applies or rolls back to a version that changes them, the agent profile reads as unbound until the connection's owner binds it again. Override lapses with the binding.
 - `ixora agents get` shows the owner and admins a binding that allows override as `(override allowed)`, and everyone else the connection they run on.
-- Precisely, a default connection runs an agent's unbound agent profiles when the agent is built in or when the connection's owner applied the version that runs. When an admin applies a new version of alice's agent, alice's default connection stops running it until the agent is bound; alice re-applying the same definition is `unchanged` and does not restore it.
+- Precisely, a default connection runs an agent's unbound agent profiles when the agent is built in or when the connection's owner applied the version that runs. When an admin applies a new version of devuser's agent, devuser's default connection stops running it until the agent is bound; devuser re-applying the same definition is `unchanged` and does not restore it.
 
 ## Toolkits
 
