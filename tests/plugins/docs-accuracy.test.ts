@@ -27,3 +27,40 @@ describe("the audit page", () => {
     expect(page).not.toMatch(/cannot grow the trail/);
   });
 });
+
+describe("the MCP page's mcp-client role", () => {
+  const page = read("docs/runtime/mcp.md");
+  const recipe = /ixora roles create mcp-client \\\n([\s\S]*?)ixora mcp add/.exec(page)?.[1] ?? "";
+  const granted = [...recipe.matchAll(/--scope (\S+)/g)].map((m) => m[1] as string);
+  const table = page.slice(page.indexOf("| Tool | Scopes it needs |")).split("\n\n")[0] ?? "";
+  const needed = [...table.matchAll(/`([a-z_]+:[a-z]+)`/g)].map((m) => m[1] as string);
+
+  it("holds every scope the tool table names", () => {
+    expect(granted.length).toBeGreaterThan(0);
+    expect(needed).toEqual(expect.arrayContaining(["config:read", "agents:run", "teams:run", "workflows:run", "sessions:read"]));
+    for (const scope of needed) expect(granted).toContain(scope);
+  });
+
+  it("reads each kind it runs, since get_agentos_config lists only what the account can read", () => {
+    for (const scope of granted.filter((s) => s.endsWith(":run"))) {
+      expect(granted).toContain(scope.replace(/:run$/, ":read"));
+    }
+  });
+
+  it("reports the recipe's scope count in the sample output", () => {
+    expect(page).toContain(`(role mcp-client, ${granted.length} scopes)`);
+  });
+
+  it("gives a one-agent role the agent's :read and :run, and the config tool's :read", () => {
+    const bullet = page.split("\n").find((line) => line.startsWith("- A role scoped to one agent")) ?? "";
+    for (const scope of ["config:read", "agents:order-holds:read", "agents:order-holds:run"]) {
+      expect(bullet).toContain(`\`${scope}\``);
+    }
+  });
+
+  it("says get_agentos_config lists what the account can read", () => {
+    expect(page).toContain("lists the agents, teams, and workflows the account can read, with their ids");
+    expect(page).not.toMatch(/workflows the account can run/);
+    expect(page).not.toMatch(/needed only to poll/);
+  });
+});

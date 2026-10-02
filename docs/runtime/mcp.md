@@ -24,7 +24,7 @@ ixora mcp add claude-code --role mcp-client -i prod
 ```
 
 ```text
-Success: Created service account mcp-claude-code-devuser (role mcp-client, 7 scopes), expires 2026-12-31 00:09 UTC.
+Success: Created service account mcp-claude-code-devuser (role mcp-client, 8 scopes), expires 2026-12-31 00:09 UTC.
 The configuration below holds its token, shown once.
 Run the command to add the server to Claude Code.
 claude mcp add --transport http ixora https://ixora-api.example.com/mcp --header "Authorization: Bearer agno_pat_5vNq3XkR9tLm2WcY7bP0dJ4hF8sA1gE6uZ3iO5nK7qT"
@@ -110,7 +110,8 @@ An MCP client needs a role of its own. `member` holds far more than a client doe
 ```bash
 ixora roles create mcp-client \
   --scope config:read --scope agents:read --scope agents:run \
-  --scope teams:read --scope teams:run --scope workflows:run --scope sessions:read \
+  --scope teams:read --scope teams:run \
+  --scope workflows:read --scope workflows:run --scope sessions:read \
   --description 'MCP clients that run agents and teams' -i prod
 ixora mcp add claude-code --role mcp-client -i prod
 ```
@@ -127,15 +128,15 @@ Each tool checks the account's scopes:
 | `get_sessions`, `get_session_runs` | `sessions:read` |
 | `get_run_status`, `get_run_result` | the `:read` and `:run` scopes of the run's kind |
 
-- A role scoped to one agent, `agents:order-holds:run`, limits the client to that agent. `get_agentos_config` then lists only what the role reaches.
-- `agents:read` and `teams:read` are needed only to poll background runs.
+- A role scoped to one agent needs `config:read`, `agents:order-holds:read`, and `agents:order-holds:run`. The client can then run only that agent, and `get_agentos_config` lists only that agent.
+- `agents:read`, `teams:read`, and `workflows:read` let `get_agentos_config` list agents, teams, and workflows. `agents:read` and `teams:read` also let the client poll background runs.
 - A call the role does not cover is refused. `ixora audit decisions` records it.
 
 ---
 
 ## What the client sees
 
-- **Twelve tools.** `get_agentos_config` lists the agents, teams, and workflows the account can run, with their ids. `run_agent`, `run_team`, and `run_workflow` run one and return the reply. `continue_run` and `cancel_run` resume a paused run or cancel one. `get_sessions` and `get_session_runs` read the account's sessions. `run_agent_async`, `run_team_async`, `get_run_status`, and `get_run_result` start a run, return its id at once, and poll for the result; use them when the client's call timeout is shorter than a run.
+- **Twelve tools.** `get_agentos_config` lists the agents, teams, and workflows the account can read, with their ids. `run_agent`, `run_team`, and `run_workflow` run one and return the reply. `continue_run` and `cancel_run` resume a paused run or cancel one. `get_sessions` and `get_session_runs` read the account's sessions. `run_agent_async`, `run_team_async`, `get_run_status`, and `get_run_result` start a run, return its id at once, and poll for the result; use them when the client's call timeout is shorter than a run.
 - **Instructions.** The server sends the client a short instruction text: call `get_agentos_config` first, use the async tools when a call times out, resolve a `PAUSED` run's requirements and call `continue_run`, and where IBM i tools run.
 - **A paused run.** A run that reaches free-form SQL, a CL command, or a write tool returns status `PAUSED` with the pending call. The client resumes it with `continue_run`, and decides whether to ask you first.
 - **The agents' IBM i tools are not exposed.** An agent calls them for you.
