@@ -414,7 +414,31 @@ describe("service-accounts commands", () => {
       await run("sa", "revoke", "nope");
 
       expect(requests("DELETE")).toHaveLength(0);
-      expect(stderr()).toContain("No active service account 'nope'");
+      expect(stderr()).toContain("No unrevoked service account 'nope'");
+    });
+
+    it("reaches an expired account by name, which a role holds until it is revoked", async () => {
+      serve({
+        "GET /auth/service-accounts?include_revoked=false": ACCOUNTS,
+        "DELETE /service-accounts/9e2d": undefined,
+      });
+
+      await run("sa", "revoke", "old-bot", "-o", "table");
+
+      expect(requestFn).toHaveBeenLastCalledWith("DELETE", "/service-accounts/9e2d");
+      expect(stderr()).toContain("Success: Revoked old-bot (sa:old-bot).");
+    });
+
+    it("reaches an expired account by ID", async () => {
+      const id = "9e2d4f10-6b1a-4c3e-8f7d-0a5b2c9e1d34";
+      serve({
+        "GET /auth/service-accounts?include_revoked=false": [account({ id, name: "old-bot", expires_at: 1700000000 })],
+        [`DELETE /service-accounts/${id}`]: undefined,
+      });
+
+      await run("sa", "revoke", id, "-o", "table");
+
+      expect(requestFn).toHaveBeenLastCalledWith("DELETE", `/service-accounts/${id}`);
     });
   });
 
@@ -455,6 +479,17 @@ describe("service-accounts commands", () => {
       await run("sa", "rotate", "ci-nightly", "-o", "json");
 
       expect(body("POST")).toEqual({ name: "ci-nightly", role: "member", allow_privileged: true, never_expires: true });
+    });
+
+    it("refuses an expired account, which only revoke reaches", async () => {
+      serve(routes({ "GET /auth/service-accounts?include_revoked=false": [account({ expires_at: 1700000000 })] }));
+
+      await run("sa", "rotate", "ci-nightly");
+
+      expect(requests("DELETE")).toHaveLength(0);
+      expect(requests("POST")).toHaveLength(0);
+      expect(stderr()).toContain("No active service account 'ci-nightly'");
+      expect(process.exitCode).toBe(1);
     });
 
     it("refuses an account minted before roles before revoking", async () => {

@@ -103,15 +103,22 @@ export async function listServiceAccounts(
   return client.request<ServiceAccount[]>("GET", `/auth/service-accounts?include_revoked=${opts.includeRevoked}`);
 }
 
-/** The active, unexpired account named (or with the ID) `ref`. */
-async function findActive(client: AgentOSClient, ref: string): Promise<ServiceAccount> {
+/**
+ * The unrevoked account named (or with the ID) `ref`. An expired one counts
+ * only with `expired`: revoking it is the one thing an expired account allows.
+ */
+async function findAccount(
+  client: AgentOSClient,
+  ref: string,
+  { expired }: { expired: boolean },
+): Promise<ServiceAccount> {
   const now = Date.now() / 1000;
   const match = (await listServiceAccounts(client, { includeRevoked: false })).find(
-    (a) => (a.name === ref || (UUID.test(ref) && a.id === ref)) && status(a, now) === "active",
+    (a) => (a.name === ref || (UUID.test(ref) && a.id === ref)) && (expired || status(a, now) === "active"),
   );
   if (!match) {
     throw new ConfigError(
-      `No active service account '${ref}'. Run \`ixora sa list\` to see your service accounts.`,
+      `No ${expired ? "unrevoked" : "active"} service account '${ref}'. Run \`ixora sa list\` to see your service accounts.`,
     );
   }
   return match;
@@ -374,7 +381,7 @@ serviceAccountsCommand
       const client = getClient(cmd);
       let account: ServiceAccount;
       if (ref !== undefined) {
-        account = await findActive(client, ref);
+        account = await findAccount(client, ref, { expired: true });
       } else {
         if (!canPick(cmd)) throw needArgument("an account name or ID", "ixora sa list");
         account = await pickActive(
@@ -421,7 +428,7 @@ serviceAccountsCommand
       if (nameArg !== undefined) {
         [me, account] = await Promise.all([
           client.request<Me>("GET", "/auth/me"),
-          findActive(client, nameArg),
+          findAccount(client, nameArg, { expired: false }),
         ]);
       } else {
         if (!canPick(cmd)) throw needArgument("an account name", "ixora sa list --mine");
