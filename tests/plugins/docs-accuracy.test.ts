@@ -197,3 +197,22 @@ describe("the pages that state what the shipped member role holds", () => {
     }
   });
 });
+
+describe("the filesystem_disabled refusal", () => {
+  // The instance refuses agno's /filesystem routes for every caller (ixora
+  // 18dd171). A caller without filesystem:read gets agno's plain 403 first.
+  it("has a row in the access page's errors table", () => {
+    const row = read("docs/runtime/access.md")
+      .split("\n")
+      .find((l) => l.startsWith("| `… (403 filesystem_disabled)`")) ?? "";
+    expect(row).toContain("every caller, admins included");
+    expect(row).toContain("`filesystem:read`");
+  });
+
+  it("is one of the audit page's denial reasons", () => {
+    const reasons = read("docs/runtime/audit.md")
+      .split("\n")
+      .find((l) => l.startsWith("- **Reasons.**")) ?? "";
+    expect(reasons).toContain("`filesystem_disabled`");
+  });
+});
