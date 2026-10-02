@@ -90,3 +90,20 @@ describe("the pages that list what an instance with authentication off refuses",
     expect(refused).toContain("`roles` (except a plain `roles scopes`)");
   });
 });
+
+describe("the manifest pages' options refusals", () => {
+  // The instance refuses these keys in `options` (ixora runtime/agents.py
+  // REFUSED_CONFIG_KEYS) because no stored agent carries them.
+  const REFUSED = ["filesystem", "offload_tool_results", "save_response_to_file"];
+
+  it.each([
+    ["docs/runtime/agents.md", "| `options` |"],
+    ["plugins/use-ixora/skills/build-ibmi-agent/references/manifest.md", "`options` refuses"],
+  ])("%s names the keys the instance refuses", (page, startsWith) => {
+    const line = read(page)
+      .split("\n")
+      .find((l) => l.startsWith(startsWith));
+    expect(line).toBeDefined();
+    for (const key of REFUSED) expect(line).toContain(`\`${key}\``);
+  });
+});
