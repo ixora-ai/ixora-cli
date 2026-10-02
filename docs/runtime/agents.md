@@ -33,14 +33,20 @@ example `ibmi-agent--default`. Copy the exact id from `ixora agents list`.
 
 ## Who can do what
 
-- **Anyone signed in** can list, get, and run any agent, pick a model for one
-  run (`run --model`), and list versions.
+The shipped `member` role holds `agents:read`, `agents:run`, and
+`agents:delete`. Roles are editable, so these are the defaults. `ixora roles
+show member` lists what your instance's role holds.
+
+- **A role with `agents:read` and `agents:run`** can list, get, and run any
+  agent, pick a model for one run (`run --model`), and list versions. A role
+  scoped to one agent (`agents:<agent-id>:read` and `agents:<agent-id>:run`)
+  needs no global agents scope: `list` shows that agent only, and `get` and
+  `run` work on it.
 - **The agent's owner or an admin** can apply new versions, roll back, bind
-  profile slots, and set the default model. The owner is whoever first applied
-  the agent. Anyone else gets `403 not_agent_owner`.
+  profile slots, set the default model, and delete (archive) it. The owner is
+  whoever first applied the agent. Anyone else gets `403 not_agent_owner`.
 - **Built-in agents** have no owner. Only an admin binds them or sets their
   model. No manifest can take a built-in agent's id.
-- **Only an admin** can delete (archive) an agent.
 - You bind only connections you own. A slot filled by another user's
   connection is theirs, or an admin's, to rebind (`409 profile_bound`).
 
@@ -50,7 +56,7 @@ Sign-in and roles: [`access.md`](access.md).
 
 ## `list`
 
-List every agent on the instance.
+List the agents your role can read.
 
 ```bash
 ixora agents list
@@ -68,6 +74,10 @@ Columns: `ID`, `RUNS AS`, `MODEL`, `STATE`, the same as in
 the model it resolves to, and whether you can run it. `-o wide` adds
 `DESCRIPTION`, wrapped to fit the terminal; a terminal too narrow for it
 leaves it out. [`get`](#get-agent_id) has the detail for one agent.
+
+A role with only one-agent scopes (`agents:<agent-id>:read`) sees those agents
+and needs no global `agents:read`. A role with no agent read scope gets a
+`403`.
 
 When stdout is not a terminal, the output is the full JSON agent objects from
 `GET /agents`, which can be large, and without the runtime columns. Project
@@ -932,7 +942,8 @@ Add models to the catalog, and set the instance default, with
 
 ## `delete <agent_id>`
 
-Archive an agent. Admin only.
+Archive an agent. Only its owner or an admin can archive it. Anyone else gets
+`403 not_agent_owner`.
 
 ```bash
 ixora agents delete order-holds

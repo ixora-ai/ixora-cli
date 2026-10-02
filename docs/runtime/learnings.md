@@ -1,6 +1,6 @@
 # `ixora learnings`
 
-Learnings are what agents record as they work: facts about users, systems, and sessions, reusable insights, and decisions. `ixora learnings` lists and inspects them, and lets an admin seed or correct them by hand.
+Learnings are what agents record as they work: facts about users, systems, and sessions, reusable insights, and decisions. `ixora learnings` lists and inspects them, and lets you seed or correct them by hand.
 
 ```bash
 ixora learnings list [--type <learning_type>] [--namespace <ns>] [--user-id <id>]
@@ -38,8 +38,11 @@ The namespace matters for `entity_memory` and `learned_knowledge`: Ixora's agent
 
 ## Who can do what
 
-- A member lists and reads their own learnings plus learnings with no owner (`user_id` empty). Another user's learning answers `404`, and a member's `--user-id` for another user is refused with `403`.
-- Creating, updating, and deleting learnings needs an admin. The member role holds only `learnings:read`.
+The shipped `member` role holds `learnings:read`, `learnings:write`, and `learnings:delete`. Roles are editable, so these are the defaults. `ixora roles show member` lists what your instance's role holds, and each subcommand needs its scope.
+
+- **Your own learnings.** A member lists, reads, creates, updates, and deletes the learnings they own. Another user's learning answers `404`, and `--user-id` for another user is refused with `403`.
+- **Learnings with no owner** (`user_id` empty). A member lists and reads them. Only an admin updates or deletes one: a member gets `403`. A member cannot create one, because every learning a member creates is owned by the member.
+- **Admins** see and change every learning, and can create one for any user or with no owner.
 - With `IXORA_AUTH=none` (local development), every caller is the admin `local`.
 
 See [`access.md`](access.md) for roles.
@@ -87,8 +90,6 @@ The table shows the type, namespace, identity fields, and created and updated ti
 
 ## `create`
 
-Admin only.
-
 ```bash
 ixora learnings create --namespace ibmi --type entity_memory \
   --entity-type table --entity-id qsys2_active_job_info \
@@ -107,6 +108,7 @@ ixora learnings create --namespace ibmi --type entity_memory \
 
 - Pass exactly one of `--content`, `--content-file`, or the shorthand flags. The shorthand works only with `--type learned_knowledge`.
 - On success the CLI prints `Created learning <id> (<type>, namespace <ns>)`. With `-o json`, or when piped, it prints the created record.
+- A member's record is always owned by the member: leave `--user-id` off or pass their own. An admin can pass another user's, or leave it off where the type does not need it to create a record with no owner.
 - `409` means an identity-keyed type already has a record for that user, session, or entity. Find it with `ixora learnings list --type <type>` and change it with `update`.
 
 ### Seed a record agents can read
@@ -136,7 +138,7 @@ The record's ID is `entity_ibmi_table_qsys2_active_job_info`. Agents find it wit
 
 ## `update <learning_id>`
 
-Admin only.
+Replaces a learning's content or metadata. A member can update their own learnings. A learning with no owner needs an admin.
 
 ```bash
 ixora learnings update user_profile_devuser --content-file devuser.json
@@ -155,7 +157,7 @@ Pass at least one flag. Content and metadata are replaced, not merged: pass the 
 
 ## `delete <learning_id>`
 
-Admin only.
+A member can delete their own learnings. A learning with no owner needs an admin.
 
 ```bash
 ixora learnings delete fbf946b4-efc1-4209-811d-2a92628d4856
@@ -190,7 +192,7 @@ Columns: `USER`, `LAST UPDATED`. A member sees only themselves.
 
 ## `delete-user <user_id>`
 
-Admin only. Deletes every learning a user owns, or only one type with `--type`. Learnings with no owner are not touched.
+Deletes every learning a user owns, or only one type with `--type`. A member can delete only their own: another user's name is refused with `403`. Learnings with no owner are not touched.
 
 ```bash
 ixora learnings delete-user devuser --dry-run

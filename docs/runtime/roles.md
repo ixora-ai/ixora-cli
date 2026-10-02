@@ -77,7 +77,7 @@ One agent: agents:<agent-id>:run (teams and workflows take the same form).
 - Without `--role`, `✓` marks the scopes you hold.
 - With `--role <name>`, `✓` marks the scopes that role grants, and a `Per resource:` line lists the role's one-agent scopes, which no matrix cell can show.
 - `-o json` prints the catalog the matrix is drawn from.
-- **One agent.** `agents:<agent-id>:run` grants one agent only. `teams:<team-id>:run`, `workflows:<workflow-id>:run`, and the `:read` forms work the same way. `agents:*:run` means every agent and is stored as `agents:run`.
+- **One agent.** `agents:<agent-id>:run` grants one agent only. `teams:<team-id>:run`, `workflows:<workflow-id>:run`, and the `:read` forms work the same way. `agents:*:run` means every agent and is stored as `agents:run`. A role with one-agent scopes needs no global `agents` scope: `ixora agents list` shows the agents it can read.
 - **Privileged scopes** are every `write` and `delete` scope and every `service_accounts` scope. A service account gets a role that holds one only when its minter passes `--allow-privileged`.
 - **Admin-only scopes** cannot be put in any role: `users:write`, `users:delete`, `config:write`, `vault:write`, `vault:delete`, and `agent_os:admin`. Only the `admin` role holds them, through `agent_os:admin`. Each one lets its holder act as an admin.
 

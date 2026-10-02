@@ -110,3 +110,90 @@ describe("the manifest pages' options refusals", () => {
     for (const key of REFUSED) expect(line).toContain(`\`${key}\``);
   });
 });
+
+describe("the pages that state what the shipped member role holds", () => {
+  // The instance's member template (ixora auth/roles.py MEMBER_V1) holds
+  // these scopes and none of ADMIN_ONLY_SCOPES. The handlers narrow some to
+  // the caller's own rows or to the owner or an admin, but a page must not say
+  // a member lacks the scope.
+  const HELD: Record<string, string[]> = {
+    agents: ["read", "run", "delete"],
+    components: ["read", "write", "delete"],
+    evals: ["read", "write", "delete"],
+    knowledge: ["read", "write", "delete"],
+    learnings: ["read", "write", "delete"],
+    metrics: ["read"],
+  };
+
+  it.each([
+    ["docs/runtime/agents.md", "agents"],
+    ["docs/runtime/components.md", "components"],
+    ["docs/runtime/evals.md", "evals"],
+    ["docs/runtime/knowledge.md", "knowledge"],
+    ["docs/runtime/learnings.md", "learnings"],
+    ["docs/runtime/metrics.md", "metrics"],
+  ])("%s names the %s scopes the member role holds", (page, resource) => {
+    const text = read(page);
+    const wanted = resource === "components" ? ["delete"] : (HELD[resource] as string[]);
+    for (const action of wanted) expect(text).toContain(`\`${resource}:${action}\``);
+  });
+
+  it.each([
+    ["docs/runtime/learnings.md", [/Admin only\./, /needs an admin\. The member role holds only/]],
+    ["docs/runtime/metrics.md", [/Metrics are admin-only/, /Members hold no `metrics` scope/]],
+    ["docs/runtime/evals.md", [/Admin only/, /holds no eval scopes/]],
+    ["docs/runtime/agents.md", [/Admin only\./, /\*\*Only an admin\*\* can delete/]],
+    ["docs/runtime/components.md", [/Admin only\./, /Only an admin can `delete`/]],
+    ["docs/runtime/knowledge.md", [/A member who runs `upload`/]],
+  ] as [string, RegExp[]][])("%s drops the claims the shipped member role contradicts", (page, stale) => {
+    const text = read(page);
+    for (const pattern of stale) expect(text).not.toMatch(pattern);
+  });
+
+  it("keeps a member's own-data limits on learnings, components, and agents", () => {
+    expect(read("docs/runtime/learnings.md")).toContain("A learning with no owner needs an admin.");
+    expect(read("docs/runtime/components.md").replace(/\s+/g, " ")).toContain(
+      "a member can archive, restore, or delete a version of only a component they own",
+    );
+    expect(read("docs/runtime/agents.md")).toContain("Only its owner or an admin can archive it.");
+  });
+
+  it("marks the same scopes as held in the roles scopes sample", () => {
+    // The first matrix is a plain `roles scopes` as a member; a later one is a
+    // one-agent role.
+    const sample = read("docs/runtime/roles.md").split("RESOURCE")[1]?.split("✓ you hold it")[0] ?? "";
+    const rows = new Map(
+      sample
+        .split("\n")
+        .map((line) => line.trim().split(/\s+/))
+        .filter((cells) => cells.length === 5)
+        .map((cells) => [cells[0] as string, cells.slice(1)] as const),
+    );
+    const COLUMN = { read: 0, write: 1, delete: 2, run: 3 } as const;
+    for (const [resource, actions] of Object.entries(HELD)) {
+      const cells = rows.get(resource);
+      expect(cells, `${resource} row`).toBeDefined();
+      for (const action of actions) {
+        expect(cells?.[COLUMN[action as keyof typeof COLUMN]], `${resource}:${action}`).toBe("✓");
+      }
+    }
+  });
+
+  it("says a role scoped to one agent lists its agents without a global agents scope", () => {
+    expect(read("docs/runtime/roles.md")).toContain(
+      "A role with one-agent scopes needs no global `agents` scope: `ixora agents list` shows the agents it can read.",
+    );
+    expect(read("docs/runtime/agents.md")).toContain("needs no global `agents:read`");
+  });
+
+  it("lists, in the skill, only what the member role lacks as admin only", () => {
+    const line = read("plugins/use-ixora/skills/use-ixora/SKILL.md")
+      .split("\n")
+      .find((l) => l.includes("With the built-in roles, admin only:")) ?? "";
+    const adminOnly = line.slice(line.indexOf("admin only:"), line.indexOf("The `member` role also holds"));
+    expect(adminOnly).toContain("`metrics refresh`");
+    for (const held of ["knowledge upload", "changes to learnings", "`evals`", "`agents delete`"]) {
+      expect(adminOnly).not.toContain(held);
+    }
+  });
+});
