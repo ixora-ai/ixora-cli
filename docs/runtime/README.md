@@ -14,7 +14,7 @@ The full resolution order is in [`global-options.md`](../global-options.md).
 
 ## Signing in
 
-An instance requires sign-in by default (`IXORA_AUTH=token`). Sign in with `ixora login` and check who you are with `ixora whoami`. Roles are `admin` and `member`. Members see only their own sessions, memories, traces, and schedules; admins see everything. See [Access](access.md).
+An instance requires sign-in by default (`IXORA_AUTH=token`). Sign in with `ixora login` and check who you are with `ixora whoami`. Every user and service account holds a role, a named set of scopes: `admin`, `member`, or a role an admin creates with `ixora roles`. Members see only their own sessions, memories, traces, and schedules; admins see everything. See [Access](access.md) and [Roles](roles.md).
 
 ---
 
@@ -35,6 +35,9 @@ Groups marked *gated* are hidden until you run `ixora features enable <group>`. 
 - [`toolkits`](toolkits.md): the external MCP servers agents call, and the header values they send.
 - [`explore`](explore.md): read the IBM i as one of your connections, read-only.
 - [Access](access.md): `login`, `logout`, `whoami`, `ui`; `users` (admin); `service-accounts` (`sa`).
+- [`roles`](roles.md): the named scope sets users and service accounts hold; `create`, `edit`, `delete`, and `reset` are admin-only.
+- [`mcp`](mcp.md): `mcp add` connects an MCP client with a role-bound service account.
+- [`audit`](audit.md): role and assignment changes, and what each request was allowed or denied (admin).
 - [`secrets`](secrets.md): instance secrets such as integration API keys (admin; applied at restart). Model provider keys go to `models providers`.
 
 ### Observe
@@ -70,7 +73,7 @@ Groups marked *gated* are hidden until you run `ixora features enable <group>`. 
 ## Conventions
 
 - **Output.** A table in a terminal, fitted to its width; `-o wide` shows every column in full. JSON when stdout is not a terminal. `--json [fields]` and `-o json|table|wide|compact` choose explicitly. See [`output-formats.md`](../output-formats.md).
-- **Omitted arguments.** Configuration commands mark an argument `[x]` when a terminal can supply it. In a terminal with table output, omit it: something that exists on the instance (a connection, user, service account, agent, team, model, provider, secret, or toolkit) is chosen from a list, and a new value is typed. A removal chosen from the list asks to confirm (default no); a removal by name does not. An empty list names the command that creates the first item. Without a terminal, or with `-o json` or `-o compact`, the argument is required and the command exits `1` with `Error: Give <argument>, or run in a terminal to be asked`. Prompts write to stderr, so stdin and stderr must both be a terminal. Each page lists what its commands ask for.
+- **Omitted arguments.** Configuration commands mark an argument `[x]` when a terminal can supply it. In a terminal with table output, omit it: something that exists on the instance (a connection, user, role, service account, agent, team, model, provider, secret, or toolkit) is chosen from a list, and a new value is typed. A removal chosen from the list asks to confirm (default no); a removal by name does not. An empty list names the command that creates the first item. Without a terminal, or with `-o json` or `-o compact`, the argument is required and the command exits `1` with `Error: Give <argument>, or run in a terminal to be asked`. Prompts write to stderr, so stdin and stderr must both be a terminal. Each page lists what its commands ask for.
 - **Identity line.** Under table output in a terminal, a dim `<instance> · <user> · <role>` line prints on stderr. Set `IXORA_NO_IDENTITY=1` to hide it.
-- **Paging.** Most list commands take `--limit <n>` (default `20`) and `--page <n>` (default `1`); some also take `--sort-by` and `--sort-order`. The `connections`, `toolkits`, `users`, `service-accounts`, and `secrets` lists are not paged. Each page lists its flags.
+- **Paging.** Most list commands take `--limit <n>` (default `20`) and `--page <n>` (default `1`); some also take `--sort-by` and `--sort-order`. The `connections`, `toolkits`, `users`, `roles`, `service-accounts`, and `secrets` lists are not paged. `audit` pages. Each page lists its flags.
 - **Runs.** `run` takes `--stream`, `--background`, and `--session-id <id>`. Reconnect a dropped stream with the group's `resume`.

@@ -182,9 +182,25 @@ A runtime command that reaches an instance of another major but can still run pr
 
 The service-account token was revoked or expired, or its owner was disabled. Mint or rotate a token: `ixora sa rotate <name>`.
 
+### `… (401 service_account_exceeds_role)`
+
+The service account holds a scope that its owner's role or its own role no longer grants. This happens to an account minted before roles after its owner's role narrows. Give it a role: `ixora sa role <name> <role>`. An account that holds a role is re-scoped by the instance and does not hit this.
+
+### `… (403 no_role)`
+
+The user, or the owner of a service account, holds no role. An admin sets one: `ixora users role <name> <role>`.
+
 ### `Insufficient permissions. Required scope(s): … (403)`
 
-Your role, or the token's scopes, do not include the scope the command needs. `users` and `secrets` need the `admin` role. Check your role and scopes with `ixora whoami`.
+Your role, or the service account's scopes, do not include the scope the command needs. `users`, `roles create|edit|delete|reset`, `secrets`, and `audit` need the `admin` role. `ixora whoami` shows your role and scopes, and `ixora roles show <role>` shows what a role grants. An admin changes a role with `ixora roles edit`; the change applies on your next request.
+
+### `… (403 role_exceeds_owner)`
+
+You tried to give a service account a role that grants a scope your own role does not hold. `ixora roles list` marks the roles you can give in the `GRANTABLE` column. Pick one of those, or ask an admin to create a narrower role.
+
+### `Only admins read the audit trail on <instance>.`
+
+`ixora audit` needs the admin role. See [`audit`](runtime/audit.md).
 
 ### `<agent> is owned by <owner>: only its owner or an admin may change it`
 
@@ -200,7 +216,7 @@ The model must be in the instance's catalog (`ixora models list`), written as `p
 
 ### `… (409 auth_disabled)`
 
-The instance runs with authentication off (`IXORA_AUTH=none`, for local development). Every request acts as the built-in admin, and the commands that issue or check credentials are refused: `login`, `logout`, `ui`, `users`, and creating, revoking or rotating service accounts.
+The instance runs with authentication off (`IXORA_AUTH=none`, for local development). Every request acts as the built-in admin, and the commands that issue or check credentials are refused: `login`, `logout`, `ui`, `users`, `roles`, `sa`, and `mcp add`. `audit` reports that the trail is not available.
 
 ---
 

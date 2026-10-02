@@ -84,10 +84,13 @@ These options belong to the commands listed and go after the command name (`ixor
 | `login` / `logout` | Sign in with a password or one-time code (stores a sign-in key) / revoke the sign-in key |
 | `ui` | Open the web UI signed in as you (single-use link, valid 60 s) |
 | `users list\|invite\|role\|disable\|enable\|reset\|remove` | Manage the people who sign in (admin) |
-| `service-accounts` (`sa`) `scopes\|create\|list\|revoke\|rotate` | Manage service accounts: scoped `agno_pat_` tokens for scripts, CI, and products |
+| `roles list\|show\|create\|edit\|delete\|reset\|scopes` | Define roles, the named scope sets users and service accounts hold; `list`, `show` and `scopes` are open to everyone, the rest need admin |
+| `service-accounts` (`sa`) `create\|role\|list\|revoke\|rotate` | Manage service accounts: `agno_pat_` tokens that hold a role, for scripts, CI, and products |
+| `mcp add <client>` | Connect an MCP client (`claude-code`, `bob`, `langflow`, `generic`): mint a service account that holds a role and print the client's configuration |
 | `connections add\|list\|get\|check\|update\|remove\|default` | Stored IBM i sign-ons that agents run under; the TLS certificate is pinned and the password kept in the instance vault |
 | `toolkits add\|list\|get\|update\|remove\|test` | External MCP servers agents call (data leaves the instance), in personal or instance scope; header values kept in the instance vault |
 | `secrets set\|list\|remove` | Instance secrets such as integration API keys, stored in the vault (admin; applied at restart) |
+| `audit [changes\|decisions]` | Read the instance's audit trail: role and assignment changes, and what each request was allowed or denied (admin) |
 | `features list\|enable\|disable` | Turn gated command groups on or off |
 
 ### Development

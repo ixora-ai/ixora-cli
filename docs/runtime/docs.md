@@ -86,7 +86,7 @@ Curl Example:   curl -X POST \
 
 The CLI never fills in `$AGENTOS_KEY`. The API takes one of two bearers:
 
-- **A service-account token** (`agno_pat_…`), for scripts. Mint one with only the scopes the script needs: `ixora sa create <name> --scope <scope>`. See [`access.md`](access.md#sa-create-name).
+- **A service-account token** (`agno_pat_…`), for scripts. Mint one that holds a role with only the scopes the script needs: `ixora sa create <name> --role <role>`. An admin defines the role with `ixora roles create`. See [`access.md`](access.md#sa-create-name) and [`roles.md`](roles.md).
 - **An access token**, valid 15 minutes. Exchange a sign-in key (`ixp_…`) for one:
 
   ```bash

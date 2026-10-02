@@ -104,4 +104,4 @@ Error:
 
 - [`traces.md`](traces.md): one record per run
 - [`status.md`](status.md): what the instance serves right now
-- [`access.md`](access.md#service-accounts-sa): mint a service account with `metrics:read`
+- [`access.md`](access.md#service-accounts-sa): mint a service account whose [role](roles.md) holds `metrics:read`
