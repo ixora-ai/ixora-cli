@@ -72,7 +72,7 @@ $ ixora audit decisions --limit 4 -i prod
   TIME      ACTOR           DECISION   TARGET                                       REQUIRED           TOKEN
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   40s ago   devuser         allowed    GET /connections                             connections:read   3f0c2b1e.a1b2c3d4e5f6
-  1m ago    devuser         denied     GET /secrets (insufficient_scope)            secrets:read       3f0c2b1e.a1b2c3d4e5f6
+  1m ago    devuser         denied     GET /secrets (insufficient_scope)            vault:read         3f0c2b1e.a1b2c3d4e5f6
   2m ago    sa:ci-nightly   allowed    POST /mcp                                    -                  c0ffee123456
   2h ago    sa:ci-nightly   denied     GET /agents (service_account_exceeds_role)   agents:read        c0ffee123456
 ```
@@ -88,7 +88,7 @@ $ ixora audit decisions --limit 4 -i prod
 
 - **Reasons.** A denial's reason is the refusal's error id: `insufficient_scope`, `session_stale`, `session_revoked`, `service_account_exceeds_role`, `no_role`, `schedule_owner_denied`, `authz_read_only`, and the route's own refusals. `--search session_stale` finds them.
 - **Token.** The ref ties a decision to one token. For a person it is the first 8 characters of the sign-in key's ID, a dot, and 12 hex characters that tell that sign-in's access tokens apart. For a service account it is 12 hex characters of a hash of the token, so a rotated account shows a new ref. `-o wide` and `-o json` show the full ref.
-- **What is allowed.** `allowed` means the request was not answered with `401` or `403`. A route that refuses later, for example because you do not own the agent, shows as `denied` with its error id.
+- **What is allowed.** For a request from a service account or the scheduler, or to one of the instance's own routes such as `/connections`, `allowed` means the response was not `401` or `403`. For a person's request to an AgentOS route such as `/agents`, the authorization check writes the row, so `allowed` means the check admitted the request. A route can still refuse it afterwards, for example because you do not own the agent. That request then has two rows: the check's `allowed` and a `denied` that carries the error id.
 - **MCP.** Every message an MCP client sends is one `POST /mcp` row. Each tool call adds a row for the route the tool maps to, such as `POST /agents/{agent_id}/runs`. The tool's name is not recorded.
 - **Scopes.** On a denied row, `-o json` shows the scopes the instance recorded for the caller in `metadata.scopes`. An allowed row stores none.
 
