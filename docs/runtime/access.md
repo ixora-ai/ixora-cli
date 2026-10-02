@@ -450,6 +450,7 @@ Success: Revoked ci-nightly (sa:ci-nightly). Its token is refused from now on; s
 
 - The next call with the token fails with `Invalid or expired service account token (401)`. The account's sessions, memories, and traces stay under `sa:ci-nightly`.
 - With no name, a terminal lists the active accounts you can see, with their owner and expiry, and asks `Revoke ci-nightly (sa:ci-nightly)? Its token stops working.` (default no). Revoking by name does not ask.
+- An expired account can be revoked by name or ID, though the terminal list shows only active accounts. A role is not deleted while an unrevoked account holds it, expired or not, so revoke it to free the role.
 
 ### `sa rotate [name]`
 

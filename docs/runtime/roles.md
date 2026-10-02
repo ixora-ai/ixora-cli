@@ -220,12 +220,12 @@ Success: Deleted role viewer.
 - A role is deleted only when nobody holds it and it is not the default. Otherwise the command refuses and names the holders:
 
   ```text
-  Error: Role 'analyst' is held by 1 user(s) and 1 service account(s). Move them to another role first. (409 role_in_use)
+  Error: Role 'analyst' is held by 1 user(s) and 1 service account(s). Move them to another role, or revoke the accounts (`ixora sa revoke <name>`; an expired account can only be revoked), first. (409 role_in_use)
     Users: devuser
     Service accounts: ci-nightly
   ```
 
-  Move users with `ixora users role`, and accounts with `ixora sa role`.
+  Move users with `ixora users role`, and accounts with `ixora sa role`. An expired account cannot be moved: revoke it with `ixora sa revoke <name>`.
 - Refusals: `409 role_locked` for `admin`, `409 role_default` for the default role. Make another role the default first: `ixora roles edit <role> --default`.
 - `-o json` prints `{name, action: "deleted"}`.
 
@@ -298,7 +298,7 @@ An MCP client's role is in [`mcp`](mcp.md#roles-for-mcp-clients).
 | `<list> belong to the admin role only: …` | `400 scope_reserved` | These scopes cannot be put in a role. Make the person an admin instead |
 | `The admin role is locked: it always holds agent_os:admin.` | `409 role_locked` | `admin` cannot be edited or deleted. `roles reset admin` repairs it |
 | `'<name>' is the default role for invites. Make another role the default first: …` | `409 role_default` | `ixora roles edit <role> --default`, then delete |
-| `Role '<name>' is held by <n> user(s) and <m> service account(s). Move them to another role first.` | `409 role_in_use` | `users role` and `sa role` move the holders |
+| `Role '<name>' is held by <n> user(s) and <m> service account(s). Move them to another role, or revoke the accounts (`ixora sa revoke <name>`; an expired account can only be revoked), first.` | `409 role_in_use` | `users role` and `sa role` move the holders; `sa revoke` clears an account |
 | `Only the built-in roles admin and member can be reset.` | `409 role_not_builtin` | Only `admin` and `member` have a shipped form |
 | `No default role is set. Pass a role.` | `400 role_required` | `users invite` with no `--role` needs a default. Set one with `roles edit <role> --default` |
 | `… (403 people_only)` | `403` | A service account tried to change a role. Use a person's sign-in |
