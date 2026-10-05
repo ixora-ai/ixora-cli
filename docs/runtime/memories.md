@@ -4,7 +4,7 @@ Memories are short facts about a user that last across sessions, stored in agno'
 
 ```bash
 ixora memories list [--user-id <id>] [--search <text>] [--topics <csv>]
-ixora memories get <memory_id>
+ixora memories get [memory_id]
 ixora memories create --memory <text> [--topics <csv>] [--user-id <id>]
 ixora memories update <memory_id> [--memory <text>] [--topics <csv>] [--user-id <id>]
 ixora memories delete <memory_id> [--dry-run]

@@ -1,12 +1,9 @@
 import { parsePositiveInt } from "../lib/agentos-options.js";
 import { Command, Option } from "commander";
-import {
-  getClient,
-  urlContext,
-} from "../lib/agentos-client.js";
+import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
-import { jsonBody } from "../lib/agentos-admin.js";
+import { isPromptCancellation, jsonBody } from "../lib/agentos-admin.js";
 import {
   fmt,
   getOutputFormat,
@@ -17,6 +14,8 @@ import {
   writeError,
   writeSuccess,
 } from "../lib/agentos-output.js";
+import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import { ago, PICK_LIMIT, pageChoices, pickArgument } from "../lib/agentos-pick.js";
 
 export const memoriesCommand = new Command("memories").description(
   "Manage memories",
@@ -88,13 +87,14 @@ memoriesCommand
 
 memoriesCommand
   .command("get")
-  .argument("<memory_id>", "Memory ID")
+  .argument("[memory_id]", "Memory ID; omit it to choose in a terminal")
   .description("Get memory details")
   .option("--db-id <id>", "Database ID")
-  .action(async (memoryId: string, _options, cmd) => {
+  .action(async (memoryId: string | undefined, _options, cmd) => {
     try {
       const opts = cmd.optsWithGlobals();
       const client = getClient(cmd);
+      memoryId ??= await chooseMemory(cmd, client, opts.dbId);
       const memory = await client.memories.get(memoryId, { dbId: opts.dbId });
 
       const format = getOutputFormat(cmd);
@@ -142,6 +142,7 @@ memoriesCommand
         },
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, {
         resource: "Memory",
         identifier: memoryId,
@@ -429,3 +430,18 @@ memoriesCommand
       handleError(err, urlContext(cmd));
     }
   });
+
+/** `get` with no memory_id: choose from the latest memories. */
+function chooseMemory(cmd: Command, client: AgentOSClient, dbId?: string): Promise<string> {
+  return pickArgument(cmd, {
+    what: "a memory ID",
+    listCommand: "ixora memories list",
+    message: "Memory",
+    empty: `No memories on ${instanceLabel(cmd)} yet.`,
+    load: async () =>
+      pageChoices(await client.memories.list({ limit: PICK_LIMIT, dbId }), "memory_id", (m) => ({
+        label: m.memory,
+        details: [m.user_id, ago(m.updated_at)],
+      })),
+  });
+}

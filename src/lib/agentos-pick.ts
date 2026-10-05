@@ -1,8 +1,9 @@
 import { input, select } from "./lazy-deps.js";
+import chalk from "chalk";
 import type { Command } from "commander";
 import { confirmPrompt } from "./agentos-admin.js";
 import { ConfigError } from "./agentos-errors.js";
-import { getOutputFormat } from "./agentos-output.js";
+import { fmt, getOutputFormat } from "./agentos-output.js";
 
 // Interactive fallbacks for runtime commands. In a terminal with table output,
 // a missing argument that names something on the instance is chosen from a
@@ -72,4 +73,86 @@ export async function confirmAction(message: string): Promise<boolean> {
 export function needArgument(what: string, cmdHint?: string): ConfigError {
   const hint = cmdHint ? ` (${cmdHint})` : "";
   return new ConfigError(`Give ${what}, or run in a terminal to be asked${hint}`);
+}
+
+/** Choices for `pickArgument`; `total` counts the whole list when only a page was loaded. */
+export interface ArgumentChoices {
+  choices: Array<PickChoice<string>>;
+  total?: number;
+}
+
+/**
+ * A command's missing ID argument: choose it from `load()` in a terminal with
+ * table output; otherwise throw `needArgument(what, listCommand)` before any
+ * request. `empty` says what to create first when there is nothing to choose.
+ * The message says when only part of the list is shown (`Session (50 of 312)`).
+ */
+export async function pickArgument(
+  cmd: Command,
+  opts: {
+    what: string;
+    listCommand: string;
+    message: string;
+    empty: string;
+    load: () => Promise<ArgumentChoices>;
+  },
+): Promise<string> {
+  if (!canPick(cmd)) throw needArgument(opts.what, opts.listCommand);
+  const { choices, total } = await opts.load();
+  const message =
+    total !== undefined && total > choices.length
+      ? `${opts.message} (${choices.length} of ${total})`
+      : opts.message;
+  return pickOne(message, choices, { empty: opts.empty });
+}
+
+/** How many rows a picker over a paginated list loads. */
+export const PICK_LIMIT = 50;
+
+type Row = Record<string, unknown>;
+
+/**
+ * One choice per row that has an `idKey`: its label (first line, cut to 60
+ * characters; the id when blank), then the dim details, and the short id when
+ * the label is not the id.
+ */
+export function rowChoices(
+  rows: Row[],
+  idKey: string,
+  describe: (row: Row) => { label?: unknown; details?: unknown[] },
+): Array<PickChoice<string>> {
+  return rows.flatMap((row) => {
+    const id = row[idKey];
+    if (typeof id !== "string" || id === "") return [];
+    const { label, details = [] } = describe(row);
+    const text = firstLine(label);
+    const parts = details.map((d) => String(d ?? "")).filter((d) => d !== "");
+    if (text !== "" && text !== id) parts.push(shortId(id));
+    const name = text === "" ? id : text;
+    return [{ name: parts.length ? `${name}  ${chalk.dim(parts.join(" · "))}` : name, value: id }];
+  });
+}
+
+/** `rowChoices` over one page of a paginated list response (`{ data, meta }`). */
+export function pageChoices(
+  result: unknown,
+  idKey: string,
+  describe: (row: Row) => { label?: unknown; details?: unknown[] },
+): ArgumentChoices {
+  const page = (result ?? {}) as { data?: Row[]; meta?: { total_count?: number } };
+  return { choices: rowChoices(page.data ?? [], idKey, describe), total: page.meta?.total_count };
+}
+
+/** `3h ago` for an ISO timestamp or epoch seconds; empty otherwise. */
+export function ago(value: unknown): string {
+  return value === null || value === undefined ? "" : fmt.relativeTime(value, {}, { wide: false });
+}
+
+function firstLine(value: unknown): string {
+  const line = String(value ?? "").split("\n").find((l) => l.trim() !== "")?.trim() ?? "";
+  return line.length > 60 ? `${line.slice(0, 59)}…` : line;
+}
+
+function shortId(id: string): string {
+  return /^[0-9a-f]{8}(-?[0-9a-f]{4}){3}-?[0-9a-f]{12}$|^[0-9a-f]{16,}$/i.test(id) ? id.slice(0, 8) : id;
 }

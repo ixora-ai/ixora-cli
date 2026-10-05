@@ -2,7 +2,7 @@ import { parsePositiveInt } from "../lib/agentos-options.js";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { Command, Option } from "commander";
-import { getBaseUrl, getClient, urlContext } from "../lib/agentos-client.js";
+import { getBaseUrl, getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
 import {
   getOutputFormat,
@@ -12,6 +12,9 @@ import {
   reportMutation,
   writeError,
 } from "../lib/agentos-output.js";
+import { isPromptCancellation } from "../lib/agentos-admin.js";
+import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import { ago, PICK_LIMIT, pageChoices, pickArgument } from "../lib/agentos-pick.js";
 
 /** A knowledge base as `GET /config` lists it. */
 interface KnowledgeInstance {
@@ -178,14 +181,15 @@ knowledgeCommand
 
 knowledgeCommand
   .command("get")
-  .argument("<content_id>", "Content ID")
+  .argument("[content_id]", "Content ID; omit it to choose in a terminal")
   .description("Get knowledge content details")
   .option("--db-id <id>", "Database ID")
   .option("--knowledge-id <id>", "Knowledge base ID")
-  .action(async (contentId: string, _options, cmd) => {
+  .action(async (contentId: string | undefined, _options, cmd) => {
     const opts = cmd.optsWithGlobals();
     try {
       const client = getClient(cmd);
+      contentId ??= await chooseContent(cmd, client, opts);
       const result = await client.knowledge.get(contentId, {
         dbId: opts.dbId,
         knowledgeId: opts.knowledgeId,
@@ -215,6 +219,7 @@ knowledgeCommand
         },
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       // A 404 here is overwhelmingly a bad content_id (the positional arg);
       // the backend conflates it with a missing KB, so label it for the
       // common case and echo the id + a scoped discovery command.
@@ -458,3 +463,23 @@ knowledgeCommand
       handleError(err, { resource: "Knowledge base", ...urlContext(cmd) });
     }
   });
+
+/** `get` with no content_id: choose from the knowledge contents. */
+function chooseContent(
+  cmd: Command,
+  client: AgentOSClient,
+  opts: { dbId?: string; knowledgeId?: string },
+): Promise<string> {
+  return pickArgument(cmd, {
+    what: "a content ID",
+    listCommand: knowledgeListHint(opts),
+    message: "Content",
+    empty: `No knowledge contents on ${instanceLabel(cmd)}. Add one first: ixora knowledge upload`,
+    load: async () =>
+      pageChoices(
+        await client.knowledge.list({ limit: PICK_LIMIT, dbId: opts.dbId, knowledgeId: opts.knowledgeId }),
+        "id",
+        (k) => ({ label: k.name, details: [k.type, k.status] }),
+      ),
+  });
+}

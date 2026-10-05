@@ -5,7 +5,7 @@ A session is the conversation thread that runs of an agent, team, or workflow sh
 ```bash
 ixora sessions list [--type <t>] [--component-id <id>] [--user-id <id>]
 ixora sessions browse [filters]
-ixora sessions get <session_id>
+ixora sessions get [session_id]
 ixora sessions runs <session_id>
 ixora sessions create --type <t> --component-id <id> [--name <name>]
 ixora sessions update <session_id> [--name ...] [--state <json>] [--metadata <json>] [--summary ...]

@@ -4,7 +4,7 @@ An eval runs an agent or team on a prompt and scores the result: against an expe
 
 ```bash
 ixora evals list [--agent-id <id>] [--type <eval_type>]
-ixora evals get <eval_run_id>
+ixora evals get [eval_run_id]
 ixora evals run (--agent-id <id> | --team-id <id>) --eval-type <type> --input <text> [...]
 ixora evals delete --ids <csv>
 ```

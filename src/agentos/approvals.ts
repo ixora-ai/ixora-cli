@@ -1,9 +1,6 @@
 import { parsePositiveInt } from "../lib/agentos-options.js";
 import { Command } from "commander";
-import {
-  getClient,
-  urlContext,
-} from "../lib/agentos-client.js";
+import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
@@ -14,6 +11,9 @@ import {
   writeError,
   writeSuccess,
 } from "../lib/agentos-output.js";
+import { isPromptCancellation } from "../lib/agentos-admin.js";
+import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import { ago, PICK_LIMIT, pageChoices, pickArgument } from "../lib/agentos-pick.js";
 
 /** "agent ibmi-agent" — the approval's source kind and the id of the
  *  agent/team/workflow that paused. */
@@ -93,11 +93,12 @@ approvalsCommand
 
 approvalsCommand
   .command("get")
-  .argument("<id>", "Approval ID")
+  .argument("[id]", "Approval ID; omit it to choose in a terminal")
   .description("Get approval details")
-  .action(async (id: string, _options, cmd) => {
+  .action(async (id: string | undefined, _options, cmd) => {
     try {
       const client = getClient(cmd);
+      id ??= await chooseApproval(cmd, client);
       const result = await client.approvals.get(id);
 
       const format = getOutputFormat(cmd);
@@ -149,6 +150,7 @@ approvalsCommand
         },
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, {
         resource: "Approval",
         identifier: id,
@@ -238,3 +240,18 @@ approvalsCommand
       });
     }
   });
+
+/** `get` with no id: choose from the latest approvals. */
+function chooseApproval(cmd: Command, client: AgentOSClient): Promise<string> {
+  return pickArgument(cmd, {
+    what: "an approval ID",
+    listCommand: "ixora approvals list",
+    message: "Approval",
+    empty: `No approvals on ${instanceLabel(cmd)} yet.`,
+    load: async () =>
+      pageChoices(await client.approvals.list({ limit: PICK_LIMIT }), "id", (a) => ({
+        label: a.tool_name,
+        details: [a.status, a.approval_type, ago(a.created_at)],
+      })),
+  });
+}

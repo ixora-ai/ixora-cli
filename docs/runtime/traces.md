@@ -5,7 +5,7 @@ A trace is the recorded execution of one run: its status, duration, input and ou
 ```bash
 ixora traces list [--run-id <id>] [--session-id <id>] [--agent-id <id>] [--status OK|ERROR]
 ixora traces browse [filters]
-ixora traces get <trace_id>
+ixora traces get [trace_id]
 ixora traces stats [--agent-id <id>] [--start-time <t>] [--end-time <t>]
 ixora traces search --filter '<json>' [--group-by run|session]
 ```

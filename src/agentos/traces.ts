@@ -1,9 +1,6 @@
 import { parsePositiveInt } from "../lib/agentos-options.js";
 import { Command } from "commander";
-import {
-  getClient,
-  urlContext,
-} from "../lib/agentos-client.js";
+import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
 import {
   fmt,
@@ -12,6 +9,9 @@ import {
   outputList,
   writeError,
 } from "../lib/agentos-output.js";
+import { isPromptCancellation } from "../lib/agentos-admin.js";
+import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import { ago, PICK_LIMIT, pageChoices, pickArgument } from "../lib/agentos-pick.js";
 
 type PageMeta = {
   page: number;
@@ -84,13 +84,14 @@ tracesCommand
 
 tracesCommand
   .command("get")
-  .argument("<trace_id>", "Trace ID")
+  .argument("[trace_id]", "Trace ID; omit it to choose in a terminal")
   .description("Get trace details")
   .option("--db-id <id>", "Database ID")
-  .action(async (traceId: string, _options, cmd) => {
+  .action(async (traceId: string | undefined, _options, cmd) => {
     try {
       const opts = cmd.optsWithGlobals();
       const client = getClient(cmd);
+      traceId ??= await chooseTrace(cmd, client, opts.dbId);
       const result = await client.traces.get(traceId, { dbId: opts.dbId });
 
       const format = getOutputFormat(cmd);
@@ -136,6 +137,7 @@ tracesCommand
         },
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, {
         resource: "Trace",
         identifier: traceId,
@@ -307,3 +309,18 @@ tracesCommand
       },
     });
   });
+
+/** `get` with no trace_id: choose from the latest traces. */
+function chooseTrace(cmd: Command, client: AgentOSClient, dbId?: string): Promise<string> {
+  return pickArgument(cmd, {
+    what: "a trace ID",
+    listCommand: "ixora traces list",
+    message: "Trace",
+    empty: `No traces on ${instanceLabel(cmd)} yet.`,
+    load: async () =>
+      pageChoices(await client.traces.list({ limit: PICK_LIMIT, dbId }), "trace_id", (t) => ({
+        label: t.name,
+        details: [t.status, ago(t.start_time)],
+      })),
+  });
+}

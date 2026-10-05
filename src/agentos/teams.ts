@@ -98,11 +98,12 @@ function memberIds(team: Record<string, unknown>): string[] {
 
 teamsCommand
   .command("get")
-  .argument("<team_id>", "Team ID")
+  .argument("[team_id]", "Team ID; omit it to choose in a terminal")
   .description("Get team details")
-  .action(async (teamId: string, _options, cmd) => {
+  .action(async (teamId: string | undefined, _options, cmd) => {
     try {
       const client = getClient(cmd);
+      teamId ??= await chooseTeam(cmd, client);
       const team = await client.teams.get(teamId);
 
       const format = getOutputFormat(cmd);
@@ -132,6 +133,7 @@ teamsCommand
         },
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, {
         resource: "Team",
         identifier: teamId,
