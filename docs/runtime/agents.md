@@ -6,7 +6,7 @@ the stack. An agent you build is a **manifest** that you apply to an instance.
 ```bash
 ixora agents list
 ixora agents get <agent_id>
-ixora agents inspect <agent_id> [--all | --changed]
+ixora agents inspect [agent_id] [--all | --changed]
 ixora agents run <agent_id> '<message>' [--stream | --background] [--bypass-confirmations] [--model <provider:model-id>]
 ixora agents runs [run_id] [--watch]
 ixora agents continue <run_id> [--confirm | --reject [note] | <tool_results>]
@@ -169,10 +169,10 @@ plain AgentOS, `get` shows the plain agent: `ID`, `Name`, `Description`, and
 
 ---
 
-## `inspect <agent_id>`
+## `inspect [agent_id]`
 
 Show the agno settings an agent runs with, agno's default for each, and where
-each value comes from. The instance builds the agent as a run would, so the
+each value comes from. Omit the id in a terminal to choose the agent from a list. The instance builds the agent as a run would, so the
 values include agno's defaults, the model it resolved, and anything Ixora adds
 when it loads the agent.
 

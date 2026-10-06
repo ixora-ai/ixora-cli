@@ -275,15 +275,16 @@ agentsCommand
 
 agentsCommand
   .command("inspect")
-  .argument("<agent_id>", "Agent ID")
+  .argument("[agent_id]", "Agent ID; omit it to choose in a terminal")
   .description(
     "Show the agno settings an agent runs with: value, agno's default, and where each comes from",
   )
   .option("--all", "Every setting, the uncommon ones (section other) included")
   .option("--changed", "Only the settings not at agno's default, from every section")
-  .action(async (agentId: string, options: { all?: boolean; changed?: boolean }, cmd) => {
+  .action(async (agentId: string | undefined, options: { all?: boolean; changed?: boolean }, cmd) => {
     try {
       const client = getClient(cmd);
+      agentId ??= await chooseAgent(cmd, client);
       const view = await client.request<AgentInspect>(
         "GET",
         `/agents/${encodeURIComponent(agentId)}/inspect`,
@@ -313,6 +314,7 @@ agentsCommand
         );
       }
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, {
         resource: "Agent",
         identifier: agentId,
@@ -1474,8 +1476,8 @@ async function slotConnectionNames(
 }
 
 /**
- * `set-model` with no agent_id: choose from the instance's agents in
- * a terminal with table output; otherwise the argument is required.
+ * `set-model` and `inspect` with no agent_id: choose from the instance's
+ * agents in a terminal with table output; otherwise the argument is required.
  */
 async function chooseAgent(cmd: Command, client: AgentOSClient): Promise<string> {
   if (!canPick(cmd)) throw needArgument("an agent ID", "ixora agents list");

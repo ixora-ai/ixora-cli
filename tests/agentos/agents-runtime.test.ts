@@ -10,7 +10,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 //   * bind --allow-override (or the prompt's yes/no) sends allow_override; the
 //     owner or an admin sees `(override allowed)`, a caller override moves
 //     sees `(your default)`, and get says when a personal toolkit ignores it
-//   * inspect: GET /agents/{id}/inspect, the common sections unless --all;
+//   * inspect: GET /agents/{id}/inspect (no agent_id in a TTY picks one), the
+//     common sections unless --all;
 //     --changed keeps the settings not at agno's default (JSON too)
 //   * versions: GET /agents/{id}/versions, SOURCE as <ref>@<commit>; rollback: POST …/versions/{v}/current
 //   * bind and rollback name the instance (host:port of --url)
@@ -726,6 +727,26 @@ describe("agents bind/get/versions/rollback", () => {
       "tools",
       "metadata",
     ]);
+  });
+
+  it("inspect with no agent_id in a terminal chooses the agent", async () => {
+    agentsListFn.mockResolvedValue([
+      { id: "ibmi-agent", name: "IBM i Agent" },
+      { id: "order-holds", name: "Order Holds" },
+    ]);
+    selectFn.mockResolvedValueOnce("order-holds");
+    requestFn.mockResolvedValue(INSPECT);
+    await run("inspect");
+    expect(selectFn.mock.calls[0]?.[0]).toMatchObject({ message: "Agent" });
+    expect(requestFn).toHaveBeenCalledWith("GET", "/agents/order-holds/inspect");
+    expect(screen()[0]).toBe("Agent:  order-holds");
+  });
+
+  it("inspect with no agent_id outside a terminal asks for it", async () => {
+    setTTY(false);
+    await expect(run("inspect")).rejects.toThrow("__exit__");
+    expect(stderr()).toContain("agent ID");
+    expect(requestFn).not.toHaveBeenCalled();
   });
 
   it("inspect of an unknown agent prints the server's refusal", async () => {
