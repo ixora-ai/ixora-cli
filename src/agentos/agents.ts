@@ -52,6 +52,12 @@ import {
   type RollbackResult,
 } from "../lib/agent-runtime.js";
 import { fetchAgentsWithRuntime, overviewRow, stateText } from "../lib/agent-overview.js";
+import {
+  inspectDetail,
+  SETTINGS_TABLE,
+  settingRows,
+  type AgentInspect,
+} from "../lib/agent-inspect.js";
 import { formatTimestamp, isPromptCancellation, jsonBody } from "../lib/agentos-admin.js";
 import { canPick, needArgument, pickOne } from "../lib/agentos-pick.js";
 import {
@@ -257,6 +263,55 @@ agentsCommand
         ...formatReadiness(runtime.id, runtime.profiles, runtime.runnable),
       ];
       if (after.length > 0) printLines(["", ...after]);
+    } catch (err) {
+      handleError(err, {
+        resource: "Agent",
+        identifier: agentId,
+        listCommand: "ixora agents list",
+        ...urlContext(cmd),
+      });
+    }
+  });
+
+agentsCommand
+  .command("inspect")
+  .argument("<agent_id>", "Agent ID")
+  .description(
+    "Show the agno settings an agent runs with: value, agno's default, and where each comes from",
+  )
+  .option("--all", "Every setting, the uncommon ones (section other) included")
+  .option("--changed", "Only the settings not at agno's default, from every section")
+  .action(async (agentId: string, options: { all?: boolean; changed?: boolean }, cmd) => {
+    try {
+      const client = getClient(cmd);
+      const view = await client.request<AgentInspect>(
+        "GET",
+        `/agents/${encodeURIComponent(agentId)}/inspect`,
+      );
+      if (getOutputFormat(cmd) !== "table") {
+        const settings = options.changed
+          ? view.settings.filter((s) => s.source !== "default")
+          : view.settings;
+        outputDetail(cmd, { ...view, settings } as unknown as Record<string, unknown>, {
+          labels: [],
+          keys: [],
+        });
+        return;
+      }
+      const detail = inspectDetail(view);
+      outputDetail(cmd, Object.fromEntries(detail), {
+        labels: detail.map(([label]) => label),
+        keys: detail.map(([label]) => label),
+      });
+      process.stdout.write("\n");
+      const rows = settingRows(view.settings, options);
+      await writeTable(rows, SETTINGS_TABLE, isWideOutput(cmd));
+      if (!options.all && !options.changed) {
+        const more = view.settings.length - rows.length;
+        process.stderr.write(
+          chalk.dim(`\n${more} more settings with --all; --changed shows only those not at agno's default\n`),
+        );
+      }
     } catch (err) {
       handleError(err, {
         resource: "Agent",

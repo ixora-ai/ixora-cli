@@ -10,6 +10,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 //   * bind --allow-override (or the prompt's yes/no) sends allow_override; the
 //     owner or an admin sees `(override allowed)`, a caller override moves
 //     sees `(your default)`, and get says when a personal toolkit ignores it
+//   * inspect: GET /agents/{id}/inspect, the common sections unless --all;
+//     --changed keeps the settings not at agno's default (JSON too)
 //   * versions: GET /agents/{id}/versions, SOURCE as <ref>@<commit>; rollback: POST …/versions/{v}/current
 //   * bind and rollback name the instance (host:port of --url)
 
@@ -638,6 +640,98 @@ describe("agents bind/get/versions/rollback", () => {
     agentsGetFn.mockResolvedValue({ id: "order-holds", name: "Order Holds" });
     requestFn.mockRejectedValue(new APIError(500, "boom"));
     await expect(run("get", "order-holds")).rejects.toThrow("__exit__");
+    expect(stdout()).toBe("");
+  });
+
+  // ------------------------------------------------------------------ inspect
+
+  const setting = (
+    name: string,
+    section: string,
+    value: unknown,
+    source = "default",
+    dflt: unknown = value,
+  ) => ({ name, section, value, default: dflt, source });
+  const INSPECT = {
+    id: "order-holds",
+    name: "Order Holds",
+    source: "manifest",
+    version: 4,
+    agno_version: "3.1.0",
+    settings: [
+      setting(
+        "model",
+        "model",
+        { id: "claude-sonnet-4-6", name: "Claude", provider: "Anthropic", max_tokens: 8192 },
+        "override",
+        null,
+      ),
+      setting("add_history_to_context", "history", true, "manifest", false),
+      setting("num_history_runs", "history", 3),
+      setting("instructions", "context", "Report held orders.\nOldest first.", "manifest", null),
+      setting("tools", "tools", ["validate_and_run_sql", "run_tool"], "manifest", []),
+      setting("telemetry", "other", true),
+      setting("metadata", "other", { ixora: { manifest: "ixora/v2" } }, "manifest", null),
+    ],
+  };
+
+  it("inspect prints the common sections, each named once, and how to see the rest", async () => {
+    requestFn.mockResolvedValue(INSPECT);
+    await run("inspect", "order-holds");
+    expect(requestFn).toHaveBeenCalledWith("GET", "/agents/order-holds/inspect");
+    expect(screen()).toEqual([
+      "Agent:  order-holds",
+      "Name:  Order Holds",
+      "Version:  version 4 (manifest)",
+      "agno:  3.1.0",
+      "",
+      "SECTION  SETTING  VALUE  SOURCE  DEFAULT",
+      "model  model  claude-sonnet-4-6 (Anthropic) max_tokens=8192  override  -",
+      "history  add_history_to_context  true  manifest  false",
+      "num_history_runs  3  default",
+      "context  instructions  Report held orders. … (2 lines)  manifest  -",
+      "tools  tools  validate_and_run_sql, run_tool  manifest  []",
+      "",
+    ]);
+    expect(stderr()).toContain("2 more settings with --all");
+  });
+
+  it("inspect --changed shows the settings not at agno's default from every section", async () => {
+    requestFn.mockResolvedValue(INSPECT);
+    await run("inspect", "order-holds", "--changed");
+    const out = screen().join("\n");
+    expect(out).not.toContain("num_history_runs");
+    expect(out).not.toContain("telemetry");
+    expect(out).toContain('other  metadata  {"ixora":{"manifest":"ixora/v2"}}  manifest');
+    expect(stderr()).not.toContain("--all");
+  });
+
+  it("inspect --all adds the other section", async () => {
+    requestFn.mockResolvedValue(INSPECT);
+    await run("inspect", "order-holds", "--all");
+    expect(screen()).toContain("other  telemetry  true  default");
+  });
+
+  it("inspect -o json prints the server's view, filtered by --changed", async () => {
+    requestFn.mockResolvedValue(INSPECT);
+    await run("inspect", "order-holds", "-o", "json");
+    expect(JSON.parse(stdout())).toEqual(INSPECT);
+
+    stdoutSpy.mockClear();
+    await run("inspect", "order-holds", "--changed", "-o", "json");
+    expect(JSON.parse(stdout()).settings.map((s: { name: string }) => s.name)).toEqual([
+      "model",
+      "add_history_to_context",
+      "instructions",
+      "tools",
+      "metadata",
+    ]);
+  });
+
+  it("inspect of an unknown agent prints the server's refusal", async () => {
+    requestFn.mockRejectedValue(refusal(404, "Agent 'nope' not found", "agent_not_found"));
+    await expect(run("inspect", "nope")).rejects.toThrow("__exit__");
+    expect(stderr()).toContain("Agent 'nope' not found");
     expect(stdout()).toBe("");
   });
 

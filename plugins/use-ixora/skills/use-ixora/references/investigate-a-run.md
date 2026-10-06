@@ -87,6 +87,7 @@ A statement with a string literal or `$` in a name goes through a file: `ixora e
 | learned something wrong | `ixora learnings list --namespace ibmi -o table`, then `ixora learnings delete <learning_id>` | admin |
 | runs as a user profile without the right authority or library list | fix the authority on the IBM i, or `ixora connections update <name> --option libraries=…`; then `ixora connections check <name>` | connection owner |
 | has wrong instructions or tools (custom agent) | change the manifest and re-apply: build-ibmi-agent skill | agent owner or admin |
+| forgets earlier turns, or runs on settings you did not expect | `ixora agents inspect <id> --changed` shows what differs from agno's defaults (`add_history_to_context` is off by default); set `options:` in the manifest and re-apply | agent owner or admin |
 | does better on another model | `ixora agents set-model <id> <provider:model-id>` | agent owner, or admin for a built-in |
 
 A built-in agent's instructions cannot be changed. Teach it through learnings and knowledge, or build a custom agent.

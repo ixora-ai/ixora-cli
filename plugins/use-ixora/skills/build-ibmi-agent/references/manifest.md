@@ -175,7 +175,7 @@ Read this when a run is refused although you applied or bound the agent, a verif
 
 ## `options`
 
-`options` passes through to the agno `Agent` under agno's own field names, so agno's documentation is the reference. Set only the keys you need.
+`options` passes through to the agno `Agent` under agno's own field names, so agno's documentation is the reference. Set only the keys you need. `ixora agents inspect <id>` shows every setting the applied agent runs with and agno's default for each; `--changed` lists only the ones that differ.
 
 | Concern | Keys |
 |---|---|
