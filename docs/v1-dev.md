@@ -53,17 +53,18 @@ npm unlink -g @ibm/ixora-v1
 
 ### Run either CLI as `ixora`
 
-`scripts/ixora-use` makes the plain `ixora` command run either the released CLI or this build. The choice is one symlink, `~/.local/bin/ixora`, so it holds in every directory and for every caller (terminals, editors, coding agents, scripts), applies to open sessions at once, and adds nothing to the CLI's startup.
+`ixora-use`, installed with this build (`npm link` or the testers' `install-cli.sh`), makes the plain `ixora` command run either the released CLI or this build. The choice is one symlink, `~/.local/bin/ixora`, so it holds in every directory and for every caller (terminals, editors, coding agents, scripts), applies to open sessions at once, and adds nothing to the CLI's startup.
 
-The link must be the only `ixora` on PATH: nested login shells (tmux, `zsh -l`) and `nvm use` can put nvm's bin directory ahead of `~/.local/bin`. The released CLI therefore moves out of nvm into an npm prefix of its own. Set up once, from a v1-dev checkout, with `~/.local/bin` on PATH:
+The link must be the only `ixora` on PATH: nested login shells (tmux, `zsh -l`) and `nvm use` can put nvm's bin directory ahead of `~/.local/bin`. The released CLI therefore moves out of nvm into an npm prefix of its own. Set up once, with `~/.local/bin` on PATH:
 
 ```sh
 /usr/bin/which -a ixora                             # for each nvm version listed:
 nvm exec <version> npm uninstall -g @ibm/ixora
 npm install -g --prefix ~/.local/share/ixora-released @ibm/ixora
-install -m 755 scripts/ixora-use ~/.local/bin/       # a copy: removing this checkout does not break it
 ixora-use v1
 ```
+
+The v1 sandbox's `scripts/setup.sh` does the same for testers.
 
 | Command | Effect |
 |---|---|
@@ -76,7 +77,7 @@ ixora-use v1
 Remove, also at the cutover:
 
 ```sh
-rm -rf ~/.local/bin/ixora ~/.local/bin/ixora-use ~/.local/share/ixora-released
+rm -rf ~/.local/bin/ixora ~/.local/share/ixora-released
 npm install -g @ibm/ixora
 ```
 
