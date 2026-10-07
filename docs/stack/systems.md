@@ -97,12 +97,12 @@ INSTANCE
 HEALTH
   Status  ok  212 ms
   Uptime  2h 5m
-  Build   1.0.0  (agno 3.0.11, CLI 1.0.0)
+  Build   1.0.0  (agno 3.1.0, CLI 1.0.0)
   Auth    jwt
 
 SIGNED IN AS
-  User                alice (member)
-  Default connection  alice@acme
+  User                devuser (member)
+  Default connection  devuser@acmedev
 
 MODELS (2)
   Default  anthropic:claude-sonnet-4-6 (environment)
@@ -131,9 +131,9 @@ WORKFLOWS (0)
   (none)
 
 CONNECTIONS (1)
-  NAME         HOST               USER    DEFAULT
- ────────────────────────────────────────────────
-  alice@acme   acme.example.com   ALICE   *
+  NAME              HOST                  USER      DEFAULT
+ ──────────────────────────────────────────────────────────
+  devuser@acmedev   acmedev.example.com   DEVUSER   *
 
 OTHER
   Toolkits          2 (builtin 1, personal 1)
@@ -142,7 +142,7 @@ OTHER
 ```
 
 - **Choosing the instance**: the ID, else `-i, --instance`. With neither, a terminal with table output lists the configured instances. Without a terminal, or with `-o json` or `-o compact`, the ID is required: `Error: Give an instance ID, or run in a terminal to be asked (ixora instances list)`.
-- **Instance**: `MCP` is the instance's MCP server (streamable HTTP). MCP clients authenticate with a service-account token; see [Service accounts](../runtime/access.md#service-accounts-sa). `UI` shows for a stack instance whose profile includes the web UI.
+- **Instance**: `MCP` is the instance's MCP server (streamable HTTP). MCP clients authenticate with a service-account token. `ixora mcp add <client>` mints one and prints the client's configuration; see [`mcp`](../runtime/mcp.md). `UI` shows for a stack instance whose profile includes the web UI.
 - **Health**: `GET /health` and its round trip, then the server build from `GET /info` beside the CLI's version. When the instance cannot be reached, the command prints the cause (for example `connect ECONNREFUSED 127.0.0.1:18000`, or the command that starts a stopped stack), skips the other sections, and exits `2`.
 - **Users** and **Providers** are for admins. A member sees `admin only`.
 - **Connections** are yours only: `ixora connections list --all` shows every owner's (admin).
@@ -156,15 +156,15 @@ OTHER
                 "mcp_url": "https://ixora-api.example.com/mcp", "ui_url": null },
   "health": { "ok": true, "reachable": true, "status": "ok", "latency_ms": 212, "uptime_seconds": 7500 },
   "cli_version": "1.0.0",
-  "server": { "os_version": "1.0.0", "agno_version": "3.0.11", "auth_mode": "jwt", "mcp": { "enabled": true, "path": "/mcp" } },
-  "signed_in_as": { "user_id": "alice", "name": "alice", "kind": "user", "role": "member", "default_connection": "alice@acme" },
+  "server": { "os_version": "1.0.0", "agno_version": "3.1.0", "auth_mode": "jwt", "mcp": { "enabled": true, "path": "/mcp" } },
+  "signed_in_as": { "user_id": "devuser", "name": "devuser", "kind": "user", "role": "member", "default_connection": "devuser@acmedev" },
   "models": { "default": "anthropic:claude-sonnet-4-6", "default_source": "environment", "catalog": [ … ] },
   "providers": { "error": "admin only" },
   "users": { "error": "admin only" },
   "agents": [ { "id": "ibmi-agent", "model": "claude-sonnet-4-6" } ],
   "teams": [ { "id": "ibmi-team", "model": "claude-sonnet-4-6" } ],
   "workflows": [],
-  "connections": [ { "name": "alice@acme", "host": "acme.example.com", "port": 8076, "user": "ALICE", "default": true } ],
+  "connections": [ { "name": "devuser@acmedev", "host": "acmedev.example.com", "port": 8076, "user": "DEVUSER", "default": true } ],
   "toolkits": { "count": 2, "by_scope": { "builtin": 1, "personal": 1 } },
   "schedules": { "count": 0 },
   "service_accounts": { "active": 1 }
@@ -191,10 +191,10 @@ printf '%s' "$IXORA_SA_TOKEN" | ixora instances add --id ci --agentos-url https:
 ==> Added instance prod (external) → https://ixora-api.example.com
 ✔ Sign in now? Yes
 ✔ Invite code (blank to sign in with a password): ************
-Invited as bob (member) on prod.
+Invited as devuser (member) on prod.
 ✔ Choose a password (12+ characters): ************
 ✔ Confirm password: ************
-==> Signed in to prod as bob (member). Sign-in key SYSTEM_PROD_AGENTOS_KEY (expires 2026-12-22) stored in the OS keyring.
+==> Signed in to prod as devuser (member). Sign-in key SYSTEM_PROD_AGENTOS_KEY (expires 2026-12-22) stored in the OS keyring.
 ```
 
 | Flag | Meaning |

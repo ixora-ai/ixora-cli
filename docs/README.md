@@ -2,7 +2,7 @@
 
 `ixora` (npm package `@ibm/ixora`) installs and runs the local Ixora stack and drives a running Ixora instance. An *instance* is one AgentOS server: the API that hosts the agents. The pages below follow the three sections of `ixora --help`:
 
-- **Management**: the local stack, the instance list, sign-in and access, IBM i connections, toolkits, secrets, feature flags.
+- **Management**: the local stack, the instance list, sign-in and access, roles, MCP clients, IBM i connections, toolkits, secrets, the audit trail, feature flags.
 - **Development**: building agents and workspaces, and the skills bundle for your coding agent.
 - **Runtime**: running agents, teams and workflows, and reading what they did.
 
@@ -25,6 +25,9 @@
   - [Configuration commands](stack/config.md): `stack config` (`show`, `set`, `edit`) and `stack packs` (`list`, `select`).
   - [Keyring secrets](stack/secrets.md): `stack secrets` and `stack config set --secret`, which keep `.env` values in the OS keyring.
 - [Access](runtime/access.md): `login`, `logout`, `whoami`, `ui`, `users` (admin), `service-accounts` (alias `sa`).
+- [Roles](runtime/roles.md): `roles` (`list`, `show`, `create`, `edit`, `delete`, `reset`, `scopes`), the named scope sets that users and service accounts hold.
+- [MCP clients](runtime/mcp.md): `mcp add`, which mints a role-bound service account and prints the configuration for an MCP client (`claude-code`, `bob`, `langflow`, or `generic`).
+- [Audit trail](runtime/audit.md): `audit` (`changes`, `decisions`, admin), who changed which role and what each request was allowed or denied.
 - [Connections](runtime/connections.md): `connections` (`add`, `list`, `get`, `check`, `update`, `remove`, `default`), the stored IBM i sign-ons agents run under.
 - [Toolkits](runtime/toolkits.md): `toolkits` (`add`, `list`, `get`, `update`, `remove`, `test`), the external MCP servers agents call, in personal or instance scope; header values are kept in the instance's vault.
 - [Instance secrets](runtime/secrets.md): `secrets` (`set`, `list`, `remove`, admin), values such as integration API keys, stored in the instance's vault.

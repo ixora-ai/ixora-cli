@@ -5,8 +5,9 @@ description: >
   and sign in to instances, store IBM i connections, run agents and teams and
   handle their approval pauses, investigate runs through traces and sessions,
   manage knowledge bases, learnings, schedules and toolkits (external MCP
-  servers agents call), and administer users, service accounts, the model
-  catalog and model providers, and instance secrets. Use it whenever the user mentions Ixora, the ixora CLI, AgentOS, the
+  servers agents call), and administer users, roles, service accounts, MCP
+  client connections, the audit trail, the model catalog and model providers,
+  and instance secrets. Use it whenever the user mentions Ixora, the ixora CLI, AgentOS, the
   Ixora stack, or an Ixora agent, team, run, trace, session, connection,
   binding, toolkit, schedule or knowledge base, even in passing. Building or
   changing an agent manifest belongs to build-ibmi-agent.
@@ -59,12 +60,13 @@ Connections, default connections, bindings and sign-ins are per instance. When t
 
 - A local stack signs the CLI in as `admin` at install. No `login` is needed.
 - A remote instance: `ixora instances add` registers it and offers to sign in; `ixora login -i <id>` signs in later. Both prompt for a password or a one-time invite code.
-- Roles are `admin` and `member`. A member sees only their own sessions, traces, memories and schedules, and the instance ignores a member's `--user-id`. Admin only: `users`, `secrets`, `models add` and `remove`, setting or clearing the default with `models default`, `models providers`, knowledge upload and delete, changes to learnings, `evals`, `metrics`, `databases`, `agents delete`, `teams set-model`, writing instance-scope skills and toolkits, reading other people's personal toolkits (`--owner`, `--all`), and binding or setting the model of a built-in agent.
+- Every user and service account holds one role, a named set of scopes: `admin`, `member`, or a role an admin creates with `ixora roles create`. `ixora roles list`, `show` and `scopes` are open to everyone; changing roles is admin only. Editing a role applies to its holders on their next request. Anyone but an admin sees only their own sessions, traces, memories and schedules, and the instance ignores their `--user-id`. With the built-in roles, admin only: `users`, `roles create`, `edit`, `delete` and `reset`, `audit`, `secrets`, `models add` and `remove`, setting or clearing the default with `models default`, `models providers`, `metrics refresh`, `databases`, `teams set-model`, writing instance-scope skills and toolkits, reading other people's personal toolkits (`--owner`, `--all`), and binding or setting the model of a built-in agent. The `member` role also holds the `knowledge`, `learnings`, `evals`, `agents:delete` and `components:delete` scopes, but each handler keeps shared content (admin-uploaded knowledge, learnings with no owner) and another person's agent or component to its owner or an admin.
 - A custom agent belongs to the person who first applied it. Only its owner or an admin applies new versions, binds it, rolls it back or sets its model (`403 not_agent_owner`). Anyone signed in can run any agent.
 - Platform skills (`ixora agents skills`) and toolkits live in a scope. Your personal ones are yours to push, change and delete (an admin can also delete them). Every member reads every skill and may use another member's in a manifest as `owner/name`; personal toolkits stay private to their owner and admins. Instance ones are everyone's to use and admins' to change. Refusals name the scope.
-- Products, CI jobs and scripts use a service account: `ixora sa create <name> --scope <scope>` mints an `agno_pat_…` token that runs as `sa:<name>` on its owner's connections.
+- Products, CI jobs, scripts and MCP clients use a service account that holds a role: `ixora sa create <name> --role <role>` mints an `agno_pat_…` token that runs as `sa:<name>` on its owner's connections, with the role's scopes within its owner's role. Within its role it sees and runs every published agent, team and workflow, its owner's and the instance's included; it changes only what it created (`sa:<name>` owns it), and its sessions, memories and traces are its own. An admin defines a narrow role first (`ixora roles create <role> --scope <scope>`; `ixora roles scopes` lists the scopes). `ixora mcp add <client> --role <role>` mints one for an MCP client and prints the client's configuration, token included.
+- `ixora audit` (admin) lists who changed a role or gave one out, and `ixora audit decisions` what each request was allowed or denied.
 
-A 401 means the credential is missing, expired or revoked: sign in again, or replace the service-account token. A 403 names the scope the caller lacks. Details: [docs/runtime/access.md](docs/runtime/access.md).
+A 401 means the credential is missing, expired or revoked: sign in again, or replace the service-account token. A 403 names the scope the caller lacks. Details: [docs/runtime/access.md](docs/runtime/access.md), [docs/runtime/roles.md](docs/runtime/roles.md), [docs/runtime/mcp.md](docs/runtime/mcp.md), [docs/runtime/audit.md](docs/runtime/audit.md).
 
 ## IBM i connections
 
@@ -109,6 +111,9 @@ The server URL is `add`'s second argument (`--server-url` on `update`), and the 
 | Stack settings, pack selection, the stack's `--profile`; files under `~/.ixora`, ports, service names | `stack config`, `stack packs` | [config](docs/stack/config.md), [pack selection](docs/stack/profiles.md), [configuration](docs/configuration.md) |
 | Add or remove instances | `instances`, `stack add`, `stack remove` | [instances](docs/stack/systems.md) |
 | Sign in, users, service accounts, web UI | `login`, `logout`, `whoami`, `users`, `sa`, `ui` | [access](docs/runtime/access.md) |
+| Roles and what they grant | `roles list`, `show`, `create`, `edit`, `delete`, `reset`, `scopes` | [roles](docs/runtime/roles.md) |
+| Connect an MCP client to the instance | `mcp add` | [mcp](docs/runtime/mcp.md) |
+| Who changed a role, what a request was allowed or denied | `audit`, `audit decisions` | [audit](docs/runtime/audit.md) |
 | IBM i connections, read a system | `connections`, `explore` | [connections](docs/runtime/connections.md), [explore](docs/runtime/explore.md) |
 | External MCP servers agents call | `toolkits add`, `list`, `get`, `update`, `remove`, `test` | [toolkits](docs/runtime/toolkits.md) |
 | The model catalog, the default model and model provider keys on the instance (no restart) | `models list`, `add`, `remove`, `default`; `models providers add`, `update`, `check`, `remove` | [models](docs/runtime/models.md) |

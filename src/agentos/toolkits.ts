@@ -241,7 +241,7 @@ async function chooseToolkit(
 }
 
 /**
- * `github`, or `github (personal: alice)` / `github (instance)` when another
+ * `github`, or `github (personal: devuser)` / `github (instance)` when another
  * toolkit in `visible` shares its name, so a line says which one it means.
  */
 function scopedName(toolkit: Toolkit, visible: Toolkit[]): string {

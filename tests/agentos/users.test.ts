@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // the code alone on stdout with its instructions on stderr, the disable
 // confirmation built from a dry read, the disable report, client-side
 // validation before any request, and the terminal pickers for a missing
-// argument (none off a terminal or with -o json).
+// argument (none off a terminal or with -o json). Roles come from the server
+// (`GET /auth/roles`): any role name is accepted, and a missing one is the
+// instance's default.
 
 const requestFn = vi.fn();
 const confirmFn = vi.fn();
@@ -58,11 +60,12 @@ const { APIError } = await import("@worksofadam/agentos-sdk");
 const { createProgram } = await import("../../src/cli.js");
 const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js");
+const { CLI_NAME } = await import("../../src/lib/constants.js");
 
 const BASE = ["--url", "http://test"];
 const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
 
-const user = (name: string, role: string, status: string) => ({
+const user = (name: string, role: string | null, status: string) => ({
   name,
   role,
   status,
@@ -77,6 +80,25 @@ const USERS = [
   user("alice", "member", "active"),
   user("bob", "member", "invited"),
   user("carol", "member", "disabled"),
+];
+/** `GET /auth/roles` as an admin sees it: admin, member (the default), ops. */
+const role = (name: string, overrides: Record<string, unknown> = {}) => ({
+  name,
+  description: null,
+  builtin: name === "admin" || name === "member",
+  locked: name === "admin",
+  default: false,
+  privileged: false,
+  scopes: ["agents:read"],
+  users: 1,
+  service_accounts: 0,
+  grantable: true,
+  ...overrides,
+});
+const ROLES = [
+  role("admin", { description: "Administers the instance: every scope.", scopes: ["agent_os:admin"] }),
+  role("member", { description: "Builds and runs agents on their own connections.", default: true }),
+  role("ops", { scopes: ["agents:read", "agents:run"] }),
 ];
 /** A select answer: the choice whose label starts with `label`. */
 const choose =
@@ -143,6 +165,7 @@ describe("users commands", () => {
     requestFn.mockResolvedValueOnce([
       { name: "alice", role: "admin", status: "active", created_at: "2026-09-20T09:00:00Z", activated_at: "2026-09-20T09:00:00Z", last_sign_in_at: "2026-09-23T14:03:10Z", service_accounts: 0, invited_by: null },
       { name: "bob", role: "member", status: "invited", created_at: "2026-09-23T14:05:00Z", activated_at: null, last_sign_in_at: null, service_accounts: 0, invited_by: "alice" },
+      { name: "devuser", role: null, status: "active", created_at: "2026-09-23T14:05:00Z", activated_at: "2026-09-23T14:05:00Z", last_sign_in_at: null, service_accounts: 0, invited_by: "alice" },
     ]);
 
     vi.setSystemTime(new Date("2026-09-23T17:03:10Z"));
@@ -157,6 +180,8 @@ describe("users commands", () => {
     // Last sign-in renders relative in a table; -o wide shows the timestamp.
     expect(out).toMatch(/alice\s.*admin\s.*active\s.*3h ago\s/);
     expect(out).toMatch(/bob\s.*member\s.*invited\s.*-\s.*0\s.*alice/);
+    // A user who holds no role.
+    expect(out).toMatch(/devuser\s+-\s+active\s/);
   });
 
   it("invite POSTs the name, role and expiry; the code alone goes to stdout", async () => {
@@ -184,10 +209,21 @@ describe("users commands", () => {
     );
   });
 
-  it("invite defaults the role to member and rejects a bad name before any request", async () => {
+  it("invite takes any role name", async () => {
+    requestFn.mockResolvedValueOnce({ name: "devuser", role: "ops", code: "ixc_x", expires_at: "2026-09-26T14:05:00Z" });
+
+    await run("users", "invite", "devuser", "--role", "ops", "-o", "table");
+
+    expect(requestFn).toHaveBeenCalledTimes(1);
+    expect(requestFn.mock.calls[0]?.[2]).toMatchObject({ body: { name: "devuser", role: "ops" } });
+    expect(stderr()).toContain("Success: Invited devuser (ops) to test.");
+  });
+
+  it("invite without --role leaves the role to the server's default and rejects a bad name before any request", async () => {
     requestFn.mockResolvedValueOnce({ name: "carol", role: "member", code: "ixc_x", expires_at: "2026-09-26T14:05:00Z" });
-    await run("users", "invite", "carol", "-o", "json");
-    expect(requestFn.mock.calls[0]?.[2]).toMatchObject({ body: { name: "carol", role: "member" } });
+    await run("users", "invite", "carol", "-o", "table");
+    expect(requestFn.mock.calls[0]?.[2]).toEqual(expect.objectContaining({ body: { name: "carol" } }));
+    expect(stderr()).toContain("Success: Invited carol (member) to test.");
 
     requestFn.mockClear();
     await run("users", "invite", "Bad:Name");
@@ -195,19 +231,54 @@ describe("users commands", () => {
     expect(stderr()).toContain("lowercase letters");
   });
 
-  it("role PATCHes the role and names the revoked service accounts", async () => {
-    requestFn.mockResolvedValueOnce({ user: { name: "carol", role: "member" }, revoked_service_accounts: ["deploy-bot"] });
+  it("role PATCHes any role name and names the re-scoped service accounts", async () => {
+    requestFn.mockResolvedValueOnce({
+      user: { name: "devuser", role: "ops" },
+      resynced_service_accounts: ["ci-nightly", "deploy-bot"],
+    });
 
-    await run("users", "role", "carol", "member", "-o", "table");
+    await run("users", "role", "devuser", "ops", "-o", "table");
 
+    expect(requestFn).toHaveBeenCalledTimes(1);
     expect(requestFn).toHaveBeenCalledWith(
       "PATCH",
-      "/auth/users/carol",
-      expect.objectContaining({ body: { role: "member" } }),
+      "/auth/users/devuser",
+      expect.objectContaining({ body: { role: "ops" } }),
     );
-    expect(stderr()).toContain(
-      "Success: carol is now member. Revoked 1 service account whose scopes exceed the member role: deploy-bot.\n  carol's open sessions pick up the new scopes on their next request.",
+    expect(stderr()).toBe(
+      [
+        "Success: devuser is now ops.",
+        "  Re-scoped 2 service accounts to devuser's new role: ci-nightly, deploy-bot.",
+        "  devuser's open sessions pick up the new role on their next request.",
+        "",
+      ].join("\n"),
     );
+  });
+
+  it("role with no re-scoped account prints no re-scope line; -o json prints the result", async () => {
+    const result = { user: { name: "devuser", role: "member" }, resynced_service_accounts: [] };
+    requestFn.mockResolvedValueOnce(result).mockResolvedValueOnce(result);
+
+    await run("users", "role", "devuser", "member", "-o", "table");
+    expect(stderr()).toBe(
+      "Success: devuser is now member.\n  devuser's open sessions pick up the new role on their next request.\n",
+    );
+
+    await run("users", "role", "devuser", "member", "-o", "json");
+    expect(JSON.parse(stdout())).toEqual(result);
+  });
+
+  it("role prints the server's role_not_found refusal with its status and id", async () => {
+    requestFn.mockRejectedValueOnce(
+      new APIError(404, "No role 'nope'. List roles with `ixora roles list`.", undefined, undefined, {
+        errorId: "role_not_found",
+      }),
+    );
+
+    await run("users", "role", "devuser", "nope");
+
+    expect(stderr()).toBe("Error: No role 'nope'. List roles with `ixora roles list`. (404 role_not_found)\n");
+    expect(process.exitCode).toBe(1);
   });
 
   it("the last admin's refusal prints with its status and id", async () => {
@@ -230,14 +301,11 @@ describe("users commands", () => {
     confirmFn.mockResolvedValueOnce(true);
     requestFn.mockImplementation(async (method: string, path: string) => {
       if (path === "/auth/users") return [{ name: "bob", role: "member", status: "active" }];
-      if (path.startsWith("/service-accounts?")) {
-        return {
-          data: [
-            { id: "1", name: "ci-nightly", user_id: "bob", expires_at: null, revoked_at: null },
-            { id: "2", name: "deploy-bot", user_id: "alice", expires_at: null, revoked_at: null },
-          ],
-          meta: { total_pages: 1 },
-        };
+      if (path === "/auth/service-accounts?include_revoked=false") {
+        return [
+          { id: "1", name: "ci-nightly", user_id: "bob", expires_at: null, revoked_at: null, role: "member" },
+          { id: "2", name: "deploy-bot", user_id: "alice", expires_at: null, revoked_at: null, role: null },
+        ];
       }
       if (path === "/connections?all=true") {
         return [
@@ -323,7 +391,6 @@ describe("users commands", () => {
     confirmFn.mockResolvedValueOnce(false);
     requestFn.mockImplementation(async (_method: string, path: string) => {
       if (path === "/auth/users") return [{ name: "bob" }];
-      if (path.startsWith("/service-accounts?")) return { data: [], meta: { total_pages: 0 } };
       return [];
     });
 
@@ -450,6 +517,16 @@ describe("users commands", () => {
       expect(process.exitCode).toBe(1);
     });
 
+    it("previews a user with no role with - for the role", async () => {
+      setTTY(true);
+      confirmFn.mockResolvedValueOnce(false);
+      requestFn.mockResolvedValueOnce({ ...removal(true), role: null });
+
+      await run("users", "remove", "bob");
+
+      expect(stderr()).toContain("Remove bob (-, active) from test? This deletes, for good:");
+    });
+
     it("-o json prints the removal", async () => {
       requestFn.mockResolvedValueOnce(removal(false));
 
@@ -509,25 +586,33 @@ describe("users commands", () => {
   });
 
   describe("in a terminal, a missing argument is chosen or typed", () => {
-    it("invite types the name and chooses the role", async () => {
+    it("invite types the name, then chooses among the server's roles, the default first and preselected", async () => {
       setTTY(true);
       inputFn.mockResolvedValueOnce(" dave ");
-      selectFn.mockResolvedValueOnce("admin");
-      requestFn.mockResolvedValueOnce({ name: "dave", role: "admin", code: "ixc_x", expires_at: "2026-09-26T14:05:00Z" });
+      selectFn.mockImplementationOnce(choose("ops"));
+      requestFn
+        .mockResolvedValueOnce(ROLES)
+        .mockResolvedValueOnce({ name: "dave", role: "ops", code: "ixc_x", expires_at: "2026-09-26T14:05:00Z" });
 
       await run("users", "invite", "-o", "table");
 
       const check = inputFn.mock.calls[0]?.[0].validate as (v: string) => true | string;
       expect(check("Bad:Name")).toContain("lowercase letters");
       expect(check(" dave ")).toBe(true);
-      expect(offered().map((c) => c.name)).toEqual(["member", "admin"]);
-      expect(requestFn).toHaveBeenCalledTimes(1);
-      expect(requestFn).toHaveBeenCalledWith(
+      expect(requestFn).toHaveBeenNthCalledWith(1, "GET", "/auth/roles");
+      expect(offered()).toEqual([
+        { name: "member  Builds and runs agents on their own connections.", enabled: true },
+        { name: "admin  Administers the instance: every scope.", enabled: true },
+        { name: "ops  2 scopes", enabled: true },
+      ]);
+      expect(selectFn.mock.calls[0]?.[0].default).toEqual(ROLES[1]);
+      expect(requestFn).toHaveBeenCalledTimes(2);
+      expect(requestFn).toHaveBeenLastCalledWith(
         "POST",
         "/auth/users",
-        expect.objectContaining({ body: { name: "dave", role: "admin" } }),
+        expect.objectContaining({ body: { name: "dave", role: "ops" } }),
       );
-      expect(stderr()).toContain("Invited dave (admin) to test.");
+      expect(stderr()).toContain("Invited dave (ops) to test.");
     });
 
     it("invite with --role types only the name", async () => {
@@ -543,7 +628,10 @@ describe("users commands", () => {
 
     it("role chooses the user, then a role other than the current one", async () => {
       setTTY(true);
-      requestFn.mockResolvedValueOnce(USERS).mockResolvedValueOnce({ user: {}, revoked_service_accounts: [] });
+      requestFn
+        .mockResolvedValueOnce(USERS)
+        .mockResolvedValueOnce(ROLES)
+        .mockResolvedValueOnce({ user: {}, resynced_service_accounts: [] });
       selectFn.mockImplementationOnce(choose("alice")).mockImplementationOnce(choose("admin"));
 
       await run("users", "role", "-o", "table");
@@ -556,9 +644,11 @@ describe("users commands", () => {
       ]);
       expect(selectFn.mock.calls[1]?.[0].message).toBe("Role (now member)");
       expect(offered(1)).toEqual([
-        { name: "member", enabled: false },
-        { name: "admin", enabled: true },
+        { name: "member  Builds and runs agents on their own connections.", enabled: false },
+        { name: "admin  Administers the instance: every scope.", enabled: true },
+        { name: "ops  2 scopes", enabled: true },
       ]);
+      expect(selectFn.mock.calls[1]?.[0].choices[0].disabled).toBe("current role");
       expect(requestFn).toHaveBeenLastCalledWith(
         "PATCH",
         "/auth/users/alice",
@@ -569,8 +659,11 @@ describe("users commands", () => {
 
     it("role with a name chooses the role; an unknown name is refused", async () => {
       setTTY(true);
-      requestFn.mockResolvedValueOnce(USERS).mockResolvedValueOnce({ user: {}, revoked_service_accounts: [] });
-      selectFn.mockResolvedValueOnce("member");
+      requestFn
+        .mockResolvedValueOnce(USERS)
+        .mockResolvedValueOnce(ROLES)
+        .mockResolvedValueOnce({ user: {}, resynced_service_accounts: [] });
+      selectFn.mockImplementationOnce(choose("member"));
 
       await run("users", "role", "admin", "-o", "table");
 
@@ -590,6 +683,26 @@ describe("users commands", () => {
       expect(process.exitCode).toBe(1);
     });
 
+    it("role offers every role to a user who holds none", async () => {
+      setTTY(true);
+      requestFn
+        .mockResolvedValueOnce([user("devuser", null, "active")])
+        .mockResolvedValueOnce(ROLES)
+        .mockResolvedValueOnce({ user: {}, resynced_service_accounts: [] });
+      selectFn.mockImplementationOnce(choose("devuser")).mockImplementationOnce(choose("ops"));
+
+      await run("users", "role", "-o", "table");
+
+      expect(offered(0).map((c) => c.name)).toEqual(["devuser  -, active"]);
+      expect(selectFn.mock.calls[1]?.[0].message).toBe("Role");
+      expect(offered(1).every((c) => c.enabled)).toBe(true);
+      expect(requestFn).toHaveBeenLastCalledWith(
+        "PATCH",
+        "/auth/users/devuser",
+        expect.objectContaining({ body: { role: "ops" } }),
+      );
+    });
+
     it("disable offers users not yet disabled, except you, then confirms with the plan", async () => {
       setTTY(true);
       selectFn.mockImplementationOnce(choose("bob"));
@@ -597,7 +710,7 @@ describe("users commands", () => {
       requestFn.mockImplementation(async (method: string, path: string) => {
         if (path === "/auth/me") return { name: "admin" };
         if (path === "/auth/users") return USERS;
-        if (path.startsWith("/service-accounts?")) return { data: [], meta: { total_pages: 1 } };
+        if (path === "/auth/service-accounts?include_revoked=false") return [];
         if (path === "/connections?all=true") return [];
         if (method === "POST" && path === "/auth/users/bob:disable") {
           return { user: {}, revoked_sign_in_keys: 0, revoked_service_accounts: [], bindings: [], connections: [], schedule_owners: [] };
@@ -619,7 +732,6 @@ describe("users commands", () => {
       confirmFn.mockResolvedValueOnce(false);
       requestFn.mockImplementation(async (_method: string, path: string) => {
         if (path === "/auth/users") return USERS;
-        if (path.startsWith("/service-accounts?")) return { data: [], meta: { total_pages: 0 } };
         return [];
       });
 
@@ -722,7 +834,7 @@ describe("users commands", () => {
       await run("users", "role", "alice");
 
       expect(requestFn).not.toHaveBeenCalled();
-      expect(stderr()).toBe("Error: Give a role (member or admin), or run in a terminal to be asked\n");
+      expect(stderr()).toBe(`Error: Give a role, or run in a terminal to be asked (${CLI_NAME} roles list)\n`);
     });
   });
 });

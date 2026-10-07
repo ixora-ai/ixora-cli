@@ -35,15 +35,17 @@ KB=$(ixora knowledge bases -o json | jq -r '.data[] | select(.name=="User Docume
 
 ## Who can do what
 
+The shipped `member` role holds `knowledge:read`, `knowledge:write` (upload), and `knowledge:delete`. Roles are editable, so these are the defaults. `ixora roles show member` lists what your instance's role holds.
+
 | Caller | Allowed |
 |---|---|
-| Admin | Every subcommand |
-| Member | `bases`, `list`, `get`, `search`, `status`, `config` |
-| Service account | What its scopes allow: `knowledge:read`, `knowledge:write` (upload), `knowledge:delete` |
+| Admin | Every subcommand, on all content |
+| Member | Every subcommand, on shared content (read only) and their own content |
+| Service account, or a user with another role | What the role's scopes allow: `knowledge:read`, `knowledge:write` (upload), `knowledge:delete` (`delete`, `delete-all`) |
 
-A member who runs `upload`, `delete`, or `delete-all` gets a 403.
+A subcommand whose scope the caller lacks gets a 403.
 
-Content an admin uploads is shared: every caller sees it. Content uploaded by any other caller belongs to that caller; they and admins see it, nobody else does.
+Content an admin uploads is shared: every caller sees it, and only an admin deletes it. Content uploaded by any other caller belongs to that caller; they and admins see it, nobody else does.
 
 ---
 

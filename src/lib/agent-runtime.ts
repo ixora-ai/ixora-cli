@@ -297,7 +297,7 @@ function formatApplyUnbound(result: ApplyResponse): string[] {
  *   Applied order-holds version 4 (v1.1.0@3f9c2e1) on prod
  *     authority  + ORDLIB/ORDDTL *USE for inspect
  *     skill      ibmi (builtin) v1
- *     toolkit    github (personal: alice) sends data to api.githubcopilot.com, outside this instance
+ *     toolkit    github (personal: devuser) sends data to api.githubcopilot.com, outside this instance
  *     ohinspect@acmeprod lacks ORDLIB/ORDDTL *USE. Run:
  *       GRTOBJAUT OBJ(ORDLIB/ORDDTL) OBJTYPE(*FILE) USER(OHINSPECT) AUT(*USE)
  *     runs as you  release → your default devuser@acmeprod
@@ -345,7 +345,7 @@ export function formatManifestReport(
   return lines;
 }
 
-/** `builtin`, `instance`, or `personal: alice`: where a name resolved for the applier. */
+/** `builtin`, `instance`, or `personal: devuser`: where a name resolved for the applier. */
 function scopeLabel(scope: Scope, owner: string | null): string {
   return scope === "personal" && owner ? `personal: ${owner}` : scope;
 }

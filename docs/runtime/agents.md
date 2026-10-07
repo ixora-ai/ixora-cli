@@ -33,14 +33,21 @@ example `ibmi-agent--default`. Copy the exact id from `ixora agents list`.
 
 ## Who can do what
 
-- **Anyone signed in** can list, get, and run any agent, pick a model for one
-  run (`run --model`), and list versions.
+The shipped `member` role holds `agents:read`, `agents:run`, and
+`agents:delete`. Roles are editable, so these are the defaults. `ixora roles
+show member` lists what your instance's role holds.
+
+- **A role with `agents:read` and `agents:run`** can list, get, and run any
+  agent, pick a model for one run (`run --model`), and list versions. A role
+  scoped to one agent (`agents:<agent-id>:read` and `agents:<agent-id>:run`)
+  needs no global agents scope: `list` shows that agent only, and `get` and
+  `run` work on it.
+- **A service account** lists, gets, and runs the published agents its role reads and runs, its owner's and the instance's included, as `sa:<name>`. It owns only the agents it creates, so on its owner's agent it gets `403 not_agent_owner`, as anyone else does. Its owner's drafts stay the owner's (`404`). See [`access.md`](access.md#service-accounts-sa).
 - **The agent's owner or an admin** can apply new versions, roll back, bind
-  profile slots, and set the default model. The owner is whoever first applied
-  the agent. Anyone else gets `403 not_agent_owner`.
+  profile slots, set the default model, and delete (archive) it. The owner is
+  whoever first applied the agent. Anyone else gets `403 not_agent_owner`.
 - **Built-in agents** have no owner. Only an admin binds them or sets their
   model. No manifest can take a built-in agent's id.
-- **Only an admin** can delete (archive) an agent.
 - You bind only connections you own. A slot filled by another user's
   connection is theirs, or an admin's, to rebind (`409 profile_bound`).
 
@@ -50,7 +57,7 @@ Sign-in and roles: [`access.md`](access.md).
 
 ## `list`
 
-List every agent on the instance.
+List the agents your role can read.
 
 ```bash
 ixora agents list
@@ -68,6 +75,10 @@ Columns: `ID`, `RUNS AS`, `MODEL`, `STATE`, the same as in
 the model it resolves to, and whether you can run it. `-o wide` adds
 `DESCRIPTION`, wrapped to fit the terminal; a terminal too narrow for it
 leaves it out. [`get`](#get-agent_id) has the detail for one agent.
+
+A role with only one-agent scopes (`agents:<agent-id>:read`) sees those agents
+and needs no global `agents:read`. A role with no agent read scope gets a
+`403`.
 
 When stdout is not a terminal, the output is the full JSON agent objects from
 `GET /agents`, which can be large, and without the runtime columns. Project
@@ -484,7 +495,7 @@ skills: [ibmi]                       # a name, {name, scope, version}, or {path:
 | `skills` | Platform skills: a name (its latest version, resolved as in [Scopes](#scopes)), `{name, scope, version}` to pick a scope or pin a version, `owner/name` or `{name, owner}` for another member's personal skill, or `{path}` for a local folder `apply` pushes to your personal scope first. See [skills](#skills-push-dir--skills-list--skills-get-name--skills-delete-name). |
 | `knowledge` | A knowledge base by **display name**, for example `"User Documents"`. List names with [`ixora knowledge bases`](knowledge.md#bases). |
 | `learning` | `true` wires the shared learning machine. |
-| `options` | Raw agno `Agent` fields under agno's names. A key that has its own top-level field is refused. |
+| `options` | Raw agno `Agent` fields under agno's names. A key that has its own top-level field is refused, as are `filesystem`, `offload_tool_results`, and `save_response_to_file`, which no stored agent can set (400). |
 | `metadata` | Free-form mapping. |
 
 The CLI rejects an unknown key, including one under `tools` or in a skills
@@ -932,7 +943,8 @@ Add models to the catalog, and set the instance default, with
 
 ## `delete <agent_id>`
 
-Archive an agent. Admin only.
+Archive an agent. Only its owner or an admin can archive it. Anyone else gets
+`403 not_agent_owner`.
 
 ```bash
 ixora agents delete order-holds
@@ -1004,9 +1016,9 @@ ixora agents skills push ./skills/ops-runbook
 # Re-apply their manifests to move them to version 2.
 ixora agents skills push ./skills/ibmi --scope instance   # admin: the shop's own ibmi
 ixora agents skills list
-ixora agents skills get ops-runbook --owner bob --files   # bob's personal skill
+ixora agents skills get ops-runbook --owner devuser2 --files   # devuser2's personal skill
 ixora agents skills get ops-runbook --version 1 --files
-ixora agents skills delete ops-runbook --owner bob         # admin: bob's personal skill
+ixora agents skills delete ops-runbook --owner devuser2         # admin: devuser2's personal skill
 ```
 
 Reference a skill from a manifest by name, by scope, by pinned version, by
@@ -1017,7 +1029,7 @@ skills:
   - ibmi                               # yours, else the instance's, else the built-in; latest version, pinned at apply
   - {name: ibmi, scope: builtin}       # the built-in, even when an instance or personal ibmi exists
   - {name: ops-runbook, version: 3}    # pinned
-  - bob/order-rules                    # bob's personal skill; same as {name: order-rules, owner: bob}
+  - devuser2/order-rules               # devuser2's personal skill; same as {name: order-rules, owner: devuser2}
   - {path: ./skills/my-skill}          # pushed to your personal scope by apply first (relative to the manifest)
 ```
 

@@ -316,6 +316,48 @@ describe("handleError — auth and the instance's guards", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it.each([
+    [404, "role_not_found", "No role 'nope'. List roles with `ixora roles list`."],
+    [409, "role_exists", "Role 'ops' exists. Change it with `ixora roles edit ops`."],
+    [400, "invalid_role_name", "Invalid role name 'Ops': 1-32 characters of a-z, 0-9, '_' and '-', starting with a letter."],
+    [400, "invalid_scope", "Unknown scope(s): agnets:run. List the scopes with `ixora roles scopes`."],
+    [400, "scope_reserved", "users:write belong to the admin role only."],
+    [409, "role_locked", "The admin role is locked: it always holds agent_os:admin."],
+    [409, "role_default", "'member' is the default role for invites."],
+    [409, "role_in_use", "Role 'ops' is held by 2 user(s) and 1 service account(s)."],
+    [409, "role_not_builtin", "Only the built-in roles admin and member can be reset."],
+    [400, "role_required", "No default role is set. Pass a role."],
+    [403, "role_exceeds_owner", "Role 'ops' grants scopes devuser's role does not: sessions:delete."],
+  ])("prints a role refusal (%i %s) with its status and id", (status, errorId, detail) => {
+    const err = new APIError(status, detail, undefined, undefined, { errorId });
+    expect(() => handleError(err)).toThrow("__exit__");
+    expect(stderr()).toBe(`Error: ${detail} (${status} ${errorId})\n`);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it.each([
+    [400, "privileged_scopes", "Role 'member' grants privileged scope(s): agents:delete. Pass allow_privileged (`--allow-privileged`)."],
+    [409, "service_account_exists", "An active service account named 'ci' exists. Rotate it with `ixora sa rotate ci`, or revoke it first."],
+    [404, "service_account_not_found", "No active service account 'ci' of yours. Run `ixora sa list`."],
+    [403, "service_account_lifetime", "A member's service account must expire within 90 days."],
+    [403, "service_account_mint_moved", "Mint service accounts with a role: POST /auth/service-accounts (`ixora sa create <name> --role <role>`)."],
+    [401, "service_account_exceeds_role", "Service account 'ci' holds scopes its owner's role or its own role no longer grants."],
+    [403, "schedule_owner_denied", "Schedule owner 'devuser' no longer holds agents:run for POST /agents/x/runs."],
+    [403, "authz_read_only", "agno's /authz API is read-only here. Change roles with `ixora roles`."],
+    [403, "no_role", "`devuser` holds no role. An admin sets one: `ixora users role devuser <role>`."],
+  ])("prints a service-account or role-plane refusal (%i %s) with its status and id", (status, errorId, detail) => {
+    const err = new APIError(status, detail, undefined, undefined, { errorId });
+    expect(() => handleError(err)).toThrow("__exit__");
+    expect(stderr()).toBe(`Error: ${detail} (${status} ${errorId})\n`);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("service_account_exceeds_owner is no longer an auth id: its detail prints bare", () => {
+    const detail = "Service account 'ci' holds scopes its owner no longer has.";
+    const err = new APIError(401, detail, undefined, undefined, { errorId: "service_account_exceeds_owner" });
+    expect(describeError(err).message).toBe(detail);
+  });
+
   it("session_revoked names the instance and the sign-in command", () => {
     const err = new AuthenticationError("Session revoked", undefined, undefined, {
       errorId: "session_revoked",

@@ -32,8 +32,11 @@ ixora components config delete <component_id> <version>
 - **Members** list and get the components they can see: their own, shared ones
   (no owner), and published ones. They can create components, and update the
   ones they own.
-- **Admins** see and change every component. Only an admin can `delete`,
-  `restore`, or `config delete`.
+- **Admins** see and change every component.
+- **`delete`, `restore`, and `config delete`** belong to the component's owner
+  or an admin. The shipped `member` role holds `components:delete`, but a
+  member can archive, restore, or delete a version of only a component they
+  own. Roles are editable, so these are the defaults.
 
 ---
 
@@ -134,7 +137,7 @@ Only the flags you pass change. `update` has no `--config` or `--stage`
 
 ## `delete <component_id>`
 
-Archive a component. Admin only.
+Archive a component. The component's owner or an admin can archive it.
 
 ```bash
 ixora components delete night-ops-team
@@ -156,7 +159,7 @@ you restore it and resume the schedule.
 
 ## `restore <component_id>`
 
-Bring back an archived component. Admin only.
+Bring back an archived component. The component's owner or an admin can restore it.
 
 ```bash
 ixora components restore night-ops-team
@@ -212,7 +215,7 @@ ixora components config update night-ops-team 3 --config '{"model":"anthropic:cl
 
 ### `config delete <component_id> <version>`
 
-Delete one configuration version. Admin only.
+Delete one configuration version. The component's owner or an admin can delete it.
 
 ```bash
 ixora components config delete night-ops-team 2

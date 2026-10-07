@@ -12,7 +12,7 @@ import { parseModelId } from "./models.js";
 export interface AgentOverview {
   id: string;
   name: string;
-  /** `ashedivy@acmedev (your default)`, `no connection`, `no IBM i`; per slot when there are several. */
+  /** `devuser@acmedev (your default)`, `no connection`, `no IBM i`; per slot when there are several. */
   runs_as: string;
   model: string;
   /** `ready`, `not runnable`, with `· 2 schedules` when it has any. */

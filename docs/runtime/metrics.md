@@ -12,7 +12,9 @@ Every subcommand takes `--db-id <id>` to pick the metrics database. An Ixora ins
 
 ## Who can run it
 
-Metrics are admin-only. Members hold no `metrics` scope and get a 403. A service account needs `metrics:read` for `get` and `refresh-status`, and `metrics:write` for `refresh`. Without the admin scope, `get` shows it only its own rows and ignores `--user-id`.
+The shipped `member` role holds `metrics:read`, so a member can run `get` and `refresh-status`. `refresh` needs `metrics:write`, which only `admin` holds by default, and a member gets a 403. Roles are editable, so these are the defaults. `ixora roles show member` lists what your instance's role holds.
+
+A service account takes its scopes from its role: `metrics:read` for `get` and `refresh-status`, and `metrics:write` for `refresh`. A caller without the admin scope sees only their own rows in `get`, and `--user-id` is ignored.
 
 ---
 
@@ -104,4 +106,4 @@ Error:
 
 - [`traces.md`](traces.md): one record per run
 - [`status.md`](status.md): what the instance serves right now
-- [`access.md`](access.md#service-accounts-sa): mint a service account with `metrics:read`
+- [`access.md`](access.md#service-accounts-sa): mint a service account whose [role](roles.md) holds `metrics:read`

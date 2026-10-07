@@ -72,6 +72,8 @@ printf '%s' "$KEY" | ixora stack config set ANTHROPIC_API_KEY --value-stdin
 ixora stack restart
 ```
 
+The key is a shell identifier: letters, digits, and `_`, not starting with a digit. `BAD.KEY` is refused with `Invalid key`, and nothing is written. The key and the value are separate arguments: a single `KEY=VALUE` is refused, and the message names the form to use (the value after `=` is never echoed). A value may contain `=`. A plaintext value cannot contain a line break, because `.env` holds one line per key: `config set` refuses it and writes nothing. Use `--secret` for a multi-line value, such as a PEM file.
+
 Every key reaches every API container, including keys the CLI does not know about. The exceptions are the CLI's own keys, such as `SYSTEM_<ID>_AGENTOS_KEY` and `IXORA_VERSION`. See [How settings reach the containers](../configuration.md#how-settings-reach-the-containers).
 
 `--secret` stores the value in the OS keyring and writes only a reference to `.env`:
