@@ -58,13 +58,13 @@ npm unlink -g @ibm/ixora-v1
 The link must be the only `ixora` on PATH: nested login shells (tmux, `zsh -l`) and `nvm use` can put nvm's bin directory ahead of `~/.local/bin`. The released CLI therefore moves out of nvm into an npm prefix of its own. Set up once, with `~/.local/bin` on PATH:
 
 ```sh
-/usr/bin/which -a ixora                             # for each nvm version listed:
-nvm exec <version> npm uninstall -g @ibm/ixora
+ls -d ~/.nvm/versions/node/*/lib/node_modules/@ibm/ixora   # for each Node version listed:
+nvm exec <version> npm uninstall -g @ibm/ixora               # without nvm: npm uninstall -g @ibm/ixora
 npm install -g --prefix ~/.local/share/ixora-released @ibm/ixora
 ixora-use v1
 ```
 
-The v1 sandbox's `scripts/setup.sh` does the same for testers.
+The v1 sandbox's `scripts/setup.sh` does this for testers: it moves the active Node version's released CLI and names any other.
 
 | Command | Effect |
 |---|---|
