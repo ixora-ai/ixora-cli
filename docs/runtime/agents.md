@@ -6,6 +6,7 @@ the stack. An agent you build is a **manifest** that you apply to an instance.
 ```bash
 ixora agents list
 ixora agents get [agent_id]
+ixora agents inspect [agent_id] [--all | --changed]
 ixora agents run <agent_id> '<message>' [--stream | --background] [--bypass-confirmations] [--model <provider:model-id>]
 ixora agents runs [run_id] [--watch]
 ixora agents continue <run_id> [--confirm | --reject [note] | <tool_results>]
@@ -165,6 +166,66 @@ the owner or an admin), `override_ignored`, `model`, `schedules`. Each
 On an instance without `GET /agents/{id}/runtime`, such as a workspace or a
 plain AgentOS, `get` shows the plain agent: `ID`, `Name`, `Description`, and
 `Model`. Its JSON is the agent payload with no `runtime` key.
+
+---
+
+## `inspect [agent_id]`
+
+Show the agno settings an agent runs with, agno's default for each, and where
+each value comes from. Omit the id in a terminal to choose the agent from a list. The instance builds the agent as a run would, so the
+values include agno's defaults, the model it resolved, and anything Ixora adds
+when it loads the agent.
+
+```bash
+ixora agents inspect msgw-watch               # the common sections
+ixora agents inspect msgw-watch --changed     # only what differs from agno's defaults
+ixora agents inspect msgw-watch --all         # every setting
+ixora agents inspect msgw-watch --json        # the full payload
+```
+
+```text
+Agent:    msgw-watch
+Name:     MSGW Watch
+Version:  version 1 (manifest)
+agno:     3.1.0
+
+  SECTION   SETTING                  VALUE                          SOURCE    DEFAULT
+ ──────────────────────────────────────────────────────────────────────────────────────
+  model     model                    claude-sonnet-4-6 (Anthropic)  ixora     -
+  history   add_history_to_context   false                          default
+            num_history_runs         3                              default
+            num_history_messages     -                              default
+  …
+```
+
+- **Sections.** `model`, `history`, `memory`, `knowledge`, `tools`, `context`,
+  `response`, and `streaming` hold the settings agents usually tune. Every
+  other agno setting is in `other`, which `--all` adds. `--changed` shows the
+  settings not at agno's default, from every section.
+- **`SOURCE`.**
+  - `manifest`: set by the manifest (its `options:`, or a top-level field such
+    as `instructions`).
+  - `stored`: set in the config of an agent built in Studio.
+  - `code`: set by a built-in agent's code.
+  - `override`: the model set with
+    [`set-model`](#set-model-agent_id-model----clear).
+  - `ixora`: added by Ixora when it loads the agent, such as the instance
+    default model, skills, and toolkits.
+  - `default`: agno's default.
+- **`DEFAULT`.** agno's default, shown when the value differs from it. On a
+  narrow terminal it is the first column hidden.
+- **Values.** `-` is no value. A model shows as its id and provider, plus any
+  settings such as `temperature`. Multi-line text such as `instructions` shows
+  its first line; the JSON form has it in full.
+
+The JSON form is `GET /agents/{id}/inspect`: `id`, `name`, `source`,
+`version`, `agno_version`, and `settings`, one entry per agno setting with
+`name`, `section`, `value`, `default`, and `source`. `--changed` filters it
+too. A model never includes its API key or endpoint URL, and the agent's
+`dependencies` (Ixora's wiring) are left out.
+
+Reading it needs read access to the agent (`agents:read`, or
+`agents:<id>:read`).
 
 ---
 
