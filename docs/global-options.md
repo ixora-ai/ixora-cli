@@ -23,7 +23,7 @@ ixora help --json            # the whole command tree as JSON, for coding agents
 | `--allow-insecure-http` | off | Allow credentials over plain `http://` to a host other than this machine. See [Transport security](#transport-security). |
 | `--timeout <seconds>` | `60` | Request timeout. Accepts decimals. |
 
-Every command that talks to an instance uses these flags: the Runtime groups, `explore`, and the access commands (`whoami`, `login`, `logout`, `ui`, `users`, `service-accounts`, `connections`, `toolkits`, `secrets`). `stack`, `instances`, `workspace`, `features`, `skills` and `help` ignore them, except that `instances info` reads `--instance`, `--key` and `--timeout`.
+Every command that talks to an instance uses these flags: the Runtime groups, `explore`, and the management commands that call the instance (`whoami`, `login`, `logout`, `ui`, `users`, `roles`, `service-accounts`, `mcp`, `connections`, `toolkits`, `secrets`, `audit`). `stack`, `instances`, `workspace`, `features`, `skills` and `help` ignore them, except that `instances info` reads `--instance`, `--key` and `--timeout`.
 
 ```bash
 ixora --instance prod agents list

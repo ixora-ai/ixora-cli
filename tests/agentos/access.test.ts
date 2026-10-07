@@ -495,7 +495,32 @@ describe("access commands", () => {
       expect(lines).toContain(detail("Signed in with", "cli key ixp_2mWc… (bob-thinkpad), expires 2026-12-22"));
     });
 
-    it("shows a service account and its owner's default connection", async () => {
+    it("shows an admin's role and the admin scope", async () => {
+      stubFetch({
+        "POST /auth/token": () =>
+          reply(200, { access_token: "jwt-1", token_type: "bearer", expires_in: 900, user: { name: "admin", role: "admin" } }),
+        "GET /auth/me": () =>
+          reply(200, {
+            user_id: "admin",
+            name: "admin",
+            kind: "user",
+            role: "admin",
+            scopes: ["agent_os:admin"],
+            service_account: null,
+            sign_in_key: { id: "k1", kind: "bootstrap", label: "bootstrap", prefix: "ixp_2mWc", expires_at: null },
+            default_connection: null,
+          }),
+      });
+
+      await run("whoami", "-i", "prod", "-o", "table");
+
+      const lines = stdout().split("\n");
+      expect(lines).toContain(detail("Role", "admin"));
+      expect(lines).toContain(detail("Scopes", "agent_os:admin"));
+      expect(lines.some((l) => l.startsWith("Owner role:"))).toBe(false);
+    });
+
+    it("shows a service account's role, its owner's role, and its own scopes", async () => {
       stubFetch({
         "GET /auth/me": () =>
           reply(200, {
@@ -504,7 +529,7 @@ describe("access commands", () => {
             kind: "service_account",
             role: "member",
             scopes: ["agents:run", "sessions:read"],
-            service_account: { id: "3f0c", name: "ci-nightly", expires_at: 1792764600 },
+            service_account: { id: "3f0c", name: "ci-nightly", expires_at: 1792764600, role: "ops" },
             sign_in_key: null,
             default_connection: "prod-ro",
           }),
@@ -514,13 +539,41 @@ describe("access commands", () => {
 
       expect(calls[0]?.auth).toBe(`Bearer ${PAT}`);
       const lines = stdout().split("\n");
-      expect(lines).toContain(detail("User", "sa:ci-nightly"));
-      expect(lines).toContain(detail("Kind", "service account (owner bob)"));
-      expect(lines.some((l) => l.startsWith("Role:"))).toBe(false);
-      expect(lines).toContain(detail("Scopes", "agents:run, sessions:read"));
+      expect(lines).toEqual([
+        detail("User", "sa:ci-nightly"),
+        detail("Kind", "service account (owner bob)"),
+        detail("Role", "ops"),
+        detail("Owner role", "member"),
+        detail("Scopes", "agents:run, sessions:read"),
+        detail("Default connection", "prod-ro (bob's)"),
+        detail("Signed in with", "agno_pat_… (ci-nightly), expires 2026-10-23"),
+        "",
+      ]);
       expect(lines).toContain(detail("Default connection", "prod-ro (bob's)"));
       expect(lines).toContain(detail("Signed in with", "agno_pat_… (ci-nightly), expires 2026-10-23"));
       expect(stdout()).not.toContain(PAT.slice(9, 12));
+    });
+
+    it("says a service account minted before roles holds none", async () => {
+      stubFetch({
+        "GET /auth/me": () =>
+          reply(200, {
+            user_id: "sa:ci-nightly",
+            name: "bob",
+            kind: "service_account",
+            role: "member",
+            scopes: ["agents:run"],
+            service_account: { id: "3f0c", name: "ci-nightly", expires_at: null, role: null },
+            sign_in_key: null,
+            default_connection: null,
+          }),
+      });
+
+      await run("--url", "https://prod.test", "--key", PAT, "whoami", "-o", "table");
+
+      const lines = stdout().split("\n");
+      expect(lines).toContain(detail("Role", "(none: minted before roles)"));
+      expect(lines).toContain(detail("Owner role", "member"));
     });
   });
 

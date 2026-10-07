@@ -10,7 +10,7 @@ ixora evals delete --ids <csv>
 ```
 
 - **Gated.** `evals` is off by default and hidden from `ixora --help`. Turn it on with `ixora features enable evals`, or set `IXORA_FEATURE_EVALS=1`. See `ixora features list`.
-- **Admin only.** The member role holds no eval scopes, so a member gets `403`.
+- **Scopes.** The shipped `member` role holds `evals:read`, `evals:write`, and `evals:delete`. Roles are editable, so these are the defaults. `ixora roles show member` lists what your instance's role holds.
 
 Every subcommand takes `--db-id <id>` to pick a database when the instance has more than one.
 

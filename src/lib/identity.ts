@@ -30,7 +30,7 @@ function roleText(role: string): string {
   return role === "admin" ? chalk.yellow.bold(role) : role;
 }
 
-/** The USER cell: `bob · member`, `sa token`, `signed in`, or `not signed in`. */
+/** The USER cell: `devuser · member`, `sa token`, `signed in`, or `not signed in`. */
 export function identityCell(who: SignedInAs | null): string {
   if (!who) return chalk.dim("not signed in");
   if (who.kind === "service_account") return "sa token";
@@ -38,7 +38,7 @@ export function identityCell(who: SignedInAs | null): string {
   return chalk.dim("signed in");
 }
 
-/** The line runtime commands print under their output: `prod · bob · member`. */
+/** The line runtime commands print under their output: `prod · devuser · member`. */
 export function identityLine(instance: string, who: SignedInAs | null): string {
   if (who?.name && who.role) {
     return `${chalk.dim(`${instance} · ${who.name} ·`)} ${roleText(who.role)}`;

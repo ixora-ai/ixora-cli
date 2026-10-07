@@ -33,6 +33,13 @@ vi.mock("../../src/lib/agentos-admin.js", async (importOriginal) => ({
   readStdinSecret: stdinSecretFn,
 }));
 
+const { sealSecretFn } = vi.hoisted(() => ({ sealSecretFn: vi.fn() }));
+vi.mock("../../src/lib/secrets.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/lib/secrets.js")>()),
+  keyringStatus: () => ({ available: true }),
+  sealSecret: sealSecretFn,
+}));
+
 describe("config commands", () => {
   let consoleSpy: ReturnType<typeof vi.spyOn>;
   let ENV_FILE: string;
@@ -201,6 +208,139 @@ describe("config commands", () => {
       expect(readFileSync(ENV_FILE, "utf-8")).not.toContain("OPENAI_API_KEY");
       errSpy.mockRestore();
       exitSpy.mockRestore();
+    });
+
+    describe("key and value validation", () => {
+      let errSpy: ReturnType<typeof vi.spyOn>;
+      let exitSpy: ReturnType<typeof vi.spyOn>;
+
+      beforeEach(() => {
+        promptSecretFn.mockClear();
+        stdinSecretFn.mockClear();
+        errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+        exitSpy = vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
+          throw new Error(`exit ${code}`);
+        }) as never);
+      });
+
+      afterEach(() => {
+        errSpy.mockRestore();
+        exitSpy.mockRestore();
+      });
+
+      const stderr = () => errSpy.mock.calls.map((c) => String(c[0])).join("\n");
+
+      it.each(["BAD.KEY", "A-B", "1ABC", "A B", "KEY\n", ""])(
+        "refuses the key %j and leaves .env untouched",
+        async (key) => {
+          writeFileSync(ENV_FILE, SAMPLE_ENV);
+          const { cmdConfigSet } = await import("../../src/commands/config.js");
+          await expect(cmdConfigSet(key, "value")).rejects.toThrow("exit 1");
+
+          expect(stderr()).toContain("Invalid key");
+          expect(readFileSync(ENV_FILE, "utf-8")).toBe(SAMPLE_ENV);
+        },
+      );
+
+      it("refuses a single KEY=VALUE argument without echoing the value or prompting", async () => {
+        writeFileSync(ENV_FILE, SAMPLE_ENV);
+        const { cmdConfigSet } = await import("../../src/commands/config.js");
+        await expect(cmdConfigSet("OPENAI_API_KEY=sk-secret", undefined)).rejects.toThrow("exit 1");
+
+        const out = stderr();
+        expect(out).toContain("separate arguments");
+        expect(out).toContain("stack config set OPENAI_API_KEY <value>");
+        expect(out).not.toContain("sk-secret");
+        expect(promptSecretFn).not.toHaveBeenCalled();
+        expect(readFileSync(ENV_FILE, "utf-8")).toBe(SAMPLE_ENV);
+      });
+
+      it("refuses KEY=VALUE even when a value argument follows", async () => {
+        writeFileSync(ENV_FILE, SAMPLE_ENV);
+        const { cmdConfigSet } = await import("../../src/commands/config.js");
+        await expect(cmdConfigSet("IXORA_PROFILE=security", "security")).rejects.toThrow("exit 1");
+
+        expect(stderr()).toContain("separate arguments");
+        expect(readFileSync(ENV_FILE, "utf-8")).toBe(SAMPLE_ENV);
+      });
+
+      it("never echoes the value after = in an invalid key either", async () => {
+        writeFileSync(ENV_FILE, SAMPLE_ENV);
+        const { cmdConfigSet } = await import("../../src/commands/config.js");
+        await expect(cmdConfigSet("BAD.KEY=sk-secret", undefined)).rejects.toThrow("exit 1");
+
+        expect(stderr()).toContain("Invalid key 'BAD.KEY'");
+        expect(stderr()).not.toContain("sk-secret");
+      });
+
+      it("validates the key before --secret touches the keyring or the value", async () => {
+        writeFileSync(ENV_FILE, SAMPLE_ENV);
+        const { cmdConfigSet } = await import("../../src/commands/config.js");
+        await expect(
+          cmdConfigSet("BAD.KEY", undefined, { secret: true, valueStdin: true }),
+        ).rejects.toThrow("exit 1");
+
+        expect(stderr()).toContain("Invalid key");
+        expect(stdinSecretFn).not.toHaveBeenCalled();
+        expect(readFileSync(ENV_FILE, "utf-8")).toBe(SAMPLE_ENV);
+      });
+
+      it.each(["_PRIVATE", "lower_case", "OLLAMA_HOST", "K9"])("accepts the key %j", async (key) => {
+        writeFileSync(ENV_FILE, SAMPLE_ENV);
+        const { cmdConfigSet } = await import("../../src/commands/config.js");
+        await cmdConfigSet(key, "v");
+
+        expect(readFileSync(ENV_FILE, "utf-8")).toContain(`${key}='v'`);
+        expect(exitSpy).not.toHaveBeenCalled();
+      });
+
+      it("keeps a value containing = intact when the key is a separate argument", async () => {
+        writeFileSync(ENV_FILE, SAMPLE_ENV);
+        const { cmdConfigSet } = await import("../../src/commands/config.js");
+        await cmdConfigSet("IXORA_ENDPOINTS", "a=http://x?b=c");
+
+        expect(readFileSync(ENV_FILE, "utf-8")).toContain("IXORA_ENDPOINTS='a=http://x?b=c'");
+      });
+
+      it.each(["sk-one\nsk-two", "sk-one\rsk-two", "sk-one\r\nsk-two", "sk-one\n\n"])(
+        "refuses the value %j without echoing it and leaves .env untouched",
+        async (value) => {
+          writeFileSync(ENV_FILE, SAMPLE_ENV);
+          const { cmdConfigSet } = await import("../../src/commands/config.js");
+          await expect(cmdConfigSet("OPENAI_API_KEY", value)).rejects.toThrow("exit 1");
+
+          const out = stderr();
+          expect(out).toContain("contains a line break");
+          expect(out).toContain("--secret");
+          expect(out).not.toContain("sk-one");
+          expect(readFileSync(ENV_FILE, "utf-8")).toBe(SAMPLE_ENV);
+        },
+      );
+
+      it("refuses a multi-line value piped with --value-stdin", async () => {
+        writeFileSync(ENV_FILE, SAMPLE_ENV);
+        stdinSecretFn.mockResolvedValueOnce("sk-one\nsk-two");
+        const { cmdConfigSet } = await import("../../src/commands/config.js");
+        await expect(
+          cmdConfigSet("OPENAI_API_KEY", undefined, { valueStdin: true }),
+        ).rejects.toThrow("exit 1");
+
+        expect(stderr()).toContain("contains a line break");
+        expect(readFileSync(ENV_FILE, "utf-8")).toBe(SAMPLE_ENV);
+      });
+
+      it("stores a multi-line value with --secret: .env holds only the one-line reference", async () => {
+        writeFileSync(ENV_FILE, SAMPLE_ENV);
+        const pem = "-----BEGIN KEY-----\nabc\n-----END KEY-----";
+        stdinSecretFn.mockResolvedValueOnce(pem);
+        sealSecretFn.mockReturnValueOnce("ref+keyring://TLS_KEY");
+        const { cmdConfigSet } = await import("../../src/commands/config.js");
+        await cmdConfigSet("TLS_KEY", undefined, { secret: true, valueStdin: true });
+
+        expect(sealSecretFn).toHaveBeenCalledWith("TLS_KEY", pem);
+        expect(readFileSync(ENV_FILE, "utf-8")).toContain("TLS_KEY='ref+keyring://TLS_KEY'");
+        expect(exitSpy).not.toHaveBeenCalled();
+      });
     });
   });
 });

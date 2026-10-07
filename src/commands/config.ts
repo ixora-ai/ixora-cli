@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { execa } from "../lib/lazy-deps.js";
 import chalk from "chalk";
-import { envGet, getApiPortBase, updateEnvKey } from "../lib/env.js";
+import { ENV_KEY, envGet, getApiPortBase, hasLineBreak, updateEnvKey } from "../lib/env.js";
 import { CLI_NAME, DEFAULT_DB_ISOLATION, ENV_FILE } from "../lib/constants.js";
 import {
   isRef,
@@ -188,11 +188,33 @@ async function readValue(key: string, value: string | undefined, valueStdin?: bo
   }
 }
 
+/**
+ * Refuse a key `.env` cannot hold, including a single `KEY=VALUE` argument
+ * (the key and the value are separate arguments). Only the part before the
+ * first `=` is ever echoed: what follows may be a secret.
+ */
+function checkKey(key: string): void {
+  if (ENV_KEY.test(key)) return;
+  const eq = key.indexOf("=");
+  const name = eq === -1 ? key : key.slice(0, eq);
+  if (eq !== -1 && ENV_KEY.test(name)) {
+    die(
+      `Pass the key and the value as separate arguments, not KEY=VALUE:\n` +
+        `  ${CLI_NAME} stack config set ${name} <value>`,
+    );
+  }
+  die(
+    `Invalid key '${name}'. A key is letters, digits and underscores, and does not start with a digit.`,
+  );
+}
+
 export async function cmdConfigSet(
   key: string,
   valueArg: string | undefined,
   opts: { secret?: boolean; valueStdin?: boolean } = {},
 ): Promise<void> {
+  checkKey(key);
+
   if (!existsSync(ENV_FILE)) {
     die(`ixora is not installed. Run: ${CLI_NAME} stack install`);
   }
@@ -213,7 +235,14 @@ export async function cmdConfigSet(
     return;
   }
 
-  updateEnvKey(key, await readValue(key, valueArg, opts.valueStdin));
+  const value = await readValue(key, valueArg, opts.valueStdin);
+  if (hasLineBreak(value)) {
+    die(
+      `The value for ${key} contains a line break, and .env holds one line per key.\n` +
+        `  Store it with --secret instead: ${CLI_NAME} stack config set ${key} --secret`,
+    );
+  }
+  updateEnvKey(key, value);
   success(`Set ${key}`);
   console.log(`  Restart to apply: ${bold(`${CLI_NAME} stack restart`)}`);
 }

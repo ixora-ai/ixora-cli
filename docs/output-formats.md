@@ -27,12 +27,12 @@ ixora agents list --json id,name     # JSON with two fields per row
 
 ```text
 $ ixora agents list
-  ID                     NAME                    DESCRIPTION
- ──────────────────────────────────────────────────────────────────────────────
-  ibmi-agent             IBM i Agent             Generalist IBM i agent. Talk…
-  ibmi-security-agent    IBM i Security Agent    Investigates IBM i security …
-  ibmi-sysadmin-agent    IBM i Sys Admin Agent   Reference sys admin agent fo…
-  ibmi-knowledge-agent   IBM i Knowledge Agent   Answers questions about IBM…
+  ID                     RUNS AS                          MODEL                         STATE
+ ─────────────────────────────────────────────────────────────────────────────────────────────
+  ibmi-agent             devuser@acmedev (your default)   anthropic:claude-sonnet-4-6   ready
+  ibmi-security-agent    devuser@acmedev (your default)   anthropic:claude-sonnet-4-6   ready
+  ibmi-sysadmin-agent    devuser@acmedev (your default)   anthropic:claude-sonnet-4-6   ready
+  ibmi-knowledge-agent   no IBM i                         anthropic:claude-sonnet-4-6   ready
 prod · devuser · member
 ```
 
