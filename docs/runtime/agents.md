@@ -5,7 +5,7 @@ the stack. An agent you build is a **manifest** that you apply to an instance.
 
 ```bash
 ixora agents list
-ixora agents get <agent_id>
+ixora agents get [agent_id]
 ixora agents run <agent_id> '<message>' [--stream | --background] [--bypass-confirmations] [--model <provider:model-id>]
 ixora agents runs [run_id] [--watch]
 ixora agents continue <run_id> [--confirm | --reject [note] | <tool_results>]
@@ -975,7 +975,7 @@ the server's `409`. `--dry-run` checks the agent exists and prints the plan.
 
 ---
 
-## `skills push <dir>` / `skills list` / `skills get <name>` / `skills delete <name>`
+## `skills push <dir>` / `skills list` / `skills get [name]` / `skills delete <name>`
 
 A **platform skill** is a folder that an agent can load by name from its
 manifest's `skills:` list. It holds `SKILL.md` (YAML frontmatter `name` and
@@ -1040,7 +1040,7 @@ later pushes reach your agent only when you apply again. `owner` implies
 
 ---
 
-## `toolsets list` / `toolsets get <name>`
+## `toolsets list` / `toolsets get [name]`
 
 Browse the curated IBM i toolset catalog: the names you list under
 `tools.toolsets` in a manifest. **Both commands always print JSON**, whatever

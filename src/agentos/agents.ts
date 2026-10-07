@@ -53,7 +53,7 @@ import {
 } from "../lib/agent-runtime.js";
 import { fetchAgentsWithRuntime, overviewRow, stateText } from "../lib/agent-overview.js";
 import { formatTimestamp, isPromptCancellation, jsonBody } from "../lib/agentos-admin.js";
-import { canPick, needArgument, pickOne } from "../lib/agentos-pick.js";
+import { canPick, needArgument, pickArgument, pickOne, rowChoices } from "../lib/agentos-pick.js";
 import {
   deleteSkill,
   getSkill,
@@ -198,11 +198,12 @@ agentsCommand
 
 agentsCommand
   .command("get")
-  .argument("<agent_id>", "Agent ID")
+  .argument("[agent_id]", "Agent ID; omit it to choose in a terminal")
   .description("Show an agent: version, profile bindings, resolved model, schedules")
-  .action(async (agentId: string, _options, cmd) => {
+  .action(async (agentId: string | undefined, _options, cmd) => {
     try {
       const client = getClient(cmd);
+      agentId ??= await chooseAgent(cmd, client);
       const agent = await client.agents.get(agentId);
       let runtime: AgentRuntime;
       try {
@@ -258,6 +259,7 @@ agentsCommand
       ];
       if (after.length > 0) printLines(["", ...after]);
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, {
         resource: "Agent",
         identifier: agentId,
@@ -1146,18 +1148,25 @@ skillsSubCommand
 
 skillsSubCommand
   .command("get")
-  .argument("<name>", "Skill name (yours first, then instance, then builtin)")
+  .argument("[name]", "Skill name (yours first, then instance, then builtin); omit it to choose in a terminal")
   .description("Show a skill (latest version unless --version) and its version list")
   .addOption(scopeOption("Look in this scope only"))
   .option("--owner <user>", OWNER_OPTION_TEXT)
   .option("--version <n>", "A specific version", parsePositiveInt)
   .option("--files", "Include file contents")
-  .action(async (name: string, options, cmd) => {
+  .action(async (name: string | undefined, options, cmd) => {
     try {
       const client = getClient(cmd);
+      let scope = options.scope as string | undefined;
+      let owner = options.owner as string | undefined;
+      if (name === undefined) {
+        // The chosen skill's own scope and owner, so a personal and an
+        // instance skill of one name stay apart.
+        ({ name, scope, owner } = await chooseSkill(cmd, client, { scope, owner }));
+      }
       const skill = await getSkill(client, name, {
-        scope: options.scope as string | undefined,
-        owner: options.owner as string | undefined,
+        scope,
+        owner,
         version: options.version as number | undefined,
         files: Boolean(options.files),
       });
@@ -1190,6 +1199,7 @@ skillsSubCommand
         },
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, {
         resource: "Skill",
         identifier: name,
@@ -1258,15 +1268,29 @@ toolsetsSubCommand
 
 toolsetsSubCommand
   .command("get")
-  .argument("<name>", "Toolset name")
+  .argument("[name]", "Toolset name; omit it to choose in a terminal")
   .description("Show a toolset's tools: descriptions, parameters, and SQL statements (always JSON)")
-  .action(async (name: string, _options, cmd) => {
+  .action(async (name: string | undefined, _options, cmd) => {
     try {
       const client = getClient(cmd);
+      name ??= await pickArgument(cmd, {
+        what: "a toolset name",
+        listCommand: "ixora agents toolsets list",
+        message: "Toolset",
+        empty: `No toolsets on ${instanceLabel(cmd)}.`,
+        load: async () => ({
+          choices: rowChoices(
+            await client.request<Array<Record<string, unknown>>>("GET", "/toolsets"),
+            "name",
+            (t) => ({ label: t.name, details: [t.title, t.tool_count === undefined ? "" : `${t.tool_count} tools`] }),
+          ),
+        }),
+      });
       printJson(
         await client.request("GET", `/toolsets/${encodeURIComponent(name)}`),
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, {
         resource: "Toolset",
         identifier: name,
@@ -1427,6 +1451,28 @@ async function chooseAgent(cmd: Command, client: AgentOSClient): Promise<string>
   return pickOne("Agent", componentChoices(await client.agents.list()), {
     empty: `No agents on ${instanceLabel(cmd)}. Create one first: ixora agents init <dir>, then ixora agents apply <dir>`,
   });
+}
+
+/**
+ * `skills get` with no name: choose from the skills `--scope` / `--owner`
+ * list. Returns the chosen skill's name with its own scope and owner.
+ */
+async function chooseSkill(
+  cmd: Command,
+  client: AgentOSClient,
+  flags: { scope?: string; owner?: string },
+): Promise<{ name: string; scope: string; owner: string | undefined }> {
+  if (!canPick(cmd)) throw needArgument("a skill name", "ixora agents skills list");
+  const skills = await listSkills(client, flags);
+  const skill = await pickOne(
+    "Skill",
+    skills.map((s) => ({
+      name: `${s.name}  ${chalk.dim([s.owner ? `${s.scope}: ${s.owner}` : s.scope, `v${s.version}`].join(" · "))}`,
+      value: s,
+    })),
+    { empty: `No skills on ${instanceLabel(cmd)}. Add one first: ixora agents skills push <dir>` },
+  );
+  return { name: skill.name, scope: skill.scope, owner: skill.owner ?? undefined };
 }
 
 /**

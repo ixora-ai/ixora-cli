@@ -163,7 +163,7 @@ export function connectionPath(ref: string, suffix = ""): string {
   return `/connections/${encodeURIComponent(ref)}${suffix}`;
 }
 
-export function notFoundContext(cmd: Command, ref: string) {
+export function notFoundContext(cmd: Command, ref: string | undefined) {
   return {
     resource: "Connection",
     identifier: ref,
@@ -476,14 +476,13 @@ connectionsCommand
 
 connectionsCommand
   .command("get")
-  .argument("<name>", "Connection name or ID (admins: <owner>/<name>)")
+  .argument("[name]", "Connection name or ID (admins: <owner>/<name>); omit it to choose in a terminal")
   .description("Show a connection: system, user, authorities, options, bound agents")
-  .action(async (ref: string, _options, cmd: Command) => {
+  .action(async (ref: string | undefined, _options, cmd: Command) => {
     try {
-      const conn = await getClient(cmd).request<Connection>(
-        "GET",
-        connectionPath(ref),
-      );
+      const client = getClient(cmd);
+      ref ??= (await chooseConnection(cmd, client, "Connection")).name;
+      const conn = await client.request<Connection>("GET", connectionPath(ref));
       if (getOutputFormat(cmd) !== "table") {
         outputDetail(cmd, conn as unknown as JsonObject, { labels: [], keys: [] });
         return;
@@ -556,6 +555,7 @@ connectionsCommand
         },
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, notFoundContext(cmd, ref));
     }
   });

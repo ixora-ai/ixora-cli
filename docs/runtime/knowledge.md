@@ -6,7 +6,7 @@ Upload documents to a knowledge base, search them, and check their processing st
 ixora knowledge bases
 ixora knowledge upload [file_path] | --from-url <url>
 ixora knowledge list
-ixora knowledge get <content_id>
+ixora knowledge get [content_id]
 ixora knowledge search '<query>'
 ixora knowledge status <content_id>
 ixora knowledge delete <content_id>
