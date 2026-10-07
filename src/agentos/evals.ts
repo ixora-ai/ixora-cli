@@ -1,9 +1,6 @@
 import { parseNonNegativeInt, parsePositiveInt } from "../lib/agentos-options.js";
 import { Command, Option } from "commander";
-import {
-  getClient,
-  urlContext,
-} from "../lib/agentos-client.js";
+import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
 import {
   getOutputFormat,
@@ -12,6 +9,9 @@ import {
   writeSuccess,
   writeWarning,
 } from "../lib/agentos-output.js";
+import { isPromptCancellation } from "../lib/agentos-admin.js";
+import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import { ago, PICK_LIMIT, pageChoices, pickArgument } from "../lib/agentos-pick.js";
 
 const EVAL_TYPES = [
   "accuracy",
@@ -189,13 +189,14 @@ evalsCommand
 
 evalsCommand
   .command("get")
-  .argument("<eval_run_id>", "Eval run ID")
+  .argument("[eval_run_id]", "Eval run ID; omit it to choose in a terminal")
   .description("Get eval run details")
   .option("--db-id <id>", "Database ID")
-  .action(async (evalRunId: string, _options, cmd) => {
+  .action(async (evalRunId: string | undefined, _options, cmd) => {
     try {
       const opts = cmd.optsWithGlobals();
       const client = getClient(cmd);
+      evalRunId ??= await chooseEvalRun(cmd, client, opts.dbId);
       const result = await client.evals.get(evalRunId, { dbId: opts.dbId });
 
       const format = getOutputFormat(cmd);
@@ -213,6 +214,7 @@ evalsCommand
         EVAL_DETAIL,
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, {
         resource: "Eval run",
         identifier: evalRunId,
@@ -430,3 +432,18 @@ evalsCommand
       handleError(err, urlContext(cmd));
     }
   });
+
+/** `get` with no eval_run_id: choose from the latest eval runs. */
+function chooseEvalRun(cmd: Command, client: AgentOSClient, dbId?: string): Promise<string> {
+  return pickArgument(cmd, {
+    what: "an eval run ID",
+    listCommand: "ixora evals list",
+    message: "Eval run",
+    empty: `No eval runs on ${instanceLabel(cmd)} yet.`,
+    load: async () =>
+      pageChoices(await client.evals.list({ limit: PICK_LIMIT, dbId }), "id", (e) => ({
+        label: e.name,
+        details: [e.eval_type, e.agent_id ?? e.team_id ?? e.workflow_id, ago(e.created_at)],
+      })),
+  });
+}

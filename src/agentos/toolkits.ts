@@ -467,13 +467,18 @@ toolkitsCommand
 
 toolkitsCommand
   .command("get")
-  .argument("<name>", "Toolkit name")
+  .argument("[name]", "Toolkit name; omit it to choose in a terminal")
   .description("Show a toolkit: scope, URL, tool filters, header names, and the agents that use it")
   .addOption(scopeOption(SCOPE_TEXT))
   .option("--owner <user>", OWNER_TEXT)
-  .action(async (name: string, _options, cmd: Command) => {
+  .action(async (name: string | undefined, _options, cmd: Command) => {
     try {
-      const t = await getClient(cmd).request<Toolkit>("GET", toolkitPath(name, addressFlags(cmd)));
+      let flags = addressFlags(cmd);
+      if (name === undefined) {
+        if (!canPick(cmd)) throw needArgument("a toolkit name", "ixora toolkits list");
+        ({ name, flags } = await chooseToolkit(cmd, "Toolkit", false));
+      }
+      const t = await getClient(cmd).request<Toolkit>("GET", toolkitPath(name, flags));
       if (getOutputFormat(cmd) !== "table") {
         outputDetail(cmd, t as unknown as JsonObject, { labels: [], keys: [] });
         return;
@@ -531,6 +536,7 @@ toolkitsCommand
         },
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, notFoundContext(cmd, name));
     }
   });

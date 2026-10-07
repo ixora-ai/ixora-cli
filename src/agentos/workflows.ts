@@ -1,10 +1,7 @@
 import { parseNonNegativeInt, parsePositiveInt } from "../lib/agentos-options.js";
-import type { AgentStream } from "@worksofadam/agentos-sdk";
+import type { AgentOSClient, AgentStream } from "@worksofadam/agentos-sdk";
 import { Command } from "commander";
-import {
-  getClient,
-  urlContext,
-} from "../lib/agentos-client.js";
+import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
@@ -29,6 +26,9 @@ import {
   runsAction,
   watchRun,
 } from "../lib/agentos-runs-command.js";
+import { isPromptCancellation } from "../lib/agentos-admin.js";
+import { pickArgument } from "../lib/agentos-pick.js";
+import { componentChoices } from "../lib/agentos-set-model.js";
 
 export const workflowsCommand = new Command("workflows").description(
   "Manage workflows",
@@ -73,11 +73,12 @@ workflowsCommand
 
 workflowsCommand
   .command("get")
-  .argument("<workflow_id>", "Workflow ID")
+  .argument("[workflow_id]", "Workflow ID; omit it to choose in a terminal")
   .description("Get workflow details")
-  .action(async (workflowId: string, _options, cmd) => {
+  .action(async (workflowId: string | undefined, _options, cmd) => {
     try {
       const client = getClient(cmd);
+      workflowId ??= await chooseWorkflow(cmd, client);
       const workflow = await client.workflows.get(workflowId);
 
       const format = getOutputFormat(cmd);
@@ -104,6 +105,7 @@ workflowsCommand
         },
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, {
         resource: "Workflow",
         identifier: workflowId,
@@ -424,3 +426,14 @@ workflowsCommand
       }
     },
   );
+
+/** `get` with no workflow_id: choose from the instance's workflows. */
+function chooseWorkflow(cmd: Command, client: AgentOSClient): Promise<string> {
+  return pickArgument(cmd, {
+    what: "a workflow ID",
+    listCommand: "ixora workflows list",
+    message: "Workflow",
+    empty: `No workflows on ${instanceLabel(cmd)}.`,
+    load: async () => ({ choices: componentChoices(await client.workflows.list()) }),
+  });
+}

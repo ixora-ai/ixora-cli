@@ -4,7 +4,7 @@ A team is a group of agents led by a coordinating model. `ixora teams` lists tea
 
 ```bash
 ixora teams list
-ixora teams get <team_id>
+ixora teams get [team_id]
 ixora teams set-model [team_id [provider:model-id]] [--member <member_id>]
 ixora teams run <team_id> '<message>' [--stream | --background] [--bypass-confirmations]
 ixora teams runs [run_id] [--watch]

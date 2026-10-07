@@ -27,7 +27,7 @@ Rules that apply to every command:
 ```bash
 ixora connections add [--host <host>] [--user <USER>] [--port 8076] [--name <name>] [--option key=value]... [--password-stdin] [--trust <sha256:…> | --yes]
 ixora connections list [--all]
-ixora connections get <name>
+ixora connections get [name]
 ixora connections check [name]
 ixora connections update [name] [--option key=value]... [--unset-option key]... [--password-stdin] [--trust-new-certificate [--trust <sha256:…> | --yes]]
 ixora connections remove [name...]
@@ -45,6 +45,7 @@ With a terminal and table output, you can leave out what a command needs:
 | Command | Left out | What happens |
 |---|---|---|
 | `add` | `--host`, `--user` | Asked for, then the certificate and password steps run as usual |
+| `get` | `<name>` | Choose one of your connections |
 | `check` | `<name>` | Choose one of your connections |
 | `update` | `<name>` | Choose one of your connections. With no flags, then choose what to change: stored password, JDBC options, or pinned certificate |
 | `remove` | `<name>...` | Choose one of your connections, then confirm (default no) |

@@ -5,6 +5,7 @@ import {
   getClient,
   getClientWithTimeout,
   hasExplicitTimeout,
+  instanceLabel,
   urlContext,
 } from "../lib/agentos-client.js";
 import { handleError, isTimeoutError } from "../lib/agentos-errors.js";
@@ -18,6 +19,9 @@ import {
   writeError,
   writeSuccess,
 } from "../lib/agentos-output.js";
+import { isPromptCancellation } from "../lib/agentos-admin.js";
+import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import { ago, PICK_LIMIT, pageChoices, pickArgument } from "../lib/agentos-pick.js";
 
 export const schedulesCommand = new Command("schedules").description(
   "Manage schedules",
@@ -102,11 +106,12 @@ schedulesCommand
 
 schedulesCommand
   .command("get")
-  .argument("<id>", "Schedule ID")
+  .argument("[id]", "Schedule ID; omit it to choose in a terminal")
   .description("Get schedule details")
-  .action(async (id: string, _options, cmd) => {
+  .action(async (id: string | undefined, _options, cmd) => {
     try {
       const client = getClient(cmd);
+      id ??= await chooseSchedule(cmd, client);
       const result = await client.schedules.get(id);
 
       const format = getOutputFormat(cmd);
@@ -177,6 +182,7 @@ schedulesCommand
         },
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, {
         resource: "Schedule",
         identifier: id,
@@ -496,12 +502,14 @@ schedulesCommand
 
 schedulesCommand
   .command("get-run")
-  .argument("<id>", "Schedule ID")
-  .argument("<run_id>", "Run ID")
+  .argument("[id]", "Schedule ID; omit it to choose in a terminal")
+  .argument("[run_id]", "Run ID; omit it to choose in a terminal")
   .description("Get details for a single schedule run")
-  .action(async (id: string, runId: string, _options, cmd) => {
+  .action(async (id: string | undefined, runId: string | undefined, _options, cmd) => {
     try {
       const client = getClient(cmd);
+      id ??= await chooseSchedule(cmd, client);
+      runId ??= await chooseScheduleRun(cmd, client, id);
       const result = await client.schedules.getRun(id, runId);
 
       const format = getOutputFormat(cmd);
@@ -553,6 +561,7 @@ schedulesCommand
         },
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, { resource: "Schedule run", ...urlContext(cmd) });
     }
   });
@@ -650,3 +659,33 @@ schedulesCommand
       });
     }
   });
+
+/** `get` / `get-run` with no schedule ID: choose from the schedules. */
+function chooseSchedule(cmd: Command, client: AgentOSClient): Promise<string> {
+  return pickArgument(cmd, {
+    what: "a schedule ID",
+    listCommand: "ixora schedules list",
+    message: "Schedule",
+    empty: `No schedules on ${instanceLabel(cmd)}. Create one first: ixora schedules create`,
+    load: async () =>
+      pageChoices(await client.schedules.list({ limit: PICK_LIMIT }), "id", (s) => ({
+        label: s.name,
+        details: [s.cron_expr ?? s.cron, s.enabled === false ? "disabled" : ""],
+      })),
+  });
+}
+
+/** `get-run` with no run ID: choose from the schedule's runs. */
+function chooseScheduleRun(cmd: Command, client: AgentOSClient, scheduleId: string): Promise<string> {
+  return pickArgument(cmd, {
+    what: "a run ID",
+    listCommand: `ixora schedules runs ${scheduleId}`,
+    message: "Run",
+    empty: `Schedule ${scheduleId} has not run yet.`,
+    load: async () =>
+      pageChoices(await client.schedules.listRuns(scheduleId), "id", (r) => ({
+        label: r.status,
+        details: [`attempt ${r.attempt ?? 1}`, ago(r.triggered_at)],
+      })),
+  });
+}

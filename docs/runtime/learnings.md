@@ -4,7 +4,7 @@ Learnings are what agents record as they work: facts about users, systems, and s
 
 ```bash
 ixora learnings list [--type <learning_type>] [--namespace <ns>] [--user-id <id>]
-ixora learnings get <learning_id>
+ixora learnings get [learning_id]
 ixora learnings create --namespace ibmi (--content <json> | --content-file <path> | --title <text> --learning <text>)
 ixora learnings update <learning_id> [--content <json> | --content-file <path>] [--metadata <json>]
 ixora learnings delete <learning_id> [--dry-run]

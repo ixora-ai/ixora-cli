@@ -10,6 +10,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 //   * askText: input on stderr, answer trimmed, validate sees the trimmed value
 //   * confirmAction: confirm on stderr, default no
 //   * needArgument: a ConfigError naming the argument, with the optional hint
+//   * pickArgument: without a terminal, needArgument before any request; in
+//     one, the loaded choices, the message saying when only a page is shown
+//   * rowChoices / pageChoices: label, dim details, short id; rows without an
+//     id left out
 
 const selectFn = vi.fn();
 const inputFn = vi.fn();
@@ -21,7 +25,16 @@ vi.mock("@inquirer/prompts", async () => {
   return { ...actual, select: selectFn, input: inputFn, confirm: confirmFn };
 });
 
-const { canPick, pickOne, askText, confirmAction, needArgument } = await import(
+const {
+  canPick,
+  pickOne,
+  askText,
+  confirmAction,
+  needArgument,
+  pickArgument,
+  rowChoices,
+  pageChoices,
+} = await import(
   "../../src/lib/agentos-pick.js"
 );
 const { ConfigError } = await import("../../src/lib/agentos-errors.js");
@@ -184,6 +197,92 @@ describe("agentos-pick", () => {
       expect(needArgument("a connection name", "ixora connections list").message).toBe(
         "Give a connection name, or run in a terminal to be asked (ixora connections list)",
       );
+    });
+  });
+
+  describe("pickArgument", () => {
+    const opts = {
+      what: "a session ID",
+      listCommand: "ixora sessions list",
+      message: "Session",
+      empty: "No sessions.",
+    };
+
+    it("throws needArgument without a terminal, before loading anything", async () => {
+      const load = vi.fn();
+
+      await expect(pickArgument(parsed(["-o", "json"]), { ...opts, load })).rejects.toThrow(
+        "Give a session ID, or run in a terminal to be asked (ixora sessions list)",
+      );
+      expect(load).not.toHaveBeenCalled();
+    });
+
+    it("picks from the loaded choices and says when only a page is shown", async () => {
+      setTTY(process.stdin, true);
+      setTTY(process.stderr, true);
+      selectFn.mockResolvedValueOnce("s2");
+      const choices = [
+        { name: "one", value: "s1" },
+        { name: "two", value: "s2" },
+      ];
+
+      const id = await pickArgument(parsed(["-o", "table"]), {
+        ...opts,
+        load: async () => ({ choices, total: 5 }),
+      });
+
+      expect(id).toBe("s2");
+      expect(selectFn).toHaveBeenCalledWith(
+        { message: "Session (2 of 5)", choices, default: undefined },
+        { output: process.stderr },
+      );
+    });
+
+    it("throws the empty message when there is nothing to choose", async () => {
+      setTTY(process.stdin, true);
+      setTTY(process.stderr, true);
+
+      await expect(
+        pickArgument(parsed(["-o", "table"]), { ...opts, load: async () => ({ choices: [] }) }),
+      ).rejects.toThrow("No sessions.");
+      expect(selectFn).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("rowChoices", () => {
+    it("shows the label, the details and the short id; leaves out rows without an id", () => {
+      const uuid = "0a1b2c3d-1111-2222-3333-444455556666";
+      const rows = [
+        { id: uuid, name: "nightly\nreport", type: "agent", when: "" },
+        { id: "plain", name: "", type: "team" },
+        { id: "same", name: "same" },
+        { name: "no id" },
+      ];
+
+      const choices = rowChoices(rows, "id", (r) => ({ label: r.name, details: [r.type, r.when] }));
+
+      expect(choices).toEqual([
+        { name: "nightly  agent · 0a1b2c3d", value: uuid },
+        { name: "plain  team", value: "plain" },
+        { name: "same", value: "same" },
+      ]);
+    });
+
+    it("cuts a long label to 60 characters", () => {
+      const [choice] = rowChoices([{ id: "m1", text: "x".repeat(80) }], "id", (r) => ({ label: r.text }));
+
+      expect(choice.name).toBe(`${"x".repeat(59)}…  m1`);
+    });
+  });
+
+  describe("pageChoices", () => {
+    it("reads data and meta.total_count from a paginated response", () => {
+      const page = { data: [{ session_id: "s1", session_name: "a" }], meta: { total_count: 9 } };
+
+      expect(pageChoices(page, "session_id", (r) => ({ label: r.session_name }))).toEqual({
+        choices: [{ name: "a  s1", value: "s1" }],
+        total: 9,
+      });
     });
   });
 });

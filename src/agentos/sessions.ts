@@ -1,9 +1,6 @@
 import { parsePositiveInt } from "../lib/agentos-options.js";
 import { Command, Option } from "commander";
-import {
-  getClient,
-  urlContext,
-} from "../lib/agentos-client.js";
+import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
@@ -16,6 +13,9 @@ import {
   writeError,
   writeSuccess,
 } from "../lib/agentos-output.js";
+import { isPromptCancellation } from "../lib/agentos-admin.js";
+import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import { ago, PICK_LIMIT, pageChoices, pickArgument } from "../lib/agentos-pick.js";
 
 export const sessionsCommand = new Command("sessions").description(
   "Manage sessions",
@@ -96,13 +96,14 @@ sessionsCommand
 
 sessionsCommand
   .command("get")
-  .argument("<session_id>", "Session ID")
+  .argument("[session_id]", "Session ID; omit it to choose in a terminal")
   .description("Get session details")
   .option("--db-id <id>", "Database ID")
-  .action(async (sessionId: string, _options, cmd) => {
+  .action(async (sessionId: string | undefined, _options, cmd) => {
     try {
       const opts = cmd.optsWithGlobals();
       const client = getClient(cmd);
+      sessionId ??= await chooseSession(cmd, client, opts.dbId);
       const session = await client.sessions.get(sessionId, {
         dbId: opts.dbId,
       });
@@ -147,6 +148,7 @@ sessionsCommand
         },
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, {
         resource: "Session",
         identifier: sessionId,
@@ -393,3 +395,18 @@ sessionsCommand
       },
     });
   });
+
+/** `get` with no session_id: choose from the newest sessions. */
+function chooseSession(cmd: Command, client: AgentOSClient, dbId?: string): Promise<string> {
+  return pickArgument(cmd, {
+    what: "a session ID",
+    listCommand: "ixora sessions list",
+    message: "Session",
+    empty: `No sessions on ${instanceLabel(cmd)} yet.`,
+    load: async () =>
+      pageChoices(await client.sessions.list({ limit: PICK_LIMIT, dbId }), "session_id", (s) => ({
+        label: s.session_name,
+        details: [s.session_type, ago(s.created_at)],
+      })),
+  });
+}

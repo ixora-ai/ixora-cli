@@ -1,6 +1,6 @@
 import { parsePositiveInt } from "../lib/agentos-options.js";
 import { Command } from "commander";
-import { getBaseUrl, getClient, urlContext } from "../lib/agentos-client.js";
+import { getBaseUrl, getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
 import {
   fmt,
@@ -12,6 +12,9 @@ import {
   writeError,
   writeSuccess,
 } from "../lib/agentos-output.js";
+import { isPromptCancellation } from "../lib/agentos-admin.js";
+import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import { ago, PICK_LIMIT, pageChoices, pickArgument } from "../lib/agentos-pick.js";
 
 export const componentsCommand = new Command("components").description(
   "Manage components",
@@ -76,16 +79,17 @@ componentsCommand
 
 componentsCommand
   .command("get")
-  .argument("<component_id>", "Component ID")
+  .argument("[component_id]", "Component ID; omit it to choose in a terminal")
   .description("Get component details")
   .option(
     "--include-deleted",
     "Also return the component if it is archived (adds a Deleted row)",
   )
-  .action(async (componentId: string, _options, cmd) => {
+  .action(async (componentId: string | undefined, _options, cmd) => {
     try {
       const opts = cmd.optsWithGlobals();
       const client = getClient(cmd);
+      componentId ??= await chooseComponent(cmd, client, opts.includeDeleted);
       const result = await client.components.get(componentId, {
         includeDeleted: opts.includeDeleted,
       });
@@ -116,6 +120,7 @@ componentsCommand
       }
       outputDetail(cmd, detail, { labels, keys });
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, { resource: "Component", ...urlContext(cmd) });
     }
   });
@@ -425,3 +430,18 @@ configSubCommand
   });
 
 componentsCommand.addCommand(configSubCommand);
+
+/** `get` with no component_id: choose from the components. */
+function chooseComponent(cmd: Command, client: AgentOSClient, includeDeleted?: boolean): Promise<string> {
+  return pickArgument(cmd, {
+    what: "a component ID",
+    listCommand: "ixora components list",
+    message: "Component",
+    empty: `No components on ${instanceLabel(cmd)}.`,
+    load: async () =>
+      pageChoices(await client.components.list({ limit: PICK_LIMIT, includeDeleted }), "component_id", (c) => ({
+        label: c.name,
+        details: [c.component_type],
+      })),
+  });
+}

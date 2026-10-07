@@ -15,7 +15,7 @@ generic `/components` API.
 
 ```bash
 ixora components list [--type agent|team|workflow] [--include-deleted]
-ixora components get <component_id> [--include-deleted]
+ixora components get [component_id] [--include-deleted]
 ixora components create --name <name> --type agent|team|workflow [options]
 ixora components update <component_id> [options]
 ixora components delete <component_id>        # archives

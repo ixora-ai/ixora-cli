@@ -12,7 +12,7 @@ Two manifest keys give an agent tools. They are different things:
 ```bash
 ixora toolkits add [name] [url] [--scope personal|instance] [--transport streamable-http|sse] [--include <tool>]... [--exclude <tool>]... [--confirm <tool>]... [--prefix <p>] [--call-timeout <s>] [--header <Name>... | --header-stdin] [--dry-run]
 ixora toolkits list [--scope <scope>] [--all]
-ixora toolkits get <name> [--scope <scope>] [--owner <user>]
+ixora toolkits get [name] [--scope <scope>] [--owner <user>]
 ixora toolkits update [name] [--scope <scope>] [--owner <user>] [--server-url <url>] [--transport …] [--include <tool>... | --all-tools] [--exclude <tool>]... [--confirm <tool>]... [--prefix <p>] [--call-timeout <s>] [--header <Name>... | --header-stdin] [--remove-header <Name>]... [--dry-run]
 ixora toolkits remove [name...] [--scope <scope>] [--owner <user>]
 ixora toolkits test [name] [--scope <scope>] [--owner <user>]

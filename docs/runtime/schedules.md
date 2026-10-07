@@ -6,14 +6,14 @@ A schedule calls an instance endpoint on a cron expression. Most schedules run a
 
 ```bash
 ixora schedules list [--enabled]
-ixora schedules get <id>
+ixora schedules get [id]
 ixora schedules create --name <name> --cron '<expr>' --endpoint <path> --method POST [options]
 ixora schedules update <id> [options]
 ixora schedules delete <id>
 ixora schedules pause <id>
 ixora schedules resume <id>
 ixora schedules runs <id>
-ixora schedules get-run <id> <run_id>
+ixora schedules get-run [id] [run_id]
 ixora schedules trigger <id>
 ```
 

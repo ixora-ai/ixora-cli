@@ -6,7 +6,7 @@ A workflow is a multi-step pipeline. Its steps can run agents, teams, or plain f
 
 ```bash
 ixora workflows list
-ixora workflows get <workflow_id>
+ixora workflows get [workflow_id]
 ixora workflows run <workflow_id> '<message>' [--stream | --background] [--bypass-confirmations]
 ixora workflows runs [run_id] [--watch]
 ixora workflows continue <workflow_id> <run_id> '<step_requirements json>'

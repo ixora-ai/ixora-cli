@@ -15,7 +15,7 @@ empty.
 
 ```bash
 ixora approvals list [--status <status>] [--agent-id <id>]
-ixora approvals get <id>
+ixora approvals get [id]
 ixora approvals resolve <id> --status approved|rejected [--resolution-data '<json>']
 ```
 
