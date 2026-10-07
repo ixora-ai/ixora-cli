@@ -11,11 +11,13 @@ import { join } from "node:path";
 //   @ibm/ixora · ixora · ~/.ixora · compose project ixora · keyring "ixora" ·
 //   env IXORA_COMPOSE_PROJECT · ports 18000 (API) / 15432 (DB) / 13000 (UI)
 // The same cutover also:
-//   - package.json: name and bin back to @ibm/ixora / ixora, drop
-//     "private": true, set the release version;
+//   - package.json: name and bin back to @ibm/ixora / ixora (dropping the
+//     ixora-use bin and its files entry), drop "private": true, set the
+//     release version;
 //   - package-lock.json: the root package's name, version and bin to match;
 //   - tests/lib/constants.test.ts: the literal v1 values it asserts;
-//   - deletes docs/v1-dev.md and the v1-dev banner at the top of README.md.
+//   - deletes docs/v1-dev.md, scripts/ixora-use, and the v1-dev banner at
+//     the top of README.md.
 // The v1 ports are ones no released doc suggests (its troubleshooting page
 // moves a conflicting stack to 28000 / 25432).
 export const PACKAGE_NAME = "@ibm/ixora-v1";

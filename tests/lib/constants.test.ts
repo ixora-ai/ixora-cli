@@ -98,7 +98,7 @@ describe("constants", () => {
     expect(CLI_NAME).toBe("ixora-v1");
     expect(PACKAGE_NAME).toBe("@ibm/ixora-v1");
     expect(PACKAGE_NAME).toBe(pkg.name);
-    expect(Object.keys(pkg.bin)).toEqual([CLI_NAME]);
+    expect(Object.keys(pkg.bin)).toEqual([CLI_NAME, "ixora-use"]);
   });
 
   it("ignores the released CLI's IXORA_COMPOSE_PROJECT", async () => {

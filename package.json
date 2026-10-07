@@ -5,7 +5,8 @@
   "description": "CLI for managing ixora AI agent deployments on IBM i",
   "type": "module",
   "bin": {
-    "ixora-v1": "./dist/index.js"
+    "ixora-v1": "./dist/index.js",
+    "ixora-use": "./scripts/ixora-use"
   },
   "exports": {
     "./infra": {
@@ -15,6 +16,7 @@
   },
   "files": [
     "dist",
+    "scripts/ixora-use",
     "plugins",
     ".claude-plugin"
   ],

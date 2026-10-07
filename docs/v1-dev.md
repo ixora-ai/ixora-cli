@@ -51,6 +51,36 @@ Remove:
 npm unlink -g @ibm/ixora-v1
 ```
 
+### Run either CLI as `ixora`
+
+`ixora-use`, installed with this build (`npm link` or the testers' `install-cli.sh`), makes the plain `ixora` command run either the released CLI or this build. The choice is one symlink, `~/.local/bin/ixora`, so it holds in every directory and for every caller (terminals, editors, coding agents, scripts), applies to open sessions at once, and adds nothing to the CLI's startup.
+
+The link must be the only `ixora` on PATH: nested login shells (tmux, `zsh -l`) and `nvm use` can put nvm's bin directory ahead of `~/.local/bin`. The released CLI therefore moves out of nvm into an npm prefix of its own. Set up once, with `~/.local/bin` on PATH:
+
+```sh
+ls -d ~/.nvm/versions/node/*/lib/node_modules/@ibm/ixora   # for each Node version listed:
+nvm exec <version> npm uninstall -g @ibm/ixora               # without nvm: npm uninstall -g @ibm/ixora
+npm install -g --prefix ~/.local/share/ixora-released @ibm/ixora
+ixora-use v1
+```
+
+The v1 sandbox's `scripts/setup.sh` does this for testers: it moves the active Node version's released CLI and names any other.
+
+| Command | Effect |
+|---|---|
+| `ixora-use v1` | `ixora` runs the `ixora-v1` on PATH now. A later `npm link` under the same Node version is followed without switching again. |
+| `ixora-use released` | `ixora` runs `~/.local/share/ixora-released/bin/ixora`. |
+| `ixora-use` | Prints what `ixora` runs and its version, and warns about any other `ixora` on PATH. |
+
+`ixora-v1` still runs this build by name. Update the released CLI with `npm install -g --prefix ~/.local/share/ixora-released @ibm/ixora@latest`; a plain `npm install -g @ibm/ixora` puts a second `ixora` on PATH.
+
+Remove, also at the cutover:
+
+```sh
+rm -rf ~/.local/bin/ixora ~/.local/share/ixora-released
+npm install -g @ibm/ixora
+```
+
 ## Join the internal instance
 
 The shared v1 instance runs at `https://ixora-v1.up.railway.app`.
