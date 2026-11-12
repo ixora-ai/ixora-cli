@@ -150,7 +150,7 @@ Approve a tool confirmation with `--requirements` alone:
 
 Send the follow-up afterwards as a new turn: `teams run --session-id <id>`.
 
-A background run on an instance with a durable job queue is continued in the background, and `continue` prints `{run_id, session_id, status: "PENDING"}` instead of the result. Poll it with `teams runs <run_id>`. See [Instances with a durable job queue](agents.md#instances-with-a-durable-job-queue).
+A background run on an instance with a durable job queue is continued in the background. `continue` prints `status: PENDING` (with `-o json`, `{run_id, session_id, status: "PENDING"}`) instead of the result, and the poll command. Poll it with `teams runs <run_id>`. See [Instances with a durable job queue](agents.md#instances-with-a-durable-job-queue).
 
 Teams have no `--confirm` or `--reject` shortcut and no paused-run cache. `teams run --bypass-confirmations` approves inline.
 

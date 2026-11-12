@@ -22,6 +22,7 @@ import { isJsonArray, isRunStream, sendContinue } from "../lib/agentos-continue.
 import {
   cancelRun,
   emitBackgroundStart,
+  emitQueuedContinue,
   pausedSummary,
   runsAction,
   watchRun,
@@ -312,7 +313,11 @@ workflowsCommand
           await handleStreamRun(cmd, result, "workflow", {
             resourceId: workflowId,
           });
-        } else {
+        } else if (
+          !emitQueuedContinue(cmd, "workflow", workflowId, runId, result, {
+            sessionId: options.sessionId,
+          })
+        ) {
           await handleNonStreamRun(
             cmd,
             { result },

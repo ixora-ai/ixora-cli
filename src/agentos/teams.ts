@@ -40,6 +40,7 @@ import {
 import {
   cancelRun,
   emitBackgroundStart,
+  emitQueuedContinue,
   pausedSummary,
   runsAction,
   watchRun,
@@ -439,7 +440,11 @@ teamsCommand
           await handleStreamRun(cmd, result, "team", {
             resourceId: teamId,
           });
-        } else {
+        } else if (
+          !emitQueuedContinue(cmd, "team", teamId, runId, result, {
+            sessionId: options.sessionId,
+          })
+        ) {
           await handleNonStreamRun(
             cmd,
             { result },

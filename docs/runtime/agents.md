@@ -384,8 +384,15 @@ queue (`QueueConfig(durable=True)`). On such an instance:
   `runs --watch` do this for you: the server refuses an ordinary continue, and
   the CLI sends it again with `background=true` and prints
   `Run <run_id> was started in the background; continuing it in the background.`
-  The answer is `{run_id, session_id, status: "PENDING"}`, also with `--stream`.
-  Poll the run for its result.
+- `continue` then returns before the run finishes, also with `--stream`. It
+  prints `status: PENDING` (with `-o json`, the server's
+  `{run_id, session_id, status: "PENDING"}`) and the poll command,
+  `ixora agents runs <run_id>`. The run is added to the background-run cache,
+  so that command works for a run this machine did not start, such as a
+  Routine run. Poll it for the result, or `--watch` it.
+- `runs --watch` waits while the queue is still finishing the run's previous
+  step (the server answers `already queued or executing`) and approves on a
+  later poll.
 
 On an instance without the queue, nothing changes.
 

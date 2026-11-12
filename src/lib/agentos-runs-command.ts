@@ -16,12 +16,14 @@ import {
 import {
   listBackgroundRuns,
   readBackgroundRun,
+  trackBackgroundRun,
   updateBackgroundRunStatus,
 } from "./agentos-background-runs.js";
 import {
   type ContinuePayload,
   buildConfirmRequirementsPayload,
   buildConfirmStepRequirementsPayload,
+  isContinueInFlight,
   recordArray,
   sendContinue,
 } from "./agentos-continue.js";
@@ -187,6 +189,39 @@ export function emitBackgroundStart(
 }
 
 /**
+ * Report a continue that went through the durable queue. Its answer is the
+ * `202` `{run_id, session_id, status: "PENDING"}`, not the run's result, so
+ * the run is indexed in the background-run cache (a Routine run, or one whose
+ * paused-run cache the continue just cleared, has no entry), its status is
+ * printed, and the poll command is named. Returns false, printing nothing,
+ * for any other continue answer.
+ */
+export function emitQueuedContinue(
+  cmd: Command,
+  kind: ResourceType,
+  resourceId: string,
+  runId: string,
+  result: unknown,
+  ctx: { sessionId?: string; prompt?: string },
+): boolean {
+  const body = result as Record<string, unknown> | null;
+  if (typeof body?.status !== "string" || body.status.toUpperCase() !== "PENDING") {
+    return false;
+  }
+  const sessionId =
+    typeof body.session_id === "string" ? body.session_id : (ctx.sessionId ?? null);
+  trackBackgroundRun(kind, resourceId, runId, sessionId, body.status, ctx.prompt ?? "");
+  const format = getOutputFormat(cmd);
+  if (format === "json") printJson(body);
+  else if (format === "compact") printJson(projectCompact(body, []));
+  else process.stdout.write(`status: ${body.status}\n`);
+  process.stderr.write(
+    chalk.dim(`  Poll:   ixora ${PATH_PREFIX[kind]} runs ${runId}\n`),
+  );
+  return true;
+}
+
+/**
  * Poll a run until it reaches a terminal status. With `bypass`, auto-approves
  * every pause and continues; without it, stops at the first pause (exit 4).
  * Used by `runs --watch` and by foreground `run --bypass-confirmations`.
@@ -233,14 +268,23 @@ export async function watchRun(
         continue;
       }
       if (approval) {
-        sentApproval = JSON.stringify(approval.payload);
         process.stderr.write(
           chalk.dim(`[poll] status=PAUSED  ->  ${approval.summary}\n`),
         );
-        await sendContinue(client, resourceId, runId, approval.payload, {
-          sessionId,
-          stream: false,
-        });
+        try {
+          await sendContinue(client, resourceId, runId, approval.payload, {
+            sessionId,
+            stream: false,
+          });
+        } catch (err) {
+          // The queue is still settling the previous leg: the row reads
+          // PAUSED while its ticket runs. Poll again and approve then.
+          if (!isContinueInFlight(err)) throw err;
+          process.stderr.write(chalk.dim("[poll] run is settling; retrying\n"));
+          await sleep(opts.intervalMs);
+          continue;
+        }
+        sentApproval = JSON.stringify(approval.payload);
         continue;
       }
       surfacePausedRun(kind, resourceId, runId, sessionId ?? null, run, ctx.prompt);

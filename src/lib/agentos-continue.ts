@@ -51,6 +51,22 @@ export function isQueueOwnedContinueRefusal(err: unknown): boolean {
   );
 }
 
+/**
+ * True when AgentOS refused a continue because the durable queue still owns
+ * the run's previous leg: the row already reads PAUSED while its ticket is
+ * running (agno's "settling" window). The same continue succeeds a moment
+ * later.
+ */
+export function isContinueInFlight(err: unknown): boolean {
+  const e = err as { status?: unknown; message?: unknown } | null;
+  return (
+    e?.status === 409 &&
+    typeof e.message === "string" &&
+    (e.message.includes("already queued or executing") ||
+      e.message.includes("settling between execution legs"))
+  );
+}
+
 /** The continue form with background=true, stream=false: the queue's door. */
 export function buildBackgroundContinueForm(
   payload: ContinuePayload,

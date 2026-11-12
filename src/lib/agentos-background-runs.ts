@@ -107,6 +107,36 @@ export function updateBackgroundRunStatus(
   });
 }
 
+/**
+ * Index a run this machine did not start in the background — a Routine's
+ * executor run, or one continued through the durable queue — so
+ * `<plural> runs <run_id>` can poll it. Keeps an existing entry, patching its
+ * status and session.
+ */
+export function trackBackgroundRun(
+  kind: ResourceType,
+  resourceId: string,
+  runId: string,
+  sessionId: string | null,
+  status: string,
+  prompt: string,
+): void {
+  if (readBackgroundRunRaw(runId)) {
+    updateBackgroundRunStatus(runId, status, sessionId);
+    return;
+  }
+  writeBackgroundRun({
+    run_id: runId,
+    resource_type: kind,
+    resource_id: resourceId,
+    session_id: sessionId,
+    status,
+    prompt,
+    started_at: new Date().toISOString(),
+    bypass_confirmations: false,
+  });
+}
+
 export function cleanStaleBackgroundRuns(): void {
   if (!existsSync(CACHE_DIR)) return;
   const now = Date.now();

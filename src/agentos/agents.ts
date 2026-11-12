@@ -116,6 +116,7 @@ import { writeBackgroundRun } from "../lib/agentos-background-runs.js";
 import {
   cancelRun,
   emitBackgroundStart,
+  emitQueuedContinue,
   pausedSummary,
   runsAction,
   watchRun,
@@ -616,7 +617,12 @@ agentsCommand
             prompt: cached?.prompt,
           });
           rePaused = streamResult.paused;
-        } else {
+        } else if (
+          !emitQueuedContinue(cmd, "agent", agentId, runId, result, {
+            sessionId,
+            prompt: cached?.prompt,
+          })
+        ) {
           const status =
             typeof (result as Record<string, unknown>)?.status === "string"
               ? ((result as Record<string, unknown>).status as string).toLowerCase()

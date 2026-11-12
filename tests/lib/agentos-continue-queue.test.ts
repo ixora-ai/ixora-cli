@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import { AgentOSClient, ConflictError } from "@worksofadam/agentos-sdk";
 import {
   buildBackgroundContinueForm,
+  isContinueInFlight,
   isQueueOwnedContinueRefusal,
   isRunStream,
   sendContinue,
@@ -11,12 +12,10 @@ import {
 // submitted with background=true (409, "continue it with background=true").
 // sendContinue then resends the continue through the queue once.
 
-const QUEUE_409 = Object.assign(
-  new Error(
-    "Run run-1 was submitted through the durable queue; continue it with background=true (the queue owns its continuations).",
-  ),
-  { status: 409 },
-);
+// agno 3.2's detail text (os/job_queue.py araise_if_ticket_owns_continue).
+const QUEUE_DETAIL =
+  "Run run-1 was submitted through the durable queue; continue it with background=true (the queue owns its continuations). If background=true cannot find the run, its row is missing while the ticket survives: cancel the run and requeue the ticket from the /queue operations surface.";
+const QUEUE_409 = new ConflictError(QUEUE_DETAIL);
 
 function fakeClient() {
   return {
@@ -127,9 +126,8 @@ describe("sendContinue and the durable queue", () => {
 
   it("rethrows any other refusal without a second request", async () => {
     const client = fakeClient();
-    const busy = Object.assign(
-      new Error("A continuation of run run-1 is already queued or executing"),
-      { status: 409 },
+    const busy = new ConflictError(
+      "A continuation of run run-1 is already queued or executing; poll the run or attach via a background=true continue",
     );
     client.agents.continue.mockRejectedValue(busy);
     await expect(
@@ -146,15 +144,59 @@ describe("sendContinue and the durable queue", () => {
 
   it("recognizes only the queue's continue refusal", () => {
     expect(isQueueOwnedContinueRefusal(QUEUE_409)).toBe(true);
-    expect(
-      isQueueOwnedContinueRefusal(Object.assign(new Error("other"), { status: 409 })),
-    ).toBe(false);
+    expect(isQueueOwnedContinueRefusal(new ConflictError("other"))).toBe(false);
     expect(
       isQueueOwnedContinueRefusal(
         Object.assign(new Error(QUEUE_409.message), { status: 400 }),
       ),
     ).toBe(false);
     expect(isQueueOwnedContinueRefusal(null)).toBe(false);
+  });
+
+  it("recognizes the queue's in-flight refusals, and only those", () => {
+    expect(
+      isContinueInFlight(
+        new ConflictError(
+          "A continuation of run run-1 is already queued or executing; poll the run or attach via a background=true continue",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      isContinueInFlight(
+        new ConflictError("Run is settling between execution legs; retry in a moment"),
+      ),
+    ).toBe(true);
+    expect(isContinueInFlight(QUEUE_409)).toBe(false);
+    expect(isContinueInFlight(null)).toBe(false);
+  });
+
+  it("matches agno's 409 detail as the real SDK client reports it", async () => {
+    const answers = [
+      new Response(JSON.stringify({ detail: QUEUE_DETAIL }), {
+        status: 409,
+        headers: { "content-type": "application/json" },
+      }),
+      new Response(
+        JSON.stringify({ run_id: "run-1", session_id: "s-1", status: "PENDING" }),
+        { status: 202, headers: { "content-type": "application/json" } },
+      ),
+    ];
+    const fetchFn = vi.fn(async () => answers.shift()!);
+    vi.stubGlobal("fetch", fetchFn);
+    try {
+      const client = new AgentOSClient({ baseUrl: "http://test", maxRetries: 0 });
+      const result = await sendContinue(
+        client,
+        "ag-1",
+        "run-1",
+        { kind: "agent", tools: "[]" },
+        { sessionId: "s-1", stream: false },
+      );
+      expect(result).toEqual({ run_id: "run-1", session_id: "s-1", status: "PENDING" });
+      expect(fetchFn).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("buildBackgroundContinueForm omits absent session and user", () => {
