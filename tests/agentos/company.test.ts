@@ -713,28 +713,28 @@ describe("ixora company", () => {
       expect(process.exitCode).toBe(1);
     });
 
-    it("trigger reports a paused run as waiting for approval and exits 4", async () => {
-      const RUN = {
-        id: "run-1",
-        status: "paused",
-        run_id: "ar-1",
-        session_id: "s-1",
-        error: null,
-        triggered_at: T,
-        requirements: [
-          {
-            id: "req-1",
-            tool_execution: {
-              tool_call_id: "tc-1",
-              tool_name: "end_job",
-              tool_args: { job: "123456/QUSER/NIGHTLY" },
-              requires_confirmation: true,
-              confirmed: null,
-            },
-          },
-        ],
-      };
-      serve({ "GET /company/routines/r-1": ROUTINE, "POST /company/routines/r-1/trigger": RUN });
+    // The Routine run row carries only `requirements` (agno's
+    // ScheduleRunResponse); trigger reads the executor run for the pause.
+    const PENDING_CALL = {
+      tool_call_id: "tc-1",
+      tool_name: "end_job",
+      tool_args: { job: "123456/QUSER/NIGHTLY" },
+      requires_confirmation: true,
+      confirmed: null,
+    };
+    const PAUSED_ROW = { id: "run-1", status: "paused", run_id: "ar-1", session_id: "s-1", error: null, triggered_at: T };
+
+    it("trigger reports a paused agent run as waiting for approval and exits 4", async () => {
+      serve({
+        "GET /company/routines/r-1": ROUTINE,
+        "POST /company/routines/r-1/trigger": PAUSED_ROW,
+        "GET /agents/miniagent/runs/ar-1?session_id=s-1": {
+          run_id: "ar-1",
+          session_id: "s-1",
+          status: "PAUSED",
+          tools: [PENDING_CALL],
+        },
+      });
       await run("routines", "trigger", "r-1", "-o", "table");
       expect(stdout()).toMatch(/Status:\s+paused/);
       expect(stderr()).toContain("Routine nightly run is waiting for approval.");
@@ -742,18 +742,54 @@ describe("ixora company", () => {
       expect(stderr()).toContain("ixora agents continue ar-1 --confirm");
       expect(stderr()).not.toContain("Error:");
       expect(process.exitCode).toBe(4);
+      const { readBackgroundRun } = await import("../../src/lib/agentos-background-runs.js");
+      expect(readBackgroundRun("ar-1")).toMatchObject({
+        resource_type: "agent",
+        resource_id: "miniagent",
+        session_id: "s-1",
+        status: "PAUSED",
+      });
     });
 
-    it("trigger prints a paused run under -o json and exits 4", async () => {
-      const RUN = { id: "run-1", status: "paused", run_id: "ar-1", session_id: "s-1", triggered_at: T };
+    it("trigger prints the teams continue command with the session for a team executor", async () => {
       serve({
         "GET /company/routines/r-1": { ...ROUTINE, target_type: "team", target_id: "ops-team" },
-        "POST /company/routines/r-1/trigger": RUN,
+        "POST /company/routines/r-1/trigger": PAUSED_ROW,
+        "GET /teams/ops-team/runs/ar-1?session_id=s-1": {
+          run_id: "ar-1",
+          session_id: "s-1",
+          status: "PAUSED",
+          requirements: [{ id: "req-1", tool_execution: PENDING_CALL }],
+        },
       });
       await run("routines", "trigger", "r-1", "-o", "json");
-      expect(JSON.parse(stdout())).toEqual(RUN);
+      expect(JSON.parse(stdout())).toEqual(PAUSED_ROW);
       expect(stderr()).toContain("Routine nightly run is waiting for approval.");
+      expect(stderr()).toContain(
+        "ixora teams continue ops-team ar-1 --session-id s-1 --requirements '<requirements JSON>'",
+      );
       expect(stderr()).not.toContain("Error:");
+      expect(stderr()).not.toContain("Warning:");
+      expect(process.exitCode).toBe(4);
+    });
+
+    it("trigger prints the workflows continue command from the executor run's step_requirements", async () => {
+      serve({
+        "GET /company/routines/r-1": { ...ROUTINE, target_type: "workflow", target_id: "wf-clean" },
+        "POST /company/routines/r-1/trigger": { ...PAUSED_ROW, requirements: null },
+        "GET /workflows/wf-clean/runs/ar-1?session_id=s-1": {
+          run_id: "ar-1",
+          session_id: "s-1",
+          status: "PAUSED",
+          step_requirements: [{ step_id: "st-1", step_name: "apply", confirmed: null }],
+        },
+      });
+      await run("routines", "trigger", "r-1", "-o", "table");
+      expect(stderr()).toContain("[Run Paused -- step 'apply' needs input]");
+      expect(stderr()).toContain(
+        "ixora workflows continue wf-clean ar-1 --session-id s-1 '<step_requirements JSON>'",
+      );
+      expect(stderr()).not.toContain("Warning:");
       expect(process.exitCode).toBe(4);
     });
 

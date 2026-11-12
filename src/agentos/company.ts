@@ -24,6 +24,8 @@ import {
 } from "../lib/agentos-output.js";
 import { ago, PICK_LIMIT, pageChoices, pickArgument } from "../lib/agentos-pick.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
+import { pollBackgroundRun } from "../lib/agentos-background.js";
+import { trackBackgroundRun } from "../lib/agentos-background-runs.js";
 import { EXIT_CODE_PAUSED, surfacePausedRun } from "../lib/agentos-stream.js";
 import { confirmed } from "./roles.js";
 
@@ -831,22 +833,30 @@ routinesCommand
       };
       // A paused run is not a failure: its executor run waits for a person to
       // approve a tool call. Show how to resolve it and exit 4, like any
-      // paused run.
-      const report = () => {
+      // paused run. The Routine run row carries only `requirements`, so the
+      // pending calls come from the executor run itself (a workflow pauses on
+      // `step_requirements`).
+      const report = async () => {
         if (succeeded) return;
         if (run.status !== "paused") return failure();
         process.stderr.write(
           `${chalk.yellow(`Routine ${routineName(routine)} run is waiting for approval.`)}\n`,
         );
         const kind = str(routine.target_type);
-        if ((kind === "agent" || kind === "team" || kind === "workflow") && str(run.run_id)) {
-          surfacePausedRun(kind, str(routine.target_id), str(run.run_id), str(run.session_id) || null, run);
+        const runId = str(run.run_id);
+        if ((kind === "agent" || kind === "team" || kind === "workflow") && runId) {
+          const sessionId = str(run.session_id) || null;
+          const executorRun = await pollBackgroundRun(client, kind, str(routine.target_id), runId, sessionId);
+          // Indexed so `<plural> runs <run_id>` shows it (-o json carries the
+          // requirements to resolve) and polls it after the continue.
+          trackBackgroundRun(kind, str(routine.target_id), runId, sessionId, "PAUSED", `Routine ${routineName(routine)}`);
+          surfacePausedRun(kind, str(routine.target_id), runId, sessionId, executorRun);
         }
         process.exitCode = EXIT_CODE_PAUSED;
       };
       if (getOutputFormat(cmd) !== "table") {
         printJson(run);
-        report();
+        await report();
         return;
       }
       outputDetail(
@@ -866,7 +876,7 @@ routinesCommand
         },
       );
       if (succeeded) writeSuccess(`Routine ${routineName(routine)} ran.`);
-      else report();
+      else await report();
     } catch (err) {
       if (triggered && isTimeoutError(err)) {
         writeError(

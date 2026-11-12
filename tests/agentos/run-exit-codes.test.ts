@@ -167,7 +167,7 @@ describe("run exit codes and pause hints", () => {
     );
     expect(process.exitCode).toBe(EXIT_CODE_PAUSED);
     const hint = stderr.join("");
-    expect(hint).toContain("ixora teams continue ibmi-team run-T1 --requirements");
+    expect(hint).toContain("ixora teams continue ibmi-team run-T1 --session-id sess-T1 --requirements");
     expect(hint).not.toContain("agents continue");
     expect(mergePausedRunSpy).not.toHaveBeenCalled();
   });
@@ -189,7 +189,7 @@ describe("run exit codes and pause hints", () => {
     );
     expect(process.exitCode).toBe(EXIT_CODE_PAUSED);
     expect(stderr.join("")).toContain(
-      "ixora workflows continue wf-1 run-W1 '<step_requirements JSON>'",
+      "ixora workflows continue wf-1 run-W1 --session-id sess-W1 '<step_requirements JSON>'",
     );
     expect(mergePausedRunSpy).not.toHaveBeenCalled();
   });

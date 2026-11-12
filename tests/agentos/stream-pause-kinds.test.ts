@@ -212,7 +212,7 @@ describe("streamed pauses for every kind (#137)", () => {
     expect(hint).toContain("[Run Paused -- 1 tool call(s) need confirmation]");
     expect(hint).toContain("validate_and_run_sql");
     expect(hint).toContain(
-      "ixora teams continue ibmi-team run-T1 --requirements",
+      "ixora teams continue ibmi-team run-T1 --session-id sess-T1 --requirements",
     );
     // The agent resume surface must never be suggested for a team.
     expect(hint).not.toContain("agents continue");
@@ -238,7 +238,7 @@ describe("streamed pauses for every kind (#137)", () => {
     const hint = stderr.join("");
     expect(hint).toContain("[Run Paused -- step 'apply' needs input]");
     expect(hint).toContain(
-      "ixora workflows continue wf-1 run-W1 '<step_requirements JSON>'",
+      "ixora workflows continue wf-1 run-W1 --session-id sess-W1 '<step_requirements JSON>'",
     );
     expect(mergePausedRunSpy).not.toHaveBeenCalled();
   });
@@ -288,7 +288,7 @@ describe("streamed pauses for every kind (#137)", () => {
     expect(teamContinueFn).not.toHaveBeenCalled();
     expect(requestFn).not.toHaveBeenCalled();
     expect(stderr.join("")).toContain(
-      "ixora teams continue ibmi-team run-T1 --requirements",
+      "ixora teams continue ibmi-team run-T1 --session-id sess-T1 --requirements",
     );
   });
 
