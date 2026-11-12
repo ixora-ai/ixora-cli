@@ -166,8 +166,9 @@ export class ChatController {
       this.setEntity(found, { announce: false });
     } else {
       // No entity named: Super Agent when this instance serves it (agno lists
-      // it among the teams), else the picker.
-      const superAgent = options.pick
+      // it among the teams), else the picker. A resumed session belongs to
+      // whichever entity created it, so `--session` alone always picks.
+      const superAgent = options.pick || options.sessionId
         ? undefined
         : this.entities.teams.find((t) => t.id === DEFAULT_TEAM_ID);
       if (superAgent) {

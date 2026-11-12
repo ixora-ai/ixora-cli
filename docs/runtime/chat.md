@@ -49,7 +49,9 @@ It has `--stream`, `--background`, `--bypass-confirmations`, and JSON output.
 
 `--agent`, `--team`, and `--workflow` exclude each other. Without any of them,
 chat opens Super Agent (the team `superagent`) when the instance serves it, and
-the picker otherwise. An unknown id exits `1` with a not-found error that names the
+the picker otherwise. `--session` alone always opens the picker: a session
+resumes under the agent, team, or workflow you choose there, so choose the one
+that created it. An unknown id exits `1` with a not-found error that names the
 list command (`ixora agents list`, `ixora teams list`, or
 `ixora workflows list`).
 
@@ -73,7 +75,8 @@ Cancelling the prompt (`Ctrl+C` or `Esc`) exits with code `130`.
 
 A tabbed picker opens in place of the input line when you pass `--agent`,
 `--team`, or `--workflow` without an id (starting on that tab), or when you run
-`ixora chat` with no flag on an instance without Super Agent. It lists the
+`ixora chat` with no flag on an instance without Super Agent or with only
+`--session`. It lists the
 agents, teams, and workflows on the instance.
 
 - Type to search.

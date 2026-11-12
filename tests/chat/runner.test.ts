@@ -433,6 +433,16 @@ describe("ChatController", () => {
       expect(shell.rendered()).toContain("Chatting with team Ops Team (ops-team).");
     });
 
+    it("opens the picker for --session alone even when Super Agent is served", async () => {
+      fakeClient.teams.list.mockResolvedValue([OPS_TEAM, SUPER_AGENT]);
+      fakeClient.sessions.getRuns.mockResolvedValue([]);
+      const shell = new PickingShell();
+      await makeController(shell).start({ sessionId: "sess-agent-1" });
+      expect(shell.presented).toBe(1);
+      expect(shell.rendered()).toContain("Chatting with agent Demo Agent (demo-agent).");
+      expect(shell.rendered()).not.toContain("Super Agent");
+    });
+
     it("an explicit entity still wins over Super Agent", async () => {
       fakeClient.teams.list.mockResolvedValue([SUPER_AGENT]);
       const shell = new PickingShell();
