@@ -257,6 +257,25 @@ describe("ixora chat command surface", () => {
     );
   });
 
+  it.each(["agent", "team", "workflow"])(
+    "a bare --%s opens the picker on that kind",
+    async (kind) => {
+      const { chatCommand } = await loadChat();
+      await chatCommand.parseAsync([`--${kind}`], { from: "user" });
+      expect(startSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ entity: undefined, pick: kind }),
+      );
+    },
+  );
+
+  it("no entity flag leaves the choice to the controller (Super Agent, else the picker)", async () => {
+    const { chatCommand } = await loadChat();
+    await chatCommand.parseAsync([], { from: "user" });
+    const options = startSpy.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(options.entity).toBeUndefined();
+    expect(options).not.toHaveProperty("pick");
+  });
+
   // ── 5. Ambiguity-prompt path ────────────────────────────────────────────
 
   it("prompts on ambiguity, re-resolves with the pick, and sets context before starting", async () => {

@@ -66,8 +66,13 @@ interface DiscoveredEntities {
   workflows: EntitySummary[];
 }
 
+/** The team a bare `ixora chat` opens when the instance serves it: agno's Super Agent. */
+export const DEFAULT_TEAM_ID = "superagent";
+
 export interface ChatStartOptions {
   entity?: { kind: EntityKind; id: string };
+  /** Open the picker on this kind instead of a default entity. */
+  pick?: EntityKind;
   sessionId?: string;
   bypassConfirmations?: boolean;
 }
@@ -160,8 +165,14 @@ export class ChatController {
       }
       this.setEntity(found, { announce: false });
     } else {
-      const picked = await this.pickEntity("agent");
-      if (!picked) {
+      // No entity named: Super Agent when this instance serves it (agno lists
+      // it among the teams), else the picker.
+      const superAgent = options.pick
+        ? undefined
+        : this.entities.teams.find((t) => t.id === DEFAULT_TEAM_ID);
+      if (superAgent) {
+        this.setEntity({ kind: "team", id: superAgent.id, name: superAgent.name });
+      } else if (!(await this.pickEntity(options.pick ?? "agent"))) {
         await this.app.exit(0);
       }
     }

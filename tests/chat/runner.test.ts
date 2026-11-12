@@ -396,6 +396,52 @@ describe("ChatController", () => {
     );
   });
 
+  describe("start without an entity", () => {
+    /** A shell that answers the entity picker with Enter (the first row of its open tab). */
+    class PickingShell extends FakeShell {
+      presented = 0;
+      override presentSelector(component: Component): void {
+        this.presented += 1;
+        queueMicrotask(() => (component as unknown as { handleInput(d: string): void }).handleInput("\r"));
+      }
+    }
+
+    const SUPER_AGENT = { id: "superagent", name: "Super Agent", description: "Company manager" };
+    const OPS_TEAM = { id: "ops-team", name: "Ops Team", description: "ops" };
+
+    it("opens Super Agent when the instance serves it, with no picker", async () => {
+      fakeClient.teams.list.mockResolvedValue([OPS_TEAM, SUPER_AGENT]);
+      const shell = new PickingShell();
+      await makeController(shell).start({});
+      expect(shell.presented).toBe(0);
+      expect(shell.rendered()).toContain("Chatting with team Super Agent (superagent).");
+    });
+
+    it("falls back to the agent picker when the instance does not serve Super Agent", async () => {
+      fakeClient.teams.list.mockResolvedValue([OPS_TEAM]);
+      const shell = new PickingShell();
+      await makeController(shell).start({});
+      expect(shell.presented).toBe(1);
+      expect(shell.rendered()).toContain("Chatting with agent Demo Agent (demo-agent).");
+    });
+
+    it("opens the picker on the flagged kind even when Super Agent is served", async () => {
+      fakeClient.teams.list.mockResolvedValue([OPS_TEAM, SUPER_AGENT]);
+      const shell = new PickingShell();
+      await makeController(shell).start({ pick: "team" });
+      expect(shell.presented).toBe(1);
+      expect(shell.rendered()).toContain("Chatting with team Ops Team (ops-team).");
+    });
+
+    it("an explicit entity still wins over Super Agent", async () => {
+      fakeClient.teams.list.mockResolvedValue([SUPER_AGENT]);
+      const shell = new PickingShell();
+      await makeController(shell).start({ entity: { kind: "agent", id: "demo-agent" } });
+      expect(shell.presented).toBe(0);
+      expect(shell.header).toContain("demo-agent");
+    });
+  });
+
   it("renders per-message errors in-transcript without killing the session", async () => {
     const shell = new FakeShell();
     const controller = makeController(shell);
