@@ -1,6 +1,6 @@
 import { parseNonNegativeInt, parsePositiveInt } from "../lib/agentos-options.js";
 import { APIError } from "@worksofadam/agentos-sdk";
-import type { AgentOSClient, AgentStream } from "@worksofadam/agentos-sdk";
+import type { AgentOSClient } from "@worksofadam/agentos-sdk";
 import { Command } from "commander";
 import { isPromptCancellation } from "../lib/agentos-admin.js";
 import {
@@ -34,6 +34,7 @@ import { writeBackgroundRun } from "../lib/agentos-background-runs.js";
 import {
   type ContinuePayload,
   isJsonArray,
+  isRunStream,
   sendContinue,
 } from "../lib/agentos-continue.js";
 import {
@@ -429,21 +430,16 @@ teamsCommand
           ...(requirements !== undefined ? { requirements } : {}),
           ...(message !== undefined ? { input: message } : {}),
         };
-        if (options.stream) {
-          const stream = await sendContinue(client, teamId, runId, payload, {
-            sessionId: options.sessionId,
-            userId: options.userId,
-            stream: true,
-          });
-          await handleStreamRun(cmd, stream as AgentStream, "team", {
+        const result = await sendContinue(client, teamId, runId, payload, {
+          sessionId: options.sessionId,
+          userId: options.userId,
+          stream: Boolean(options.stream),
+        });
+        if (isRunStream(result)) {
+          await handleStreamRun(cmd, result, "team", {
             resourceId: teamId,
           });
         } else {
-          const result = await sendContinue(client, teamId, runId, payload, {
-            sessionId: options.sessionId,
-            userId: options.userId,
-            stream: false,
-          });
           await handleNonStreamRun(
             cmd,
             { result },

@@ -197,6 +197,10 @@ export async function watchRun(
 ): Promise<void> {
   const { resourceId, runId } = ctx;
   let sessionId = ctx.sessionId;
+  // The last approval sent. A continue that went through the durable queue
+  // returns before the worker picks it up, so the run can still read PAUSED
+  // on the same pending calls; those are already approved, not a new pause.
+  let sentApproval: string | undefined;
 
   for (;;) {
     const run = await pollBackgroundRun(
@@ -220,7 +224,13 @@ export async function watchRun(
 
     if (status.toUpperCase() === "PAUSED") {
       const approval = opts.bypass ? autoApproval(kind, run) : null;
+      if (approval && JSON.stringify(approval.payload) === sentApproval) {
+        process.stderr.write(chalk.dim("[poll] status=PAUSED  (approval queued)\n"));
+        await sleep(opts.intervalMs);
+        continue;
+      }
       if (approval) {
+        sentApproval = JSON.stringify(approval.payload);
         process.stderr.write(
           chalk.dim(`[poll] status=PAUSED  ->  ${approval.summary}\n`),
         );

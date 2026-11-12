@@ -69,6 +69,7 @@ import {
   type PushSkillResult,
 } from "../lib/agent-skills.js";
 import { interactiveResume } from "../lib/agentos-interactive.js";
+import { isRunStream, sendContinue } from "../lib/agentos-continue.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
   getOutputFormat,
@@ -602,27 +603,20 @@ agentsCommand
 
         let rePaused = false;
         let streamResult: StreamRunResult | undefined;
-        if (options.stream) {
-          const stream = await client.agents.continue(agentId, runId, {
-            tools,
-            sessionId,
-            userId: options.userId,
-            stream: true,
+        const result = await sendContinue(
+          client,
+          agentId,
+          runId,
+          { kind: "agent", tools },
+          { sessionId, userId: options.userId, stream: Boolean(options.stream) },
+        );
+        if (isRunStream(result)) {
+          streamResult = await handleStreamRun(cmd, result, "agent", {
+            resourceId: agentId,
+            prompt: cached?.prompt,
           });
-          streamResult = await handleStreamRun(
-            cmd,
-            stream as AgentStream,
-            "agent",
-            { resourceId: agentId, prompt: cached?.prompt },
-          );
           rePaused = streamResult.paused;
         } else {
-          const result = await client.agents.continue(agentId, runId, {
-            tools,
-            sessionId,
-            userId: options.userId,
-            stream: false,
-          });
           const status =
             typeof (result as Record<string, unknown>)?.status === "string"
               ? ((result as Record<string, unknown>).status as string).toLowerCase()

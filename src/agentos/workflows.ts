@@ -1,5 +1,5 @@
 import { parseNonNegativeInt, parsePositiveInt } from "../lib/agentos-options.js";
-import type { AgentOSClient, AgentStream } from "@worksofadam/agentos-sdk";
+import type { AgentOSClient } from "@worksofadam/agentos-sdk";
 import { Command } from "commander";
 import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
@@ -18,7 +18,7 @@ import {
 } from "../lib/agentos-stream.js";
 import { startBackgroundRun } from "../lib/agentos-background.js";
 import { writeBackgroundRun } from "../lib/agentos-background-runs.js";
-import { isJsonArray, sendContinue } from "../lib/agentos-continue.js";
+import { isJsonArray, isRunStream, sendContinue } from "../lib/agentos-continue.js";
 import {
   cancelRun,
   emitBackgroundStart,
@@ -303,21 +303,16 @@ workflowsCommand
         }
         const client = getClient(cmd);
         const payload = { kind: "workflow", stepRequirements } as const;
-        if (options.stream) {
-          const stream = await sendContinue(client, workflowId, runId, payload, {
-            sessionId: options.sessionId,
-            userId: options.userId,
-            stream: true,
-          });
-          await handleStreamRun(cmd, stream as AgentStream, "workflow", {
+        const result = await sendContinue(client, workflowId, runId, payload, {
+          sessionId: options.sessionId,
+          userId: options.userId,
+          stream: Boolean(options.stream),
+        });
+        if (isRunStream(result)) {
+          await handleStreamRun(cmd, result, "workflow", {
             resourceId: workflowId,
           });
         } else {
-          const result = await sendContinue(client, workflowId, runId, payload, {
-            sessionId: options.sessionId,
-            userId: options.userId,
-            stream: false,
-          });
           await handleNonStreamRun(
             cmd,
             { result },
