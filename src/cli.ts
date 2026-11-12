@@ -16,6 +16,7 @@ import { agentsCommand } from "./agentos/agents.js";
 import { approvalsCommand } from "./agentos/approvals.js";
 import { auditCommand } from "./agentos/audit.js";
 import { chatCommand } from "./agentos/chat.js";
+import { companyCommand } from "./agentos/company.js";
 import { componentsCommand as agnoComponentsCommand } from "./agentos/components.js";
 import { connectionsCommand } from "./agentos/connections.js";
 import { databasesCommand } from "./agentos/databases.js";
@@ -843,6 +844,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   mountGated("evals", evalsCommand);
   mountGated("approvals", approvalsCommand);
   mountGated("schedules", schedulesCommand);
+  program.addCommand(companyCommand);
   program.addCommand(metricsCommand);
   program.addCommand(databasesCommand);
   program.addCommand(registriesCommand);

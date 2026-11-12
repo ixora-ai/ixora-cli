@@ -197,7 +197,7 @@ async function resolveRole(
 }
 
 /** True when a write may go ahead: `--yes`, or the user's yes at a prompt. */
-async function confirmed(yes: boolean | undefined, message: string, verb: string): Promise<boolean> {
+export async function confirmed(yes: boolean | undefined, message: string, verb: string): Promise<boolean> {
   if (yes) return true;
   if (!process.stdin.isTTY) {
     throw new ConfigError(`No terminal to confirm in. Pass --yes to ${verb} without a prompt.`);
