@@ -5,7 +5,7 @@ Company OS organizes an instance's work around **Products**. Each Product has **
 ```bash
 ixora company show
 ixora company set [--name <name>] [--description <text>]
-ixora company products list | get [id] | create | update <id> | delete <id>
+ixora company products list | get [id] | create | update <id> | delete <id> | restore <id>
 ixora company sources list | add | remove <id>
 ixora company routines list | get [id] | create | update <id> | trigger <id> | pause <id> | resume <id> | runs <id> | archive <id>
 ixora company apply <file> [--dry-run]
@@ -29,12 +29,12 @@ Each route checks a scope; `ixora roles show <role>` lists what a role holds.
 | `set` | `company:write` |
 | `products list`, `get` | `products:read` |
 | `products create`, `update` | `products:write` |
-| `products delete` | `products:delete` |
+| `products delete`, `restore` | `products:delete` |
 | `sources list` / `add` / `remove` | `sources:read` / `sources:write` / `sources:delete` |
 | `routines list`, `get` | `routines:read` (`runs` also needs `schedules:read`) |
 | `routines create`, `update`, `trigger`, `pause`, `resume` | `routines:write` and `schedules:write`, plus permission to run the Routine's executor |
 | `routines archive` | `routines:delete` and `schedules:delete` |
-| `apply` | `products:write`; `sources:write` when the file has Sources; `routines:write` and `schedules:write` when it has Routines |
+| `apply` | `products:write`; `sources:write` when the file has Sources; `routines:write` and `schedules:write` when it has Routines. In a table, `apply` also reads `company-setup` first to report what it added; without `products:read` it still applies and prints a shorter summary. |
 
 Company records are shared: every user with the read scope sees every Product, Source, and Routine. The `Created by` and `Owner` fields only say who created a record.
 
@@ -60,6 +60,7 @@ ixora company products get [id] [--include-deleted]
 ixora company products create --name Payroll [--purpose <text>] [--metadata <json>]
 ixora company products update <id> [--name <name>] [--purpose <text>] [--metadata <json>]
 ixora company products delete <id> [--yes] [--dry-run]
+ixora company products restore <id>
 ```
 
 - `list` columns: `ID`, `NAME`, `PROJECTS`, `OPEN TASKS` (backlog, ready, in progress, in review), `ROUTINES`, `ARCHIVED`, `UPDATED`. Archived Products are left out unless `--include-deleted`.
@@ -78,7 +79,9 @@ Error: Cannot archive with active Tasks. Finish or cancel them first:
   3f0c9e4a-…  Clear QSYSOPR message backlog
 ```
 
-Archiving does not touch the Product's Routines: pause or archive them yourself. Its Sources stop appearing in `sources list`.
+Archiving does not touch the Product's Routines: pause or archive them yourself. Its Sources stop appearing in `sources list`. Routine commands on its Routines (`trigger`, `update`, `resume`, …) exit `1` with `The Routine's Product is archived.`
+
+`restore` brings back an archived Product with the Projects and Tasks its archive took. It exits `1` with `Product is not archived.` for an active Product. Archiving `company-setup` stops `apply` until you restore it.
 
 ---
 
@@ -107,7 +110,7 @@ ixora company sources remove <id> [--yes] [--dry-run]
 
 ## Routines
 
-A Routine's name is unique within its Product. Tables show the name you gave; the server stores it as `<product_id>.<name>`.
+A Routine's name is unique within its Product: reusing one exits `1` with `A Routine named '<name>' already exists on Product <id>.` Tables show the name you gave; the server stores it as `<product_id>.<name>`.
 
 ```bash
 ixora company routines list [--product <id>] [--include-deleted] [--sort-by <field>] [--sort-order asc|desc]
@@ -142,17 +145,18 @@ ixora company routines update <id> --cron '0 6 * * 1-5' --timezone America/Chica
 ixora company routines update <id> --on-demand --no-auto-accept
 ```
 
-Takes `--name`, `--instructions`, `--executor-type`/`--executor-id`, `--cron` or `--on-demand` (clears the schedule), `--timezone`, and `--auto-accept [policy]` or `--no-auto-accept`. Use `pause` and `resume` to change whether it is enabled. Changing the executor while a run is live is refused.
+Takes `--name`, `--instructions`, `--executor-type`/`--executor-id`, `--cron` or `--on-demand` (clears the schedule), `--timezone`, and `--auto-accept [policy]` or `--no-auto-accept`. Use `pause` and `resume` to change whether it is enabled. Changing the executor while a run is live exits `1` with `A run of this Routine is in progress. Wait for it to finish, then try again.`
 
 ### `trigger`, `pause`, `resume`
 
 - `trigger` runs the Routine now and waits for the run to finish, up to the Routine's own timeout. `--timeout <seconds>` waits less; the run keeps going on the server. `--dry-run` checks the Routine exists without running it.
+- A run that ends in any status other than `success` (`failed`, `cancelled`, …) prints the run, then `Error: Routine <name> run <status>: <error>`, and exits `1`. Under JSON output the run row is still printed.
 - `pause` stops a scheduled Routine from firing. An on-demand Routine cannot be paused.
 - `resume` re-enables it.
 
 ### `archive`
 
-`archive` pauses the Routine, hides it from `list`, and unlinks it from its Product. It asks first; `--yes` skips the prompt and `--dry-run` prints the plan. It refuses while a run is live.
+`archive` pauses the Routine, hides it from `list`, and unlinks it from its Product. It asks first; `--yes` skips the prompt and `--dry-run` prints the plan. It refuses the same way while a run is live.
 
 ---
 
@@ -200,8 +204,8 @@ Re-applying is safe and only adds:
 - **Existing records are never changed.** A changed cron, instructions, Source config, or Product name in the file is ignored. Change them with `routines update`, `products update`, and so on.
 - **Nothing is deleted.** A Source or Routine removed from the file stays. Renaming a Routine in the file creates a second one.
 - A Source you removed with `sources remove` is not brought back.
-- When `company-setup` is archived, nothing is applied.
-- On an instance that already has other Products but no `company-setup`, `apply` is refused.
+- When `company-setup` is archived, nothing is applied and `apply` exits `1` with `Product company-setup is archived, so nothing was applied.` Restore it with `ixora company products restore company-setup`, then apply again.
+- On an instance that already has other Products but no `company-setup`, `apply` is refused and exits `1`.
 
 The output says which case happened: `Created Product Payroll (company-setup) with 2 new Routines.`, or that the Product already existed and how many Routines were added.
 

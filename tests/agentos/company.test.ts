@@ -10,12 +10,16 @@ import { join } from "node:path";
 // `apply` validates the file client-side, and --dry-run never calls the server.
 
 const requestFn = vi.fn();
+const ctorFn = vi.fn();
 const confirmFn = vi.fn();
 const selectFn = vi.fn();
 
 vi.mock("@worksofadam/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
+    constructor(options: unknown) {
+      ctorFn(options);
+    }
   }
   class APIError extends Error {
     status: number;
@@ -401,6 +405,81 @@ describe("ixora company", () => {
 
   // ── sources ───────────────────────────────────────────────────────────────
 
+  describe("products restore", () => {
+    it("posts /restore and reports the restored Product", async () => {
+      serve({ [`POST /company/products/${PID}/restore`]: PRODUCT });
+      await run("products", "restore", PID, "-o", "table");
+      expect(calls()).toEqual([["POST", `/company/products/${PID}/restore`]]);
+      expect(stderr()).toContain(`Restored Product Payroll (${PID}).`);
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("says so when the Product is not archived", async () => {
+      serve({ [`POST /company/products/${PID}/restore`]: new APIError(409, '{"detail":"Product is not archived"}') });
+      await run("products", "restore", PID);
+      expect(stderr()).toContain("Error: Product is not archived.");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("points a missing Product at the list with archived Products", async () => {
+      serve({ "POST /company/products/nope/restore": new APIError(404, '{"detail":"Product not found"}') });
+      await run("products", "restore", "nope");
+      expect(stderr()).toContain("Product not found. Run `ixora company products list --include-deleted`");
+      expect(process.exitCode).toBe(1);
+    });
+  });
+
+  describe("server refusals", () => {
+    it("names the archived Product when a Routine command finds the Routine but not its Product", async () => {
+      serve({
+        "GET /company/routines/r-1": ROUTINE,
+        "POST /company/routines/r-1/trigger": new APIError(404, '{"detail":"Product not found"}'),
+      });
+      await run("routines", "trigger", "r-1");
+      expect(stderr()).toContain("The Routine's Product is archived.");
+      expect(stderr()).toContain("products list --include-deleted");
+      expect(stderr()).not.toContain("routines list");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("words a missing Routine as a Routine, not a Schedule", async () => {
+      serve({ "GET /company/routines/nope": new APIError(404, '{"detail":"Schedule not found"}') });
+      await run("routines", "get", "nope");
+      expect(stderr()).toContain("Error: Routine not found. Run `ixora company routines list`");
+      expect(stderr()).not.toContain("Schedule");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("hints at the list of the record that was missing, not the command's", async () => {
+      serve({ "POST /company/routines": new APIError(404, '{"detail":"Routine not found"}') });
+      await run("routines", "create", "--product", PID, "--name", "x", "--template", "refresh");
+      expect(stderr()).toContain("Run `ixora company routines list`");
+    });
+
+    it("reports a duplicate Routine name without the stored <product_id>.<name>", async () => {
+      serve({
+        "POST /company/routines": new APIError(409, `{"detail":"Schedule with name '${PID}.weekly' already exists"}`),
+      });
+      await run("routines", "create", "--product", PID, "--name", "weekly", "--template", "summary");
+      expect(stderr()).toContain(`Error: A Routine named 'weekly' already exists on Product ${PID}.`);
+      expect(stderr()).not.toContain("Schedule");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("reports a live run without naming the raw cancel route", async () => {
+      serve({
+        "POST /company/routines/r-1/archive": new APIError(
+          409,
+          '{"detail":"Wait for the run to stop, or cancel it with POST /company/routines/r-1/cancel"}',
+        ),
+      });
+      await run("routines", "archive", "r-1", "--yes");
+      expect(stderr()).toContain("A run of this Routine is in progress. Wait for it to finish");
+      expect(stderr()).not.toContain("POST /company");
+      expect(process.exitCode).toBe(1);
+    });
+  });
+
   describe("sources", () => {
     it("list filters by product with paging", async () => {
       serve({ [`GET /company/sources?product_id=${PID}&limit=20&page=1`]: { data: [SOURCE], meta: META } });
@@ -597,6 +676,63 @@ describe("ixora company", () => {
       expect(JSON.parse(stdout())).toEqual(RUN);
     });
 
+    it("trigger in a table prints the run and a success line", async () => {
+      const RUN = { id: "run-1", status: "success", run_id: "ar-1", triggered_at: T, completed_at: T };
+      serve({ "GET /company/routines/r-1": ROUTINE, "POST /company/routines/r-1/trigger": RUN });
+      await run("routines", "trigger", "r-1", "-o", "table");
+      expect(stdout()).toMatch(/Status:\s+success/);
+      expect(stderr()).toContain("Routine nightly ran.");
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("trigger reports a failed run as an error in a table", async () => {
+      const RUN = { id: "run-1", status: "failed", error: "All connection attempts failed", triggered_at: T };
+      serve({ "GET /company/routines/r-1": ROUTINE, "POST /company/routines/r-1/trigger": RUN });
+      await run("routines", "trigger", "r-1", "-o", "table");
+      expect(stdout()).toMatch(/Status:\s+failed/);
+      expect(stderr()).toContain("Error: Routine nightly run failed: All connection attempts failed.");
+      expect(stderr()).not.toContain("ran.");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("trigger prints a non-success run under -o json and still exits 1", async () => {
+      const RUN = { id: "run-1", status: "cancelled", error: null, triggered_at: T };
+      serve({ "GET /company/routines/r-1": ROUTINE, "POST /company/routines/r-1/trigger": RUN });
+      await run("routines", "trigger", "r-1", "-o", "json");
+      expect(JSON.parse(stdout())).toEqual(RUN);
+      expect(stderr()).toContain("Error: Routine nightly run cancelled.");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("trigger waits the Routine's timeout_seconds plus poll slack", async () => {
+      serve({
+        "GET /company/routines/r-1": { ...ROUTINE, timeout_seconds: 600 },
+        "POST /company/routines/r-1/trigger": { id: "run-1", status: "success" },
+      });
+      await run("routines", "trigger", "r-1", "-o", "json");
+      expect(ctorFn.mock.calls.map((c) => (c[0] as { timeout: number }).timeout)).toContain(660_000);
+    });
+
+    it("trigger with --timeout keeps the shared client", async () => {
+      serve({
+        "GET /company/routines/r-1": ROUTINE,
+        "POST /company/routines/r-1/trigger": { id: "run-1", status: "success" },
+      });
+      await run("routines", "trigger", "r-1", "-o", "json", "--timeout", "5");
+      expect(ctorFn.mock.calls.map((c) => (c[0] as { timeout: number }).timeout)).toEqual([5_000]);
+    });
+
+    it("trigger says the run continues when the wait times out", async () => {
+      serve({
+        "GET /company/routines/r-1": ROUTINE,
+        "POST /company/routines/r-1/trigger": new APIError(0, "Request timed out after 5000ms"),
+      });
+      await run("routines", "trigger", "r-1", "--timeout", "5");
+      expect(stderr()).toContain("still running on the server");
+      expect(stderr()).toContain("ixora company routines runs r-1");
+      expect(process.exitCode).toBe(1);
+    });
+
     it("trigger --dry-run verifies the Routine without running it", async () => {
       serve({ "GET /company/routines/r-1": ROUTINE });
       await run("routines", "trigger", "r-1", "--dry-run");
@@ -715,23 +851,55 @@ describe("ixora company", () => {
       expect(stderr()).toContain("never changed by apply");
     });
 
-    it("warns when company-setup is archived", async () => {
+    it("fails when company-setup is archived, naming the restore command", async () => {
       const archived = { ...SETUP, deleted_at: T };
       serve({
         "GET /company/products/company-setup?include_deleted=true": archived,
         "POST /company/setup": archived,
       });
       await run("apply", setupFile(YAML), "-o", "table");
-      expect(stderr()).toContain("is archived, so nothing was applied");
+      expect(stderr()).toContain("Error: Product company-setup is archived, so nothing was applied.");
+      expect(stderr()).toContain("ixora company products restore company-setup");
+      expect(process.exitCode).toBe(1);
     });
 
-    it("passes the stored row through under -o json", async () => {
+    it("fails under -o json when company-setup is archived, after printing the row", async () => {
+      const archived = { ...SETUP, deleted_at: T };
+      serve({ "POST /company/setup": archived });
+      await run("apply", setupFile(YAML), "-o", "json");
+      expect(JSON.parse(stdout())).toEqual(archived);
+      expect(stderr()).toContain("is archived, so nothing was applied");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("passes the stored row through under -o json without reading the Product first", async () => {
+      serve({ "POST /company/setup": SETUP });
+      await run("apply", setupFile(YAML), "-o", "json");
+      expect(calls()).toEqual([["POST", "/company/setup"]]);
+      expect(JSON.parse(stdout())).toEqual(SETUP);
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("still applies when the caller may not read Products", async () => {
       serve({
-        "GET /company/products/company-setup?include_deleted=true": NOT_FOUND,
+        "GET /company/products/company-setup?include_deleted=true": new APIError(403, '{"detail":"Insufficient permissions"}'),
         "POST /company/setup": SETUP,
       });
-      await run("apply", setupFile(YAML), "-o", "json");
-      expect(JSON.parse(stdout())).toEqual(SETUP);
+      await run("apply", setupFile(YAML), "-o", "table");
+      expect(sent("POST")).toEqual(BODY);
+      expect(stderr()).toContain("to Product Payroll (company-setup).");
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("exits 1 when setup is refused because other Products exist", async () => {
+      serve({
+        "GET /company/products/company-setup?include_deleted=true": NOT_FOUND,
+        "POST /company/setup": new APIError(409, '{"detail":"Company setup requires a deployment without Products"}'),
+      });
+      await run("apply", setupFile(YAML), "-o", "table");
+      expect(stderr()).toContain("Company setup requires a deployment without Products");
+      expect(stderr()).not.toContain("Created");
+      expect(process.exitCode).toBe(1);
     });
 
     it.each([
@@ -754,7 +922,15 @@ describe("ixora company", () => {
       expect(process.exitCode).toBe(1);
     });
 
-    it("refuses a missing file", async () => {
+    it("refuses an invalid file without --dry-run before any request", async () => {
+      serve({});
+      await run("apply", setupFile("name: P\nowner: devuser\n"), "-o", "table");
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("unknown key owner");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("refuses a missing file before any request", async () => {
       await run("apply", "/nonexistent/company.yaml");
       expect(requestFn).not.toHaveBeenCalled();
       expect(stderr()).toContain("Cannot read");

@@ -20,7 +20,6 @@ import {
   reportMutation,
   writeError,
   writeSuccess,
-  writeWarning,
 } from "../lib/agentos-output.js";
 import { ago, PICK_LIMIT, pageChoices, pickArgument } from "../lib/agentos-pick.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
@@ -101,24 +100,55 @@ function jsonObjectFlag(raw: string, flag: string): JsonObject {
 }
 
 /**
- * Report a failed request. A 404 prints the server's own detail (`Product not
- * found`, `Routine not found`, …) with the list command that shows valid ids;
- * a bare `Not Found` means the instance serves no `/company` routes at all.
+ * The CLI's wording for a 404 or 409 from the `/company` routes, or null to
+ * leave the error to handleError. The list hint follows the record the server
+ * could not find, not the command that asked. Routines live on agno's
+ * scheduler, so its `Schedule …` wording and the `<product_id>.<name>` stored
+ * name are translated back to Routines.
  */
+function companyMessage(cmd: Command, status: number, detail: string, listCommand?: string): string | null {
+  if (status === 404) {
+    if (detail === "" || detail === "Not Found") {
+      return `${instanceLabel(cmd)} does not serve Company OS: its AgentOS runs without a company configured.`;
+    }
+    const record = detail.replace(/^Schedule /, "Routine ").replace(/\.$/, "");
+    if (record === "Product not found" && listCommand === ROUTINES_LIST) {
+      // A Routine command reached the Routine but not its Product.
+      return `The Routine's Product is archived. Run \`${PRODUCTS_LIST} --include-deleted\` to see it.`;
+    }
+    const recordList =
+      record === "Product not found"
+        ? PRODUCTS_LIST
+        : record === "Routine not found"
+          ? ROUTINES_LIST
+          : record === "Source not found"
+            ? SOURCES_LIST
+            : undefined;
+    // Keep the caller's hint when it lists the same record (it may add flags).
+    const hint = recordList && !listCommand?.startsWith(recordList) ? recordList : listCommand;
+    return `${record}.${hint ? ` Run \`${hint}\` to see available IDs.` : ""}`;
+  }
+  if (status === 409) {
+    const duplicate = /^Schedule with name '([^.']*)\.(.*)' already exists$/.exec(detail);
+    if (duplicate) return `A Routine named '${duplicate[2]}' already exists on Product ${duplicate[1]}.`;
+    if (detail.startsWith("Wait for the run to stop")) {
+      return "A run of this Routine is in progress. Wait for it to finish, then try again.";
+    }
+    if (/ is not archived$/.test(detail)) return `${detail}.`;
+  }
+  return null;
+}
+
+/** Report a failed request: Company OS wording where it has one, else handleError. */
 function fail(cmd: Command, err: unknown, listCommand?: string): never {
   if (isPromptCancellation(err)) throw err;
-  if (err instanceof APIError && err.status === 404) {
-    const detail = sanitizeServerMessage(err.message).trim();
-    if (detail === "" || detail === "Not Found") {
-      writeError(
-        `${instanceLabel(cmd)} does not serve Company OS: its AgentOS runs without a company configured.`,
-      );
-    } else {
-      const hint = listCommand ? ` Run \`${listCommand}\` to see available IDs.` : "";
-      writeError(`${detail.replace(/\.$/, "")}.${hint}`);
+  if (err instanceof APIError) {
+    const message = companyMessage(cmd, err.status, sanitizeServerMessage(err.message).trim(), listCommand);
+    if (message !== null) {
+      writeError(message);
+      process.exitCode = 1;
+      process.exit();
     }
-    process.exitCode = 1;
-    process.exit();
   }
   handleError(err, { ...urlContext(cmd), listCommand });
 }
@@ -428,6 +458,19 @@ productsCommand
         return;
       }
       fail(cmd, err, PRODUCTS_LIST);
+    }
+  });
+
+productsCommand
+  .command("restore")
+  .argument("<id>", "Product ID")
+  .description("Restore an archived Product with the Projects and Tasks its archive took")
+  .action(async (id: string, _options, cmd: Command) => {
+    try {
+      const product = await getClient(cmd).request<JsonObject>("POST", idPath("products", id, "/restore"));
+      reportMutation(cmd, product, `Restored Product ${str(product.name)} (${id}).`);
+    } catch (err) {
+      fail(cmd, err, `${PRODUCTS_LIST} --include-deleted`);
     }
   });
 
@@ -777,8 +820,16 @@ routinesCommand
         : getClientWithTimeout(cmd, timeoutSeconds + TRIGGER_POLL_SLACK_SECONDS);
       triggered = true;
       const run = await triggerClient.request<JsonObject>("POST", idPath("routines", id, "/trigger"));
+      // The route answers 200 with the run row whatever the run's outcome.
+      const succeeded = run.status === "success";
+      const failure = () => {
+        const reason = str(run.error) ? `: ${sanitizeServerMessage(str(run.error))}` : "";
+        writeError(`Routine ${routineName(routine)} run ${str(run.status) || "did not succeed"}${reason}`.replace(/\.?$/, "."));
+        process.exitCode = 1;
+      };
       if (getOutputFormat(cmd) !== "table") {
         printJson(run);
+        if (!succeeded) failure();
         return;
       }
       outputDetail(
@@ -797,7 +848,8 @@ routinesCommand
           keys: ["id", "status", "run_id", "session_id", "triggered_at", "completed_at", "error"],
         },
       );
-      writeSuccess(`Routine ${routineName(routine)} ran.`);
+      if (succeeded) writeSuccess(`Routine ${routineName(routine)} ran.`);
+      else failure();
     } catch (err) {
       if (triggered && isTimeoutError(err)) {
         writeError(
@@ -998,12 +1050,16 @@ function readSetupFile(file: string): JsonObject {
   return validateSetup(doc, file);
 }
 
-/** The setup Product as stored now, or null when setup has not run. */
-async function currentSetupProduct(client: AgentOSClient): Promise<JsonObject | null> {
+/**
+ * The setup Product as stored now, null when setup has not run, or undefined
+ * when the caller may not read Products (apply itself needs only write scopes).
+ */
+async function currentSetupProduct(client: AgentOSClient): Promise<JsonObject | null | undefined> {
   try {
     return await client.request<JsonObject>("GET", path(idPath("products", SETUP_PRODUCT_ID), { include_deleted: true }));
   } catch (err) {
     if (err instanceof APIError && err.status === 404) return null;
+    if (err instanceof APIError && err.status === 403) return undefined;
     throw err;
   }
 }
@@ -1026,23 +1082,28 @@ companyCommand
         return;
       }
       const client = getClient(cmd);
-      // The response does not say whether setup created anything; compare
-      // with the stored Product to report it.
-      const before = await currentSetupProduct(client);
+      const table = getOutputFormat(cmd) === "table";
+      // The response does not say whether setup created anything; the table
+      // summary compares with the stored Product to report it.
+      const before = table ? await currentSetupProduct(client) : undefined;
       const product = await client.request<JsonObject>("POST", "/company/setup", jsonBody(body));
-      if (getOutputFormat(cmd) !== "table") {
-        printJson(product);
+      if (!table) printJson(product);
+      if (product.deleted_at) {
+        // Setup answers an archived company-setup with the row, untouched.
+        writeError(
+          `Product ${SETUP_PRODUCT_ID} is archived, so nothing was applied. Restore it with \`ixora company products restore ${SETUP_PRODUCT_ID}\`, then apply again.`,
+        );
+        process.exitCode = 1;
         return;
       }
-      const known = new Set(routineIds(before));
+      if (!table) return;
+      const known = new Set(routineIds(before ?? null));
       const added = routineIds(product).filter((id) => !known.has(id)).length;
       const routines = `${added} new Routine${added === 1 ? "" : "s"}`;
       if (before === null) {
         writeSuccess(`Created Product ${str(product.name)} (${SETUP_PRODUCT_ID}) with ${routines}.`);
-      } else if (product.deleted_at) {
-        writeWarning(
-          `Product ${SETUP_PRODUCT_ID} is archived, so nothing was applied. Restore it before applying again.`,
-        );
+      } else if (before === undefined) {
+        writeSuccess(`Applied ${file} to Product ${str(product.name)} (${SETUP_PRODUCT_ID}).`);
       } else {
         writeSuccess(
           `Product ${SETUP_PRODUCT_ID} already exists: added ${routines} and any new Sources. Existing records are never changed by apply; edit them with \`ixora company products update\` and \`ixora company routines update\`.`,

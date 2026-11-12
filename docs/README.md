@@ -56,7 +56,7 @@ Custom agents are built with `agents init`, `diff`, `apply` and `bind`; see [`ag
 - [`evals`](runtime/evals.md): `list`, `get`, `run`, `delete`. Gated.
 - [`approvals`](runtime/approvals.md): `list`, `get`, `resolve`. Gated.
 - [`schedules`](runtime/schedules.md): `list`, `get`, `create`, `update`, `delete`, `pause`, `resume`, `runs`, `get-run`, `trigger`. Gated.
-- [`company`](runtime/company.md): `show`, `set`, `apply`; `products` (`list`, `get`, `create`, `update`, `delete`), `sources` (`list`, `add`, `remove`), `routines` (`list`, `get`, `create`, `update`, `trigger`, `pause`, `resume`, `runs`, `archive`).
+- [`company`](runtime/company.md): `show`, `set`, `apply`; `products` (`list`, `get`, `create`, `update`, `delete`, `restore`), `sources` (`list`, `add`, `remove`), `routines` (`list`, `get`, `create`, `update`, `trigger`, `pause`, `resume`, `runs`, `archive`).
 - [`metrics`](runtime/metrics.md): `get`, `refresh`, `refresh-status`.
 - [`databases`](runtime/databases.md): `migrate`.
 - [`registries`](runtime/registries.md): `list`.
