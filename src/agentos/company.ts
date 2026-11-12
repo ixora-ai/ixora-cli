@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { type AgentOSClient, APIError } from "@worksofadam/agentos-sdk";
+import chalk from "chalk";
 import { Command, Option } from "commander";
 import { parse as parseYaml } from "yaml";
 import { formatMinute, isPromptCancellation, jsonBody } from "../lib/agentos-admin.js";
@@ -23,6 +24,7 @@ import {
 } from "../lib/agentos-output.js";
 import { ago, PICK_LIMIT, pageChoices, pickArgument } from "../lib/agentos-pick.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
+import { EXIT_CODE_PAUSED, surfacePausedRun } from "../lib/agentos-stream.js";
 import { confirmed } from "./roles.js";
 
 // `ixora company`: agno's Company OS routes under `/company/*` — the company
@@ -827,9 +829,24 @@ routinesCommand
         writeError(`Routine ${routineName(routine)} run ${str(run.status) || "did not succeed"}${reason}`.replace(/\.?$/, "."));
         process.exitCode = 1;
       };
+      // A paused run is not a failure: its executor run waits for a person to
+      // approve a tool call. Show how to resolve it and exit 4, like any
+      // paused run.
+      const report = () => {
+        if (succeeded) return;
+        if (run.status !== "paused") return failure();
+        process.stderr.write(
+          `${chalk.yellow(`Routine ${routineName(routine)} run is waiting for approval.`)}\n`,
+        );
+        const kind = str(routine.target_type);
+        if ((kind === "agent" || kind === "team" || kind === "workflow") && str(run.run_id)) {
+          surfacePausedRun(kind, str(routine.target_id), str(run.run_id), str(run.session_id) || null, run);
+        }
+        process.exitCode = EXIT_CODE_PAUSED;
+      };
       if (getOutputFormat(cmd) !== "table") {
         printJson(run);
-        if (!succeeded) failure();
+        report();
         return;
       }
       outputDetail(
@@ -849,7 +866,7 @@ routinesCommand
         },
       );
       if (succeeded) writeSuccess(`Routine ${routineName(routine)} ran.`);
-      else failure();
+      else report();
     } catch (err) {
       if (triggered && isTimeoutError(err)) {
         writeError(

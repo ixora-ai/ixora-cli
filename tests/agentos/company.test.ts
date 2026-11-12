@@ -52,6 +52,15 @@ vi.mock("@inquirer/prompts", () => ({
   select: selectFn,
 }));
 
+// A paused Routine run caches its pending tool calls for `agents continue`.
+const tmpHome = mkdtempSync(join(tmpdir(), "ixora-company-"));
+vi.mock("../../src/lib/constants.js", async () => {
+  const actual = await vi.importActual<typeof import("../../src/lib/constants.js")>(
+    "../../src/lib/constants.js",
+  );
+  return { ...actual, IXORA_DIR: join(tmpHome, ".ixora") };
+});
+
 const { APIError } = await import("@worksofadam/agentos-sdk");
 const { createProgram } = await import("../../src/cli.js");
 const { resetClient } = await import("../../src/lib/agentos-client.js");
@@ -702,6 +711,50 @@ describe("ixora company", () => {
       expect(JSON.parse(stdout())).toEqual(RUN);
       expect(stderr()).toContain("Error: Routine nightly run cancelled.");
       expect(process.exitCode).toBe(1);
+    });
+
+    it("trigger reports a paused run as waiting for approval and exits 4", async () => {
+      const RUN = {
+        id: "run-1",
+        status: "paused",
+        run_id: "ar-1",
+        session_id: "s-1",
+        error: null,
+        triggered_at: T,
+        requirements: [
+          {
+            id: "req-1",
+            tool_execution: {
+              tool_call_id: "tc-1",
+              tool_name: "end_job",
+              tool_args: { job: "123456/QUSER/NIGHTLY" },
+              requires_confirmation: true,
+              confirmed: null,
+            },
+          },
+        ],
+      };
+      serve({ "GET /company/routines/r-1": ROUTINE, "POST /company/routines/r-1/trigger": RUN });
+      await run("routines", "trigger", "r-1", "-o", "table");
+      expect(stdout()).toMatch(/Status:\s+paused/);
+      expect(stderr()).toContain("Routine nightly run is waiting for approval.");
+      expect(stderr()).toContain("end_job");
+      expect(stderr()).toContain("ixora agents continue ar-1 --confirm");
+      expect(stderr()).not.toContain("Error:");
+      expect(process.exitCode).toBe(4);
+    });
+
+    it("trigger prints a paused run under -o json and exits 4", async () => {
+      const RUN = { id: "run-1", status: "paused", run_id: "ar-1", session_id: "s-1", triggered_at: T };
+      serve({
+        "GET /company/routines/r-1": { ...ROUTINE, target_type: "team", target_id: "ops-team" },
+        "POST /company/routines/r-1/trigger": RUN,
+      });
+      await run("routines", "trigger", "r-1", "-o", "json");
+      expect(JSON.parse(stdout())).toEqual(RUN);
+      expect(stderr()).toContain("Routine nightly run is waiting for approval.");
+      expect(stderr()).not.toContain("Error:");
+      expect(process.exitCode).toBe(4);
     });
 
     it("trigger waits the Routine's timeout_seconds plus poll slack", async () => {

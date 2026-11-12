@@ -145,7 +145,7 @@ Everything else, including `IXORA_DEFAULT_INSTANCE` and the per-instance credent
 |---|---|
 | `0` | Success. |
 | `1` | A problem with the request: bad input, not found, refused (401, 403, 409), a cancelled run polled with `runs`, or no instance could be chosen. |
-| `2` | A server, network or stack problem: cannot connect, rate limited, a 5xx, a stack that failed to start, or a run that ended in `ERROR` or `FAILED` (see below). |
-| `4` | A run paused for tool confirmation. Continue it with `agents continue --confirm` or `--reject`. |
+| `2` | A server, network or stack problem: cannot connect, rate limited, a full job queue, a 5xx, a stack that failed to start, or a run that ended in `ERROR` or `FAILED` (see below). |
+| `4` | A run paused for tool confirmation, including a Routine run started with `company routines trigger`. Continue it with `agents continue --confirm` or `--reject`. |
 
 A run that ends in `ERROR` exits `2`, with or without `--stream`, in every output format. A workflow run cancelled while you stream it exits `0`.

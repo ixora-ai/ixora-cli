@@ -150,7 +150,8 @@ Takes `--name`, `--instructions`, `--executor-type`/`--executor-id`, `--cron` or
 ### `trigger`, `pause`, `resume`
 
 - `trigger` runs the Routine now and waits for the run to finish, up to the Routine's own timeout. `--timeout <seconds>` waits less; the run keeps going on the server. `--dry-run` checks the Routine exists without running it.
-- A run that ends in any status other than `success` (`failed`, `cancelled`, …) prints the run, then `Error: Routine <name> run <status>: <error>`, and exits `1`. Under JSON output the run row is still printed.
+- A run that ends `failed` or `cancelled` prints the run, then `Error: Routine <name> run <status>: <error>`, and exits `1`. Under JSON output the run row is still printed.
+- A run that ends `paused` is waiting for a person to approve a tool call. `trigger` prints the run, then `Routine <name> run is waiting for approval.` and the pending tool calls with the command that resolves them (for an agent, `ixora agents continue <run_id> --confirm` or `--reject`), and exits `4`. The Routine's run row stays `paused`; continuing the executor run finishes the work. See [Driving a paused background run](agents.md#driving-a-paused-background-run).
 - `pause` stops a scheduled Routine from firing. An on-demand Routine cannot be paused.
 - `resume` re-enables it.
 
