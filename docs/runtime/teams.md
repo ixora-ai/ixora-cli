@@ -125,6 +125,7 @@ ixora teams runs <run_id> --watch
 - Columns: `RUN ID`, `RESOURCE`, `STATUS`, `AGE`, `PROMPT`.
 - The CLI caches each background run in `~/.ixora/agentos-background-runs/<run_id>.json` for 7 days. A run started on another machine, or older than that, is not found.
 - Exit codes match [`agents runs`](agents.md).
+- On an instance with a durable job queue, a waiting run names the run it waits on, and a paused run is continued through the queue. See [Instances with a durable job queue](agents.md#instances-with-a-durable-job-queue).
 
 ---
 
@@ -148,6 +149,8 @@ Approve a tool confirmation with `--requirements` alone:
 - A message together with `--requirements` is placed before the tool's result. The next model call is rejected (`tool_use` without `tool_result`) and the run ends in `ERROR`.
 
 Send the follow-up afterwards as a new turn: `teams run --session-id <id>`.
+
+A background run on an instance with a durable job queue is continued in the background, and `continue` prints `{run_id, session_id, status: "PENDING"}` instead of the result. Poll it with `teams runs <run_id>`. See [Instances with a durable job queue](agents.md#instances-with-a-durable-job-queue).
 
 Teams have no `--confirm` or `--reject` shortcut and no paused-run cache. `teams run --bypass-confirmations` approves inline.
 

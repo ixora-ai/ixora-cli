@@ -11,6 +11,7 @@ import {
   isFinishedStatus,
   issueCancel,
   pollBackgroundRun,
+  waitingOn,
 } from "./agentos-background.js";
 import {
   listBackgroundRuns,
@@ -140,6 +141,8 @@ function emitRunResult(cmd: Command, run: Record<string, unknown>): void {
     return;
   }
   process.stdout.write(`status: ${String(run.status ?? "unknown")}\n`);
+  const blocker = waitingOn(run);
+  if (blocker) process.stdout.write(`waiting on run: ${blocker}\n`);
   const content = run.content;
   if (content != null && content !== "") {
     process.stdout.write(
@@ -247,7 +250,12 @@ export async function watchRun(
     }
 
     // RUNNING / PENDING
-    process.stderr.write(chalk.dim(`[poll] status=${status}\n`));
+    const blocker = waitingOn(run);
+    process.stderr.write(
+      chalk.dim(
+        `[poll] status=${status}${blocker ? `  (waiting on run ${blocker})` : ""}\n`,
+      ),
+    );
     await sleep(opts.intervalMs);
   }
 }

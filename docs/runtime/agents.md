@@ -337,6 +337,11 @@ ixora agents runs <run_id> --watch      # poll until it finishes or pauses
 List columns: `RUN ID`, `RESOURCE`, `STATUS`, `AGE`, `PROMPT`. The list reads
 the local cache only. Poll a run for its current server status.
 
+A `PENDING` run that waits behind another run in its session names that run:
+a poll prints `waiting on run: <run_id>`, and `--watch` prints
+`[poll] status=PENDING  (waiting on run <run_id>)`. See
+[Instances with a durable job queue](#instances-with-a-durable-job-queue).
+
 ### Exit codes (poll and `--watch`)
 
 | Code | Status | Meaning |
@@ -364,6 +369,26 @@ The CLI does not fork a watcher. Put it in the background with the shell:
 nohup ixora agents runs <run_id> --watch > <run_id>.log 2>&1 &
 ```
 
+### Instances with a durable job queue
+
+An AgentOS on agno 3.2 or later can run background runs through a durable job
+queue (`QueueConfig(durable=True)`). On such an instance:
+
+- A background run waits in the queue until a worker takes it. Runs in one
+  session execute one at a time, so a second run in the same session stays
+  `PENDING` and names the run it waits on.
+- When the queue is full, `run --background` exits `2` with
+  `The instance's job queue is full, so the run was not started.` Wait for
+  queued runs to finish, then retry.
+- A paused background run is continued through the queue. `continue` and
+  `runs --watch` do this for you: the server refuses an ordinary continue, and
+  the CLI sends it again with `background=true` and prints
+  `Run <run_id> was started in the background; continuing it in the background.`
+  The answer is `{run_id, session_id, status: "PENDING"}`, also with `--stream`.
+  Poll the run for its result.
+
+On an instance without the queue, nothing changes.
+
 ---
 
 ## `continue [agent_id] <run_id> [tool_results]`
@@ -390,7 +415,7 @@ With two arguments, a second argument that starts with `{`, `[`, or `"` is
 |---|---|
 | `--confirm` | Build the approval from the paused-run cache. |
 | `--reject [note]` | Build a rejection from the cache. The note becomes `confirmation_note`. |
-| `--stream` | Stream the resumed run. In a terminal, a new pause prompts inline until the run completes or you quit. |
+| `--stream` | Stream the resumed run. In a terminal, a new pause prompts inline until the run completes or you quit. A background run on an instance with a durable job queue cannot stream: it is continued in the background ([details](#instances-with-a-durable-job-queue)). |
 | `--session-id <id>` | Session id. Defaults to the cached one. |
 | `--user-id <id>` | User id, as for `run`. |
 
