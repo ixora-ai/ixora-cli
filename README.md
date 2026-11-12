@@ -105,7 +105,7 @@ These options belong to the commands listed and go after the command name (`ixor
 
 | Command | Description |
 |---|---|
-| `chat` | Interactive chat TUI for agents, teams, and workflows, with inline approvals (terminal only) |
+| `chat` | Interactive chat TUI for agents, teams, and workflows, with inline approvals; opens Super Agent when the instance serves it (terminal only) |
 | `agents list\|get\|run\|runs\|continue\|pending\|resume\|cancel` | Run agents, continue paused runs, and manage background runs |
 | `agents init\|apply\|diff\|bind\|versions\|rollback\|set-model\|delete` | Create, apply, and version manifest agents; bind profile slots to connections; set an agent's default model; archive an agent |
 | `agents skills push\|list\|get\|delete` / `agents toolsets` | Platform skills that manifests reference, in personal or instance scope; the curated IBM i toolset catalog |
@@ -119,6 +119,7 @@ These options belong to the commands listed and go after the command name (`ixor
 | `evals list\|get\|run\|delete` | Manage eval runs (**gated**) |
 | `approvals list\|get\|resolve` | Manage approvals (**gated**) |
 | `schedules list\|get\|create\|update\|delete\|pause\|resume\|runs\|get-run\|trigger` | Manage schedules (**gated**; scheduled runs need bindings) |
+| `company show\|set\|apply` / `company products\|sources\|routines` | Company OS: company details, Products, their Sources and Routines; `apply` sets up a Product from a file |
 | `metrics get\|refresh\|refresh-status` | View and refresh metrics |
 | `databases migrate` | Re-run schema migrations on every database (`--all`) or one |
 | `registries list` | List registry items |

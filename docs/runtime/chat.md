@@ -5,7 +5,8 @@ with live output, renders tool calls, and asks you inline to approve tools that
 need confirmation.
 
 ```bash
-ixora chat                                       # pick an agent, team, or workflow
+ixora chat                                       # Super Agent, or a picker when the instance has none
+ixora chat --agent                               # pick an agent
 ixora chat --agent ibmi-agent--default
 ixora chat --team ibmi-team--default
 ixora chat --workflow <workflow_id>
@@ -40,14 +41,15 @@ It has `--stream`, `--background`, `--bypass-confirmations`, and JSON output.
 
 | Flag | Effect |
 |---|---|
-| `--agent <id>` | Chat with this agent. |
-| `--team <id>` | Chat with this team. |
-| `--workflow <id>` | Run this workflow. |
+| `--agent [id]` | Chat with this agent. Without an id, pick an agent. |
+| `--team [id]` | Chat with this team. Without an id, pick a team. |
+| `--workflow [id]` | Run this workflow. Without an id, pick a workflow. |
 | `--session <id>` | Resume a session. Its earlier runs load into the transcript. |
 | `--bypass-confirmations` | Approve every tool that needs confirmation, with no prompt. For demos and trusted runs. |
 
 `--agent`, `--team`, and `--workflow` exclude each other. Without any of them,
-a picker opens. An unknown id exits `1` with a not-found error that names the
+chat opens Super Agent (the team `superagent`) when the instance serves it, and
+the picker otherwise. An unknown id exits `1` with a not-found error that names the
 list command (`ixora agents list`, `ixora teams list`, or
 `ixora workflows list`).
 
@@ -69,9 +71,10 @@ Cancelling the prompt (`Ctrl+C` or `Esc`) exits with code `130`.
 
 ## The picker
 
-Run `ixora chat` with no `--agent`, `--team`, or `--workflow` and a tabbed
-picker opens in place of the input line. It lists the agents, teams, and
-workflows on the instance.
+A tabbed picker opens in place of the input line when you pass `--agent`,
+`--team`, or `--workflow` without an id (starting on that tab), or when you run
+`ixora chat` with no flag on an instance without Super Agent. It lists the
+agents, teams, and workflows on the instance.
 
 - Type to search.
 - `Tab` switches between agents, teams, and workflows.
