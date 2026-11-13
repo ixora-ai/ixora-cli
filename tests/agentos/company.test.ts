@@ -1789,13 +1789,14 @@ describe("ixora company", () => {
       delays = [];
       const realSetTimeout = globalThis.setTimeout;
       // The poll waits 3 s between reads; tests do not.
-      vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
+      vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) => {
         if (ms === 3000) {
           delays.push(ms);
           fn();
           return { unref() {} } as never;
         }
-        return realSetTimeout(fn, ms);
+        // Node's own timers (undici's parser timeout) pass arguments through.
+        return realSetTimeout(fn, ms, ...args);
       }) as never);
     });
 
