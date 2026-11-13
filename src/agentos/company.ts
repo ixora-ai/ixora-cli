@@ -30,10 +30,11 @@ import { EXIT_CODE_PAUSED, surfacePausedRun } from "../lib/agentos-stream.js";
 import { confirmed } from "./roles.js";
 
 // `ixora company`: agno's Company OS routes under `/company/*` — the company
-// details, its Products, the Sources each Product reads, and the Routines
-// (company-managed schedules) that work on a Product. The routes exist only
-// when the AgentOS runs with a company configured; otherwise every path 404s.
-// Calls go through `client.request()` (no SDK resource yet).
+// details, its Products, the Sources each Product reads, the Routines
+// (company-managed schedules) that work on a Product, and the Projects and
+// Tasks that hold a Product's work. The routes exist only when the AgentOS
+// runs with a company configured; otherwise every path 404s. Calls go through
+// `client.request()` (no SDK resource yet).
 
 type JsonObject = Record<string, unknown>;
 
@@ -47,6 +48,12 @@ const TEMPLATES = ["refresh", "intake", "summary"] as const;
 const EXECUTOR_TYPES = ["agent", "team", "workflow"] as const;
 const PRODUCT_SORT = ["created_at", "updated_at"] as const;
 const ROUTINE_SORT = ["created_at", "updated_at", "next_run_at", "schedule_type", "enabled"] as const;
+const WORK_SORT = ["created_at", "updated_at"] as const;
+const PROJECT_STATUSES = ["proposed", "active", "done", "cancelled"] as const;
+const TASK_STATUSES = ["backlog", "ready", "in_progress", "in_review", "done", "cancelled"] as const;
+
+/** How often `tasks start` reads the Task while its run is going. */
+const TASK_POLL_MS = 3000;
 
 /** The fixed id `POST /company/setup` gives the Product it creates. */
 export const SETUP_PRODUCT_ID = "company-setup";
@@ -61,9 +68,11 @@ const TRIGGER_POLL_SLACK_SECONDS = 60;
 const PRODUCTS_LIST = "ixora company products list";
 const SOURCES_LIST = "ixora company sources list";
 const ROUTINES_LIST = "ixora company routines list";
+const PROJECTS_LIST = "ixora company projects list";
+const TASKS_LIST = "ixora company tasks list";
 
 export const companyCommand = new Command("company").description(
-  "Manage Company OS: company details, Products, Sources and Routines",
+  "Manage Company OS: company details, Products, Sources, Routines, Projects and Tasks",
 );
 
 // ── shared helpers ─────────────────────────────────────────────────────────
@@ -127,7 +136,11 @@ function companyMessage(cmd: Command, status: number, detail: string, listComman
           ? ROUTINES_LIST
           : record === "Source not found"
             ? SOURCES_LIST
-            : undefined;
+            : record === "Project not found"
+              ? PROJECTS_LIST
+              : record === "Task not found"
+                ? TASKS_LIST
+                : undefined;
     // Keep the caller's hint when it lists the same record (it may add flags).
     const hint = recordList && !listCommand?.startsWith(recordList) ? recordList : listCommand;
     return `${record}.${hint ? ` Run \`${hint}\` to see available IDs.` : ""}`;
@@ -139,13 +152,34 @@ function companyMessage(cmd: Command, status: number, detail: string, listComman
       return "A run of this Routine is in progress. Wait for it to finish, then try again.";
     }
     if (/ is not archived$/.test(detail)) return `${detail}.`;
+    const id = cmd.args[0] || "<id>";
     if (detail === "Routine is paused") {
-      const id = cmd.args[0] || "<id>";
       return `Routine is paused. Run \`ixora company routines resume ${id}\`, then trigger it again.`;
     }
     if (detail === "On-demand Routines cannot be paused") return `${detail}: it has no schedule to pause.`;
+    if (/^Invalid task transition from /.test(detail)) {
+      return `${detail}. Run \`ixora company tasks get ${id}\` to see the next steps it allows.`;
+    }
+    if (/^Invalid project transition from /.test(detail)) return `${detail}.`;
+    if (detail.startsWith("Project has open Tasks: ")) return `${detail}. Complete or cancel them first.`;
+    if (/ changed while (transitioning|updating)$/.test(detail)) return `${detail}. Run the command again.`;
+    if (detail === "Accepted task scope requires a return to Backlog") {
+      return `The Task is accepted, so only its title can change. Move it back with \`ixora company tasks backlog ${id}\` to change the rest.`;
+    }
+    const reason = taskReason(detail, id);
+    if (reason !== detail) return `${reason}.`;
   }
   return null;
+}
+
+/**
+ * A Task refusal as the CLI words it: agno names its cancel route where the
+ * CLI has a command.
+ */
+function taskReason(reason: string, id: string): string {
+  return /^Cancel the run with POST \/company\/runs\/[^ ]+\/cancel to leave In progress$/.test(reason)
+    ? `A run of this Task is live. Cancel it with \`ixora company tasks cancel-run ${id}\` to leave In progress`
+    : reason;
 }
 
 /**
@@ -992,6 +1026,841 @@ routinesCommand
     }
   });
 
+// ── projects ───────────────────────────────────────────────────────────────
+
+const projectsCommand = companyCommand
+  .command("projects")
+  .description("Manage Projects: the outcomes a Product's Tasks work toward");
+
+/** `--target-date`: a date (2026-12-31), epoch seconds, or '' to clear it. */
+function targetDate(raw: string): number | null {
+  if (raw === "") return null;
+  if (/^\d+$/.test(raw)) return Number(raw);
+  const ms = Date.parse(raw);
+  if (Number.isNaN(ms)) throw new ConfigError("--target-date must be a date such as 2026-12-31, or epoch seconds.");
+  return Math.floor(ms / 1000);
+}
+
+function taskCounts(record: JsonObject): string {
+  const tasks = ((record.counts as JsonObject | undefined)?.tasks ?? {}) as JsonObject;
+  return TASK_STATUSES.map((k) => `${k} ${str(tasks[k] ?? 0)}`).join(" · ");
+}
+
+function outputProject(cmd: Command, project: JsonObject): void {
+  if (getOutputFormat(cmd) !== "table") {
+    outputDetail(cmd, project, { labels: [], keys: [] });
+    return;
+  }
+  outputDetail(
+    cmd,
+    {
+      id: str(project.id),
+      name: str(project.name),
+      product_id: str(project.product_id),
+      status: str(project.status),
+      outcome: str(project.outcome),
+      target_date: time(project.target_date),
+      tasks: taskCounts(project),
+      user_id: str(project.user_id),
+      created_at: time(project.created_at),
+      updated_at: time(project.updated_at),
+      deleted_at: time(project.deleted_at),
+    },
+    {
+      labels: ["ID", "Name", "Product", "Status", "Outcome", "Target date", "Tasks", "Created by", "Created", "Updated", "Archived"],
+      keys: ["id", "name", "product_id", "status", "outcome", "target_date", "tasks", "user_id", "created_at", "updated_at", "deleted_at"],
+    },
+  );
+}
+
+projectsCommand
+  .command("list")
+  .description("List Projects of active Products")
+  .option("--product <id>", "Only this Product's Projects")
+  .addOption(new Option("--status <status>", "Only Projects in this status").choices(PROJECT_STATUSES))
+  .option("--include-deleted", "Include archived Projects")
+  .addOption(new Option("--sort-by <field>", "Sort field").choices(WORK_SORT))
+  .addOption(new Option("--sort-order <order>", "Sort order").choices(["asc", "desc"]))
+  .option("--limit <n>", "Results per page", parsePositiveInt, 20)
+  .option("--page <n>", "Page number", parsePositiveInt, 1)
+  .action(async (_options, cmd: Command) => {
+    try {
+      const opts = cmd.opts();
+      const result = await getClient(cmd).request<Page>(
+        "GET",
+        path("/company/projects", {
+          product_id: opts.product,
+          status: opts.status,
+          limit: opts.limit,
+          page: opts.page,
+          include_deleted: opts.includeDeleted,
+          sort_by: opts.sortBy,
+          sort_order: opts.sortOrder,
+        }),
+      );
+      const data = result.data ?? [];
+      const rows =
+        getOutputFormat(cmd) === "table"
+          ? data.map((p) => ({
+              id: str(p.id),
+              name: str(p.name),
+              product_id: str(p.product_id),
+              status: str(p.status),
+              open_tasks: String(openTasks(p)),
+              target_date: time(p.target_date),
+              archived: p.deleted_at ? "yes" : "",
+              updated_at: time(p.updated_at ?? p.created_at),
+            }))
+          : data;
+      await outputList(cmd, rows, {
+        columns: ["ID", "NAME", "PRODUCT", "STATUS", "OPEN TASKS", "TARGET", "ARCHIVED", "UPDATED"],
+        keys: ["id", "name", "product_id", "status", "open_tasks", "target_date", "archived", "updated_at"],
+        meta: result.meta,
+      });
+    } catch (err) {
+      fail(cmd, err);
+    }
+  });
+
+projectsCommand
+  .command("get")
+  .argument("[id]", "Project ID; omit it to choose in a terminal")
+  .description("Show a Project with its task counts")
+  .option("--include-deleted", "Find the Project even when archived")
+  .action(async (idArg: string | undefined, _options, cmd: Command) => {
+    try {
+      const client = getClient(cmd);
+      const id = idArg ?? (await chooseProject(cmd, client));
+      const project = await client.request<JsonObject>(
+        "GET",
+        path(idPath("projects", id), { include_deleted: cmd.opts().includeDeleted }),
+      );
+      outputProject(cmd, project);
+    } catch (err) {
+      fail(cmd, err, PROJECTS_LIST);
+    }
+  });
+
+projectsCommand
+  .command("create")
+  .description("Propose a Project on a Product (approve it before its Tasks can run)")
+  .requiredOption("--product <id>", "Product ID (required)")
+  .requiredOption("--name <name>", "Project name (required)")
+  .option("--outcome <text>", "What the Project delivers")
+  .option("--target-date <date>", "Target date, such as 2026-12-31, or epoch seconds")
+  .action(async (_options, cmd: Command) => {
+    try {
+      const opts = cmd.opts<{ product: string; name: string; outcome?: string; targetDate?: string }>();
+      if (opts.name.trim() === "") throw new ConfigError("--name must not be blank.");
+      const body: JsonObject = { product_id: opts.product, name: opts.name };
+      if (opts.outcome !== undefined) body.outcome = opts.outcome;
+      if (opts.targetDate !== undefined) body.target_date = targetDate(opts.targetDate);
+      const project = await getClient(cmd).request<JsonObject>("POST", "/company/projects", jsonBody(body));
+      reportMutation(cmd, project, `Created Project ${str(project.name)} (${str(project.id)}), status ${str(project.status)}.`);
+    } catch (err) {
+      fail(cmd, err, PRODUCTS_LIST);
+    }
+  });
+
+projectsCommand
+  .command("update")
+  .argument("<id>", "Project ID")
+  .description("Change a Project's name, outcome or target date")
+  .option("--name <name>", "Project name")
+  .option("--outcome <text>", "What the Project delivers; '' clears it")
+  .option("--target-date <date>", "Target date, such as 2026-12-31, or epoch seconds; '' clears it")
+  .action(async (id: string, _options, cmd: Command) => {
+    try {
+      const opts = cmd.opts<{ name?: string; outcome?: string; targetDate?: string }>();
+      const body: JsonObject = {};
+      if (opts.name !== undefined) {
+        if (opts.name.trim() === "") throw new ConfigError("--name must not be blank.");
+        body.name = opts.name;
+      }
+      if (opts.outcome !== undefined) body.outcome = opts.outcome === "" ? null : opts.outcome;
+      if (opts.targetDate !== undefined) body.target_date = targetDate(opts.targetDate);
+      if (Object.keys(body).length === 0) {
+        throw new ConfigError("Nothing to change: pass --name, --outcome and/or --target-date.");
+      }
+      const project = await getClient(cmd).request<JsonObject>("PATCH", idPath("projects", id), jsonBody(body));
+      reportMutation(cmd, project, `Updated Project ${str(project.name)} (${id}).`);
+    } catch (err) {
+      fail(cmd, err, PROJECTS_LIST);
+    }
+  });
+
+/** POST a Project transition and report the Project's new status. */
+async function transitionProject(cmd: Command, id: string, target: string, reason: string): Promise<void> {
+  const project = await getClient(cmd).request<JsonObject>(
+    "POST",
+    idPath("projects", id, "/transitions"),
+    jsonBody({ target, reason }),
+  );
+  reportMutation(cmd, project, `Project ${str(project.name)} (${id}) is ${str(project.status)}.`);
+}
+
+for (const [verb, target, description, reason] of [
+  ["approve", "active", "Approve a proposed Project, so its Tasks can run", "Approved"],
+  ["complete", "done", "Complete an active Project (refused while a Task is open)", "Completed"],
+] as const) {
+  projectsCommand
+    .command(verb)
+    .argument("<id>", "Project ID")
+    .description(description)
+    .option("--reason <text>", `Why, recorded on the Project (default: '${reason}')`)
+    .action(async (id: string, _options, cmd: Command) => {
+      try {
+        await transitionProject(cmd, id, target, cmd.opts().reason ?? reason);
+      } catch (err) {
+        fail(cmd, err, PROJECTS_LIST);
+      }
+    });
+}
+
+projectsCommand
+  .command("cancel")
+  .argument("<id>", "Project ID")
+  .description("Cancel a Project; a cancelled Project cannot be reopened and its Tasks cannot run")
+  .option("--reason <text>", "Why, recorded on the Project (default: 'Cancelled')")
+  .option("--yes", "Cancel without the confirmation prompt")
+  .option("--dry-run", "Verify the Project exists and emit the plan as JSON without cancelling")
+  .action(async (id: string, _options, cmd: Command) => {
+    try {
+      const client = getClient(cmd);
+      if (isDryRun(cmd)) {
+        await client.request("GET", idPath("projects", id));
+        emitDryRunPlan({ action: "company.projects.cancel", target: id });
+        return;
+      }
+      if (!(await confirmed(cmd.opts().yes, `Cancel Project ${id}? It cannot be reopened.`, "cancel it"))) return;
+      await transitionProject(cmd, id, "cancelled", cmd.opts().reason ?? "Cancelled");
+    } catch (err) {
+      fail(cmd, err, PROJECTS_LIST);
+    }
+  });
+
+projectsCommand
+  .command("delete")
+  .argument("<id>", "Project ID")
+  .description("Archive a Project with its Tasks (refused while a Task is active)")
+  .option("--yes", "Archive without the confirmation prompt")
+  .option("--dry-run", "Verify the Project exists and emit the plan as JSON without archiving")
+  .action(async (id: string, _options, cmd: Command) => {
+    try {
+      const client = getClient(cmd);
+      if (isDryRun(cmd)) {
+        await client.request("GET", idPath("projects", id));
+        emitDryRunPlan({ action: "company.projects.delete", target: id });
+        return;
+      }
+      if (!(await confirmed(cmd.opts().yes, `Archive Project ${id} with its Tasks?`, "archive it"))) return;
+      await client.request("DELETE", idPath("projects", id));
+      reportMutation(cmd, { project_id: id, action: "archived" }, `Archived Project ${id}.`);
+    } catch (err) {
+      const refusal = activeTasksRefusal(err);
+      if (refusal) {
+        writeError(refusal);
+        process.exitCode = 1;
+        return;
+      }
+      fail(cmd, err, PROJECTS_LIST);
+    }
+  });
+
+projectsCommand
+  .command("restore")
+  .argument("<id>", "Project ID")
+  .description("Restore an archived Project with the Tasks its archive took")
+  .action(async (id: string, _options, cmd: Command) => {
+    try {
+      const project = await getClient(cmd).request<JsonObject>("POST", idPath("projects", id, "/restore"));
+      reportMutation(cmd, project, `Restored Project ${str(project.name)} (${id}).`);
+    } catch (err) {
+      fail(cmd, err, `${PROJECTS_LIST} --include-deleted`);
+    }
+  });
+
+// ── tasks ──────────────────────────────────────────────────────────────────
+
+const tasksCommand = companyCommand
+  .command("tasks")
+  .description("Manage Tasks: the units of work a Project's runs carry out");
+
+interface TransitionOption {
+  target?: string;
+  allowed?: boolean;
+  reason?: string | null;
+}
+
+/** The command that moves a Task in `status` to `target`. */
+function taskVerb(status: string, target: string): string {
+  switch (target) {
+    case "ready":
+      return status === "in_review" ? "revise" : "accept";
+    case "in_progress":
+      return "start";
+    case "in_review":
+      return "review";
+    case "done":
+      return "complete";
+    case "cancelled":
+      return "cancel";
+    default:
+      return target; // backlog
+  }
+}
+
+function transitionOptions(task: JsonObject): TransitionOption[] {
+  return Array.isArray(task.allowed_transitions) ? (task.allowed_transitions as TransitionOption[]) : [];
+}
+
+/** The Task's allowed next steps as the commands that take them. */
+function nextSteps(task: JsonObject): string {
+  return transitionOptions(task)
+    .filter((o) => o.allowed)
+    .map((o) => taskVerb(str(task.status), str(o.target)))
+    .join(", ");
+}
+
+function blockedSteps(task: JsonObject): string {
+  return transitionOptions(task)
+    .filter((o) => !o.allowed)
+    .map((o) => `${taskVerb(str(task.status), str(o.target))} (${taskReason(str(o.reason), str(task.id))})`)
+    .join("\n");
+}
+
+function executorLabel(task: JsonObject): string {
+  return task.executor_type && task.executor_id ? `${str(task.executor_type)}:${str(task.executor_id)}` : "";
+}
+
+function lastRun(task: JsonObject): JsonObject | null {
+  return (task.last_run ?? null) as JsonObject | null;
+}
+
+const RESULT_MAX = 500;
+
+function resultSummary(task: JsonObject): string {
+  const result = (task.result ?? null) as JsonObject | null;
+  if (!result) return "";
+  const raw = typeof result.content === "string" ? result.content : JSON.stringify(result.content ?? "");
+  const content = raw.length > RESULT_MAX ? `${raw.slice(0, RESULT_MAX)}… (-o json has all of it)` : raw;
+  return [str(result.status), content].filter((part) => part !== "").join(": ");
+}
+
+function outputTask(cmd: Command, task: JsonObject): void {
+  if (getOutputFormat(cmd) !== "table") {
+    outputDetail(cmd, task, { labels: [], keys: [] });
+    return;
+  }
+  const run = lastRun(task);
+  outputDetail(
+    cmd,
+    {
+      id: str(task.id),
+      title: str(task.title),
+      product_id: str(task.product_id),
+      project_id: str(task.project_id),
+      status: str(task.status),
+      executor: executorLabel(task),
+      brief: str(task.brief),
+      last_run: run
+        ? [str(run.status), str(run.run_id) && `run ${str(run.run_id)}`, ago(run.triggered_at)]
+            .filter((part) => part !== "")
+            .join(" · ")
+        : "",
+      run_error: run?.error ? sanitizeServerMessage(str(run.error)) : "",
+      result: resultSummary(task),
+      session_id: str(task.session_id),
+      next_steps: nextSteps(task),
+      blocked: blockedSteps(task),
+      accepted_by: str(task.accepted_by),
+      user_id: str(task.user_id),
+      created_at: time(task.created_at),
+      updated_at: time(task.updated_at),
+      deleted_at: time(task.deleted_at),
+    },
+    {
+      labels: [
+        "ID",
+        "Title",
+        "Product",
+        "Project",
+        "Status",
+        "Executor",
+        "Brief",
+        "Last run",
+        "Run error",
+        "Result",
+        "Session ID",
+        "Next steps",
+        "Blocked",
+        "Accepted by",
+        "Created by",
+        "Created",
+        "Updated",
+        "Archived",
+      ],
+      keys: [
+        "id",
+        "title",
+        "product_id",
+        "project_id",
+        "status",
+        "executor",
+        "brief",
+        "last_run",
+        "run_error",
+        "result",
+        "session_id",
+        "next_steps",
+        "blocked",
+        "accepted_by",
+        "user_id",
+        "created_at",
+        "updated_at",
+        "deleted_at",
+      ],
+    },
+  );
+}
+
+tasksCommand
+  .command("list")
+  .description("List Tasks of active Products and Projects")
+  .option("--product <id>", "Only this Product's Tasks")
+  .option("--project <id>", "Only this Project's Tasks")
+  .addOption(new Option("--status <status>", "Only Tasks in this status").choices(TASK_STATUSES))
+  .option("--failed", "Only In progress Tasks whose last run failed or was cancelled")
+  .option("--include-deleted", "Include archived Tasks")
+  .addOption(new Option("--sort-by <field>", "Sort field").choices(WORK_SORT))
+  .addOption(new Option("--sort-order <order>", "Sort order").choices(["asc", "desc"]))
+  .option("--limit <n>", "Results per page", parsePositiveInt, 20)
+  .option("--page <n>", "Page number", parsePositiveInt, 1)
+  .action(async (_options, cmd: Command) => {
+    try {
+      const opts = cmd.opts();
+      const result = await getClient(cmd).request<Page>(
+        "GET",
+        path("/company/tasks", {
+          product_id: opts.product,
+          project_id: opts.project,
+          status: opts.status,
+          failed: opts.failed,
+          limit: opts.limit,
+          page: opts.page,
+          include_deleted: opts.includeDeleted,
+          sort_by: opts.sortBy,
+          sort_order: opts.sortOrder,
+        }),
+      );
+      const data = result.data ?? [];
+      const rows =
+        getOutputFormat(cmd) === "table"
+          ? data.map((t) => ({
+              id: str(t.id),
+              title: str(t.title),
+              project_id: str(t.project_id),
+              status: str(t.status),
+              executor: executorLabel(t),
+              last_run: str(lastRun(t)?.status),
+              archived: t.deleted_at ? "yes" : "",
+              updated_at: time(t.updated_at ?? t.created_at),
+            }))
+          : data;
+      await outputList(cmd, rows, {
+        columns: ["ID", "TITLE", "PROJECT", "STATUS", "EXECUTOR", "LAST RUN", "ARCHIVED", "UPDATED"],
+        keys: ["id", "title", "project_id", "status", "executor", "last_run", "archived", "updated_at"],
+        meta: result.meta,
+      });
+    } catch (err) {
+      fail(cmd, err);
+    }
+  });
+
+tasksCommand
+  .command("get")
+  .argument("[id]", "Task ID; omit it to choose in a terminal")
+  .description("Show a Task: status, executor, last run, result and the next steps it allows")
+  .option("--include-deleted", "Find the Task even when archived")
+  .action(async (idArg: string | undefined, _options, cmd: Command) => {
+    try {
+      const client = getClient(cmd);
+      const id = idArg ?? (await chooseTask(cmd, client));
+      const task = await client.request<JsonObject>(
+        "GET",
+        path(idPath("tasks", id), { include_deleted: cmd.opts().includeDeleted }),
+      );
+      outputTask(cmd, task);
+    } catch (err) {
+      fail(cmd, err, TASKS_LIST);
+    }
+  });
+
+tasksCommand
+  .command("create")
+  .description("Propose a Task in a Project; it starts in Backlog")
+  .requiredOption("--product <id>", "Product ID (required)")
+  .requiredOption("--project <id>", "Project ID, in the same Product (required)")
+  .requiredOption("--title <title>", "Task title (required)")
+  .option("--brief <text>", "What the run should do")
+  .action(async (_options, cmd: Command) => {
+    try {
+      const opts = cmd.opts<{ product: string; project: string; title: string; brief?: string }>();
+      if (opts.title.trim() === "") throw new ConfigError("--title must not be blank.");
+      const body: JsonObject = { product_id: opts.product, project_id: opts.project, title: opts.title };
+      if (opts.brief !== undefined) body.brief = opts.brief;
+      const task = await getClient(cmd).request<JsonObject>("POST", "/company/tasks", jsonBody(body));
+      reportMutation(cmd, task, `Created Task ${str(task.title)} (${str(task.id)}) in Backlog.`);
+    } catch (err) {
+      fail(cmd, err, PROJECTS_LIST);
+    }
+  });
+
+tasksCommand
+  .command("update")
+  .argument("<id>", "Task ID")
+  .description("Change a Task's title, brief or Project (outside Backlog only the title)")
+  .option("--title <title>", "Task title")
+  .option("--brief <text>", "What the run should do; '' clears it")
+  .option("--project <id>", "Move the Task to another Project of its Product")
+  .action(async (id: string, _options, cmd: Command) => {
+    try {
+      const opts = cmd.opts<{ title?: string; brief?: string; project?: string }>();
+      const body: JsonObject = {};
+      if (opts.title !== undefined) {
+        if (opts.title.trim() === "") throw new ConfigError("--title must not be blank.");
+        body.title = opts.title;
+      }
+      if (opts.brief !== undefined) body.brief = opts.brief === "" ? null : opts.brief;
+      if (opts.project !== undefined) body.project_id = opts.project;
+      if (Object.keys(body).length === 0) {
+        throw new ConfigError("Nothing to change: pass --title, --brief and/or --project.");
+      }
+      const task = await getClient(cmd).request<JsonObject>("PATCH", idPath("tasks", id), jsonBody(body));
+      reportMutation(cmd, task, `Updated Task ${str(task.title)} (${id}).`);
+    } catch (err) {
+      fail(cmd, err, TASKS_LIST);
+    }
+  });
+
+/** Executor flags come as a pair, or not at all. */
+function executorBody(opts: { executorType?: string; executorId?: string }, without: string): JsonObject | undefined {
+  if ((opts.executorType === undefined) !== (opts.executorId === undefined)) {
+    throw new ConfigError(`Give --executor-type and --executor-id together, or leave both out to ${without}.`);
+  }
+  return opts.executorType === undefined
+    ? undefined
+    : { executor_type: opts.executorType, executor_id: opts.executorId };
+}
+
+/**
+ * Move a Task to `target`: read it first, so a move its `allowed_transitions`
+ * refuses fails with the server's reason and the steps it does allow.
+ */
+async function moveTask(cmd: Command, id: string, target: string, reason: string, extra: JsonObject = {}): Promise<void> {
+  const client = getClient(cmd);
+  const task = await client.request<JsonObject>("GET", idPath("tasks", id));
+  const status = str(task.status);
+  const option = transitionOptions(task).find((o) => o.target === target);
+  if (!option?.allowed) {
+    const why = option ? taskReason(str(option.reason), id) : `it is ${status}`;
+    const steps = nextSteps(task);
+    throw new ConfigError(
+      `Cannot ${taskVerb(status, target)} Task ${id}: ${why}.${steps ? ` Next steps it allows: ${steps}.` : ""}`,
+    );
+  }
+  const moved = await client.request<JsonObject>(
+    "POST",
+    idPath("tasks", id, "/transitions"),
+    jsonBody({ target, reason, ...extra }),
+  );
+  const executor = target === "ready" ? ` on ${executorLabel(moved)}` : "";
+  reportMutation(cmd, moved, `Task ${str(moved.title)} (${id}) is ${str(moved.status)}${executor}.`);
+}
+
+tasksCommand
+  .command("accept")
+  .argument("<id>", "Task ID")
+  .description("Accept a Task into Ready, naming its executor (default: its own, else Mini Agent)")
+  .addOption(new Option("--executor-type <type>", "Executor kind (with --executor-id)").choices(EXECUTOR_TYPES))
+  .option("--executor-id <id>", "Agent, team or workflow that runs it")
+  .option("--reason <text>", "Why, recorded on the Task (default: 'Accepted')")
+  .action(async (id: string, _options, cmd: Command) => {
+    try {
+      const opts = cmd.opts();
+      const executor = executorBody(opts, "use the Task's executor, or Mini Agent when it has none");
+      await moveTask(cmd, id, "ready", opts.reason ?? "Accepted", executor);
+    } catch (err) {
+      fail(cmd, err, TASKS_LIST);
+    }
+  });
+
+tasksCommand
+  .command("revise")
+  .argument("<id>", "Task ID")
+  .description("Send an In review Task back to Ready; the reason is the feedback its next run acts on")
+  .requiredOption("--reason <text>", "Review feedback for the next run (required)")
+  .action(async (id: string, _options, cmd: Command) => {
+    try {
+      await moveTask(cmd, id, "ready", cmd.opts().reason);
+    } catch (err) {
+      fail(cmd, err, TASKS_LIST);
+    }
+  });
+
+for (const [verb, target, description, reason] of [
+  ["review", "in_review", "Move a Task to In review (needs an earlier run unless it is In progress)", "Moved to review"],
+  ["complete", "done", "Complete a Task (needs an earlier run unless it is In review)", "Completed"],
+  ["cancel", "cancelled", "Cancel a Task (it can be moved back later)", "Cancelled"],
+  ["backlog", "backlog", "Move a Task back to Backlog; this clears its executor and acceptance", "Returned to Backlog"],
+] as const) {
+  tasksCommand
+    .command(verb)
+    .argument("<id>", "Task ID")
+    .description(description)
+    .option("--reason <text>", `Why, recorded on the Task (default: '${reason}')`)
+    .action(async (id: string, _options, cmd: Command) => {
+      try {
+        await moveTask(cmd, id, target, cmd.opts().reason ?? reason);
+      } catch (err) {
+        fail(cmd, err, TASKS_LIST);
+      }
+    });
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * The CLI's wording for a refused `tasks start`, or null to leave it to
+ * `fail`. `task` is the Task as read before the start.
+ */
+function startRefusal(err: unknown, id: string, task: JsonObject): string | null {
+  if (!(err instanceof APIError) || err.status !== 409) return null;
+  let body: { detail?: unknown; error_id?: unknown; bind_command?: unknown } = {};
+  try {
+    body = JSON.parse(err.message) as typeof body;
+  } catch {
+    // plain text
+  }
+  if (body.error_id === "bindings_required" && typeof body.detail === "string") {
+    // Unshortened, so the bind command at its end is kept.
+    const command = typeof body.bind_command === "string" ? body.bind_command : "";
+    return command && !body.detail.includes(command) ? `${body.detail} Run: ${command}` : body.detail;
+  }
+  const detail = sanitizeServerMessage(err.message).trim();
+  const status = str(task.status);
+  switch (detail) {
+    case "Only a Backlog Task takes an executor when its run starts":
+      return `The executor is chosen when a Backlog Task is accepted or starts, and Task ${id} is ${status} on ${executorLabel(task) || "its executor"}. Run \`ixora company tasks start ${id}\` without --executor-type and --executor-id, or move it back with \`ixora company tasks backlog ${id}\` to choose another.`;
+    case "Only accepted work can be started":
+      return status === "backlog"
+        ? `Task ${id} is in Backlog. Accept it first with \`ixora company tasks accept ${id}\`, or name its executor: \`ixora company tasks start ${id} --executor-type agent --executor-id <id>\`.`
+        : `Task ${id} is ${status}. Accept it again with \`ixora company tasks accept ${id}\`, then start it.`;
+    case "Approve the Project before starting Task work":
+      return `Task ${id}'s Project is proposed. Approve it first with \`ixora company projects approve ${str(task.project_id)}\`.`;
+    case "Request revisions before starting another successful attempt":
+      return `Task ${id}'s last run completed. To run it again, send it back with \`ixora company tasks revise ${id} --reason '<feedback>'\`.`;
+    case "The previous Task run is still active":
+    case "A run is already in progress":
+      return `${detail}. Follow it with \`ixora company tasks get ${id}\`, or cancel it with \`ixora company tasks cancel-run ${id}\`.`;
+    default:
+      return null;
+  }
+}
+
+/**
+ * Read the Task until the run `runId` settles: exit 0 once the Task is In
+ * review or Done, 1 when the run fails or the Task leaves the run, 4 when
+ * the run pauses for approval (like `routines trigger`).
+ */
+async function waitForTask(cmd: Command, client: AgentOSClient, id: string, runId: string): Promise<void> {
+  for (;;) {
+    const task = await client.request<JsonObject>("GET", idPath("tasks", id));
+    const status = str(task.status);
+    const run = lastRun(task);
+    const runStatus = str(run?.status).toUpperCase();
+    const ours = run !== null && str(run.run_id) === runId;
+    const title = str(task.title);
+    const completed = ours && runStatus === "COMPLETED";
+    if (completed && (status === "in_review" || status === "done")) {
+      outputTask(cmd, task);
+      if (getOutputFormat(cmd) === "table") writeSuccess(`Task ${title} is ${status === "done" ? "done" : "in review"}.`);
+      return;
+    }
+    if (ours && (runStatus === "ERROR" || runStatus === "CANCELLED")) {
+      outputTask(cmd, task);
+      const reason = run?.error ? `: ${sanitizeServerMessage(str(run.error))}` : "";
+      writeError(`Task ${title} run ${runStatus === "ERROR" ? "failed" : "was cancelled"}${reason}`.replace(/\.?$/, "."));
+      process.exitCode = 1;
+      return;
+    }
+    if (ours && runStatus === "PAUSED") {
+      outputTask(cmd, task);
+      process.stderr.write(`${chalk.yellow(`Task ${title} run is waiting for approval.`)}\n`);
+      const kind = str(task.executor_type);
+      if (kind === "agent" || kind === "team" || kind === "workflow") {
+        const executorId = str(task.executor_id);
+        const sessionId = str(run?.session_id) || str(task.session_id) || null;
+        const executorRun = await pollBackgroundRun(client, kind, executorId, runId, sessionId);
+        // Indexed so `<plural> runs <run_id>` shows and polls it, as for a Routine run.
+        trackBackgroundRun(kind, executorId, runId, sessionId, "PAUSED", `Task ${title}`);
+        surfacePausedRun(kind, executorId, runId, sessionId, executorRun);
+      }
+      process.exitCode = EXIT_CODE_PAUSED;
+      return;
+    }
+    // In progress until the run's result is saved; Ready until the run is
+    // reserved on the Task.
+    const settling = status === "in_progress" || (status === "ready" && !completed);
+    if (!settling) {
+      // The run was refused and the Task withdrawn, or someone moved it.
+      outputTask(cmd, task);
+      const history = Array.isArray(task.transitions) ? (task.transitions as JsonObject[]) : [];
+      const why = str(history[history.length - 1]?.reason);
+      writeError(`Task ${title} moved to ${status} before its run finished${why ? `: ${why}` : ""}`.replace(/\.?$/, "."));
+      process.exitCode = 1;
+      return;
+    }
+    process.stderr.write(chalk.dim(`[poll] task=${status}  run=${runStatus || "PENDING"}\n`));
+    await sleep(TASK_POLL_MS);
+  }
+}
+
+tasksCommand
+  .command("start")
+  .argument("<id>", "Task ID")
+  .description("Start a run of a Ready Task (or a Backlog Task with an executor) and wait for it")
+  .addOption(
+    new Option("--executor-type <type>", "Executor kind (with --executor-id); only for a Backlog Task").choices(
+      EXECUTOR_TYPES,
+    ),
+  )
+  .option("--executor-id <id>", "Agent, team or workflow that runs it; accepts a Backlog Task onto it")
+  .option("--no-wait", "Return once the run is queued, without waiting for it")
+  .option("--dry-run", "Verify the Task exists and emit the plan as JSON without starting it")
+  .action(async (id: string, _options, cmd: Command) => {
+    let task: JsonObject | undefined;
+    try {
+      const opts = cmd.opts();
+      const executor = executorBody(opts, "use the Task's executor");
+      const client = getClient(cmd);
+      // Read first: a 404 surfaces before the start, and refusals name its state.
+      task = await client.request<JsonObject>("GET", idPath("tasks", id));
+      if (isDryRun(cmd)) {
+        emitDryRunPlan({ action: "company.tasks.start", target: id, ...(executor ? { payload: executor } : {}) });
+        return;
+      }
+      const start = await client.request<JsonObject>("POST", idPath("tasks", id, "/runs"), jsonBody(executor ?? {}));
+      if (!opts.wait) {
+        reportMutation(
+          cmd,
+          start,
+          `Started Task ${str(task.title)} (run ${str(start.run_id)}). Follow it with \`ixora company tasks get ${id}\`.`,
+        );
+        return;
+      }
+      await waitForTask(cmd, client, id, str(start.run_id));
+    } catch (err) {
+      const refusal = task ? startRefusal(err, id, task) : null;
+      if (refusal) {
+        writeError(refusal);
+        process.exitCode = 1;
+        return;
+      }
+      fail(cmd, err, TASKS_LIST);
+    }
+  });
+
+tasksCommand
+  .command("cancel-run")
+  .argument("<id>", "Task ID")
+  .description("Cancel the Task's live run (the Task stays where it is; move it after)")
+  .action(async (id: string, _options, cmd: Command) => {
+    try {
+      const client = getClient(cmd);
+      const task = await client.request<JsonObject>("GET", idPath("tasks", id));
+      const run = lastRun(task);
+      if (!run || !["PENDING", "RUNNING", "PAUSED"].includes(str(run.status).toUpperCase())) {
+        throw new ConfigError(`Task ${id} has no live run${run ? ` (its last run is ${str(run.status)})` : ""}.`);
+      }
+      const runId = str(run.run_id);
+      await client.request("POST", `/company/runs/${encodeURIComponent(runId)}/cancel`);
+      reportMutation(cmd, { task_id: id, run_id: runId, action: "cancelled" }, `Cancelled run ${runId} of Task ${str(task.title)}.`);
+    } catch (err) {
+      fail(cmd, err, TASKS_LIST);
+    }
+  });
+
+tasksCommand
+  .command("runs")
+  .argument("<id>", "Task ID")
+  .description("List the runs of a Task's session, one or more per attempt")
+  .option("--limit <n>", "Results per page", parsePositiveInt, 20)
+  .option("--page <n>", "Page number", parsePositiveInt, 1)
+  .action(async (id: string, _options, cmd: Command) => {
+    try {
+      const opts = cmd.opts();
+      const result = await getClient(cmd).request<Page>(
+        "GET",
+        path(idPath("tasks", id, "/runs"), { limit: opts.limit, page: opts.page }),
+      );
+      const data = result.data ?? [];
+      const rows =
+        getOutputFormat(cmd) === "table"
+          ? data.map((r) => ({
+              run_id: str(r.run_id),
+              run_type: str(r.run_type),
+              executor: str(r.agent_id ?? r.team_id ?? r.workflow_id),
+              status: str(r.status),
+              created_at: time(r.created_at),
+              updated_at: time(r.updated_at),
+            }))
+          : data;
+      await outputList(cmd, rows, {
+        columns: ["RUN ID", "TYPE", "EXECUTOR", "STATUS", "CREATED", "UPDATED"],
+        keys: ["run_id", "run_type", "executor", "status", "created_at", "updated_at"],
+        meta: result.meta,
+      });
+    } catch (err) {
+      fail(cmd, err, TASKS_LIST);
+    }
+  });
+
+tasksCommand
+  .command("delete")
+  .argument("<id>", "Task ID")
+  .description("Archive a Task")
+  .option("--yes", "Archive without the confirmation prompt")
+  .option("--dry-run", "Verify the Task exists and emit the plan as JSON without archiving")
+  .action(async (id: string, _options, cmd: Command) => {
+    try {
+      const client = getClient(cmd);
+      if (isDryRun(cmd)) {
+        await client.request("GET", idPath("tasks", id));
+        emitDryRunPlan({ action: "company.tasks.delete", target: id });
+        return;
+      }
+      if (!(await confirmed(cmd.opts().yes, `Archive Task ${id}?`, "archive it"))) return;
+      await client.request("DELETE", idPath("tasks", id));
+      reportMutation(cmd, { task_id: id, action: "archived" }, `Archived Task ${id}.`);
+    } catch (err) {
+      fail(cmd, err, TASKS_LIST);
+    }
+  });
+
+tasksCommand
+  .command("restore")
+  .argument("<id>", "Task ID")
+  .description("Restore an archived Task")
+  .action(async (id: string, _options, cmd: Command) => {
+    try {
+      const task = await getClient(cmd).request<JsonObject>("POST", idPath("tasks", id, "/restore"));
+      reportMutation(cmd, task, `Restored Task ${str(task.title)} (${id}).`);
+    } catch (err) {
+      fail(cmd, err, `${TASKS_LIST} --include-deleted`);
+    }
+  });
+
 // ── apply ──────────────────────────────────────────────────────────────────
 
 const PRODUCT_KEYS = ["name", "purpose", "metadata", "sources", "routines"];
@@ -1181,6 +2050,36 @@ function chooseProduct(cmd: Command, client: AgentOSClient): Promise<string> {
       pageChoices(await client.request("GET", path("/company/products", { limit: PICK_LIMIT })), "id", (p) => ({
         label: p.name,
         details: [ago(p.updated_at ?? p.created_at)],
+      })),
+  });
+}
+
+/** `projects get` with no id: choose from the Projects. */
+function chooseProject(cmd: Command, client: AgentOSClient): Promise<string> {
+  return pickArgument(cmd, {
+    what: "a Project ID",
+    listCommand: PROJECTS_LIST,
+    message: "Project",
+    empty: `No Projects on ${instanceLabel(cmd)}. Create one first: ixora company projects create`,
+    load: async () =>
+      pageChoices(await client.request("GET", path("/company/projects", { limit: PICK_LIMIT })), "id", (p) => ({
+        label: p.name,
+        details: [p.status, ago(p.updated_at ?? p.created_at)],
+      })),
+  });
+}
+
+/** `tasks get` with no id: choose from the Tasks. */
+function chooseTask(cmd: Command, client: AgentOSClient): Promise<string> {
+  return pickArgument(cmd, {
+    what: "a Task ID",
+    listCommand: TASKS_LIST,
+    message: "Task",
+    empty: `No Tasks on ${instanceLabel(cmd)}. Create one first: ixora company tasks create`,
+    load: async () =>
+      pageChoices(await client.request("GET", path("/company/tasks", { limit: PICK_LIMIT })), "id", (t) => ({
+        label: t.title,
+        details: [t.status, ago(t.updated_at ?? t.created_at)],
       })),
   });
 }
