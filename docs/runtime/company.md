@@ -130,7 +130,7 @@ ixora company routines create --product <id> --name intake --instructions 'Turn 
 
 | Flag | Effect |
 |---|---|
-| `--template refresh\|intake\|summary` | Start from built-in instructions. |
+| `--template refresh\|intake\|summary` | Start from built-in instructions. `summary` fails on every run on Ixora: it needs a Slack, Telegram or WhatsApp interface on the AgentOS, and Ixora configures none. |
 | `--instructions <text>` | What the Routine does. Required without `--template`. |
 | `--executor-type agent\|team\|workflow`, `--executor-id <id>` | What runs it. Give both, or neither to use Mini Agent. |
 | `--cron <expr>` | Run on this schedule. Without it the Routine runs only when triggered. |
