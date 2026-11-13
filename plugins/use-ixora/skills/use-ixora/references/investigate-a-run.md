@@ -59,7 +59,7 @@ jq -r '[.tree[] | recurse(.spans[]?)] | .[] | select(.type == "TOOL" and ((.outp
 | The agent never calls a toolkit's tools, or says it has none | `ixora toolkits test <name>`, then `ixora stack logs api-<id>` | The toolkit was left out of the run, and only the API log says why: its server was unreachable, its URL was refused, a name in its or the manifest's `include_tools`/`exclude_tools` is not a tool the server offers, it is a personal toolkit and the agent's current version was applied by someone else, or its owner is disabled (`toolkits test` then fails with `toolkit_owner_disabled`). The agent runs without it |
 | Slow run | span durations | See below |
 | Answer is wrong or thin, no errors | TOOL outputs | See below |
-| Run never finishes | `status` in `ixora sessions runs <session_id>` | `PAUSED`: waiting for approval (see [run-agents.md](run-agents.md)). A dropped stream: `ixora agents resume`. Stuck: `ixora agents cancel` |
+| Run never finishes | `status` in `ixora sessions runs <session_id>` | `PAUSED`: waiting for approval (see [run-agents.md](run-agents.md)). `PENDING`: waiting in the queue, behind another run in its session or for a worker. A dropped stream: `ixora agents resume`. Stuck: `ixora agents cancel` |
 | Exit `2`, a 5xx, no trace | `ixora stack logs api-<id>` | The API itself: boot, migration, model provider key, container |
 | `Model provider '<name>' is not configured on this instance` | `ixora models list -o table` (`PROVIDER` `missing`), `ixora models providers list` | The model's provider was never added or was removed. An admin adds it with `ixora models providers add <name>`, or run another model |
 

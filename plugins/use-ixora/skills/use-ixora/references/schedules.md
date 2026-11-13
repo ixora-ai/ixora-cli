@@ -2,14 +2,16 @@
 
 Setting up a schedule end to end, and finding out why one did not fire. Flags: [schedules.md](../docs/runtime/schedules.md).
 
+A schedule calls an instance endpoint on a cron expression, usually an agent's, team's or workflow's run endpoint. A Company Routine is the other way to run work on a cron: it belongs to a Product and is managed with `ixora company routines` ([company.md](../docs/runtime/company.md#routines)). Both fire through the same scheduler, run as their owner, and use bindings only.
+
 ## Set one up
 
 Each step depends on the one before it:
 
 - [ ] **Enable the command group.** `schedules` is gated. Prefix each command with `IXORA_FEATURE_SCHEDULES=1`, or ask the user before running `ixora features enable schedules`.
-- [ ] **Check the instance's scheduler is on.** A local stack runs it (`IXORA_SCHEDULER` defaults to `true` there). On a remote instance it is off unless its operator sets `IXORA_SCHEDULER=true`. Without it, schedules are stored but never fire.
+- [ ] **Check the instance's scheduler is on.** `IXORA_SCHEDULER` defaults to `true` in the API and on a local stack; an operator can turn it off (`ixora stack config set IXORA_SCHEDULER false` on a stack). Without it, schedules are stored but never fire, and `trigger` fails with `Scheduler is not running`.
 - [ ] **Bind every agent profile of the target.** Scheduled runs use bindings only, never a default connection, so `create` is refused until `ixora agents get <agent_id>` shows `Schedulable: yes`. Only the agent's owner, or an admin for a built-in agent, can bind. Bind to a connection whose user profile has only the authority the task needs.
-- [ ] **Create it.** `--endpoint` is the run path, not a URL; the payload's `message` is the prompt.
+- [ ] **Create it.** `--endpoint` is the run path, not a URL; the payload's `message` is the prompt. Leave `model` out of the payload: the scheduler submits background runs, which cannot take a per-run model, so a schedule whose payload names one for an agent run is refused.
 
   ```bash
   ixora schedules create --name 'Nightly QSYSOPR summary' --cron '0 6 * * *' \
@@ -32,9 +34,12 @@ Each step depends on the one before it:
 
 - A scheduled run runs as the schedule's owner, the person or service account that created it. If the owner is disabled or the service account revoked, each fire is refused.
 - A member can schedule only the run endpoint of an agent, team or workflow they can run. Other endpoints are admin only.
-- Nothing approves a scheduled run. A run that calls `validate_and_run_sql`, `run_cl` or `run_write_tool` stops as `paused`. Built-in agents write ad-hoc SQL whenever their curated tools do not answer a question, so a scheduled run of one can pause. For a dependable schedule, target an agent whose named read-only tools handle the whole task (build-ibmi-agent builds one).
+- Scheduled runs go through the instance's durable queue, like any background run.
+- Nothing approves a scheduled run. A run that calls `validate_and_run_sql`, `run_cl` or `run_write_tool` stops as `paused` and waits for a person; `trigger` reports it with exit `0`. To resolve one, take `Run ID` and `Session ID` from `ixora schedules get-run <id> <run_id>` and show the user the pending call: `ixora agents continue <agent_id> <run_id> --confirm --session-id <session_id>` reads it from the server (`--reject` to refuse it). Built-in agents write ad-hoc SQL whenever their curated tools do not answer a question, so a scheduled run of one can pause. For a dependable schedule, target an agent whose named read-only tools handle the whole task (build-ibmi-agent builds one).
+- The result stays on the instance: Ixora sends no notification and delivers no output to Slack, email or a webhook. Read it with `schedules runs`, `get-run` and `traces`. An agent can post its own result only through a tool it calls, such as the built-in `slack` toolkit on an instance with `SLACK_TOKEN`.
 - `--timezone` defaults to `UTC`. `Next Run At` in `get` is a Unix timestamp.
 - A scheduled run always runs the agent's current version.
+- A schedule on a stored team or workflow is not checked for bindings at `create`; each tool call on an unbound profile is refused when it fires.
 
 ## When a schedule does not fire or fails
 
