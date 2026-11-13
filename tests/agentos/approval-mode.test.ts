@@ -49,6 +49,7 @@ const { createProgram } = await import("../../src/cli.js");
 const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js");
 const { APIError } = await import("@worksofadam/agentos-sdk");
+const { BYPASS_HELP } = await import("../../src/lib/approval-mode.js");
 
 const BASE = ["--url", "http://test"];
 
@@ -225,5 +226,15 @@ describe("approval mode commands", () => {
       expect(process.exitCode).toBe(1);
       expect(stderr()).toContain("Error:");
     });
+  });
+
+  // The platform runs a team leader's confirmation-required tools under the
+  // instance default (ibmi-team and stored teams). Only Ixora Assistant's own
+  // confirmations always pause.
+  it("set-approval help says a team leader follows the instance default", () => {
+    const help = BYPASS_HELP.replace(/\s+/g, " ");
+    expect(help).toContain("its leader's tools follow the instance default");
+    expect(help).toContain("Ixora Assistant's own confirmations always pause");
+    expect(help).not.toMatch(/leader's tools still pause/);
   });
 });

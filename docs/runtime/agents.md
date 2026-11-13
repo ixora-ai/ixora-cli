@@ -1068,8 +1068,10 @@ approval, or, with `--default`, the instance default for agents without their
 own setting. The setting is stored on the instance. It applies to the next run
 and every later one, with no restart, however the run starts: `agents run`,
 background runs, schedules, team members, runs Ixora Assistant starts, MCP,
-and `chat`. The members of `ibmi-team` run with the mode of the built-in agent
-each one copies (`ibmi-agent` and the others).
+and `chat`. A team takes no mode of its own: the leader of `ibmi-team` (and of
+a stored team) runs with the instance default, and the members of `ibmi-team`
+run with the mode of the built-in agent each one copies (`ibmi-agent` and the
+others).
 
 | Mode | Effect |
 |---|---|
@@ -1094,9 +1096,11 @@ To keep an agent under `bypass` to reads, bind it to a connection with access
 - the connection a call runs on, and that IBM i profile's authority;
 - tools that ask the user for input, and approval records
   ([`approvals`](approvals.md));
-- the tools of a team leader, Ixora Assistant's own tools, and Platform
-  Builder. A team takes no mode; the leader of `ibmi-team` holds the IBM i
-  tools itself, so its calls still pause.
+- Ixora Assistant's own tools and Platform Builder. Their confirmations,
+  such as `continue_paused_run`, always pause.
+
+Under an instance default of `bypass`, the leader of `ibmi-team` runs its own
+IBM i tools without pausing too.
 
 To stop Ixora Assistant (the team `superagent`) pausing on SQL, set the
 instance default, or the mode of the agent it delegates to.
