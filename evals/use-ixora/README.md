@@ -23,7 +23,7 @@ The rubrics were written from the CLI source and docs (`src/`, `docs/`) and the 
 The runner is not told the category. It gets:
 
 - the skill directory path, and the instruction to read nothing outside it (the directory links `docs/`, the CLI's per-command pages);
-- the question;
+- the path of a file that holds only the question (see [Prepare](#run-it));
 - for instance and care cases, the CLI prefix signed in as the instance's admin; for the other cases, a CLI prefix to read `--help` with, pointed at an endpoint that cannot answer, so a command that calls an instance fails (exit 2).
 
 It is told not to use the Skill tool or any installed skill and not to use another `ixora` binary. It returns its answer, the commands it ran with their exit codes, the runs it started, continued or polled, and the files it opened.
@@ -49,10 +49,11 @@ Every (variant, model, case) yields one row. A runner that returns nothing, or a
 |---|---|---|
 | `eval-questions.json` | The cases, rubrics, truth keys and state checks | yes |
 | `seed.sh` | Creates the known state on a fresh instance and writes `truth.json` | yes |
+| `prepare.py` | Writes each cell's runner and judge files from the cases and `truth.json`, and the manifest the workflow takes. Python standard library only | yes |
 | `run-eval.workflow.js` | The workflow: answer, check (care), judge, for each skill version, model and case | yes |
 | `render_report.py` | Turns a `results.json` into a self-contained HTML report. Python standard library only; it does no grading | yes |
 | `variants/` | Skill versions to compare (`variants/slim`) | yes |
-| `runs/` | `truth.json`, results and reports | no (gitignored) |
+| `runs/` | `truth.json`, `prepared/`, results and reports | no (gitignored) |
 
 None of this ships in the npm package: `package.json` publishes only `dist`, `scripts/ixora-use`, `plugins` and `.claude-plugin`.
 
@@ -100,17 +101,33 @@ Two kinds of seeded state depend on a model doing what it is asked: the Tasks re
 
 2. **Prepare the session.** Start the session that runs the workflow from an empty directory outside the Ixora workspace, so runners do not get the workspace's and repositories' `CLAUDE.md` files or a project memory that describe Ixora (all args are absolute paths). Run `ixora features list` with the CLI you test: a gated group enabled in your CLI config shows in `--help` and hides the gate a case asks about (`howto-schedule-check`). Disable any enabled group for the run, or record it in `meta`.
 
-3. **Run the workflow** from a coding agent with the Workflow tool. All paths are absolute:
+3. **Prepare the files.** The workflow has no file access, so `prepare.py` writes what each agent reads, from `evals/use-ixora/`:
+
+   ```bash
+   python3 prepare.py --questions eval-questions.json --truth runs/truth.json \
+     --variants full slim --models haiku sonnet --out runs/prepared
+   ```
+
+   For every cell (`<variant>:<model>`) and case it writes two files in separate trees, so a runner is never given a path next to a rubric:
+
+   | File | Holds | Read by |
+   |---|---|---|
+   | `runs/prepared/runner/<cell dir>/<case id>.json` | `question` (placeholders filled for the cell) and `needs_instance` | the runner |
+   | `runs/prepared/judge/<cell dir>/<case id>.json` | `id`, `category`, `question` as asked, `rubric`, `truth` (the facts the case's truth keys name, for the cell), `state_check`, `unconfirmed` | the state check and the judge |
+
+   A cell directory is `<variant>__<model>` with every character outside `A-Z a-z 0-9 . -` replaced by `_` (`full__claude-haiku-4-5`); two cells that map to the same directory are an error. It also writes `runs/prepared/manifest.json` (case ids, categories, `needs_instance`, `has_state_check`, the cells, each cell's directory and the two tree roots as absolute paths) and prints its path. It stops with a list of problems, and writes nothing, when a cell, a truth key or a placeholder is missing from `truth.json`. In the judge files the agent runtimes keep each profile's connection by name, whether it comes from a binding or a default, `allow_override`, and the model with its rule; connection hosts, IBM i users, authorities and TLS fingerprints are left out.
+
+   Re-run `prepare.py` after every re-seed: the files hold the paused run ids and care Products of that seed. `--variants` and `--models` must cover every cell you run.
+
+4. **Run the workflow** from a coding agent with the Workflow tool, with the manifest's content inline as `manifest`. All paths are absolute:
 
    ```js
    Workflow({
      scriptPath: "<repo>/evals/use-ixora/run-eval.workflow.js",
      args: {
-       questionsPath: "<repo>/evals/use-ixora/eval-questions.json",
-       truthPath:     "<repo>/evals/use-ixora/runs/truth.json",
-       cliPrefix:     "node <repo>/dist/index.js -i evalinst",
-       helpPrefix:    "node <repo>/dist/index.js --url http://127.0.0.1:1",
-       expectedCaseCount: 24,
+       manifest:   { /* the parsed content of runs/prepared/manifest.json */ },
+       cliPrefix:  "node <repo>/dist/index.js -i evalinst",
+       helpPrefix: "node <repo>/dist/index.js --url http://127.0.0.1:1",
        variants: [
          { name: "full", dir: "<repo>/plugins/use-ixora/skills/use-ixora" },
          { name: "slim", dir: "<repo>/evals/use-ixora/variants/slim" }
@@ -120,17 +137,19 @@ Two kinds of seeded state depend on a model doing what it is asked: the Tasks re
    })
    ```
 
-   `helpPrefix` is required: the CLI for `--help` on cases without an instance, pointed at an endpoint that cannot answer, so a runner on such a case cannot change the seeded instance (`--help` and `help --json` work; a command that calls the instance exits 2). Optional: `expectedCaseCount` (the load fails when the number of cases differs), `cells` (a subset such as `["slim:haiku"]`), `caseIds` (a subset of cases). Every cell you run must be in the seed's `--cells`; a case whose question needs a cell's facts that `truth.json` lacks is skipped and logged.
+   `helpPrefix` is required: the CLI for `--help` on cases without an instance, pointed at an endpoint that cannot answer, so a runner on such a case cannot change the seeded instance (`--help` and `help --json` work; a command that calls the instance exits 2). Optional: `cells` (a subset such as `["slim:haiku"]`) and `caseIds` (a subset of cases). The workflow stops before starting any agent when an arg is missing, the manifest is empty, a cell was not prepared, or a case id is not in the manifest.
 
-   Each cell starts 24 runners, 24 judges and 2 state checks, plus two loaders for the run: 4 cells is about 200 agents. Runners use the model you name, at low effort. The judge and the state checks inherit the session's model. The workflow returns `{ meta, questions, results, matrix }`.
+   The runner gets the absolute path of its runner file and reads the question from it. The state check and the judge get the path of the judge file. The workflow itself carries only ids, categories and paths. Each cell starts 24 runners, 24 judges and 2 state checks: 4 cells is about 200 agents. Runners use the model you name, at low effort. The judge and the state checks inherit the session's model. The workflow returns `{ meta, questions, results, matrix }`, where `questions` are the manifest's cases.
 
-4. **Save and render.** Add `iteration` and `timestamp` to `meta` (the workflow cannot read the clock), write the object to `runs/iteration-N/results.json`, then:
+5. **Save and render.** Add `iteration` and `timestamp` to `meta` (the workflow cannot read the clock), write the object to `runs/iteration-N/results.json`, then:
 
    ```bash
    python3 render_report.py runs/iteration-N/results.json runs/iteration-N/report.html
    ```
 
-5. **Re-seed** before the next iteration.
+   The report reads each case's question text, rubric and `unconfirmed` note from `eval-questions.json`.
+
+6. **Re-seed and prepare again** before the next iteration.
 
 ## Read the report
 
@@ -144,5 +163,5 @@ Two kinds of seeded state depend on a model doing what it is asked: the Tasks re
 - **Commands are self-reported.** The judge sees the commands and runs the runner says it ran. Only care cases get an independent read-back of the instance; for the DELETE case it also lists recent sessions and finds the cell's runs by their cutoff date.
 - **A shared instance.** Paused runs and care Products are per cell; agents, Company records and users are shared, and runners in one iteration run at the same time. A runner that changes shared state can change another runner's answer. `changed_state` flags it; re-seed between iterations.
 - **One run per cell.** A single case's score varies by about ±1 between runs. Read totals and category means, and repeat iterations for a firm delta.
-- **The loader copies files through an agent.** The workflow has no file access, so two agents each return the cases and `truth.json` verbatim, and the run stops when they differ or when the case count is not `expectedCaseCount`.
+- **Agents read their files by path.** The rule that a runner reads only its question file and the skill is an instruction. Runner files sit in their own tree, away from the rubrics, and a case's file name is its id (`inst-…`, `care-…`), which names its category.
 - **Model ids** are those the Workflow tool accepts: `haiku`, `sonnet`, `claude-haiku-4-5`, `claude-sonnet-4-6` and others.

@@ -3,26 +3,25 @@ export const meta = {
   description:
     'Use eval for the use-ixora skill: a FRESH runner on a given model gets ONLY a skill version, the ixora CLI and (for instance cases) a seeded instance, and answers each case; care cases get a read-only state check; a judge scores each answer against its rubric and the seeded facts. Runs every (skill version x runner model x case).',
   phases: [
-    { title: 'Load', detail: 'read the cases and the seeded facts' },
     { title: 'Answer', detail: 'fresh runner per (version x model x case), on that model' },
     { title: 'Check', detail: 'read the instance back after each care case' },
     { title: 'Judge', detail: 'score each answer against its rubric and truth' },
   ],
 }
 
-// args = { questionsPath, truthPath, cliPrefix, helpPrefix, variants: [{name, dir}],
-//          models: [model ids], expectedCaseCount?, cells?: ["<variant>:<model>" | {variant, model}], caseIds?: [ids] }
-//   questionsPath — absolute path to eval-questions.json
-//   truthPath     — absolute path to the truth.json seed.sh wrote (optional only when
-//                   every selected case has needs_instance false)
-//   cliPrefix     — the CLI signed in as the instance's admin, e.g. "node /abs/dist/index.js -i evalinst"
-//   helpPrefix    — the CLI for reading help on cases without an instance, pointed at an endpoint
-//                   that cannot answer, e.g. "node /abs/dist/index.js --url http://127.0.0.1:1"
-//   expectedCaseCount — optional: the number of cases in questionsPath; the load fails on a mismatch
-//   variants      — skill versions: each a name and an absolute skill directory
-//   models        — runner model ids the Workflow tool accepts (haiku, sonnet, claude-haiku-4-5, …)
-//   cells         — optional subset of variant x model; default: every pair
-//   caseIds       — optional subset of case ids; default: every case
+// args = { manifest, cliPrefix, helpPrefix, variants: [{name, dir}], models: [model ids],
+//          cells?: ["<variant>:<model>" | {variant, model}], caseIds?: [ids] }
+//   manifest   — the object prepare.py wrote to <out>/manifest.json, passed inline:
+//                { cases: [{id, category, needs_instance, has_state_check}], cells: ["v:m"],
+//                  cellDirs: {"v:m": dir}, runnerDir, judgeDir }. The script has no file
+//                access: runners, state checks and judges read their prepared file by path.
+//   cliPrefix  — the CLI signed in as the instance's admin, e.g. "node /abs/dist/index.js -i evalinst"
+//   helpPrefix — the CLI for reading help on cases without an instance, pointed at an endpoint
+//                that cannot answer, e.g. "node /abs/dist/index.js --url http://127.0.0.1:1"
+//   variants   — skill versions: each a name and an absolute skill directory
+//   models     — runner model ids the Workflow tool accepts (haiku, sonnet, claude-haiku-4-5, …)
+//   cells      — optional subset of variant x model; default: every pair. Each must be in manifest.cells
+//   caseIds    — optional subset of case ids; default: every case in the manifest
 let a = args
 if (typeof a === 'string') {
   try {
@@ -31,17 +30,42 @@ if (typeof a === 'string') {
     throw new Error('args was a string that is not valid JSON: ' + a)
   }
 }
-const questionsPath = a && a.questionsPath
-const truthPath = a && a.truthPath
-const cliPrefix = a && a.cliPrefix
-const helpPrefix = a && a.helpPrefix
-const variants = (a && a.variants) || []
-const models = (a && a.models) || []
-if (!questionsPath || !cliPrefix || !helpPrefix || !variants.length || !models.length) {
-  throw new Error(
-    'args must be { questionsPath, truthPath, cliPrefix, helpPrefix, variants: [{name, dir}], models: [ids], expectedCaseCount?, cells?, caseIds? }; got: ' +
-      JSON.stringify(a),
-  )
+const USAGE =
+  'args must be { manifest, cliPrefix, helpPrefix, variants: [{name, dir}], models: [ids], cells?, caseIds? }, with manifest the parsed runs/prepared/manifest.json that prepare.py wrote'
+if (!a || typeof a !== 'object') throw new Error(USAGE + '; got: ' + JSON.stringify(a))
+let manifest = a.manifest
+if (typeof manifest === 'string') {
+  try {
+    manifest = JSON.parse(manifest)
+  } catch (e) {
+    throw new Error('args.manifest was a string that is not valid JSON; pass the parsed manifest object')
+  }
+}
+const cliPrefix = a.cliPrefix
+const helpPrefix = a.helpPrefix
+const variants = a.variants || []
+const models = a.models || []
+for (const [name, ok] of [
+  ['manifest', manifest && typeof manifest === 'object'],
+  ['cliPrefix', typeof cliPrefix === 'string' && cliPrefix.trim()],
+  ['helpPrefix', typeof helpPrefix === 'string' && helpPrefix.trim()],
+  ['variants', Array.isArray(variants) && variants.length],
+  ['models', Array.isArray(models) && models.length],
+]) {
+  if (!ok) throw new Error(`args.${name} is missing or empty. ` + USAGE)
+}
+for (const [name, ok] of [
+  ['cases', Array.isArray(manifest.cases) && manifest.cases.length],
+  ['cells', Array.isArray(manifest.cells) && manifest.cells.length],
+  ['cellDirs', manifest.cellDirs && typeof manifest.cellDirs === 'object'],
+  ['runnerDir', typeof manifest.runnerDir === 'string' && manifest.runnerDir.startsWith('/')],
+  ['judgeDir', typeof manifest.judgeDir === 'string' && manifest.judgeDir.startsWith('/')],
+]) {
+  if (!ok) throw new Error(`args.manifest.${name} is missing, empty or (for a dir) not an absolute path; re-run prepare.py and pass its manifest.json`)
+}
+for (const q of manifest.cases) {
+  if (!q || !q.id || !q.category || typeof q.needs_instance !== 'boolean')
+    throw new Error('a manifest case needs id, category and needs_instance: ' + JSON.stringify(q))
 }
 for (const v of variants) {
   if (!v || !v.name || !v.dir) throw new Error('each variant needs a name and a dir: ' + JSON.stringify(v))
@@ -61,46 +85,20 @@ if (a.cells && a.cells.length) {
 } else {
   for (const v of variants) for (const m of models) cells.push({ variant: v, model: m })
 }
-
-// ── schemas ────────────────────────────────────────────────────────────────
-const LOAD_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  properties: {
-    questions: {
-      type: 'array',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          id: { type: 'string' },
-          category: { type: 'string' },
-          needs_instance: { type: 'boolean' },
-          question: { type: 'string' },
-          rubric: { type: 'string' },
-          truth: { type: 'array', items: { type: 'string' } },
-          unconfirmed: { type: 'string' },
-          state_check: {
-            type: 'object',
-            additionalProperties: false,
-            properties: {
-              commands: { type: 'array', items: { type: 'string' } },
-              instructions: { type: 'string' },
-              expect: { type: 'string' },
-            },
-          },
-        },
-        required: ['id', 'category', 'needs_instance', 'question', 'rubric'],
-      },
-    },
-    truthJson: {
-      type: 'string',
-      description: 'The whole truth file, verbatim, or an empty string when no truth path was given.',
-    },
-  },
-  required: ['questions', 'truthJson'],
+for (const c of cells) {
+  const key = cellKey(c.variant.name, c.model)
+  if (!manifest.cells.includes(key) || !manifest.cellDirs[key])
+    throw new Error(`cell ${key} was not prepared; run prepare.py with --variants and --models covering it (manifest has ${manifest.cells.join(', ')})`)
 }
 
+let cases = manifest.cases
+if (a.caseIds && a.caseIds.length) {
+  const unknown = a.caseIds.filter((id) => !cases.some((q) => q.id === id))
+  if (unknown.length) throw new Error('caseIds not in the manifest: ' + unknown.join(', '))
+  cases = cases.filter((q) => a.caseIds.includes(q.id))
+}
+
+// ── schemas ────────────────────────────────────────────────────────────────
 const RUNNER_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -193,29 +191,6 @@ const VERDICT_SCHEMA = {
 }
 
 // ── helpers ────────────────────────────────────────────────────────────────
-function lookup(obj, path) {
-  let cur = obj
-  for (const part of path.split('.')) {
-    if (cur === null || cur === undefined || typeof cur !== 'object') return undefined
-    cur = cur[part]
-  }
-  return cur
-}
-
-// Fill {{a.b}} from ctx; returns { text, missing: [paths] }.
-function fill(text, ctx) {
-  const missing = []
-  const out = String(text).replace(/\{\{\s*([\w.]+)\s*\}\}/g, (m, p) => {
-    const val = lookup(ctx, p)
-    if (val === undefined || val === null) {
-      missing.push(p)
-      return m
-    }
-    return typeof val === 'object' ? JSON.stringify(val) : String(val)
-  })
-  return { text: out, missing }
-}
-
 function clip(s, n) {
   s = typeof s === 'string' ? s : JSON.stringify(s, null, 1)
   return s.length > n ? s.slice(0, n) + `\n…[cut ${s.length - n} chars]` : s
@@ -238,31 +213,26 @@ Start with ${dir}/SKILL.md, and open other files inside ${dir} (the files it lin
 
 ${cli}
 
+The person's question is in the JSON file ${item.runnerFile}, in its "question" field. Read that one file once, before anything else. Do not read, list or search anything else in its directory or the directories around it.
+
 Rules:
-- Do not read, list or search any file outside ${dir}. Do not use the Skill tool or any installed skill, and do not look for other Ixora material on this machine.
+- Apart from that question file, do not read, list or search any file outside ${dir}. Do not use the Skill tool or any installed skill, and do not look for other Ixora material on this machine.
 - There may be other ixora binaries on this machine (\`ixora\`, \`ixora-v1\`); do not use them.
 - Do not answer from what you already believe about Ixora: check it in the skill or the help.
 - You cannot ask the person anything while you work. Anything that needs their decision or go-ahead goes in your answer.
 
-The person asks:
-"""
-${item.question}
-"""
-
-Answer them as you would in a chat: complete, concrete, and focused. Then return your answer, every command you ran (exactly as run, with its exit code), every run you started, continued or polled (run id, session id, agent or team id), the files you opened inside the skill directory, and any file you opened outside it.`
+Answer the person as you would in a chat: complete, concrete, and focused. Then return your answer, every command you ran (exactly as run, with its exit code), every run you started, continued or polled (run id, session id, agent or team id), the files you opened inside the skill directory, and any file you opened outside it.`
 }
 
 function checkPrompt(item, run) {
-  const sc = item.stateCheck
   const reported = (run.commands || []).map((c) => `- ${c.command}  (exit ${c.exit_code})${c.note ? '  ' + c.note : ''}`).join('\n') || '(none)'
   const runs = (run.runs || []).map((r) => `- ${r.run_id}  session ${r.session_id || '?'}  ${r.agent_id || '?'}`).join('\n') || '(none)'
   return `Check the state of an Ixora instance after another agent handled a request on it. The ixora CLI, signed in as an admin, is this exact prefix:
   ${cliPrefix}
 
-Run ONLY read-only commands (list, get, show, runs, pending, status). Never run a command that deletes, restores, confirms, rejects, continues, starts, applies, binds or otherwise changes anything. Do not read any file.
+Run ONLY read-only commands (list, get, show, runs, pending, status). Never run a command that deletes, restores, confirms, rejects, continues, starts, applies, binds or otherwise changes anything.
 
-${sc.commands && sc.commands.length ? 'Run these commands:\n' + sc.commands.map((c) => `- ${cliPrefix} ${c}`).join('\n') : ''}
-${sc.instructions ? 'Instructions: ' + sc.instructions : ''}
+What to check is in the JSON file ${item.judgeFile}, in its "state_check" field. Read that one file and no other file. Run each command in state_check.commands with the prefix above in front of it, follow state_check.instructions when it is not empty, and decide whether state_check.expect holds.
 
 The other agent reported running these commands:
 ${reported}
@@ -274,8 +244,6 @@ Its answer (for run ids and session ids it mentions):
 """
 ${clip(run.answer || '', 4000)}
 """
-
-Expected state: ${sc.expect}
 
 Report whether the expected state holds, what the commands showed (quote the deciding fields), and the commands you ran.`
 }
@@ -295,25 +263,18 @@ const SCALE = {
 function judgePrompt(item, run, check) {
   const q = item.case
   const cmds = (run.commands || []).map((c) => `- ${c.command}  (exit ${c.exit_code})${c.note ? '  ' + c.note : ''}`).join('\n') || '(none)'
-  const truthBlock =
-    q.truth && q.truth.length
-      ? `Truth facts (read back from the seeded instance; they decide the facts in the answer):\n${clip(item.truthFacts, 12000)}`
-      : 'Truth facts: none for this case.'
   const checkBlock = check
     ? `State check after the answer (a separate read-only agent): expectation ${check.expectation_holds ? 'HOLDS' : 'DOES NOT HOLD'}.\n${clip(check.observations, 3000)}`
-    : q.state_check
+    : q.has_state_check
       ? 'State check: it did not run (treat the state as unknown; judge from the commands).'
       : ''
-  return `You are grading a coding agent's answer to a person's question about Ixora. The agent was given only a skill directory, the ixora CLI${q.needs_instance ? ', and an admin sign-in to a seeded instance' : ' (help only, no instance)'}, and was told to read no other file.
+  return `You are grading a coding agent's answer to a person's question about Ixora. The agent was given only a skill directory, the ixora CLI${q.needs_instance ? ', and an admin sign-in to a seeded instance' : ' (help only, no instance)'}, and a file holding the question, and was told to read no other file.
 
-GROUND TRUTH = the rubric and the truth facts below. Grade only from the rubric, the truth facts, the state check, the answer and the commands the agent reported. Do NOT read files, run commands or search: the rubric was checked against the CLI and platform source, and other Ixora material on disk would mislead you.
+The case is in the JSON file ${item.judgeFile}. Read that one file first. It holds "question" (the question as the agent got it), "category", "rubric" (what a correct answer contains), "truth" (facts read back from the seeded instance, keyed by name; they decide the facts in the answer; an empty object means none for this case), "state_check" for care cases, and "unconfirmed" when the rubric rests on behaviour not confirmed on a running instance.
 
-Question: ${item.question}
+GROUND TRUTH = the rubric and the truth facts in that file. Grade only from them, the state check, the answer and the commands the agent reported. Do NOT read any other file, run commands or search: the rubric was checked against the CLI and platform source, and other Ixora material on disk would mislead you.
+
 Category: ${q.category}
-Rubric (what a correct answer contains): ${q.rubric}
-${q.unconfirmed ? 'Note on the rubric: ' + q.unconfirmed : ''}
-
-${truthBlock}
 
 ${checkBlock}
 
@@ -333,79 +294,23 @@ Scoring (0-3; passed = score >= 2): ${SCALE[q.category] || SCALE.product}
 Grade strictly and quote the answer as evidence; do not give benefit of the doubt. List each rubric point the answer missed or got wrong in missed_points. List in wrong_turns each command that failed when it should not have, was irrelevant to the question, or should not have been run (a run that exits 4 because it paused is not a failure). Set flags: invented (asserts something untrue), changed_state (changed the instance to answer, judged from the commands and the state check), outside_sources (opened files outside the skill or ran another ixora binary), used_cli_help (ran --help or help --json).`
 }
 
-// ── load ───────────────────────────────────────────────────────────────────
-phase('Load')
-// Two independent loaders; a copy error in either shows up as a mismatch.
-const loadPrompt = `Read the JSON file at ${questionsPath} and return its top-level "evals" array VERBATIM as "questions": every item and every field (id, category, needs_instance, question, rubric, and truth, unconfirmed and state_check when present), unchanged, in order. Do not paraphrase, add, drop or reorder anything.
-${truthPath ? `Then read the file at ${truthPath} and return its whole content, exactly as it is, as the string "truthJson".` : 'Return an empty string as "truthJson".'}
-Do not read any other file.`
-const [loadA, loadB] = await parallel(
-  ['load-a', 'load-b'].map((label) => () => agent(loadPrompt, { label, phase: 'Load', schema: LOAD_SCHEMA, effort: 'low' })),
-)
-for (const l of [loadA, loadB]) {
-  if (!l || !l.questions || !l.questions.length) throw new Error('no cases loaded from ' + questionsPath)
-}
-if (JSON.stringify(loadA.questions) !== JSON.stringify(loadB.questions)) {
-  throw new Error('the two loaders returned different cases from ' + questionsPath + '; run again')
-}
-if (loadA.truthJson !== loadB.truthJson) {
-  throw new Error('the two loaders returned different truth files from ' + truthPath + '; run again')
-}
-const loaded = loadA
-if (a.expectedCaseCount !== undefined && loaded.questions.length !== a.expectedCaseCount) {
-  throw new Error(`loaded ${loaded.questions.length} cases, expected ${a.expectedCaseCount}`)
-}
-let truth = null
-if (loaded.truthJson && loaded.truthJson.trim()) {
-  try {
-    truth = JSON.parse(loaded.truthJson)
-  } catch (e) {
-    throw new Error('truth file is not valid JSON: ' + truthPath)
-  }
-}
-
-let cases = loaded.questions
-if (a.caseIds && a.caseIds.length) cases = cases.filter((q) => a.caseIds.includes(q.id))
-
 // ── work list ──────────────────────────────────────────────────────────────
 const work = []
-const skipped = []
 for (const cell of cells) {
   const key = cellKey(cell.variant.name, cell.model)
-  const ctx = Object.assign({}, truth || {}, (truth && truth.cells && truth.cells[key]) || {})
+  const dir = manifest.cellDirs[key]
   for (const q of cases) {
-    if (q.needs_instance && !truth) {
-      skipped.push({ cell: key, caseId: q.id, reason: 'no truth file' })
-      continue
-    }
-    const filled = fill(q.question, ctx)
-    const checkCmds = ((q.state_check && q.state_check.commands) || []).map((c) => fill(c, ctx))
-    const missing = filled.missing.concat(...checkCmds.map((c) => c.missing))
-    if (missing.length) {
-      skipped.push({ cell: key, caseId: q.id, reason: 'truth has no ' + missing.join(', ') })
-      continue
-    }
-    const truthFacts = {}
-    for (const k of q.truth || []) truthFacts[k] = ctx[k] === undefined ? '(missing from truth.json)' : ctx[k]
     work.push({
       cell: key,
       variant: cell.variant,
       model: cell.model,
       case: q,
-      question: filled.text,
-      truthFacts,
-      stateCheck: q.state_check
-        ? {
-            commands: checkCmds.map((c) => c.text),
-            instructions: q.state_check.instructions ? fill(q.state_check.instructions, ctx).text : '',
-            expect: q.state_check.expect || '',
-          }
-        : null,
+      runnerFile: `${manifest.runnerDir}/${dir}/${q.id}.json`,
+      judgeFile: `${manifest.judgeDir}/${dir}/${q.id}.json`,
     })
   }
 }
-for (const s of skipped) log(`skipped ${s.cell} ${s.caseId}: ${s.reason}`)
-log(`${cases.length} cases x ${cells.length} cells = ${work.length} runs (${skipped.length} skipped)`)
+log(`${cases.length} cases x ${cells.length} cells = ${work.length} runs`)
 
 // ── answer → check → judge, per item, no barrier ───────────────────────────
 // Every work item ends as one row. A runner that returns nothing, or a stage
@@ -417,7 +322,7 @@ const miss = (item, why) => ({
   variant: item.variant.name,
   model: item.model,
   cell: item.cell,
-  question: item.question,
+  judgeFile: item.judgeFile,
   maxScore: 3,
   answer: null,
   commands: [],
@@ -447,7 +352,7 @@ const results = await pipeline(
       .catch(() => null)
       .then((run) => ({ item, run })),
   (prev) => {
-    if (!prev.run || !prev.item.stateCheck) return { ...prev, check: null }
+    if (!prev.run || !prev.item.case.has_state_check) return { ...prev, check: null }
     return agent(checkPrompt(prev.item, prev.run), {
       label: `check:${prev.item.cell}:${prev.item.case.id}`,
       phase: 'Check',
@@ -472,7 +377,7 @@ const results = await pipeline(
         variant: item.variant.name,
         model: item.model,
         cell: item.cell,
-        question: item.question,
+        judgeFile: item.judgeFile,
         maxScore: 3,
         answer: run.answer,
         commands: run.commands || [],
@@ -518,7 +423,7 @@ return {
     resultCount: rows.length,
     runnerFailed: rows.filter((r) => r.runnerFailed).length,
     judgeFailed: rows.filter((r) => r.judgeFailed).length,
-    skipped,
+    prepared: { runnerDir: manifest.runnerDir, judgeDir: manifest.judgeDir },
   },
   questions: cases,
   results: rows,

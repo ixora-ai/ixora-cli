@@ -16,9 +16,9 @@ with a timestamp and iteration added to its meta:
     "cells": ["full:haiku", ...], "caseCount": 24, "skipped": [...],
     "baseline": "full"                                      # optional; default: first variant
   },
-  "questions": [{"id", "category", "needs_instance", "question", "rubric", ...}],
+  "questions": [{"id", "category", "needs_instance", "has_state_check"}],  # the manifest's cases
   "results": [
-    {"caseId", "category", "variant", "model", "cell", "question", "answer",
+    {"caseId", "category", "variant", "model", "cell", "judgeFile", "answer",
      "commands": [{"command", "exit_code", "note"}], "skillFilesOpened": [...],
      "otherFilesOpened": [...], "stateCheck": {...} | null,
      "score": 0-3 | null, "maxScore": 3, "passed": true | null, "evidence": "...",
@@ -27,6 +27,10 @@ with a timestamp and iteration added to its meta:
      "flags": {"invented", "changed_state", "outside_sources", "used_cli_help"}}
   ]
 }
+
+The workflow carries only case ids and categories, so the question text, rubric
+and `unconfirmed` note shown per case are read from eval-questions.json next to
+this script, by id.
 
 This script does no grading: it only aggregates and renders, so the same JSON
 always renders the same report.
@@ -41,6 +45,7 @@ from pathlib import Path
 from statistics import mean
 from typing import Any
 
+QUESTIONS = Path(__file__).resolve().parent / "eval-questions.json"
 CATEGORY_ORDER = ["product", "instance", "how-to", "unsupported", "care"]
 
 
@@ -49,6 +54,11 @@ def _load(path: Path) -> dict[str, Any]:
     for key in ("meta", "questions", "results"):
         if key not in data:
             raise SystemExit(f"results.json missing required key: {key!r}")
+    by_id = {q["id"]: q for q in json.loads(QUESTIONS.read_text())["evals"]}
+    for q in data["questions"]:
+        for k in ("question", "rubric", "unconfirmed"):
+            if k not in q and k in by_id.get(q["id"], {}):
+                q[k] = by_id[q["id"]][k]
     return data
 
 
@@ -300,7 +310,7 @@ def render(data: dict[str, Any]) -> str:
         cells = "".join(_cell(idx.get((q["id"], v, m))) for m, v in pairs)
         unc = f'<span class="unc" title="{_esc(q["unconfirmed"])}">unconfirmed</span>' if q.get("unconfirmed") else ""
         qrows += (
-            f'<tr><td class="q"><div class="qtext">{_esc(q["question"])}</div>'
+            f'<tr><td class="q"><div class="qtext">{_esc(q.get("question", q["id"]))}</div>'
             f'<div><span class="cat {q["category"]}">{_esc(q["category"])}</span> '
             f'<span class="muted">{_esc(q["id"])}</span>{unc}</div>'
             f'<div class="rubric">rubric: {_esc(q.get("rubric"))}</div></td>{cells}</tr>'
