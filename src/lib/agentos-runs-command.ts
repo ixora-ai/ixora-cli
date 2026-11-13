@@ -426,7 +426,7 @@ export function runsAction(
       const cached = readBackgroundRun(runId);
       if (!cached) {
         writeError(
-          `No cached background run for ${runId}. It may have expired (7-day cache) or been started on another machine.`,
+          `No cached background run for ${runId}. It may have expired (7-day cache) or been started elsewhere, such as by a Company Task or Super Agent.${kind === "agent" ? ` To approve or reject its pause: ixora agents continue <agent_id> ${runId} --confirm|--reject --session-id <session_id>` : ""}`,
         );
         process.exitCode = 1;
         return;

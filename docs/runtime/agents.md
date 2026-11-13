@@ -426,8 +426,8 @@ With two arguments, a second argument that starts with `{`, `[`, or `"` is
 
 | Flag | Effect |
 |---|---|
-| `--confirm` | Build the approval from the paused-run cache. |
-| `--reject [note]` | Build a rejection from the cache. The note becomes `confirmation_note`. |
+| `--confirm` | Build the approval from the paused-run cache, or with `agent_id` and no cache entry, from the run on the server. |
+| `--reject [note]` | Build a rejection the same way. The note becomes `confirmation_note`. |
 | `--stream` | Stream the resumed run. In a terminal, a new pause prompts inline until the run completes or you quit. A background run on an instance with a durable job queue cannot stream: it is continued in the background ([details](#instances-with-a-durable-job-queue)). |
 | `--session-id <id>` | Session id. Defaults to the cached one. |
 | `--user-id <id>` | User id, as for `run`. |
@@ -446,13 +446,17 @@ Each entry holds:
 A `continue` that resolves the pause deletes the entry. A run that pauses again
 keeps it.
 
-When the cache has no entry, the command exits `1`:
+When the cache has no entry and no agent id is given, the command exits `1`:
 
 ```text
-Error: No cached paused state for run run_abc. Pass agent_id explicitly: ixora agents continue <agent_id> run_abc
+Error: No cached paused state for run run_abc. Pass agent_id explicitly: ixora agents continue <agent_id> run_abc --confirm --session-id <session_id>
 ```
 
-Pass the agent id and the tool results JSON instead.
+With the agent id, `--confirm` and `--reject` read the pending calls from the
+server instead. This is how to resolve a pause in a run this machine did not
+start, such as a Company Task's run or one Super Agent started. A run that is
+not paused on a tool call exits `1` with
+`Run <run_id> is not waiting for a tool confirmation (status <status>).`
 
 ---
 

@@ -43,7 +43,7 @@ const { clearAgentOSContext } = await import(
 );
 const { writeBackgroundRun, listBackgroundRuns, deleteBackgroundRun } =
   await import("../../src/lib/agentos-background-runs.js");
-const { mergePausedRun, readPausedRun } = await import(
+const { mergePausedRun, readPausedRun, listPausedRuns, deletePausedRun } = await import(
   "../../src/lib/agentos-paused-runs.js"
 );
 const { ConflictError, RateLimitError } = await import(
@@ -124,6 +124,7 @@ describe("background runs on a durable-queue AgentOS", () => {
     teamContinueFn.mockReset();
     workflowContinueFn.mockReset();
     for (const r of listBackgroundRuns()) deleteBackgroundRun(r.run_id);
+    for (const r of listPausedRuns()) deletePausedRun(r.run_id);
     // `workflows` is feature-gated; enable it so its subcommands mount.
     process.env.IXORA_FEATURE_WORKFLOWS = "1";
     originalExitCode = process.exitCode;
@@ -322,6 +323,38 @@ describe("background runs on a durable-queue AgentOS", () => {
     await run("agents", "runs", "run-1", "--watch", "--interval", "1");
     expect(stderr.join("")).toContain("To confirm");
     expect(process.exitCode).toBe(4);
+  });
+
+  it("agents continue --confirm with agent_id reads a pause it never cached from the server", async () => {
+    // A Company Task's run: this machine neither started it nor saw it pause.
+    agentContinueFn.mockRejectedValue(QUEUE_409);
+    serve((method, path) => {
+      if (method === "GET") {
+        expect(path).toBe("/agents/ag-1/runs/run-1?session_id=sess-1");
+        return { ...PAUSED, requirements: [{ tool_execution: PENDING_TOOL }] };
+      }
+      return QUEUED;
+    });
+
+    await run("agents", "continue", "ag-1", "run-1", "--confirm", "--session-id", "sess-1");
+
+    const post = requestFn.mock.calls.find((c) => c[0] === "POST")!;
+    const form = (post[2] as { body: FormData }).body;
+    expect(JSON.parse(form.get("tools") as string)).toEqual([
+      expect.objectContaining({ tool_call_id: "tc-1", confirmed: true }),
+    ]);
+    expect(JSON.parse(stdout.join(""))).toMatchObject({ status: "PENDING" });
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("agents continue --confirm on a run that is not paused says so", async () => {
+    serve(() => ({ ...QUEUED, status: "COMPLETED" }));
+
+    await run("agents", "continue", "ag-1", "run-1", "--confirm", "--session-id", "sess-1");
+
+    expect(stderr.join("")).toContain("Run run-1 is not waiting for a tool confirmation (status COMPLETED).");
+    expect(agentContinueFn).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
   });
 
   it("teams continue on a queued run goes through the queue and names the poll", async () => {

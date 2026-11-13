@@ -100,6 +100,7 @@ import {
 import {
   displayPausedToolInfo,
   EXIT_CODE_PAUSED,
+  extractPendingTools,
   handleNonStreamRun,
   handleStreamRun,
   type StreamRunResult,
@@ -108,6 +109,7 @@ import {
   buildConfirmPayload,
   buildRejectPayload,
   buildRunForm,
+  pollBackgroundRun,
   startBackgroundRun,
   type StartBackgroundRunInput,
 } from "../lib/agentos-background.js";
@@ -121,6 +123,34 @@ import {
   runsAction,
   watchRun,
 } from "../lib/agentos-runs-command.js";
+
+/**
+ * A paused run's pending calls read from the server, in the paused-run cache's
+ * shape; null (exit 1, error printed) when the run is not paused on one.
+ */
+async function fetchPausedRun(
+  client: AgentOSClient,
+  agentId: string,
+  runId: string,
+  sessionId: string | undefined,
+): Promise<PausedRunState | null> {
+  const run = await pollBackgroundRun(client, "agent", agentId, runId, sessionId);
+  const status = String(run.status ?? "UNKNOWN");
+  const tools = extractPendingTools(run);
+  if (status.toUpperCase() !== "PAUSED" || tools.length === 0) {
+    writeError(`Run ${runId} is not waiting for a tool confirmation (status ${status}).`);
+    process.exitCode = 1;
+    return null;
+  }
+  return {
+    agent_id: agentId,
+    run_id: runId,
+    session_id: typeof run.session_id === "string" ? run.session_id : (sessionId ?? null),
+    resource_type: "agent",
+    paused_at: new Date().toISOString(),
+    tools,
+  };
+}
 
 export const agentsCommand = new Command("agents").description("Manage agents");
 
@@ -559,7 +589,7 @@ agentsCommand
         if (!agentId) {
           if (!cached) {
             writeError(
-              `No cached paused state for run ${runId}. Pass agent_id explicitly: ixora agents continue <agent_id> ${runId}`,
+              `No cached paused state for run ${runId}. Pass agent_id explicitly: ixora agents continue <agent_id> ${runId} --confirm --session-id <session_id>`,
             );
             process.exitCode = 1;
             return;
@@ -569,6 +599,13 @@ agentsCommand
 
         let tools: string;
         let sessionId = options.sessionId as string | undefined;
+
+        if (!cached && (options.confirm || options.reject !== undefined)) {
+          // A run this machine did not see pause (a Company Task's run, or
+          // one Super Agent started): read its pending calls from the server.
+          cached = await fetchPausedRun(client, agentId, runId, sessionId);
+          if (!cached) return;
+        }
 
         if (options.confirm) {
           if (!cached) {
