@@ -68,7 +68,7 @@ A record belongs to the user who created it (`Created by`, `Owner`). The member 
 - A record your service account created is yours too, whichever credential you use.
 - A Project or Task an agent proposes belongs to the user whose chat or Routine the agent ran in, so that user approves or accepts it.
 - A Task runs as its owner. A Routine runs as its owner.
-- A member's Routine or Task that reaches IBM i runs only on a [binding](agents.md#bind-agent_id-slotconnection) to a connection the member owns: bind your own agent to your own connection first. A slot bound to someone else's connection is refused (the API answers `403 connection_not_owned`), and an unbound slot too (`409 bindings_required`); the CLI prints the refusal's sentence. An admin's Routines and Tasks run on any binding. A plain schedule runs on whatever binding is in force, the same one you reach by running the agent directly.
+- A Routine or Task that reaches IBM i runs on the agent's [bindings](agents.md#bind-agent_id-slotconnection), whoever owns the bound connection: the same binding you reach by running the agent directly, and the same one a plain schedule uses. An unbound slot is refused (the API answers `409 bindings_required`); the CLI prints the refusal's sentence.
 
 ### Agents in Company
 
