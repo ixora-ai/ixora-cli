@@ -9,3 +9,4 @@ __pycache__/
 *.pyc
 .ruff_cache/
 evals/build-ibmi-agent/runs/
+evals/use-ixora/runs/
