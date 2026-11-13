@@ -23,7 +23,7 @@ import {
   resolveModelChoice,
   type SetModelResponse,
 } from "../lib/agentos-set-model.js";
-import { requestResumeStream } from "../lib/agentos-resume.js";
+import { requestResumeStream, resumeErrorContext } from "../lib/agentos-resume.js";
 import {
   handleNonStreamRun,
   handleStreamRun,
@@ -487,9 +487,7 @@ teamsCommand
       await handleStreamRun(cmd, stream, "team", { resourceId: teamId });
     } catch (err) {
       handleError(err, {
-        resource: "Team",
-        identifier: teamId,
-        listCommand: "ixora teams list",
+        ...resumeErrorContext(err, "team", teamId, runId),
         ...urlContext(cmd),
       });
     }

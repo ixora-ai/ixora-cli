@@ -10,7 +10,7 @@ import {
   outputList,
   writeError,
 } from "../lib/agentos-output.js";
-import { requestResumeStream } from "../lib/agentos-resume.js";
+import { requestResumeStream, resumeErrorContext } from "../lib/agentos-resume.js";
 import {
   handleNonStreamRun,
   handleStreamRun,
@@ -367,9 +367,7 @@ workflowsCommand
       });
     } catch (err) {
       handleError(err, {
-        resource: "Workflow",
-        identifier: workflowId,
-        listCommand: "ixora workflows list",
+        ...resumeErrorContext(err, "workflow", workflowId, runId),
         ...urlContext(cmd),
       });
     }
