@@ -62,7 +62,7 @@ async function promptSystemPick(
 
 export const chatCommand = new Command("chat")
   .description(
-    "Interactive chat TUI: opens Super Agent when the instance serves it, else an agent picker",
+    "Interactive chat TUI: opens Ixora Assistant when the instance serves it, else an agent picker",
   )
   .addOption(
     new Option("--agent [id]", "chat with this agent; omit the id to choose an agent").conflicts([
@@ -152,7 +152,7 @@ export const chatCommand = new Command("chat")
     setAgentOSContext(ctx);
 
     // `--agent <id>` names the entity; a bare `--agent` (true) opens the
-    // picker on that kind; no flag lets the controller choose Super Agent.
+    // picker on that kind; no flag lets the controller choose Ixora Assistant.
     const flagged = (["agent", "team", "workflow"] as const).find(
       (kind) => opts[kind] !== undefined,
     );

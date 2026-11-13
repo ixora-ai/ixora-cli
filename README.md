@@ -105,7 +105,7 @@ These options belong to the commands listed and go after the command name (`ixor
 
 | Command | Description |
 |---|---|
-| `chat` | Interactive chat TUI for agents, teams, and workflows, with inline approvals; opens Super Agent when the instance serves it (terminal only) |
+| `chat` | Interactive chat TUI for agents, teams, and workflows, with inline approvals; opens Ixora Assistant (the team `superagent`) when the instance serves it (terminal only) |
 | `agents list\|get\|run\|runs\|continue\|pending\|resume\|cancel` | Run agents, continue paused runs, and manage background runs |
 | `agents init\|apply\|diff\|bind\|versions\|rollback\|set-model\|delete` | Create, apply, and version manifest agents; bind profile slots to connections; set an agent's default model; archive an agent |
 | `agents skills push\|list\|get\|delete` / `agents toolsets` | Platform skills that manifests reference, in personal or instance scope; the curated IBM i toolset catalog |

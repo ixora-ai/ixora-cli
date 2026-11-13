@@ -268,7 +268,7 @@ describe("ixora chat command surface", () => {
     },
   );
 
-  it("no entity flag leaves the choice to the controller (Super Agent, else the picker)", async () => {
+  it("no entity flag leaves the choice to the controller (Ixora Assistant, else the picker)", async () => {
     const { chatCommand } = await loadChat();
     await chatCommand.parseAsync([], { from: "user" });
     const options = startSpy.mock.calls[0]?.[0] as Record<string, unknown>;

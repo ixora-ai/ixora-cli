@@ -5,7 +5,7 @@ with live output, renders tool calls, and asks you inline to approve tools that
 need confirmation.
 
 ```bash
-ixora chat                                       # Super Agent, or a picker when the instance has none
+ixora chat                                       # Ixora Assistant, or a picker when the instance has none
 ixora chat --agent                               # pick an agent
 ixora chat --agent ibmi-agent--default
 ixora chat --team ibmi-team--default
@@ -48,7 +48,7 @@ It has `--stream`, `--background`, `--bypass-confirmations`, and JSON output.
 | `--bypass-confirmations` | Approve every tool that needs confirmation, with no prompt. For demos and trusted runs. |
 
 `--agent`, `--team`, and `--workflow` exclude each other. Without any of them,
-chat opens Super Agent (the team `superagent`) when the instance serves it, and
+chat opens Ixora Assistant (the team `superagent`) when the instance serves it, and
 the picker otherwise. `--session` alone always opens the picker: a session
 resumes under the agent, team, or workflow you choose there, so choose the one
 that created it. An unknown id exits `1` with a not-found error that names the
@@ -75,7 +75,7 @@ Cancelling the prompt (`Ctrl+C` or `Esc`) exits with code `130`.
 
 A tabbed picker opens in place of the input line when you pass `--agent`,
 `--team`, or `--workflow` without an id (starting on that tab), or when you run
-`ixora chat` with no flag on an instance without Super Agent or with only
+`ixora chat` with no flag on an instance without Ixora Assistant or with only
 `--session`. It lists the
 agents, teams, and workflows on the instance.
 

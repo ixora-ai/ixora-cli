@@ -44,7 +44,7 @@ Custom agents are built with `agents init`, `diff`, `apply` and `bind`; see [`ag
 ## Runtime
 
 - [Runtime overview](runtime/README.md): instance targeting and shared conventions for these groups.
-- [`chat`](runtime/chat.md): a chat screen for agents, teams and workflows, with inline tool approval; opens Super Agent by default. Needs a terminal.
+- [`chat`](runtime/chat.md): a chat screen for agents, teams and workflows, with inline tool approval; opens Ixora Assistant (the team `superagent`) by default. Needs a terminal.
 - [`agents`](runtime/agents.md): `list`, `get`, `run`, `runs`, `continue`, `pending`, `resume`, `cancel`; `init`, `apply`, `diff`, `bind`, `versions`, `rollback`, `set-model`, `delete`; `skills` (platform skills) and `toolsets`.
 - [`teams`](runtime/teams.md): `list`, `get`, `set-model`, `run`, `runs`, `continue`, `resume`, `cancel`.
 - [`workflows`](runtime/workflows.md): `list`, `get`, `run`, `runs`, `continue`, `resume`, `cancel`. Gated.

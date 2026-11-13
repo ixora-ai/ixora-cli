@@ -406,18 +406,18 @@ describe("ChatController", () => {
       }
     }
 
-    const SUPER_AGENT = { id: "superagent", name: "Super Agent", description: "Company manager" };
+    const SUPER_AGENT = { id: "superagent", name: "Ixora Assistant", description: "Company manager" };
     const OPS_TEAM = { id: "ops-team", name: "Ops Team", description: "ops" };
 
-    it("opens Super Agent when the instance serves it, with no picker", async () => {
+    it("opens Ixora Assistant when the instance serves it, with no picker", async () => {
       fakeClient.teams.list.mockResolvedValue([OPS_TEAM, SUPER_AGENT]);
       const shell = new PickingShell();
       await makeController(shell).start({});
       expect(shell.presented).toBe(0);
-      expect(shell.rendered()).toContain("Chatting with team Super Agent (superagent).");
+      expect(shell.rendered()).toContain("Chatting with team Ixora Assistant (superagent).");
     });
 
-    it("falls back to the agent picker when the instance does not serve Super Agent", async () => {
+    it("falls back to the agent picker when the instance does not serve Ixora Assistant", async () => {
       fakeClient.teams.list.mockResolvedValue([OPS_TEAM]);
       const shell = new PickingShell();
       await makeController(shell).start({});
@@ -425,7 +425,7 @@ describe("ChatController", () => {
       expect(shell.rendered()).toContain("Chatting with agent Demo Agent (demo-agent).");
     });
 
-    it("opens the picker on the flagged kind even when Super Agent is served", async () => {
+    it("opens the picker on the flagged kind even when Ixora Assistant is served", async () => {
       fakeClient.teams.list.mockResolvedValue([OPS_TEAM, SUPER_AGENT]);
       const shell = new PickingShell();
       await makeController(shell).start({ pick: "team" });
@@ -433,17 +433,17 @@ describe("ChatController", () => {
       expect(shell.rendered()).toContain("Chatting with team Ops Team (ops-team).");
     });
 
-    it("opens the picker for --session alone even when Super Agent is served", async () => {
+    it("opens the picker for --session alone even when Ixora Assistant is served", async () => {
       fakeClient.teams.list.mockResolvedValue([OPS_TEAM, SUPER_AGENT]);
       fakeClient.sessions.getRuns.mockResolvedValue([]);
       const shell = new PickingShell();
       await makeController(shell).start({ sessionId: "sess-agent-1" });
       expect(shell.presented).toBe(1);
       expect(shell.rendered()).toContain("Chatting with agent Demo Agent (demo-agent).");
-      expect(shell.rendered()).not.toContain("Super Agent");
+      expect(shell.rendered()).not.toContain("Ixora Assistant");
     });
 
-    it("an explicit entity still wins over Super Agent", async () => {
+    it("an explicit entity still wins over Ixora Assistant", async () => {
       fakeClient.teams.list.mockResolvedValue([SUPER_AGENT]);
       const shell = new PickingShell();
       await makeController(shell).start({ entity: { kind: "agent", id: "demo-agent" } });

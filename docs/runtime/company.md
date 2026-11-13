@@ -214,5 +214,5 @@ The output says which case happened: `Created Product Payroll (company-setup) wi
 ## See also
 
 - [`schedules.md`](schedules.md): the scheduler that runs Routines
-- [`chat.md`](chat.md): chat with Super Agent, the instance's manager team
+- [`chat.md`](chat.md): chat with Ixora Assistant, the instance's manager team
 - [`roles.md`](roles.md): the scopes in the table above
