@@ -122,7 +122,7 @@ ixora teams runs <run_id> --watch
 | `--interval <seconds>` | `3` | Poll interval for `--watch`. |
 | `--session-id <id>` | cached | Session to poll with, when the cache has none. |
 
-- Columns: `RUN ID`, `RESOURCE`, `STATUS`, `AGE`, `PROMPT`.
+- Columns: `RUN ID`, `RESOURCE`, `STATUS`, `AGE`, `PROMPT`. An unfinished run is re-read from the server, so `STATUS` is current; a run the instance does not answer for keeps the last status the CLI saw.
 - The CLI caches each background run in `~/.ixora/agentos-background-runs/<run_id>.json` for 7 days. A run started on another machine, or older than that, is not found.
 - Exit codes match [`agents runs`](agents.md).
 - On an instance with a durable job queue, a waiting run names the run it waits on, and a paused run is continued through the queue. See [Instances with a durable job queue](agents.md#instances-with-a-durable-job-queue).

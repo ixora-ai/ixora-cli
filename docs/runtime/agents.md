@@ -335,7 +335,9 @@ ixora agents runs <run_id> --watch      # poll until it finishes or pauses
 | `--session-id <id>` | — | Session id, when the cached run has none. |
 
 List columns: `RUN ID`, `RESOURCE`, `STATUS`, `AGE`, `PROMPT`. The list reads
-the local cache only. Poll a run for its current server status.
+the local cache and re-reads each unfinished run from the server, so `STATUS`
+is current. A run the instance does not answer for keeps the last status the
+CLI saw.
 
 A `PENDING` run that waits behind another run in its session names that run:
 a poll prints `waiting on run: <run_id>`, and `--watch` prints

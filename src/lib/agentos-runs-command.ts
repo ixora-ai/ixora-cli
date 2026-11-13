@@ -14,6 +14,7 @@ import {
   waitingOn,
 } from "./agentos-background.js";
 import {
+  type BackgroundRunState,
   awaitsQueuedContinue,
   listBackgroundRuns,
   markContinued,
@@ -339,6 +340,41 @@ export async function watchRun(
 }
 
 /**
+ * The cached runs of `kind`, each unfinished one re-read from the server so
+ * the list shows its current status (and the cache keeps it). A run the
+ * server does not answer for, such as one from another instance, keeps its
+ * cached status.
+ */
+async function refreshUnfinished(
+  cmd: Command,
+  kind: ResourceType,
+  cached: BackgroundRunState[],
+): Promise<BackgroundRunState[]> {
+  const runs = cached.filter((r) => r.resource_type === kind);
+  const stale = runs.filter((r) => !isFinishedStatus(r.status));
+  if (stale.length === 0) return runs;
+  let client: AgentOSClient;
+  try {
+    client = getClient(cmd);
+  } catch {
+    return runs; // no instance to ask: the cached statuses stand
+  }
+  await Promise.all(
+    stale.map(async (r) => {
+      try {
+        const run = await pollBackgroundRun(client, kind, r.resource_id, r.run_id, r.session_id);
+        if (typeof run.status !== "string") return;
+        r.status = run.status;
+        updateBackgroundRunStatus(r.run_id, run.status);
+      } catch {
+        // Keep the cached status.
+      }
+    }),
+  );
+  return runs;
+}
+
+/**
  * Build the `<resource> runs [run_id]` command action for the given kind.
  * No arg → list cached background runs; with arg → poll (or `--watch`).
  */
@@ -357,8 +393,7 @@ export function runsAction(
           typeof options.status === "string"
             ? options.status.toUpperCase()
             : undefined;
-        const runs = listBackgroundRuns()
-          .filter((r) => r.resource_type === kind)
+        const runs = (await refreshUnfinished(cmd, kind, listBackgroundRuns()))
           .filter(
             (r) => !statusFilter || r.status.toUpperCase() === statusFilter,
           );
