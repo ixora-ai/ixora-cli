@@ -394,19 +394,28 @@ describe("runtimeDetail", () => {
     can_bind: true,
     override_ignored: false,
     model: { id: "anthropic:claude-sonnet-4-6", rule: "default" },
+    approval: { mode: "bypass", rule: "override" },
     schedules: [{ id: "s1", name: "order-holds-daily", cron: "0 7 * * 1-5", enabled: true }],
   };
 
-  it("J5: agent, name, description, version, model with its rule, schedules, schedulable", () => {
+  it("J5: agent, name, description, version, model and approval mode with their rules, schedules, schedulable", () => {
     expect(runtimeDetail(runtime, "Reports orders stuck on hold.")).toEqual([
       ["Agent", "order-holds"],
       ["Name", "Order Holds"],
       ["Description", "Reports orders stuck on hold."],
       ["Version", "version 4 (v1.1.0@3f9c2e1)"],
       ["Model", "anthropic:claude-sonnet-4-6 (instance default)"],
+      ["Approvals", "bypass (agent setting)"],
       ["Schedules", "order-holds-daily  0 7 * * 1-5"],
       ["Schedulable", "yes"],
     ]);
+  });
+
+  it("names the instance default as the approval mode's source and leaves the row out when the instance has none", () => {
+    const fromDefault = new Map(runtimeDetail({ ...runtime, approval: { mode: "confirm", rule: "default" } }, null));
+    expect(fromDefault.get("Approvals")).toBe("confirm (instance default)");
+    const { approval: _, ...without } = runtime;
+    expect(new Map(runtimeDetail(without, null)).has("Approvals")).toBe(false);
   });
 
   it("lists every schedule on its own line and marks a paused one", () => {

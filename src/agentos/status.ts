@@ -4,6 +4,7 @@ import { probeHealth, readServerInfo, type ServerInfo } from "../commands/instan
 import {
   fetchAgentsWithRuntime,
   findAttention,
+  approvalCell,
   overviewRow,
   stateText,
   unusedConnections,
@@ -22,10 +23,11 @@ import {
   writeTable,
 } from "../lib/agentos-output.js";
 import { CLI_NAME } from "../lib/constants.js";
+import type { DefaultApproval } from "../lib/approval-mode.js";
 
 // `ixora status`: where you stand on one instance. The server and who you are
-// on it, each agent with the IBM i user it runs as for you, its model and
-// whether it can run, and what needs your attention with the command that
+// on it, the instance's default approval mode, each agent with the IBM i user
+// it runs as for you, its model, its approval mode and whether it can run, and what needs your attention with the command that
 // fixes it. `ixora instances info` lists everything on the instance.
 
 /** Per-request timeout for the health and /info probes unless `--timeout` says otherwise. */
@@ -70,6 +72,7 @@ export const statusCommand = new Command("status")
         optional(client.workflows.list()),
         optional(client.request<Connection[]>("GET", "/connections")),
         optional(client.request<ProviderKey[]>("GET", "/model-providers")),
+        optional(client.request<DefaultApproval>("GET", "/approval-mode")),
       ]);
       reads.catch(() => {});
       const health = await healthRead;
@@ -77,7 +80,7 @@ export const statusCommand = new Command("status")
         writeError(`${instanceLabel(cmd)} (${baseUrl}) is not answering: ${health.error ?? "unknown error"}`);
         process.exit(2);
       }
-      const [server, me, agents, teams, workflows, connections, providers] = await reads;
+      const [server, me, agents, teams, workflows, connections, providers, approval] = await reads;
       const rows = agents.map(({ agent, runtime }) => overviewRow(agent, runtime));
       const known = agents.map((a) => a.runtime).filter((rt): rt is AgentRuntime => rt !== null);
       const attention = findAttention({ runtimes: known, me, connections, providers });
@@ -91,6 +94,7 @@ export const statusCommand = new Command("status")
           version: server?.os_version ?? null,
         },
         you: me && { name: me.name, kind: me.kind, role: me.role, default_connection: me.default_connection },
+        approval_default: approval,
         agents: rows,
         teams: teams?.map((t) => t.id ?? "") ?? null,
         workflows: workflows?.map((w) => w.id ?? "") ?? null,
@@ -114,6 +118,7 @@ export const statusCommand = new Command("status")
         `${label("Server")}${[server?.os_version ?? "version unknown", statusWord, `${health.latency_ms} ms`].join(" · ")}`,
       );
       out(`${label("You")}${youText(me)}`);
+      if (approval) out(`${label("Approval")}${approvalDefaultText(approval)}`);
 
       heading("AGENTS", rows.length);
       if (rows.length === 0) {
@@ -122,11 +127,12 @@ export const statusCommand = new Command("status")
         await writeTable(
           rows as unknown as Record<string, unknown>[],
           {
-            columns: ["ID", "RUNS AS", "MODEL", "STATE"],
-            keys: ["id", "runs_as", "model", "state"],
+            columns: ["ID", "RUNS AS", "MODEL", "APPROVALS", "STATE"],
+            keys: ["id", "runs_as", "model", "approval", "state"],
             hints: {
               id: { protected: true },
               runs_as: { overflow: "truncate-middle" },
+              approval: { format: approvalCell },
               state: { format: (v) => stateText(String(v ?? "")) },
             },
           },
@@ -163,6 +169,13 @@ function youText(me: Me | null): string {
     ? `default connection ${me.default_connection}`
     : chalk.yellow("no default connection");
   return `${who} · ${conn}`;
+}
+
+/** `instance default confirm (nothing set)`, or bypass in yellow. */
+function approvalDefaultText(approval: DefaultApproval): string {
+  const mode = approval.mode === "bypass" ? chalk.yellow(approval.mode) : approval.mode;
+  const note = approval.source === "builtin" ? "nothing set" : "set by an admin";
+  return `instance default ${mode} ${chalk.dim(`(${note}; an agent's own setting wins)`)}`;
 }
 
 function renderAttention(items: Attention[]): void {

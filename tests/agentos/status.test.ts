@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // `ixora status`: the server (GET /health, /info), who you are (GET /auth/me),
 // each agent with who it runs as for you (GET /agents:runtime, one request),
+// the instance's default approval mode (GET /approval-mode) and each agent's,
 // and what needs attention. A section the caller may not read (403) is left out.
 
 const requestFn = vi.fn();
@@ -59,13 +60,22 @@ function runtime(id: string, effective: typeof SVC | null) {
     schedulable: false,
     can_bind: false,
     model: { id: "anthropic:claude-sonnet-4-6", rule: "default" },
+    approval: { mode: "confirm", rule: "default" },
     schedules: [],
   };
 }
 
-function serve(me: Record<string, unknown>, runtimes: Record<string, unknown>): void {
+function serve(
+  me: Record<string, unknown>,
+  runtimes: Record<string, unknown>,
+  approval: Record<string, unknown> | null = { mode: "confirm", source: "builtin" },
+): void {
   requestFn.mockImplementation(async (_method: string, path: string) => {
     if (path === "/auth/me") return me;
+    if (path === "/approval-mode") {
+      if (!approval) throw new APIError(404, "Not Found");
+      return approval;
+    }
     if (path === "/connections") return [];
     if (path === "/model-providers") throw new APIError(403, "Forbidden");
     if (path === "/agents:runtime") return Object.values(runtimes);
@@ -121,7 +131,9 @@ describe("status", () => {
 
     expect(out).toContain("1.2.3 · ok");
     expect(out).toContain("devuser (member) · default connection svc@acmedev");
-    expect(out).toMatch(/ibmi-agent\s+svc@acmedev \(your default\)\s+anthropic:claude-sonnet-4-6\s+ready/);
+    expect(out).toMatch(/ibmi-agent\s+svc@acmedev \(your default\)\s+anthropic:claude-sonnet-4-6\s+confirm\s+ready/);
+    expect(out).toContain("APPROVALS");
+    expect(out).toContain("instance default confirm (nothing set; an agent's own setting wins)");
     expect(out).toMatch(/docs-agent\s+no IBM i/);
     expect(out).toContain("ops-team");
     expect(out).toContain("Nothing needs attention.");
@@ -172,5 +184,35 @@ describe("status", () => {
     expect(json.agents[0]).toMatchObject({ id: "ibmi-agent", runs_as: "svc@acmedev (your default)", runnable: true });
     expect(json.teams).toEqual(["ops-team"]);
     expect(json.attention).toEqual([]);
+    expect(json.approval_default).toEqual({ mode: "confirm", source: "builtin" });
+    expect(json.agents[0].approval).toBe("confirm");
+  });
+
+  it("shows each agent's approval mode and the instance default", async () => {
+    serve(
+      { name: "admin", kind: "user", role: "admin", default_connection: "svc@acmedev" },
+      {
+        "ibmi-agent": { ...runtime("ibmi-agent", SVC), approval: { mode: "bypass", rule: "override" } },
+        "docs-agent": runtime("docs-agent", SVC),
+      },
+      { mode: "confirm", source: "api" },
+    );
+    const out = await runStatus();
+
+    expect(out).toContain("instance default confirm (set by an admin; an agent's own setting wins)");
+    expect(out).toMatch(/ibmi-agent\s+.*\s+bypass\s+ready/);
+    expect(out).toMatch(/docs-agent\s+.*\s+confirm\s+ready/);
+  });
+
+  it("leaves out the default approval line when the instance has no /approval-mode", async () => {
+    serve(
+      { name: "devuser", kind: "user", role: "member", default_connection: "svc@acmedev" },
+      { "ibmi-agent": runtime("ibmi-agent", SVC) },
+      null,
+    );
+    const out = await runStatus();
+
+    expect(out).not.toContain("instance default");
+    expect(out).toContain("ibmi-agent");
   });
 });

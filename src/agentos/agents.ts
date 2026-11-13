@@ -51,7 +51,7 @@ import {
   type Connection,
   type RollbackResult,
 } from "../lib/agent-runtime.js";
-import { fetchAgentsWithRuntime, overviewRow, stateText } from "../lib/agent-overview.js";
+import { approvalCell, fetchAgentsWithRuntime, overviewRow, stateText } from "../lib/agent-overview.js";
 import {
   inspectDetail,
   SETTINGS_TABLE,
@@ -114,6 +114,14 @@ import {
   type StartBackgroundRunInput,
 } from "../lib/agentos-background.js";
 import { parseModelId } from "../lib/models.js";
+import {
+  APPROVAL_MODES,
+  approvalRuleLabel,
+  BYPASS_HELP,
+  isApprovalMode,
+  type ApprovalMode,
+  type ApprovalView,
+} from "../lib/approval-mode.js";
 import { writeBackgroundRun } from "../lib/agentos-background-runs.js";
 import {
   cancelRun,
@@ -187,7 +195,7 @@ agentsCommand
       }
 
       // The table says how each agent stands for you: who it runs as, its
-      // model, whether it can run. The description is in `-o wide`.
+      // model, its approval mode, whether it can run. The description is in `-o wide`.
       const { paged } = pageOf(await fetchAgentsWithRuntime(client));
       const rows = paged.map(({ agent, runtime }) => ({
         ...overviewRow(agent, runtime),
@@ -204,22 +212,24 @@ agentsCommand
       const wide = isWideOutput(cmd);
       const spec: TableSpec = wide
         ? {
-            columns: ["ID", "RUNS AS", "MODEL", "STATE", "DESCRIPTION"],
-            keys: ["id", "runs_as", "model", "state", "description"],
+            columns: ["ID", "RUNS AS", "MODEL", "APPROVALS", "STATE", "DESCRIPTION"],
+            keys: ["id", "runs_as", "model", "approval", "state", "description"],
             hints: {
               id: { protected: true },
               runs_as: { protected: true },
               model: { protected: true },
+              approval: { protected: true, format: approvalCell },
               state: { protected: true, ...state },
               description: { overflow: "wrap" },
             },
           }
         : {
-            columns: ["ID", "RUNS AS", "MODEL", "STATE"],
-            keys: ["id", "runs_as", "model", "state"],
+            columns: ["ID", "RUNS AS", "MODEL", "APPROVALS", "STATE"],
+            keys: ["id", "runs_as", "model", "approval", "state"],
             hints: {
               id: { protected: true },
               runs_as: { overflow: "truncate-middle" },
+              approval: { format: approvalCell },
               state,
             },
           };
@@ -1118,6 +1128,70 @@ agentsCommand
   );
 
 agentsCommand
+  .command("set-approval")
+  .argument("[agent_id]", "Agent ID; omit it to choose in a terminal")
+  .argument("[mode]", "confirm or bypass; omit it to choose in a terminal")
+  .option("--clear", "Remove the agent's setting: the instance default applies again")
+  .description(
+    "Set whether an agent's confirmation-required tools pause for approval (the agent's owner or an admin)",
+  )
+  .addHelpText(
+    "after",
+    `\n${BYPASS_HELP}\n\nAn admin sets any agent; the owner of a stored agent sets their own. The\nnext run uses the new mode; nothing restarts. The instance default:\nixora approvals mode.\n`,
+  )
+  .action(
+    async (agentArg: string | undefined, modeArg: string | undefined, options: { clear?: boolean }, cmd) => {
+      if (options.clear && modeArg !== undefined) {
+        writeError("Pass a mode or --clear, not both.");
+        process.exitCode = 1;
+        return;
+      }
+      if (modeArg !== undefined && !isApprovalMode(modeArg)) {
+        writeError(`Invalid mode '${modeArg}'. Expected ${APPROVAL_MODES.join(" or ")}.`);
+        process.exitCode = 1;
+        return;
+      }
+      let agentId = agentArg ?? "";
+      try {
+        const client = getClient(cmd);
+        agentId = agentArg ?? (await chooseAgent(cmd, client));
+        const mode: ApprovalMode | null = options.clear ? null : (modeArg ?? (await chooseApprovalMode(cmd)));
+        const view = await client.request<ApprovalView>(
+          "PUT",
+          `/agents/${encodeURIComponent(agentId)}/approval-mode`,
+          jsonBody({ mode }),
+        );
+        const verb = options.clear ? "setting cleared; it uses" : "set to";
+        reportMutation(
+          cmd,
+          { agent_id: agentId, ...view },
+          `Agent '${agentId}' approval mode ${verb} ${view.mode} (${approvalRuleLabel(view.rule)}) on ${instanceLabel(cmd)}.`,
+        );
+        if (view.mode === "bypass" && getOutputFormat(cmd) === "table") {
+          process.stderr.write(
+            `${chalk.yellow("!")} Its confirmation-required tools now run without asking, on the caller's IBM i profile.\n`,
+          );
+        }
+      } catch (err) {
+        if (isPromptCancellation(err)) throw err;
+        if (isNotFoundError(err)) {
+          writeError(
+            `Agent '${agentId}' not found. Run \`ixora agents list\` to see available IDs.`,
+          );
+          process.exitCode = 1;
+          return;
+        }
+        handleError(err, {
+          resource: "Agent",
+          identifier: agentId,
+          listCommand: "ixora agents list",
+          ...urlContext(cmd),
+        });
+      }
+    },
+  );
+
+agentsCommand
   .command("delete")
   .argument("<agent_id>", "Agent ID to archive")
   .description(
@@ -1546,6 +1620,19 @@ async function chooseAgent(cmd: Command, client: AgentOSClient): Promise<string>
   return pickOne("Agent", componentChoices(await client.agents.list()), {
     empty: `No agents on ${instanceLabel(cmd)}. Create one first: ixora agents init <dir>, then ixora agents apply <dir>`,
   });
+}
+
+/** `set-approval` with no mode: choose in a terminal with table output; otherwise it is required. */
+async function chooseApprovalMode(cmd: Command): Promise<ApprovalMode> {
+  if (!canPick(cmd)) throw needArgument("a mode: confirm or bypass");
+  return pickOne<ApprovalMode>(
+    "Approval mode",
+    [
+      { name: `confirm  ${chalk.dim("each confirmation-required call pauses for approval")}`, value: "confirm" },
+      { name: `bypass   ${chalk.dim("those calls run without asking, on the caller's IBM i profile")}`, value: "bypass" },
+    ],
+    { empty: "No modes" },
+  );
 }
 
 /**

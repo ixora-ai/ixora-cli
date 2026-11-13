@@ -218,13 +218,13 @@ describe("the filesystem_disabled refusal", () => {
 });
 
 describe("the agents list samples", () => {
-  // `agents list` prints ID, RUNS AS, MODEL and STATE in a terminal; NAME and
+  // `agents list` prints ID, RUNS AS, MODEL, APPROVALS and STATE in a terminal; NAME and
   // DESCRIPTION appear only under -o wide (src/agentos/agents.ts).
   it.each(["docs/runtime/access.md", "docs/output-formats.md"])("%s shows the RUNS AS layout", (rel) => {
     const lines = read(rel).split("\n");
     const at = lines.findIndex((l) => l.startsWith("$ ixora agents list"));
     expect(at, "an `agents list` sample").toBeGreaterThanOrEqual(0);
-    expect(lines[at + 1]?.trim().split(/\s{2,}/)).toEqual(["ID", "RUNS AS", "MODEL", "STATE"]);
+    expect(lines[at + 1]?.trim().split(/\s{2,}/)).toEqual(["ID", "RUNS AS", "MODEL", "APPROVALS", "STATE"]);
   });
 });
 

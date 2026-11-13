@@ -1,6 +1,6 @@
 /**
  * Each agent as it stands for the caller, one row per agent: the IBM i user it
- * runs as, the model it resolves to, and whether it can run. `ixora status`
+ * runs as, the model it resolves to, its approval mode, and whether it can run. `ixora status`
  * and `ixora agents list` print the rows; `ixora agents get` has the detail.
  */
 import type { AgentOSClient } from "@worksofadam/agentos-sdk";
@@ -15,6 +15,8 @@ export interface AgentOverview {
   /** `devuser@acmedev (your default)`, `no connection`, `no IBM i`; per slot when there are several. */
   runs_as: string;
   model: string;
+  /** The approval mode, `confirm` or `bypass`; `-` when the instance has no runtime view. */
+  approval: string;
   /** `ready`, `not runnable`, with `· 2 schedules` when it has any. */
   state: string;
   runnable: boolean | null;
@@ -85,13 +87,22 @@ export function overviewRow(agent: ListedAgent, runtime: AgentRuntime | null): A
   const id = agent.id ?? runtime?.id ?? "";
   const name = agent.name ?? runtime?.name ?? "";
   if (!runtime) {
-    return { id, name, runs_as: "-", model: agent.model?.model ?? "-", state: "-", runnable: null };
+    return {
+      id,
+      name,
+      runs_as: "-",
+      model: agent.model?.model ?? "-",
+      approval: "-",
+      state: "-",
+      runnable: null,
+    };
   }
   return {
     id,
     name,
     runs_as: runsAs(runtime),
     model: runtime.model.id ?? "(none)",
+    approval: runtime.approval?.mode ?? "-",
     state: agentState(runtime),
     runnable: runtime.runnable,
   };
@@ -188,6 +199,11 @@ export function unusedConnections(connections: Connection[]): string[] {
   return connections
     .filter((c) => !c.is_default && (c.bound_agents?.length ?? 0) === 0)
     .map((c) => c.name);
+}
+
+/** APPROVALS in a table: bypass in yellow. */
+export function approvalCell(value: unknown): string {
+  return value === "bypass" ? chalk.yellow("bypass") : String(value ?? "");
 }
 
 /** STATE in a table: ready in green, not runnable in red. */

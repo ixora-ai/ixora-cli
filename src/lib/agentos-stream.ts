@@ -5,6 +5,7 @@ import { recordArray } from "./agentos-continue.js";
 import { getOutputFormat, writeError, writeWarning } from "./agentos-output.js";
 import type { PausedRunState } from "./agentos-paused-runs.js";
 import { mergePausedRun } from "./agentos-paused-runs.js";
+import { BypassTracker } from "./approval-mode.js";
 
 // Ported from agno-cli/src/lib/stream.ts. Hint messages updated to point at
 // the ixora `agents continue` surface.
@@ -389,6 +390,7 @@ export async function handleStreamRun(
     stream.abort();
   };
   process.on("SIGINT", onSigint);
+  const bypass = new BypassTracker();
 
   try {
     if (format === "json" || format === "compact") {
@@ -403,6 +405,7 @@ export async function handleStreamRun(
       for await (const event of stream) {
         if (format === "json") events.push(event);
         const ev = event as Record<string, unknown>;
+        bypass.observeEvent(ev);
         if (startedEvent && event.event === startedEvent) {
           accSessionId = (ev.session_id as string) ?? accSessionId;
           accRunId = (ev.run_id as string) ?? accRunId;
@@ -452,6 +455,7 @@ export async function handleStreamRun(
       let runId: string | null = null;
 
       for await (const event of stream) {
+        bypass.observeEvent(event as Record<string, unknown>);
         if (event.event === errorEvent) {
           const errorMsg =
             (event as Record<string, unknown>).error ??
@@ -485,6 +489,7 @@ export async function handleStreamRun(
   } finally {
     process.removeListener("SIGINT", onSigint);
   }
+  bypass.report();
   if (observedPause) {
     process.exitCode = EXIT_CODE_PAUSED;
     return {
@@ -559,6 +564,9 @@ export async function handleNonStreamRun(
   }
   if (isPaused) process.exitCode = EXIT_CODE_PAUSED;
   else if (statusStr === "error") process.exitCode = 2;
+  const bypass = new BypassTracker();
+  bypass.observeResult(resultObj);
+  bypass.report();
 
   if (format === "compact") {
     process.stdout.write(
