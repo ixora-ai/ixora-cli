@@ -53,6 +53,7 @@ How the parts relate:
 
 - `ixora --help`, `ixora <group> --help` and `ixora <group> <command> --help` work without an instance; `ixora help --json` prints the whole command tree.
 - [docs/README.md](docs/README.md) indexes the per-command pages: flags, output, refusals, and mostly the scopes each command needs. Search them and [docs/troubleshooting.md](docs/troubleshooting.md) for the text of an error.
+- Read [references/run-agents.md](references/run-agents.md) when choosing which agent or team should answer a request (Ixora Assistant included), running one from a script or in the background, or handling a run that pauses for approval, a Company Task's or Routine's run included.
 - `ixora status` shows who you are, the connection each agent runs on for you, and what needs attention with the fixing command. `ixora instances` lists instances; `ixora docs` reads the instance's HTTP API.
 - Piped output is JSON; `--json id,name` projects fields and `-o table` is for the user. Exit codes: `0` success, `1` refused or bad input, `2` server or network failure or a run that ended in error, `4` paused for approval. `schedules trigger` exits `0` for a paused run, and `company routines trigger` and `company tasks start` exit `1` for a failed or cancelled run.
 
