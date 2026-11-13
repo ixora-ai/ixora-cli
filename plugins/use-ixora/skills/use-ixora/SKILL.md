@@ -124,7 +124,7 @@ The server URL is `add`'s second argument (`--server-url` on `update`), and the 
 | Knowledge bases | `knowledge bases`, `upload`, `search`, `list` | [knowledge](docs/runtime/knowledge.md) |
 | What agents learned | `learnings`, `memories` | [learnings](docs/runtime/learnings.md), [memories](docs/runtime/memories.md) |
 | Recurring runs | `schedules` | [schedules](docs/runtime/schedules.md) |
-| Company OS: Products, their Sources and Routines | `company` | [company](docs/runtime/company.md) |
+| Company OS: Products, their Sources, Routines, Projects and Tasks | `company` | [company](docs/runtime/company.md) |
 | Instance overview | `status`, `health`, `models list`, `metrics`, `components` | [status](docs/runtime/status.md), [health](docs/runtime/health.md) |
 | Raw HTTP API | `docs list`, `show`, `spec` | [docs](docs/runtime/docs.md) |
 

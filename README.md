@@ -119,7 +119,7 @@ These options belong to the commands listed and go after the command name (`ixor
 | `evals list\|get\|run\|delete` | Manage eval runs (**gated**) |
 | `approvals list\|get\|resolve` | Manage approvals (**gated**) |
 | `schedules list\|get\|create\|update\|delete\|pause\|resume\|runs\|get-run\|trigger` | Manage schedules (**gated**; scheduled runs need bindings) |
-| `company show\|set\|apply` / `company products\|sources\|routines` | Company OS: company details, Products, their Sources and Routines; `apply` sets up a Product from a file |
+| `company show\|set\|apply` / `company products\|sources\|routines\|projects\|tasks` | Company OS: company details, Products, their Sources, Routines, Projects and Tasks; `tasks start` runs a Task and waits for it; `apply` sets up a Product from a file |
 | `metrics get\|refresh\|refresh-status` | View and refresh metrics |
 | `databases migrate` | Re-run schema migrations on every database (`--all`) or one |
 | `registries list` | List registry items |
