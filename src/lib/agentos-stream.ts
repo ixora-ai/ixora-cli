@@ -354,6 +354,7 @@ export async function handleStreamRun(
   const errorEvent = ERROR_EVENTS[resourceType];
   const pausedEvent = PAUSED_EVENTS[resourceType];
   const startedEvent = STARTED_EVENTS[resourceType];
+  const runEvents = new Set([contentEvent, completedEvent, errorEvent, pausedEvent]);
 
   /** Shared pause handling for both output branches: surface the pause
    *  (hint + agent cache) and publish the IDs the caller resumes with. */
@@ -396,6 +397,12 @@ export async function handleStreamRun(
       for await (const event of stream) {
         if (format === "json") events.push(event);
         const ev = event as Record<string, unknown>;
+        if (runEvents.has(event.event)) {
+          // A partial replay (`resume --last-event-index`) skips the started
+          // event; the run's own later events carry the same ids.
+          accSessionId ??= (ev.session_id as string | undefined) ?? null;
+          accRunId ??= (ev.run_id as string | undefined) ?? null;
+        }
         if (startedEvent && event.event === startedEvent) {
           accSessionId = (ev.session_id as string) ?? accSessionId;
           accRunId = (ev.run_id as string) ?? accRunId;
