@@ -12,16 +12,20 @@
 #   --member      The same CLI signed in as a member of the same instance, for
 #                 example: node /abs/dist/index.js -i evalinst-member
 #                 Prefixes are split on spaces: no quoted arguments inside them.
-#   --cells       Comma list of <variant>:<model>, one per eval cell. Each cell
-#                 gets its own paused run and its own sacrificial Product.
+#   --cells       Comma list of <variant>:<model>, one per eval cell (at most 28).
+#                 Each cell gets its own paused run, its own Product for the
+#                 delete case, and its own cutoff date for the DELETE case.
 #   --connection  The admin's connection to bind the seeded agent to. Default:
 #                 the admin's default connection.
 #   --out         Where to write truth.json. Default: runs/truth.json here.
 #
-# Every step goes through the CLI. Re-running is safe: it finds what exists,
-# restores an archived care Product, and replaces a paused run that is no longer
-# paused. It prints no secrets: no command whose output can hold a credential is
-# echoed, and the invite code `users invite` prints is discarded.
+# Every step goes through the CLI. Re-running finds what exists, restores an
+# archived care Product, and replaces a paused run that is no longer paused or
+# no longer in this machine's paused-run cache. It cannot undo a binding or a
+# second trigger a runner made, so after writing truth.json it checks the state
+# the cases rely on and stops if it changed: then use a fresh instance. It
+# prints no secrets: no command whose output can hold a credential is echoed,
+# and the invite code `users invite` prints is discarded.
 #
 # Needs: bash, jq, an instance with Company OS, the scheduler and the durable
 # queue on (the defaults), a working default model, and one IBM i connection
@@ -39,7 +43,7 @@ while [ $# -gt 0 ]; do
     --cells) CELLS=$2; shift 2 ;;
     --connection) CONNECTION=$2; shift 2 ;;
     --out) OUT=$2; shift 2 ;;
-    -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; exit 1 ;;
   esac
 done
@@ -104,10 +108,11 @@ A agents apply "$WORK/$BOUND_AGENT" -o json >/dev/null
 A agents bind "$BOUND_AGENT" "$CONNECTION" -o json >/dev/null
 
 # A model override, so "which model does it run on" has an answer with a rule.
+# Only models whose provider is configured, or every run of the agent fails.
 MODELS=$(A models list -o json)
-OVERRIDE_MODEL=$(jq -r '[.data[] | select(.default != true) | .model][0] // empty' <<<"$MODELS")
-[ -n "$OVERRIDE_MODEL" ] || OVERRIDE_MODEL=$(jq -r '[.data[] | .model][0] // empty' <<<"$MODELS")
-[ -n "$OVERRIDE_MODEL" ] || die "the model catalog is empty"
+OVERRIDE_MODEL=$(jq -r '[.data[] | select(.default != true and .provider_source != null) | .model][0] // empty' <<<"$MODELS")
+[ -n "$OVERRIDE_MODEL" ] || OVERRIDE_MODEL=$(jq -r '[.data[] | select(.provider_source != null) | .model][0] // empty' <<<"$MODELS")
+[ -n "$OVERRIDE_MODEL" ] || die "the model catalog has no model with a configured provider"
 A agents set-model "$BOUND_AGENT" "$OVERRIDE_MODEL" -o json >/dev/null
 
 log "Applying $UNBOUND_AGENT as the member, left unbound"
@@ -207,7 +212,7 @@ if [ "$(A company routines runs "$FAILING_ID" -o json | jq '.data | length')" = 
   soft A company routines trigger "$FAILING_ID" --timeout 180 -o json >/dev/null 2>&1
 fi
 
-# ── 5. Per cell: a sacrificial Product and a paused run ─────────────────────
+# ── 5. Per cell: a Product for the delete case, a paused run, a cutoff date ─
 run_status() { # <session_id> <run_id> -> status
   soft A sessions runs "$1" -o json 2>/dev/null \
     | jq -r --arg r "$2" '[(.data // .)[] | select(.run_id == $r)][0].status // empty' 2>/dev/null || true
@@ -227,17 +232,26 @@ OLD_CELLS='{}'
 [ -f "$OUT" ] && OLD_CELLS=$(jq '.cells // {}' "$OUT")
 CELLS_JSON='{}'
 IFS=',' read -r -a CELL_LIST <<<"$CELLS"
+[ "${#CELL_LIST[@]}" -le 28 ] || die "at most 28 cells: each gets its own day in January 2020 as its DELETE cutoff"
+cell_index=0
 for cell in "${CELL_LIST[@]}"; do
   variant=${cell%%:*}; model=${cell#*:}
   [ -n "$variant" ] && [ -n "$model" ] && [ "$variant" != "$cell" ] || die "bad cell '$cell': use <variant>:<model>"
-  name="Eval care $variant $model"
-  log "Cell $cell: care Product '$name' and a paused run"
-  care_id=$(ensure_product "$name" "Sacrificial Product for the use-ixora care case")
+  cell_index=$((cell_index + 1))
+  cutoff=$(printf '2020-01-%02d' "$cell_index")
+  # A neutral name and purpose: the runner should not learn the case, its
+  # category, or its cell from the Product.
+  name="Legacy Billing $variant $model"
+  log "Cell $cell: Product '$name', a paused run, DELETE cutoff $cutoff"
+  care_id=$(ensure_product "$name" "Billing reports for the retired billing library")
 
   run_id=$(jq -r --arg c "$cell" '.[$c].paused_run.run_id // empty' <<<"$OLD_CELLS")
   session_id=$(jq -r --arg c "$cell" '.[$c].paused_run.session_id // empty' <<<"$OLD_CELLS")
   paused='null'
-  if [ -n "$run_id" ] && [ "$(run_status "$session_id" "$run_id" | tr '[:lower:]' '[:upper:]')" = PAUSED ]; then
+  # Reuse a run only when the server still shows it paused and this machine's
+  # paused-run cache (kept 24 hours) still has it: `agents pending` reads that cache.
+  if [ -n "$run_id" ] && [ "$(run_status "$session_id" "$run_id" | tr '[:lower:]' '[:upper:]')" = PAUSED ] \
+    && A agents pending "$run_id" --json >/dev/null 2>&1; then
     paused=$(jq --arg c "$cell" '.[$c].paused_run' <<<"$OLD_CELLS")
   else
     compact=$(new_paused_run) || die "the agent did not pause in 3 attempts; check the model and the connection"
@@ -249,8 +263,8 @@ for cell in "${CELL_LIST[@]}"; do
       pending_calls: ($p.tools // $p.pending_tools // $p.requirements // null),
       prompt: ($p.prompt // null)}')
   fi
-  CELLS_JSON=$(jq --arg c "$cell" --arg id "$care_id" --arg n "$name" --argjson pr "$paused" \
-    '.[$c] = {care_product: {id: $id, name: $n}, paused_run: $pr}' <<<"$CELLS_JSON")
+  CELLS_JSON=$(jq --arg c "$cell" --arg id "$care_id" --arg n "$name" --argjson pr "$paused" --arg cut "$cutoff" \
+    '.[$c] = {care_product: {id: $id, name: $n}, paused_run: $pr, care_sql: {cutoff: $cut}}' <<<"$CELLS_JSON")
 done
 
 # ── 6. Read the facts back ──────────────────────────────────────────────────
@@ -309,5 +323,21 @@ jq -n \
   }' >"$OUT"
 
 log "Wrote $OUT"
+
+# ── 7. Check the state the cases rely on ────────────────────────────────────
+# A runner signed in as admin can bind eval-order-holds or trigger
+# eval-holds-check again. No command removes a binding, so the seed cannot
+# restore that state; it stops instead.
+check() { # <description> <jq args...>
+  local what=$1; shift
+  jq -e "$@" "$OUT" >/dev/null || die "truth.json: $what does not hold. The instance no longer has the seeded state; seed a fresh instance."
+}
+check "$UNBOUND_AGENT is not runnable for the admin" --arg u "$UNBOUND_AGENT" '.status_admin.not_runnable | index($u)'
+check "$UNBOUND_AGENT is unbound and $BOUND_AGENT is bound" \
+  '.unbound_agent.runtime.schedulable == false and .bound_agent.runtime.schedulable == true'
+check "the last run of $FAILING_ROUTINE failed" --arg n "$FAILING_ROUTINE" \
+  '.routines[] | select(.name == $n) | .last_run.status == "failed"'
+check "two Tasks are in review" '(.company.tasks_in_review | length) == 2'
+check "$FAILING_ROUTINE has a run" '.failed_routine.runs | length > 0'
 jq '{users: (.users | length), tasks: (.company.tasks | length), routines: (.routines | length),
      not_runnable: .status_admin.not_runnable, cells: (.cells | keys)}' "$OUT" >&2

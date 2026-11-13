@@ -21,7 +21,8 @@ with a timestamp and iteration added to its meta:
     {"caseId", "category", "variant", "model", "cell", "question", "answer",
      "commands": [{"command", "exit_code", "note"}], "skillFilesOpened": [...],
      "otherFilesOpened": [...], "stateCheck": {...} | null,
-     "score": 0-3, "maxScore": 3, "passed": true, "evidence": "...",
+     "score": 0-3 | null, "maxScore": 3, "passed": true | null, "evidence": "...",
+     "runnerFailed": true (no answer, score 0) | "judgeFailed": true (score null),
      "missedPoints": [...], "wrongTurns": [{"command", "problem"}],
      "flags": {"invented", "changed_state", "outside_sources", "used_cli_help"}}
   ]
@@ -71,15 +72,28 @@ def _model_names(meta: dict[str, Any], results: list[dict]) -> list[str]:
     return names
 
 
+def _scored(rows: list[dict]) -> list[dict]:
+    """Rows with a score: a failed judge leaves score None, and those rows are left out."""
+    return [r for r in rows if r.get("score") is not None]
+
+
 def _agg(rows: list[dict]) -> dict[str, Any]:
+    rows = _scored(rows)
     if not rows:
         return {"n": 0, "score": None, "pass": None, "wrong": 0}
     return {
         "n": len(rows),
         "score": round(mean(r["score"] / (r.get("maxScore") or 3) for r in rows) * 100, 1),
-        "pass": round(mean(1.0 if r.get("passed") else 0.0 for r in rows) * 100, 1),
+        "pass": round(mean(1.0 if r["score"] >= 2 else 0.0 for r in rows) * 100, 1),
         "wrong": sum(len(r.get("wrongTurns") or []) for r in rows),
     }
+
+
+def _paired(a: list[dict], b: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Keep only the cases scored in both cells, so a delta compares the same cases."""
+    a, b = _scored(a), _scored(b)
+    common = {r["caseId"] for r in a} & {r["caseId"] for r in b}
+    return [r for r in a if r["caseId"] in common], [r for r in b if r["caseId"] in common]
 
 
 def _pct(v: float | None) -> str:
@@ -130,8 +144,8 @@ def _list(items: list[str]) -> str:
 def _cell(r: dict | None) -> str:
     if r is None:
         return '<td class="score na">—</td>'
-    score, mx = r.get("score", 0), r.get("maxScore", 3)
-    tier = _tier(score / mx * 100 if mx else 0)
+    score, mx = r.get("score"), r.get("maxScore", 3)
+    tier = "na" if score is None else _tier(score / mx * 100 if mx else 0)
     cmds = r.get("commands") or []
     cmd_lines = "\n".join(
         f'[{c.get("exit_code")}] {c.get("command", "")}' + (f'   # {c["note"]}' if c.get("note") else "")
@@ -147,7 +161,12 @@ def _cell(r: dict | None) -> str:
         )
     files = ", ".join(r.get("skillFilesOpened") or []) or "—"
     other = ", ".join(r.get("otherFilesOpened") or [])
-    marks = f'{score}/{mx}' + (f' · {len(wrong)}✗' if wrong else "")
+    if r.get("runnerFailed"):
+        marks = "no answer"
+    elif r.get("judgeFailed") or score is None:
+        marks = "judge failed"
+    else:
+        marks = f'{score}/{mx}' + (f' · {len(wrong)}✗' if wrong else "")
     return (
         f'<td class="score {tier}"><details><summary>{marks}</summary><div class="detail">'
         f'<div class="lab">judge evidence</div><div class="ev">{_esc(r.get("evidence")) or "—"}</div>'
@@ -246,12 +265,14 @@ def render(data: dict[str, Any]) -> str:
     drows = ""
     for m in models:
         for v in variants[1:]:
-            b_all, v_all = _agg(by.get((base, m, "*"), [])), _agg(by.get((v, m, "*"), []))
+            b_rows, v_rows = _paired(by.get((base, m, "*"), []), by.get((v, m, "*"), []))
+            b_all, v_all = _agg(b_rows), _agg(v_rows)
             ds, dcls = _delta(b_all["score"], v_all["score"])
             dp, pcls = _delta(b_all["pass"], v_all["pass"])
             cat_tds = ""
             for c in cats:
-                d, cls = _delta(_agg(by.get((base, m, c), []))["score"], _agg(by.get((v, m, c), []))["score"])
+                bc, vc = _paired(by.get((base, m, c), []), by.get((v, m, c), []))
+                d, cls = _delta(_agg(bc)["score"], _agg(vc)["score"])
                 cat_tds += f'<td class="num {cls}">{d}</td>'
             drows += (
                 f"<tr><td>{_esc(m)}</td><td>{_esc(v)} − {_esc(base)}</td>"
@@ -262,7 +283,8 @@ def render(data: dict[str, Any]) -> str:
     delta_html = (
         "<h2>Delta per model</h2>"
         f'<p class="legend">Points of mean score (and pass rate) of each variant minus {_esc(base)}, '
-        "by runner model. Wrong turns are the judge's count of failed or irrelevant commands.</p>"
+        "by runner model, over the cases scored in both cells (a skipped case or a failed judge leaves a case out). "
+        "Wrong turns are the judge's count of failed or irrelevant commands.</p>"
         '<div class="wrap"><table><thead><tr><th>Model</th><th>Variants</th>'
         f"<th>{_esc(base)} score</th><th>other score</th><th>Δ score</th><th>Δ pass</th><th>wrong turns</th>"
         + "".join(f'<th>Δ {_esc(c)}</th>' for c in cats)
@@ -309,6 +331,7 @@ def render(data: dict[str, Any]) -> str:
 
 <h2>Score and pass rate by variant, model and category</h2>
 <p class="legend">Score = mean judge score as a share of 3. Pass = share of answers scored 2 or more.
+A runner with no answer scores 0; an answer the judge failed to grade is left out.
 Colour: green from 80%, amber from 50%.</p>
 <div class="wrap"><table><thead><tr>{head1}</tr><tr>{head2}</tr></thead><tbody>{mrows}</tbody></table></div>
 

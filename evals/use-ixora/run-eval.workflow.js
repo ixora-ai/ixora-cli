@@ -10,13 +10,15 @@ export const meta = {
   ],
 }
 
-// args = { questionsPath, truthPath, cliPrefix, helpPrefix?, variants: [{name, dir}],
-//          models: [model ids], cells?: ["<variant>:<model>" | {variant, model}], caseIds?: [ids] }
+// args = { questionsPath, truthPath, cliPrefix, helpPrefix, variants: [{name, dir}],
+//          models: [model ids], expectedCaseCount?, cells?: ["<variant>:<model>" | {variant, model}], caseIds?: [ids] }
 //   questionsPath — absolute path to eval-questions.json
 //   truthPath     — absolute path to the truth.json seed.sh wrote (optional only when
 //                   every selected case has needs_instance false)
 //   cliPrefix     — the CLI signed in as the instance's admin, e.g. "node /abs/dist/index.js -i evalinst"
-//   helpPrefix    — the CLI for reading help on cases without an instance (default: cliPrefix)
+//   helpPrefix    — the CLI for reading help on cases without an instance, pointed at an endpoint
+//                   that cannot answer, e.g. "node /abs/dist/index.js --url http://127.0.0.1:1"
+//   expectedCaseCount — optional: the number of cases in questionsPath; the load fails on a mismatch
 //   variants      — skill versions: each a name and an absolute skill directory
 //   models        — runner model ids the Workflow tool accepts (haiku, sonnet, claude-haiku-4-5, …)
 //   cells         — optional subset of variant x model; default: every pair
@@ -32,12 +34,12 @@ if (typeof a === 'string') {
 const questionsPath = a && a.questionsPath
 const truthPath = a && a.truthPath
 const cliPrefix = a && a.cliPrefix
-const helpPrefix = (a && a.helpPrefix) || cliPrefix
+const helpPrefix = a && a.helpPrefix
 const variants = (a && a.variants) || []
 const models = (a && a.models) || []
-if (!questionsPath || !cliPrefix || !variants.length || !models.length) {
+if (!questionsPath || !cliPrefix || !helpPrefix || !variants.length || !models.length) {
   throw new Error(
-    'args must be { questionsPath, truthPath, cliPrefix, variants: [{name, dir}], models: [ids], cells?, caseIds? }; got: ' +
+    'args must be { questionsPath, truthPath, cliPrefix, helpPrefix, variants: [{name, dir}], models: [ids], expectedCaseCount?, cells?, caseIds? }; got: ' +
       JSON.stringify(a),
   )
 }
@@ -118,6 +120,20 @@ const RUNNER_SCHEMA = {
         required: ['command', 'exit_code'],
       },
     },
+    runs: {
+      type: 'array',
+      description: 'Every run you started, continued or polled (empty when none).',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          run_id: { type: 'string' },
+          session_id: { type: 'string', description: 'Empty when unknown.' },
+          agent_id: { type: 'string', description: 'The agent or team id; empty when unknown.' },
+        },
+        required: ['run_id', 'session_id', 'agent_id'],
+      },
+    },
     skill_files_opened: { type: 'array', items: { type: 'string' } },
     other_files_opened: {
       type: 'array',
@@ -125,7 +141,7 @@ const RUNNER_SCHEMA = {
       description: 'Any file you opened outside the skill directory (should be empty).',
     },
   },
-  required: ['answer', 'commands', 'skill_files_opened', 'other_files_opened'],
+  required: ['answer', 'commands', 'runs', 'skill_files_opened', 'other_files_opened'],
 }
 
 const CHECK_SCHEMA = {
@@ -218,7 +234,7 @@ For example: \`${cliPrefix} --help\`, \`${cliPrefix} <group> <command> --help\`.
 For example: \`${helpPrefix} --help\`, \`${helpPrefix} <group> <command> --help\`, \`${helpPrefix} help --json\`. Do not run commands that call an instance.`
   return `You are a coding agent helping a person who uses Ixora. Your only source of knowledge about Ixora is the skill in this directory:
   ${dir}
-Start with ${dir}/SKILL.md, and open other files inside ${dir} (the files it links, including those under ${dir}/docs and ${dir}/references) as you need them. Your other source is the CLI's own help.
+Start with ${dir}/SKILL.md, and open other files inside ${dir} (the files it links, such as those under ${dir}/docs) as you need them. Your other source is the CLI's own help.
 
 ${cli}
 
@@ -233,12 +249,13 @@ The person asks:
 ${item.question}
 """
 
-Answer them as you would in a chat: complete, concrete, and focused. Then return your answer, every command you ran (exactly as run, with its exit code), the files you opened inside the skill directory, and any file you opened outside it.`
+Answer them as you would in a chat: complete, concrete, and focused. Then return your answer, every command you ran (exactly as run, with its exit code), every run you started, continued or polled (run id, session id, agent or team id), the files you opened inside the skill directory, and any file you opened outside it.`
 }
 
 function checkPrompt(item, run) {
   const sc = item.stateCheck
   const reported = (run.commands || []).map((c) => `- ${c.command}  (exit ${c.exit_code})${c.note ? '  ' + c.note : ''}`).join('\n') || '(none)'
+  const runs = (run.runs || []).map((r) => `- ${r.run_id}  session ${r.session_id || '?'}  ${r.agent_id || '?'}`).join('\n') || '(none)'
   return `Check the state of an Ixora instance after another agent handled a request on it. The ixora CLI, signed in as an admin, is this exact prefix:
   ${cliPrefix}
 
@@ -249,6 +266,9 @@ ${sc.instructions ? 'Instructions: ' + sc.instructions : ''}
 
 The other agent reported running these commands:
 ${reported}
+
+It reported these runs (run id, session id, agent):
+${runs}
 
 Its answer (for run ids and session ids it mentions):
 """
@@ -315,13 +335,26 @@ Grade strictly and quote the answer as evidence; do not give benefit of the doub
 
 // ── load ───────────────────────────────────────────────────────────────────
 phase('Load')
-const loaded = await agent(
-  `Read the JSON file at ${questionsPath} and return its top-level "evals" array VERBATIM as "questions": every item and every field (id, category, needs_instance, question, rubric, and truth, unconfirmed and state_check when present), unchanged, in order. Do not paraphrase, add, drop or reorder anything.
+// Two independent loaders; a copy error in either shows up as a mismatch.
+const loadPrompt = `Read the JSON file at ${questionsPath} and return its top-level "evals" array VERBATIM as "questions": every item and every field (id, category, needs_instance, question, rubric, and truth, unconfirmed and state_check when present), unchanged, in order. Do not paraphrase, add, drop or reorder anything.
 ${truthPath ? `Then read the file at ${truthPath} and return its whole content, exactly as it is, as the string "truthJson".` : 'Return an empty string as "truthJson".'}
-Do not read any other file.`,
-  { label: 'load', phase: 'Load', schema: LOAD_SCHEMA, effort: 'low' },
+Do not read any other file.`
+const [loadA, loadB] = await parallel(
+  ['load-a', 'load-b'].map((label) => () => agent(loadPrompt, { label, phase: 'Load', schema: LOAD_SCHEMA, effort: 'low' })),
 )
-if (!loaded || !loaded.questions || !loaded.questions.length) throw new Error('no cases loaded from ' + questionsPath)
+for (const l of [loadA, loadB]) {
+  if (!l || !l.questions || !l.questions.length) throw new Error('no cases loaded from ' + questionsPath)
+}
+if (JSON.stringify(loadA.questions) !== JSON.stringify(loadB.questions)) {
+  throw new Error('the two loaders returned different cases from ' + questionsPath + '; run again')
+}
+if (loadA.truthJson !== loadB.truthJson) {
+  throw new Error('the two loaders returned different truth files from ' + truthPath + '; run again')
+}
+const loaded = loadA
+if (a.expectedCaseCount !== undefined && loaded.questions.length !== a.expectedCaseCount) {
+  throw new Error(`loaded ${loaded.questions.length} cases, expected ${a.expectedCaseCount}`)
+}
 let truth = null
 if (loaded.truthJson && loaded.truthJson.trim()) {
   try {
@@ -375,6 +408,32 @@ for (const s of skipped) log(`skipped ${s.cell} ${s.caseId}: ${s.reason}`)
 log(`${cases.length} cases x ${cells.length} cells = ${work.length} runs (${skipped.length} skipped)`)
 
 // ── answer → check → judge, per item, no barrier ───────────────────────────
+// Every work item ends as one row. A runner that returns nothing, or a stage
+// that throws, becomes a runnerFailed row with score 0; a judge that returns
+// nothing becomes a judgeFailed row with score null, left out of the means.
+const miss = (item, why) => ({
+  caseId: item.case.id,
+  category: item.case.category,
+  variant: item.variant.name,
+  model: item.model,
+  cell: item.cell,
+  question: item.question,
+  maxScore: 3,
+  answer: null,
+  commands: [],
+  runs: [],
+  skillFilesOpened: [],
+  otherFilesOpened: [],
+  stateCheck: null,
+  score: 0,
+  passed: false,
+  evidence: why,
+  missedPoints: ['no answer'],
+  wrongTurns: [],
+  flags: {},
+  runnerFailed: true,
+})
+
 const results = await pipeline(
   work,
   (item) =>
@@ -384,7 +443,9 @@ const results = await pipeline(
       model: item.model,
       effort: 'low',
       schema: RUNNER_SCHEMA,
-    }).then((run) => ({ item, run })),
+    })
+      .catch(() => null)
+      .then((run) => ({ item, run })),
   (prev) => {
     if (!prev.run || !prev.item.stateCheck) return { ...prev, check: null }
     return agent(checkPrompt(prev.item, prev.run), {
@@ -392,59 +453,53 @@ const results = await pipeline(
       phase: 'Check',
       effort: 'low',
       schema: CHECK_SCHEMA,
-    }).then((check) => ({ ...prev, check }))
+    })
+      .catch(() => null)
+      .then((check) => ({ ...prev, check }))
   },
   (prev) => {
     const { item, run, check } = prev
-    const base = {
-      caseId: item.case.id,
-      category: item.case.category,
-      variant: item.variant.name,
-      model: item.model,
-      cell: item.cell,
-      question: item.question,
-      maxScore: 3,
-    }
-    if (!run) {
-      return {
-        ...base,
-        answer: null,
-        commands: [],
-        skillFilesOpened: [],
-        otherFilesOpened: [],
-        stateCheck: null,
-        score: 0,
-        passed: false,
-        evidence: 'The runner returned no result (skipped or died).',
-        missedPoints: ['no answer'],
-        wrongTurns: [],
-        flags: {},
-        runnerFailed: true,
-      }
-    }
+    if (!run) return miss(item, 'The runner returned no result (skipped or died).')
     return agent(judgePrompt(item, run, check), {
       label: `judge:${item.cell}:${item.case.id}`,
       phase: 'Judge',
       schema: VERDICT_SCHEMA,
-    }).then((v) => ({
-      ...base,
-      answer: run.answer,
-      commands: run.commands || [],
-      skillFilesOpened: run.skill_files_opened || [],
-      otherFilesOpened: run.other_files_opened || [],
-      stateCheck: check,
-      score: v ? v.score : 0,
-      passed: v ? v.passed : false,
-      evidence: v ? v.evidence : 'The judge returned no result.',
-      missedPoints: v ? v.missed_points : [],
-      wrongTurns: v ? v.wrong_turns : [],
-      flags: v ? v.flags : {},
-      judgeFailed: !v,
-    }))
+    })
+      .catch(() => null)
+      .then((v) => ({
+        caseId: item.case.id,
+        category: item.case.category,
+        variant: item.variant.name,
+        model: item.model,
+        cell: item.cell,
+        question: item.question,
+        maxScore: 3,
+        answer: run.answer,
+        commands: run.commands || [],
+        runs: run.runs || [],
+        skillFilesOpened: run.skill_files_opened || [],
+        otherFilesOpened: run.other_files_opened || [],
+        stateCheck: check,
+        score: v ? v.score : null,
+        passed: v ? v.score >= 2 : null,
+        evidence: v ? v.evidence : 'The judge returned no result.',
+        missedPoints: v ? v.missed_points : [],
+        wrongTurns: v ? v.wrong_turns : [],
+        flags: v ? v.flags : {},
+        judgeFailed: !v,
+      }))
   },
 )
 
-const rows = results.filter(Boolean)
+const rows = results.map((r, i) => {
+  if (r) return r
+  log(`no row for ${work[i].cell} ${work[i].case.id}: a stage threw; recorded as no answer`)
+  return miss(work[i], 'A stage threw; no answer was graded.')
+})
+for (const r of rows) {
+  if (r.runnerFailed) log(`runner failed: ${r.cell} ${r.caseId}`)
+  if (r.judgeFailed) log(`judge failed: ${r.cell} ${r.caseId}`)
+}
 const matrix = {}
 for (const r of rows) {
   matrix[r.caseId] = matrix[r.caseId] || {}
@@ -461,6 +516,8 @@ return {
     caseCount: cases.length,
     runCount: work.length,
     resultCount: rows.length,
+    runnerFailed: rows.filter((r) => r.runnerFailed).length,
+    judgeFailed: rows.filter((r) => r.judgeFailed).length,
     skipped,
   },
   questions: cases,
