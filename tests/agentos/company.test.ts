@@ -725,6 +725,21 @@ describe("ixora company", () => {
       expect(process.exitCode).toBe(1);
     });
 
+    it("trigger shows a refused executor's detail, not its JSON body, in a table", async () => {
+      const body = JSON.stringify({
+        detail: "Run refused: ibmi-team has 1 profile unbound (ibmi-agent/default).",
+        error_id: "bindings_required",
+        unbound: ["ibmi-agent/default"],
+        bind_command: "ixora agents bind ibmi-agent <connection>",
+      });
+      const RUN = { id: "run-1", status: "failed", error: body, triggered_at: T };
+      serve({ "GET /company/routines/r-1": ROUTINE, "POST /company/routines/r-1/trigger": RUN });
+      await run("routines", "trigger", "r-1", "-o", "table");
+      expect(stdout()).toMatch(/Error:\s+Run refused: ibmi-team has 1 profile unbound/);
+      expect(stdout()).not.toContain("error_id");
+      expect(process.exitCode).toBe(1);
+    });
+
     it("trigger prints a non-success run under -o json and still exits 1", async () => {
       const RUN = { id: "run-1", status: "cancelled", error: null, triggered_at: T };
       serve({ "GET /company/routines/r-1": ROUTINE, "POST /company/routines/r-1/trigger": RUN });

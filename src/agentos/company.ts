@@ -873,7 +873,8 @@ routinesCommand
           session_id: str(run.session_id),
           triggered_at: time(run.triggered_at),
           completed_at: time(run.completed_at),
-          error: str(run.error),
+          // agno stores a refused executor response's JSON body as the error.
+          error: str(run.error) ? sanitizeServerMessage(str(run.error)) : "",
         },
         {
           labels: ["Run ID", "Status", "Agent run ID", "Session ID", "Triggered", "Completed", "Error"],
