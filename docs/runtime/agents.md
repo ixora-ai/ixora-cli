@@ -22,6 +22,7 @@ ixora agents versions <agent_id>
 ixora agents rollback <agent_id> <version>
 ixora agents set-model [agent_id [provider:model-id]] [--clear]
 ixora agents set-approval [agent_id [confirm|bypass]] [--clear]
+ixora agents set-approval --default [confirm|bypass] [--clear]
 ixora agents delete <agent_id> [--dry-run]
 ixora agents skills push|list|get|delete …
 ixora agents toolsets list|get …
@@ -147,9 +148,9 @@ How to read it:
   `instance default`.
 - **`Approvals`.** The approval mode, `confirm` or `bypass`, and the setting
   that chose it: `agent setting`
-  ([`set-approval`](#set-approval-agent_id-mode----clear)) or
-  `instance default` ([`approvals mode`](approvals.md#mode-mode----clear)).
-  Not shown on an instance without approval modes.
+  ([`set-approval`](#set-approval-agent_id-mode----clear----default)) or
+  `instance default` (`set-approval --default`). The mode is the one your
+  runs get: another owner's `bypass` covers only that owner's runs.
 - **`(unbound)`.** A slot that runs on nothing for you. The output then ends
   with `Not runnable` and the [`bind`](#bind-agent_id-slotconnection) command
   that fixes it.
@@ -293,7 +294,7 @@ Three IBM i tools pause for your approval: `validate_and_run_sql` (ad-hoc
 SQL), `run_cl` (CL commands), and `run_write_tool` (a named tool that changes
 data). Named read-only SQL tools do not pause. A [toolkit](toolkits.md) tool
 listed under `confirm` pauses too. None of them pause when the agent's
-approval mode is `bypass` ([`set-approval`](#set-approval-agent_id-mode----clear)). The CLI caches the paused run
+approval mode is `bypass` ([`set-approval`](#set-approval-agent_id-mode----clear----default)). The CLI caches the paused run
 for 24 hours and prints the next steps on stderr, so `-o json` and
 `-o compact` output on stdout stays clean:
 
@@ -1054,10 +1055,11 @@ Add models to the catalog, and set the instance default, with
 
 ---
 
-## `set-approval [agent_id] [mode] | --clear`
+## `set-approval [agent_id] [mode] | --clear | --default`
 
 Set whether the agent's confirmation-required tools pause the run for
-approval. The setting is stored on the instance. It applies to the next run
+approval, or, with `--default`, the instance default for agents without their
+own setting. The setting is stored on the instance. It applies to the next run
 and every later one, with no restart, however the run starts: `agents run`,
 background runs, schedules, team members, runs Ixora Assistant starts, MCP,
 and `chat`.
@@ -1065,59 +1067,81 @@ and `chat`.
 | Mode | Effect |
 |---|---|
 | `confirm` (default) | Each call to `validate_and_run_sql`, `run_cl`, `run_write_tool`, or a toolkit tool under `confirm` pauses the run until a person approves or rejects it. |
-| `bypass` | Those calls run without asking. Write statements and CL commands run on the caller's IBM i profile. |
+| `bypass` | Those calls run without asking, on the caller's IBM i profile. |
+
+Under `bypass`, `validate_and_run_sql` runs what the connection's access
+allows:
+
+- `read only`: one SELECT, WITH or VALUES statement.
+- `read call` (the default): also CALL. A CALL can run any procedure,
+  including `QSYS2.QCMDEXC`, which runs any CL command. The read-only CL
+  setting applies to `run_cl` only, not to a CALL through this tool.
+- `all`: any statement, writes included.
+
+To keep an agent under `bypass` to reads, bind it to a connection with access
+`read only`.
 
 `bypass` does not change:
 
-- the IBM i toolkit's own checks: the read-only gate on `validate_and_run_sql`,
-  the read-only CL setting, describe-before-run, and the toolset scope;
+- describe-before-run and the toolset scope;
 - the connection a call runs on, and that IBM i profile's authority;
 - tools that ask the user for input, and approval records
   ([`approvals`](approvals.md));
-- the confirmations of Ixora Assistant's own tools and Platform Builder.
+- the tools of a team leader, Ixora Assistant's own tools, and Platform
+  Builder. A team takes no mode; the leader of `ibmi-team` holds the IBM i
+  tools itself, so its calls still pause.
+
+To stop Ixora Assistant (the team `superagent`) pausing on SQL, set the
+instance default, or the mode of the agent it delegates to.
 
 The instance resolves an agent's mode in this order:
 
-1. the agent's own setting (`set-approval`);
-2. the instance default ([`ixora approvals mode`](approvals.md#mode-mode----clear));
+1. the agent's own setting (`set-approval <agent_id>`);
+2. the instance default (`set-approval --default`);
 3. `confirm`.
+
+A `bypass` set by the agent's owner covers only the owner's own runs; anyone
+else who runs the agent gets the instance default. A `bypass` set by an admin,
+and any `confirm`, cover every run.
 
 ```bash
 ixora agents set-approval ibmi-agent--default bypass
 ixora agents set-approval ibmi-agent--default            # in a terminal: choose the mode
 ixora agents set-approval                                # in a terminal: choose the agent, then the mode
 ixora agents set-approval ibmi-agent--default --clear    # back to the instance default
+ixora agents set-approval --default bypass               # the instance default (admin)
+ixora agents set-approval --default --clear              # remove it: confirm applies again (admin)
 ```
 
 | Argument / flag | Purpose |
 |---|---|
-| `[agent_id]` | A built-in agent, an agent applied from a manifest, or an agent built in Studio. Omit it in a terminal to choose from the instance's agents. |
+| `[agent_id]` | A built-in agent, an agent applied from a manifest, or an agent built in Studio. Omit it in a terminal to choose from the instance's agents. A team id is not found. |
 | `[mode]` | `confirm` or `bypass`. Omit it in a terminal to choose. Any other value exits `1` before a request is sent. |
-| `--clear` | Remove the agent's setting (sends `{"mode": null}`). Cannot be combined with a mode. |
+| `--clear` | Remove the setting (sends `{"mode": null}`, or `DELETE /approval-mode` with `--default`). Cannot be combined with a mode. |
+| `--default` | Set the instance default (`PUT /approval-mode`) instead of an agent's. Takes the mode as its only argument. Admin only (`config:write`). |
 
-- Only the agent's owner or an admin may change it (`403 not_agent_owner`). A
-  built-in agent's mode is admin-only.
+- Only the agent's owner or an admin may change an agent's mode
+  (`403 not_agent_owner`). A built-in agent's mode is admin-only.
 - The output names the mode in force, the setting that chose it, and the
   instance:
   `Success: Agent 'ibmi-agent--default' approval mode set to bypass (agent setting) on prod.`
-  Setting `bypass` adds a warning line on stderr.
+  With `--default`: `Success: Default approval mode on prod is now bypass (was
+  confirm). …`. Setting `bypass` adds a warning line on stderr.
 - `-o json` prints `{agent_id, mode, rule}`. `rule` is `override` (the agent's
-  setting) or `default` (the instance default).
+  setting) or `default` (the instance default). With `--default`, setting
+  prints `{mode, source, previous}` and `--clear` prints `{mode, source}`
+  (`source` is `api` or `builtin`).
 - Outside a terminal, or with `-o json` or `-o compact`, `set-approval` never
   prompts: pass the agent id and the mode (or `--clear`). A missing one is an
   error (exit `1`).
 - An unknown agent exits `1` and points at `ixora agents list`.
+- [`ixora status`](status.md) shows the instance default and each agent's
+  mode.
 
-When a run finishes, the CLI prints one line on stderr for each agent whose
-calls ran without confirmation, so JSON on stdout stays as it is:
-
-```text
-! ibmi-agent--default ran 2 calls without confirmation (approval mode bypass, agent setting): validate_and_run_sql ×2
-```
-
-The run record keeps the same facts: under `bypass`, its
-`metadata.ixora_approval` is `{"mode": "bypass", "rule": …, "tools": [...]}`,
-the tools whose confirmation was removed for that run.
+The run record shows what ran under `bypass`: its `metadata.ixora_approval`
+is `{"mode": …, "rule": …, "tools": [...]}`, the tools whose confirmation was
+removed. A call to one of those tools with no `confirmed` value in the run's
+`tools` ran without confirmation.
 
 `run --bypass-confirmations` is different: the server still pauses, and the
 CLI approves each pause for that one run.

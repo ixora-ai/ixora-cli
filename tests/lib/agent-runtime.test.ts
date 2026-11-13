@@ -411,11 +411,9 @@ describe("runtimeDetail", () => {
     ]);
   });
 
-  it("names the instance default as the approval mode's source and leaves the row out when the instance has none", () => {
+  it("names the instance default as the approval mode's source", () => {
     const fromDefault = new Map(runtimeDetail({ ...runtime, approval: { mode: "confirm", rule: "default" } }, null));
     expect(fromDefault.get("Approvals")).toBe("confirm (instance default)");
-    const { approval: _, ...without } = runtime;
-    expect(new Map(runtimeDetail(without, null)).has("Approvals")).toBe(false);
   });
 
   it("lists every schedule on its own line and marks a paused one", () => {

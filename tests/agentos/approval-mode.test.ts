@@ -1,11 +1,11 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 
-// `agents set-approval` and `approvals mode`:
+// `agents set-approval` (an agent, or --default for the instance default):
 //   * set-approval PUTs /agents/{id}/approval-mode with {mode}; --clear sends {mode: null}
 //   * an invalid mode, or a mode with --clear, errors client-side (no request)
 //   * a missing mode outside a terminal names the argument (no request)
 //   * 404 is an actionable error; a 403 not_agent_owner prints the server's detail (exit 1)
-//   * approvals mode shows GET /approval-mode, sets with PUT, clears with DELETE
+//   * --default sets with PUT /approval-mode, clears with DELETE; it is not gated
 
 const requestFn = vi.fn();
 const agentsListFn = vi.fn();
@@ -89,7 +89,7 @@ describe("approval mode commands", () => {
       expect(stderr()).toContain(
         "Agent 'ibmi-agent' approval mode set to bypass (agent setting) on test.",
       );
-      expect(stderr()).toContain("run without asking, on the caller's IBM i profile");
+      expect(stderr()).toContain("Set by its owner, this covers the owner's runs; set by an admin, everyone's.");
       expect(process.exitCode).toBe(0);
     });
 
@@ -157,28 +157,11 @@ describe("approval mode commands", () => {
     });
   });
 
-  describe("approvals mode", () => {
-    // `approvals` is a gated command group (off by default).
-    beforeEach(() => {
-      process.env.IXORA_FEATURE_APPROVALS = "1";
-    });
-    afterEach(() => {
-      delete process.env.IXORA_FEATURE_APPROVALS;
-    });
-
-    it("shows the instance default", async () => {
-      requestFn.mockResolvedValueOnce({ mode: "confirm", source: "builtin" });
-
-      await run(["approvals", "mode", "-o", "table"]);
-
-      expect(requestFn).toHaveBeenCalledWith("GET", "/approval-mode");
-      expect(stdout()).toBe("Default approval mode on test: confirm (nothing set)\n");
-    });
-
-    it("sets the instance default", async () => {
+  describe("agents set-approval --default", () => {
+    it("sets the instance default with no feature enabled", async () => {
       requestFn.mockResolvedValueOnce({ mode: "bypass", source: "api", previous: "confirm" });
 
-      await run(["approvals", "mode", "bypass", "-o", "table"]);
+      await run(["agents", "set-approval", "--default", "bypass", "-o", "table"]);
 
       expect(requestFn).toHaveBeenCalledWith(
         "PUT",
@@ -187,13 +170,14 @@ describe("approval mode commands", () => {
       );
       expect(stderr()).toContain("Default approval mode on test is now bypass (was confirm).");
       expect(stderr()).toContain("run without asking, on the caller's IBM i profile");
+      expect(process.exitCode).toBe(0);
     });
 
     it("emits the PUT response as JSON", async () => {
       const result = { mode: "confirm", source: "api", previous: "bypass" };
       requestFn.mockResolvedValueOnce(result);
 
-      await run(["approvals", "mode", "confirm", "-o", "json"]);
+      await run(["agents", "set-approval", "--default", "confirm", "-o", "json"]);
 
       expect(JSON.parse(stdout())).toEqual(result);
     });
@@ -201,21 +185,21 @@ describe("approval mode commands", () => {
     it("--clear DELETEs the default and shows the mode now in force", async () => {
       requestFn.mockResolvedValueOnce(undefined).mockResolvedValueOnce({ mode: "confirm", source: "builtin" });
 
-      await run(["approvals", "mode", "--clear", "-o", "json"]);
+      await run(["agents", "set-approval", "--default", "--clear", "-o", "json"]);
 
       expect(requestFn).toHaveBeenNthCalledWith(1, "DELETE", "/approval-mode");
       expect(JSON.parse(stdout())).toEqual({ mode: "confirm", source: "builtin" });
     });
 
-    it("rejects an unknown mode and a mode with --clear before any request", async () => {
-      const exitSpy = stubExit();
-      await run(["approvals", "mode", "auto"]);
-      await run(["approvals", "mode", "bypass", "--clear"]);
-      exitSpy.mockRestore();
+    it("rejects an unknown mode, a mode with --clear, and an agent id before any request", async () => {
+      await run(["agents", "set-approval", "--default", "auto"]);
+      await run(["agents", "set-approval", "--default", "bypass", "--clear"]);
+      await run(["agents", "set-approval", "--default", "ibmi-agent", "bypass"]);
 
       expect(requestFn).not.toHaveBeenCalled();
-      expect(stderr()).toContain("Error: Invalid mode 'auto'. Expected confirm or bypass.");
-      expect(stderr()).toContain("Error: Give a mode or --clear, not both.");
+      expect(stderr()).toContain("Invalid mode 'auto'. Expected confirm or bypass.");
+      expect(stderr()).toContain("Pass a mode or --clear, not both.");
+      expect(stderr()).toContain("With --default, pass only the mode.");
       expect(process.exitCode).toBe(1);
     });
 
@@ -223,7 +207,7 @@ describe("approval mode commands", () => {
       requestFn.mockRejectedValueOnce(new APIError(403, "Missing scope config:write"));
       const exitSpy = stubExit();
 
-      await run(["approvals", "mode", "bypass"]);
+      await run(["agents", "set-approval", "--default", "bypass"]);
       exitSpy.mockRestore();
 
       expect(process.exitCode).toBe(1);

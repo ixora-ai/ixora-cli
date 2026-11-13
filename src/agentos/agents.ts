@@ -121,6 +121,7 @@ import {
   isApprovalMode,
   type ApprovalMode,
   type ApprovalView,
+  type DefaultApproval,
 } from "../lib/approval-mode.js";
 import { writeBackgroundRun } from "../lib/agentos-background-runs.js";
 import {
@@ -1129,18 +1130,33 @@ agentsCommand
 
 agentsCommand
   .command("set-approval")
-  .argument("[agent_id]", "Agent ID; omit it to choose in a terminal")
+  .argument("[agent_id]", "Agent ID (with --default, the mode); omit it to choose in a terminal")
   .argument("[mode]", "confirm or bypass; omit it to choose in a terminal")
-  .option("--clear", "Remove the agent's setting: the instance default applies again")
+  .option("--clear", "Remove the setting: the instance default (with --default, confirm) applies again")
+  .option("--default", "Set the instance default for agents without their own setting (admin)")
   .description(
-    "Set whether an agent's confirmation-required tools pause for approval (the agent's owner or an admin)",
+    "Set whether an agent's confirmation-required tools pause for approval (the agent's owner or an admin), or the instance default",
   )
   .addHelpText(
     "after",
-    `\n${BYPASS_HELP}\n\nAn admin sets any agent; the owner of a stored agent sets their own. The\nnext run uses the new mode; nothing restarts. The instance default:\nixora approvals mode.\n`,
+    `\n${BYPASS_HELP}\n\nAn admin sets any agent and the instance default; the owner of a stored agent\nsets their own. The next run uses the new mode; nothing restarts.\n\nExamples:\n  ixora agents set-approval ibmi-agent bypass\n  ixora agents set-approval --default bypass\n  ixora agents set-approval --default --clear\n`,
   )
   .action(
-    async (agentArg: string | undefined, modeArg: string | undefined, options: { clear?: boolean }, cmd) => {
+    async (
+      agentArg: string | undefined,
+      modeArg: string | undefined,
+      options: { clear?: boolean; default?: boolean },
+      cmd,
+    ) => {
+      if (options.default) {
+        if (modeArg !== undefined) {
+          writeError("With --default, pass only the mode.");
+          process.exitCode = 1;
+          return;
+        }
+        await setDefaultApproval(cmd, agentArg, options.clear === true);
+        return;
+      }
       if (options.clear && modeArg !== undefined) {
         writeError("Pass a mode or --clear, not both.");
         process.exitCode = 1;
@@ -1169,7 +1185,7 @@ agentsCommand
         );
         if (view.mode === "bypass" && getOutputFormat(cmd) === "table") {
           process.stderr.write(
-            `${chalk.yellow("!")} Its confirmation-required tools now run without asking, on the caller's IBM i profile.\n`,
+            `${chalk.yellow("!")} Its confirmation-required tools now run without asking. Set by its owner, this covers the owner's runs; set by an admin, everyone's.\n`,
           );
         }
       } catch (err) {
@@ -1190,6 +1206,54 @@ agentsCommand
       }
     },
   );
+
+/** `PUT /approval-mode`: the new default and the one it replaced. */
+interface DefaultApprovalSet extends DefaultApproval {
+  previous: ApprovalMode;
+}
+
+/** `set-approval --default [mode] | --clear`: the instance default (admin). */
+async function setDefaultApproval(cmd: Command, modeArg: string | undefined, clear: boolean): Promise<void> {
+  if (clear && modeArg !== undefined) {
+    writeError("Pass a mode or --clear, not both.");
+    process.exitCode = 1;
+    return;
+  }
+  if (modeArg !== undefined && !isApprovalMode(modeArg)) {
+    writeError(`Invalid mode '${modeArg}'. Expected ${APPROVAL_MODES.join(" or ")}.`);
+    process.exitCode = 1;
+    return;
+  }
+  try {
+    const client = getClient(cmd);
+    const instance = instanceLabel(cmd);
+    if (clear) {
+      await client.request("DELETE", "/approval-mode");
+      const current = await client.request<DefaultApproval>("GET", "/approval-mode");
+      reportMutation(
+        cmd,
+        { ...current },
+        `Default approval mode on ${instance} cleared; it is ${current.mode}. Agents without their own setting use it on their next run.`,
+      );
+      return;
+    }
+    const mode = (modeArg as ApprovalMode | undefined) ?? (await chooseApprovalMode(cmd));
+    const result = await client.request<DefaultApprovalSet>("PUT", "/approval-mode", jsonBody({ mode }));
+    reportMutation(
+      cmd,
+      { ...result },
+      `Default approval mode on ${instance} is now ${result.mode} (was ${result.previous}). Agents without their own setting use it on their next run.`,
+    );
+    if (result.mode === "bypass" && getOutputFormat(cmd) === "table") {
+      process.stderr.write(
+        `${chalk.yellow("!")} Confirmation-required tools of those agents now run without asking, on the caller's IBM i profile.\n`,
+      );
+    }
+  } catch (err) {
+    if (isPromptCancellation(err)) throw err;
+    handleError(err, urlContext(cmd));
+  }
+}
 
 agentsCommand
   .command("delete")

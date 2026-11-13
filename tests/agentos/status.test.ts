@@ -73,7 +73,7 @@ function serve(
   requestFn.mockImplementation(async (_method: string, path: string) => {
     if (path === "/auth/me") return me;
     if (path === "/approval-mode") {
-      if (!approval) throw new APIError(404, "Not Found");
+      if (!approval) throw new APIError(403, "Forbidden");
       return approval;
     }
     if (path === "/connections") return [];
@@ -204,7 +204,7 @@ describe("status", () => {
     expect(out).toMatch(/docs-agent\s+.*\s+confirm\s+ready/);
   });
 
-  it("leaves out the default approval line when the instance has no /approval-mode", async () => {
+  it("leaves out the default approval line when your role may not read it", async () => {
     serve(
       { name: "devuser", kind: "user", role: "member", default_connection: "svc@acmedev" },
       { "ibmi-agent": runtime("ibmi-agent", SVC) },

@@ -107,7 +107,7 @@ These options belong to the commands listed and go after the command name (`ixor
 |---|---|
 | `chat` | Interactive chat TUI for agents, teams, and workflows, with inline approvals; opens Ixora Assistant (the team `superagent`) when the instance serves it (terminal only) |
 | `agents list\|get\|run\|runs\|continue\|pending\|resume\|cancel` | Run agents, continue paused runs, and manage background runs |
-| `agents init\|apply\|diff\|bind\|versions\|rollback\|set-model\|set-approval\|delete` | Create, apply, and version manifest agents; bind profile slots to connections; set an agent's default model and approval mode; archive an agent |
+| `agents init\|apply\|diff\|bind\|versions\|rollback\|set-model\|set-approval\|delete` | Create, apply, and version manifest agents; bind profile slots to connections; set an agent's default model and approval mode, and the instance's default approval mode; archive an agent |
 | `agents skills push\|list\|get\|delete` / `agents toolsets` | Platform skills that manifests reference, in personal or instance scope; the curated IBM i toolset catalog |
 | `teams list\|get\|run\|runs\|continue\|resume\|cancel\|set-model` | Run and manage teams |
 | `workflows list\|get\|run\|runs\|continue\|resume\|cancel` | Run and manage workflows (**gated**) |
@@ -117,7 +117,7 @@ These options belong to the commands listed and go after the command name (`ixor
 | `learnings list\|get\|create\|update\|delete\|users\|delete-user` | Manage learnings |
 | `knowledge bases\|upload\|list\|get\|search\|status\|delete\|delete-all\|config` | Manage knowledge bases |
 | `evals list\|get\|run\|delete` | Manage eval runs (**gated**) |
-| `approvals list\|get\|resolve\|mode` | Manage approvals; show or set the instance's default approval mode (**gated**) |
+| `approvals list\|get\|resolve` | Manage approvals (**gated**) |
 | `schedules list\|get\|create\|update\|delete\|pause\|resume\|runs\|get-run\|trigger` | Manage schedules (**gated**; scheduled runs need bindings) |
 | `company show\|set\|apply` / `company products\|sources\|routines\|projects\|tasks` | Company OS: company details, Products, their Sources, Routines, Projects and Tasks; `tasks start` runs a Task and waits for it; `apply` sets up a Product from a file |
 | `metrics get\|refresh\|refresh-status` | View and refresh metrics |

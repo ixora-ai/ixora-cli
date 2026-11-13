@@ -19,7 +19,7 @@ The feature name is the command name.
 |---|---|
 | `workflows` | `ixora workflows`: list, get, run, runs, continue, resume, and cancel workflow runs |
 | `evals` | `ixora evals`: list, get, run, and delete eval runs |
-| `approvals` | `ixora approvals`: list, get, and resolve approval requests; show or set the default approval mode (`mode`) |
+| `approvals` | `ixora approvals`: list, get, and resolve approval requests |
 | `schedules` | `ixora schedules`: cron schedules for agent, team, and workflow runs. A scheduled run uses the agent's bindings, never a default connection. |
 | `workspace` | `ixora workspace`: create and run AgentOS codebases from starter templates |
 

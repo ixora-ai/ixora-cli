@@ -95,8 +95,8 @@ export interface AgentRuntime {
   /** A binding allows override, but this version uses a personal toolkit: everyone runs on the binding. */
   override_ignored: boolean;
   model: { id: string | null; rule: ModelWiring["rule"] };
-  /** Whether confirmation-required tools pause the run, and which setting chose it; absent on an instance without approval modes. */
-  approval?: ApprovalView;
+  /** Whether confirmation-required tools pause the run, and which setting chose it. */
+  approval: ApprovalView;
   schedules: Array<{ id: string; name: string; cron: string; enabled: boolean }>;
 }
 
@@ -391,7 +391,7 @@ export function runtimeDetail(runtime: AgentRuntime, description: string | null)
     "Model",
     runtime.model.id ? `${runtime.model.id} (${modelRuleLabel(runtime.model.rule)})` : "(none)",
   ]);
-  if (runtime.approval) rows.push(["Approvals", approvalText(runtime.approval)]);
+  rows.push(["Approvals", approvalText(runtime.approval)]);
   rows.push([
     "Schedules",
     runtime.schedules.length === 0

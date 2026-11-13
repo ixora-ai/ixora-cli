@@ -42,10 +42,10 @@ Everything on the instance: ixora instances info prod
 |---|---|
 | `Server` | The server version (`GET /info`), its health, and the round trip of `GET /health` |
 | `You` | Your name and role, or a service account and its owner, and your default connection |
-| `Approval` | The instance's default approval mode (`GET /approval-mode`): `nothing set` (so `confirm`) or `set by an admin`. Left out on an instance without approval modes |
+| `Approval` | The instance's default approval mode (`GET /approval-mode`): `nothing set` (so `confirm`) or `set by an admin`. Left out when your role may not read it (`config:read`) |
 | `RUNS AS` | The connection the agent runs on for you: a bound connection, `(your default)`, `no connection`, or `no IBM i` for an agent without a profile slot. An agent with several slots names each one |
 | `MODEL` | The model the agent resolves to: its override, its manifest preference, or the instance default |
-| `APPROVALS` | The agent's approval mode: `confirm` (confirmation-required tools pause the run) or `bypass` (they run without asking). [`agents get`](agents.md#get-agent_id) says whether the agent's setting or the instance default chose it. Set it with [`agents set-approval`](agents.md#set-approval-agent_id-mode----clear) or [`approvals mode`](approvals.md#mode-mode----clear) |
+| `APPROVALS` | The agent's approval mode: `confirm` (confirmation-required tools pause the run) or `bypass` (they run without asking). [`agents get`](agents.md#get-agent_id) says whether the agent's setting or the instance default chose it. Set it with [`agents set-approval`](agents.md#set-approval-agent_id-mode----clear----default) (`--default` for the instance default) |
 | `STATE` | `ready` when you can run it, `not runnable` when a slot has no connection for you, and how many schedules it has |
 | `NEEDS ATTENTION` | What to fix, each with the command that fixes it (below). `✓ Nothing needs attention.` when there is nothing |
 
@@ -69,8 +69,8 @@ ixora status -o json | jq '.attention'
 | `instance` | `id` and `url` |
 | `server` | `status`, `latency_ms`, `version` |
 | `you` | `name`, `kind`, `role`, `default_connection`; null when the instance would not say |
-| `approval_default` | `mode`, `source` (`api` or `builtin`); null when the instance has no approval modes |
-| `agents[]` | `id`, `name`, `runs_as`, `model`, `approval` (`confirm`, `bypass`, or `-`), `state`, `runnable` (null for an agent the instance has no runtime view of) |
+| `approval_default` | `mode`, `source` (`api` or `builtin`); null when your role may not read it |
+| `agents[]` | `id`, `name`, `runs_as`, `model`, `approval` (`confirm` or `bypass`; `-` for an agent the instance has no runtime view of), `state`, `runnable` (null for an agent the instance has no runtime view of) |
 | `teams`, `workflows` | IDs; null when you may not list them |
 | `attention[]` | `subject`, `problem`, `fix` |
 | `unused_connections` | Your connections no agent is bound to that are not your default |

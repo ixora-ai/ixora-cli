@@ -156,7 +156,7 @@ These are the fragile parts; follow them as written.
 - Before a command that deletes, revokes or overwrites, say what it will change and wait for the user's go-ahead. Where the command takes `--dry-run`, run that first and show the plan.
 - `ixora stack uninstall --purge` deletes the data volumes and all of `~/.ixora`, including the vault keys that decrypt stored IBM i passwords and secrets, and the keyring entries `.env` refers to. Plain `uninstall` keeps them.
 - `ixora stack upgrade` migrates the database in place, and without a terminal it does not stop to offer the backup. Back up first as [docs/stack/lifecycle.md](docs/stack/lifecycle.md) describes, unless the user says the data does not matter.
-- Never set an approval mode to `bypass` on your own (`agents set-approval`, `approvals mode`), and never to get past a pause: under `bypass`, SQL, write statements and CL run without asking on the caller's IBM i profile. The user decides; give them the command.
+- Never set an approval mode to `bypass` on your own (`agents set-approval`, `agents set-approval --default`), and never to get past a pause: under `bypass`, SQL, write statements and CL run without asking on the caller's IBM i profile. The user decides; give them the command.
 - `ixora logout` on a local stack removes the bootstrap `admin` key, and `admin` has no password to sign in with again. `ixora stack restart` issues a new key.
 
 ## Gotchas

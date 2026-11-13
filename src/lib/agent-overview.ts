@@ -15,7 +15,7 @@ export interface AgentOverview {
   /** `devuser@acmedev (your default)`, `no connection`, `no IBM i`; per slot when there are several. */
   runs_as: string;
   model: string;
-  /** The approval mode, `confirm` or `bypass`; `-` when the instance has no runtime view. */
+  /** The approval mode, `confirm` or `bypass`; `-` when the agent has no runtime view. */
   approval: string;
   /** `ready`, `not runnable`, with `· 2 schedules` when it has any. */
   state: string;
@@ -102,7 +102,7 @@ export function overviewRow(agent: ListedAgent, runtime: AgentRuntime | null): A
     name,
     runs_as: runsAs(runtime),
     model: runtime.model.id ?? "(none)",
-    approval: runtime.approval?.mode ?? "-",
+    approval: runtime.approval.mode,
     state: agentState(runtime),
     runnable: runtime.runnable,
   };
