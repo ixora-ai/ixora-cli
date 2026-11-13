@@ -250,3 +250,31 @@ describe("the orders-portal role", () => {
     expect(row.trim().split(/\s{2,}/)[1]).toBe("2");
   });
 });
+
+describe("the build-ibmi-agent skill's manifest keys", () => {
+  // The CLI rejects any other top-level key with MANIFEST_KEYS, so the skill's
+  // list must be that set.
+  it("lists exactly the keys the CLI accepts", async () => {
+    const { MANIFEST_KEYS } = await import("../../src/lib/agent-manifest.js");
+    const page = read("plugins/use-ixora/skills/build-ibmi-agent/references/manifest.md");
+    const listed = /The valid top-level keys are `([^`]+)`/.exec(page)?.[1]?.split(", ") ?? [];
+    expect(listed).toEqual([...MANIFEST_KEYS].filter((key) => key !== "$schema"));
+  });
+});
+
+describe("the company page's refusals", () => {
+  const page = read("docs/runtime/company.md");
+
+  // A 4xx refusal that carries an error_id prints its detail alone
+  // (src/lib/agentos-errors.ts), so the page quotes that sentence.
+  it("quotes what the CLI prints for someone else's record", () => {
+    expect(page).not.toContain("exits `1` with `403 not_owner`");
+    expect(page).toContain("`Error: Only this Task's owner or an admin may change it.`");
+  });
+
+  // src/agentos/company.ts has no routines cancel or restore command.
+  it("lists only Routine commands the CLI has", () => {
+    const row = page.split("\n").find((line) => line.endsWith("| They own the Routine |")) ?? "";
+    expect(row).not.toMatch(/cancel|restore/);
+  });
+});
