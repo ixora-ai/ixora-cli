@@ -317,6 +317,7 @@ export function surfacePausedRun(
   );
   for (const tool of tools) {
     process.stderr.write(`  Tool: ${chalk.cyan(String(tool.tool_name))}\n`);
+    process.stderr.write(`  Args: ${JSON.stringify(tool.tool_args ?? {})}\n`);
   }
   process.stderr.write(
     `${chalk.dim(`Resolve with \`ixora teams continue ${resourceId} ${runId}${sessionFlag(sessionId)} --requirements '<requirements JSON>'\`: take requirements[] from the paused run's JSON output (-o json), set tool_execution.confirmed true/false on each pending entry and send the array; or re-run the task with --bypass-confirmations to auto-approve.`)}\n`,

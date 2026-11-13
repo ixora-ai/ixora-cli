@@ -211,6 +211,7 @@ describe("streamed pauses for every kind (#137)", () => {
     const hint = stderr.join("");
     expect(hint).toContain("[Run Paused -- 1 tool call(s) need confirmation]");
     expect(hint).toContain("validate_and_run_sql");
+    expect(hint).toContain(`Args: ${JSON.stringify(PENDING_TOOL.tool_args)}`);
     expect(hint).toContain(
       "ixora teams continue ibmi-team run-T1 --session-id sess-T1 --requirements",
     );
