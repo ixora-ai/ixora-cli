@@ -70,6 +70,8 @@ export interface AgentManifest {
   skills?: Array<string | SkillRef>;
   knowledge?: string;
   learning?: boolean;
+  /** Company tools (on by default); `false` leaves them off. */
+  company?: boolean;
   options?: Record<string, unknown>;
   metadata?: Record<string, unknown>;
   [key: string]: unknown;
