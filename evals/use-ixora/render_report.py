@@ -11,10 +11,10 @@ with a timestamp and iteration added to its meta:
   "meta": {
     "iteration": 1, "timestamp": "2026-11-13T12:00:00Z",   # stamped by the caller
     "skill": "use-ixora",
-    "variants": [{"name": "full", "dir": "..."}, {"name": "slim", "dir": "..."}],
+    "variants": [{"name": "shipped", "dir": "..."}, {"name": "with-guides", "dir": "..."}],
     "models": ["haiku", "sonnet"],
-    "cells": ["full:haiku", ...], "trials": 3, "caseCount": 24, "skipped": [...],
-    "baseline": "full"                                      # optional; default: first variant
+    "cells": ["shipped:haiku", ...], "trials": 3, "caseCount": 24, "skipped": [...],
+    "baseline": "shipped"                                   # optional; default: first variant
   },
   "questions": [{"id", "category", "needs_instance", "has_state_check"}],  # the manifest's cases
   "results": [

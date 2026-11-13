@@ -5,7 +5,7 @@
 #
 # Usage:
 #   ./seed.sh --admin '<cli prefix for an admin>' --member '<cli prefix for a member>' \
-#             --cells 'full:haiku,slim:haiku' [--trials <n>] [--connection <name>] [--out <truth.json>]
+#             --cells 'shipped:haiku,with-guides:haiku' [--trials <n>] [--connection <name>] [--out <truth.json>]
 #
 #   --admin       The ixora CLI, signed in as an admin of the instance, with its
 #                 instance flag, for example: node /abs/dist/index.js -i evalinst

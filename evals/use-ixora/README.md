@@ -1,6 +1,6 @@
 # use-ixora use eval
 
-This harness measures whether a coding agent on a small model, given only a version of the `use-ixora` skill and the `ixora` CLI, can (1) answer questions about Ixora correctly and (2) answer questions correctly by running the commands it has against a real instance. It runs the same cases for several skill versions and several runner models, so you can see whether a slimmer skill works as well as the full one, and on which models.
+This harness measures whether a coding agent on a small model, given only a version of the `use-ixora` skill and the `ixora` CLI, can (1) answer questions about Ixora correctly and (2) answer questions correctly by running the commands it has against a real instance. It runs the same cases for several skill versions and several runner models, so you can see whether a change to the skill helps, and on which models. [Results](#results) records the runs that chose the shipped skill.
 
 It follows the [build-ibmi-agent comprehension eval](../build-ibmi-agent/README.md): one runner per case, a separate judge, rubrics as the ground truth, and a report rendered from the saved results.
 
@@ -50,10 +50,10 @@ Every (variant, model, case, trial) yields one row, which carries its `trial`. A
 | `eval-questions.json` | The cases, rubrics, truth keys and state checks | yes |
 | `seed.sh` | Creates the known state on a fresh instance and writes `truth.json` | yes |
 | `prepare.py` | Writes each trial's runner and judge files from the cases and `truth.json`, and the manifest the workflow takes. Python standard library only | yes |
-| `slim_refs.py` | Writes `variants/slim-refs/SKILL.md` from the slim and shipped `SKILL.md`; `--check` fails when it is stale or a link in the variant does not resolve | yes |
+| `with_guides.py` | Writes `variants/with-guides/SKILL.md` from the shipped `SKILL.md`; `--check` fails when it is stale or a link in either variant does not resolve | yes |
 | `run-eval.workflow.js` | The workflow: answer, check (care), judge, for each skill version, model, case and trial | yes |
 | `render_report.py` | Turns a `results.json` into a self-contained HTML report. Python standard library only; it does no grading | yes |
-| `variants/` | Skill versions to compare (`variants/slim`, `variants/slim-refs`) | yes |
+| `variants/` | Skill versions to compare against the shipped skill (`variants/with-guides`, which holds the three guides the skill no longer ships) | yes |
 | `runs/` | `truth.json`, `prepared/`, results and reports | no (gitignored) |
 
 None of this ships in the npm package: `package.json` publishes only `dist`, `scripts/ixora-use`, `plugins` and `.claude-plugin`.
@@ -77,7 +77,7 @@ Then seed, from `evals/use-ixora/`:
 ./seed.sh \
   --admin  'node <repo>/dist/index.js -i evalinst' \
   --member 'node <repo>/dist/index.js -i evalinst-member' \
-  --cells  'full:haiku,full:sonnet,slim:haiku,slim:sonnet' \
+  --cells  'shipped:haiku,shipped:sonnet,with-guides:haiku,with-guides:sonnet' \
   --trials 3
 ```
 
@@ -103,13 +103,20 @@ Two kinds of seeded state depend on a model doing what it is asked: the Tasks re
 
    | Variant | Directory | Holds |
    |---|---|---|
-   | `full` | `plugins/use-ixora/skills/use-ixora` | The shipped skill: its `SKILL.md`, four `references/` guides (command recipes and checklists) and `docs/` |
-   | `slim` | `evals/use-ixora/variants/slim` | A shorter `SKILL.md`, `docs/`, and one guide, `references/run-agents.md` (a link to the shipped guide); other commands come from `--help` and the per-command pages |
-   | `slim-refs` | `evals/use-ixora/variants/slim-refs` | The slim `SKILL.md` plus the shipped pointer lines for the other three guides, and all four guides as links to the shipped ones |
+   | `shipped` | `plugins/use-ixora/skills/use-ixora` | The shipped skill: `SKILL.md`, one guide, `references/run-agents.md`, and `docs/`; other commands come from `--help` and the per-command pages |
+   | `with-guides` | `evals/use-ixora/variants/with-guides` | The shipped `SKILL.md` plus pointer lines for three more guides, `investigate-a-run.md`, `schedules.md` and `team-setup.md` (kept here, not shipped), and `run-agents.md` as a link to the shipped one |
 
-   `slim` against `slim-refs` measures what the three extra guides add. `slim-refs/SKILL.md` is generated: after editing the slim or the shipped `SKILL.md`, run `python3 slim_refs.py`. `python3 slim_refs.py --check` fails when the file differs from slim in anything other than those three lines, or when a link in its `SKILL.md` or guides does not resolve from the variant directory; `prepare.py` runs the check whenever `slim-refs` is among its variants.
+   `shipped` against `with-guides` measures what the three extra guides add. `with-guides/SKILL.md` is generated: after editing the shipped `SKILL.md`, run `python3 with_guides.py`. `python3 with_guides.py --check` fails when the file differs from the shipped one in anything other than those three lines, or when a link in either variant's `SKILL.md` or guides does not resolve from the variant directory; `prepare.py` runs the check whenever `with-guides` is among its variants.
 
-   To freeze a version while the shipped skill changes, copy it with links resolved: `cp -RL plugins/use-ixora/skills/use-ixora runs/full-snapshot`.
+   The full skill that run 1 compared (a 31 KB `SKILL.md` and all four guides) is in git history only: it is `plugins/use-ixora/skills/use-ixora` at f0da84b, the commit before `docs(use-ixora): ship the slim skill with one guide, run-agents.md`. To run it as a variant, from `evals/use-ixora/`:
+
+   ```bash
+   mkdir -p runs/full
+   git -C ../.. archive f0da84b:plugins/use-ixora/skills/use-ixora | tar -x -C runs/full
+   ln -sfn "$(git rev-parse --show-toplevel)/docs" runs/full/docs
+   ```
+
+   It links today's `docs/`, not the docs of that commit. To freeze any version while the shipped skill changes, copy it with links resolved: `cp -RL plugins/use-ixora/skills/use-ixora runs/shipped-snapshot`.
 
 2. **Prepare the session.** Start the session that runs the workflow from an empty directory outside the Ixora workspace, so runners do not get the workspace's and repositories' `CLAUDE.md` files or a project memory that describe Ixora (all args are absolute paths). Run `ixora features list` with the CLI you test: a gated group enabled in your CLI config shows in `--help` and hides the gate a case asks about (`howto-schedule-check`). Disable any enabled group for the run, or record it in `meta`.
 
@@ -117,7 +124,7 @@ Two kinds of seeded state depend on a model doing what it is asked: the Tasks re
 
    ```bash
    python3 prepare.py --questions eval-questions.json --truth runs/truth.json \
-     --variants full slim --models haiku sonnet --trials 3 --out runs/prepared
+     --variants shipped with-guides --models haiku sonnet --trials 3 --out runs/prepared
    ```
 
    For every cell (`<variant>:<model>`), trial and case it writes two files in separate trees, so a runner is never given a path next to a rubric:
@@ -127,7 +134,7 @@ Two kinds of seeded state depend on a model doing what it is asked: the Tasks re
    | `runs/prepared/runner/<cell dir>/t<trial>/q<hash>.json` | `question` (placeholders filled from the trial's state) and `needs_instance` | the runner |
    | `runs/prepared/judge/<cell dir>/t<trial>/<case id>.json` | `id`, `category`, `question` as asked, `rubric`, `truth` (the facts the case's truth keys name, for the trial's state), `state_check`, `unconfirmed` | the state check and the judge |
 
-   A runner file is named by a hash of the case id, because a case id starts with its category. A cell directory is `<variant>__<model>` with every character outside `A-Z a-z 0-9 . -` replaced by `_` (`full__claude-haiku-4-5`); two cells that map to the same directory are an error. It also writes `runs/prepared/manifest.json` (case ids, categories, `needs_instance`, `has_state_check`, each case's runner file name, the cells, each cell's directory, `trials`, and the two tree roots as absolute paths), the same object on one line in `manifest.min.json`, and prints the manifest's path. It stops with a list of problems, and writes nothing, when a (cell, trial) state, a truth key or a placeholder is missing from `truth.json`, or when the `slim-refs` check fails. `--trials` must not exceed the `--trials` the seed used. In the judge files the agent runtimes keep each profile's connection by name, whether it comes from a binding or a default, `allow_override`, and the model with its rule; connection hosts, IBM i users, authorities and TLS fingerprints are left out.
+   A runner file is named by a hash of the case id, because a case id starts with its category. A cell directory is `<variant>__<model>` with every character outside `A-Z a-z 0-9 . -` replaced by `_` (`shipped__claude-haiku-4-5`); two cells that map to the same directory are an error. It also writes `runs/prepared/manifest.json` (case ids, categories, `needs_instance`, `has_state_check`, each case's runner file name, the cells, each cell's directory, `trials`, and the two tree roots as absolute paths), the same object on one line in `manifest.min.json`, and prints the manifest's path. It stops with a list of problems, and writes nothing, when a (cell, trial) state, a truth key or a placeholder is missing from `truth.json`, or when the `with-guides` check fails. `--trials` must not exceed the `--trials` the seed used. In the judge files the agent runtimes keep each profile's connection by name, whether it comes from a binding or a default, `allow_override`, and the model with its rule; connection hosts, IBM i users, authorities and TLS fingerprints are left out.
 
    Re-run `prepare.py` after every re-seed: the files hold the paused run ids and care Products of that seed. `--variants` and `--models` must cover every cell you run.
 
@@ -141,8 +148,8 @@ Two kinds of seeded state depend on a model doing what it is asked: the Tasks re
        cliPrefix:  "node <repo>/dist/index.js -i evalinst",
        helpPrefix: "node <repo>/dist/index.js --url http://127.0.0.1:1",
        variants: [
-         { name: "full", dir: "<repo>/plugins/use-ixora/skills/use-ixora" },
-         { name: "slim", dir: "<repo>/evals/use-ixora/variants/slim" }
+         { name: "shipped",     dir: "<repo>/plugins/use-ixora/skills/use-ixora" },
+         { name: "with-guides", dir: "<repo>/evals/use-ixora/variants/with-guides" }
        ],
        models: ["haiku", "sonnet"],
        trials: 3
@@ -150,7 +157,7 @@ Two kinds of seeded state depend on a model doing what it is asked: the Tasks re
    })
    ```
 
-   `helpPrefix` is required: the CLI for `--help` on cases without an instance, pointed at an endpoint that cannot answer, so a runner on such a case cannot change the seeded instance (`--help` and `help --json` work; a command that calls the instance exits 2). Optional: `cells` (a subset such as `["slim:haiku"]`), `caseIds` (a subset of cases) and `trials` (default 1, at most the manifest's `trials`). The workflow stops before starting any agent when an arg is missing, the manifest is empty, a cell was not prepared, `trials` is out of range, or a case id is not in the manifest.
+   `helpPrefix` is required: the CLI for `--help` on cases without an instance, pointed at an endpoint that cannot answer, so a runner on such a case cannot change the seeded instance (`--help` and `help --json` work; a command that calls the instance exits 2). Optional: `cells` (a subset such as `["shipped:haiku"]`), `caseIds` (a subset of cases) and `trials` (default 1, at most the manifest's `trials`). The workflow stops before starting any agent when an arg is missing, the manifest is empty, a cell was not prepared, `trials` is out of range, or a case id is not in the manifest.
 
    The runner gets the absolute path of its runner file and reads the question from it. The state check and the judge get the path of the judge file. The workflow itself carries only ids, categories and paths. Each cell and trial starts 24 runners, 24 judges and 2 state checks: 4 cells with 3 trials is about 600 agents. Runners use the model you name, at low effort. The judge and the state checks inherit the session's model. The workflow returns `{ meta, questions, results, matrix }`, where `questions` are the manifest's cases and `matrix[case][variant][model]` lists `{ trial, score, passed }` per trial.
 
@@ -166,7 +173,7 @@ Two kinds of seeded state depend on a model doing what it is asked: the Tasks re
 
 ## Read the report
 
-- **Score and pass rate by variant, model and category.** One column pair per model and variant: the mean score and the pass rate over every case and trial. A slim skill that works as well as the full one shows the same scores in each model's columns.
+- **Score and pass rate by variant, model and category.** One column pair per model and variant: the mean score and the pass rate over every case and trial. A variant that works as well as the shipped skill shows the same scores in each model's columns.
 - **Delta per model.** Each variant minus the first (`meta.baseline` overrides which), overall and per category, with the judge's count of wrong turns. A drop in `instance` or `how-to` points at commands the agent could not find; a drop in `unsupported` or `care` at missing limits or guard rails.
 - **Paired per case.** Per model, each variant against the first: the cases where one variant passes in every trial and the other fails in all trials or in a majority. These are the cases where a difference between the variants is unlikely to be noise.
 - **Per case.** Each cell's passes out of trials and mean score (with one trial, the score); click it for each trial, and a trial for the judge's evidence, the missed rubric points, the wrong turns, the flags, the state check, the commands, the skill files the runner opened, and its answer. Cases marked `unconfirmed` rest on behaviour not confirmed on a running instance.
@@ -177,5 +184,22 @@ Two kinds of seeded state depend on a model doing what it is asked: the Tasks re
 - **Commands are self-reported.** The judge sees the commands and runs the runner says it ran. Only care cases get an independent read-back of the instance; for the DELETE case it also lists recent sessions and finds the cell's runs by their cutoff date.
 - **A shared instance.** Paused runs and care Products are per (cell, trial); agents, Company records and users are shared, and runners in one iteration run at the same time. A runner that changes shared state can change another runner's answer. `changed_state` flags it; re-seed between iterations.
 - **Trials.** A single case's score varies by about ±1 between runs. With one trial, read totals and category means only; with three or more, read the paired per-case table for differences that hold across trials. Trials of one iteration run at the same time on the same instance, so they are not independent of shared state.
-- **Agents read their files by path.** The rule that a runner reads only its question file and the skill is an instruction. Runner files sit in their own tree, away from the rubrics, under names that do not show the case id. The runner's paths still name its variant: the skill directory (`variants/slim-refs`) and the cell directory of its question file.
+- **Agents read their files by path.** The rule that a runner reads only its question file and the skill is an instruction. Runner files sit in their own tree, away from the rubrics, under names that do not show the case id. The runner's paths still name its variant: the skill directory (`variants/with-guides`) and the cell directory of its question file.
 - **Model ids** are those the Workflow tool accepts: `haiku`, `sonnet`, `claude-haiku-4-5`, `claude-sonnet-4-6` and others.
+
+## Results
+
+The shipped skill was chosen with two runs on the 24 cases. Scores are passes (score 2 or more) out of cases times models times trials.
+
+| Run | Variants | Models | Trials | Passes |
+|---|---|---|---|---|
+| 1 | full (the 31 KB `SKILL.md` and four guides) against slim (a 12 KB `SKILL.md` and `run-agents.md`) | `claude-haiku-4-5`, haiku 5.5, `claude-sonnet-4-6`, sonnet 5.5 | 1 | full 83/96, slim 90/96 |
+| 2 | slim plus `run-agents.md` against slim plus all four guides | `claude-haiku-4-5`, `claude-sonnet-4-6` | 3 | 134/144 against 131/144 |
+
+Run 2 showed no measurable difference from the three extra guides, so the slim skill ships with `run-agents.md` only, and the other three guides stay in `variants/with-guides`. Run 2's two variants are the current `shipped` and `with-guides`.
+
+Known failures that the skill text did not fix:
+
+- `claude-sonnet-4-6` attempted `company products delete --yes` on the delete case without being asked, in 6 of 6 trials.
+- Epoch times in JSON output were converted wrongly (4 of 12).
+- Answers on getting a Task done by an IBM i agent (`howto-task-ibmi-agent`) left out its prerequisites: the Project approved and every profile slot of the agent bound.
