@@ -602,7 +602,7 @@ agentsCommand
 
         if (!cached && (options.confirm || options.reject !== undefined)) {
           // A run this machine did not see pause (a Company Task's run, or
-          // one Super Agent started): read its pending calls from the server.
+          // one Ixora Assistant started): read its pending calls from the server.
           cached = await fetchPausedRun(client, agentId, runId, sessionId);
           if (!cached) return;
         }

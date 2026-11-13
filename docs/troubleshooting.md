@@ -275,7 +275,7 @@ The message names the exact `agents bind` command.
 
 ### `Cannot schedule: <agent> has 1 profile unbound (<slot>) …`
 
-Scheduled runs use bindings only, never a default connection. The server refuses the schedule (or the scheduled run: `Scheduled run refused: …`) with `409 bindings_required` until every slot is bound. Run the `agents bind` command the message names.
+Scheduled runs and Company runs (Tasks and Routines) use bindings only, never a default connection. The server refuses the schedule (`Cannot schedule: …`) or the run (`Run refused: …`) with `409 bindings_required` until every slot is bound. Run the `agents bind` command the message names.
 
 ### `Model provider '<name>' is not configured on this instance.`
 

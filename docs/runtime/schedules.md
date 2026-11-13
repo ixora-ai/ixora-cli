@@ -54,7 +54,7 @@ Error: Cannot schedule: ibmi-agent--default has 1 profile unbound (default), and
 - **Code-defined team or workflow** (`/teams/<id>/runs`, `/workflows/<id>/runs`): checked through every IBM i agent it runs, and a team leader with IBM i tools. The message lists unbound slots as `<agent>/<slot>` and joins the bind lines with `&&`.
 - **Stored team or workflow**: it names its members only when it runs, so `create` does not check it. Each tool call on an unbound slot is refused when the schedule fires.
 
-The instance checks again at fire time. A scheduled run of an agent, or of a code-defined team or workflow, with an unbound slot fails with `409 bindings_required` (`Scheduled run refused: ...`); `get-run` shows the message under `Error`.
+The instance checks again at fire time. A scheduled run of an agent, or of a code-defined team or workflow, with an unbound slot fails with `409 bindings_required` (`Run refused: <agent> has N profile unbound (...), and scheduled and Company runs use bindings only, never a default connection. Run: ixora agents bind <agent> <connection>`); `get-run` shows the message under `Error`.
 
 A scheduled run always runs the agent's current version.
 

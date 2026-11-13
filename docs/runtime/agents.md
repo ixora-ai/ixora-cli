@@ -454,7 +454,7 @@ Error: No cached paused state for run run_abc. Pass agent_id explicitly: ixora a
 
 With the agent id, `--confirm` and `--reject` read the pending calls from the
 server instead. This is how to resolve a pause in a run this machine did not
-start, such as a Company Task's run or one Super Agent started. A run that is
+start, such as a Company Task's run or one Ixora Assistant started. A run that is
 not paused on a tool call exits `1` with
 `Run <run_id> is not waiting for a tool confirmation (status <status>).`
 
