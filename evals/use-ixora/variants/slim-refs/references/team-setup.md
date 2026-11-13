@@ -1,1 +1,0 @@
-../../../../../plugins/use-ixora/skills/use-ixora/references/team-setup.md

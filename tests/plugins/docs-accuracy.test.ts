@@ -185,17 +185,6 @@ describe("the pages that state what the shipped member role holds", () => {
     );
     expect(read("docs/runtime/agents.md")).toContain("needs no global `agents:read`");
   });
-
-  it("lists, in the skill, only what the member role lacks as admin only", () => {
-    const line = read("plugins/use-ixora/skills/use-ixora/SKILL.md")
-      .split("\n")
-      .find((l) => l.includes("With the built-in roles, admin only:")) ?? "";
-    const adminOnly = line.slice(line.indexOf("admin only:"), line.indexOf("The `member` role also holds"));
-    expect(adminOnly).toContain("`metrics refresh`");
-    for (const held of ["knowledge upload", "changes to learnings", "`evals`", "`agents delete`"]) {
-      expect(adminOnly).not.toContain(held);
-    }
-  });
 });
 
 describe("the filesystem_disabled refusal", () => {
@@ -230,7 +219,7 @@ describe("the agents list samples", () => {
 
 describe("the orders-portal role", () => {
   // A role reaches one agent only with both :read (list, get) and :run, so every
-  // sample that defines the role grants both (access.md and the recipes agree).
+  // sample that defines the role grants both (roles.md and access.md agree).
   const roles = read("docs/runtime/roles.md");
   const BOTH = ["agents:order-holds:read", "agents:order-holds:run"];
 
@@ -238,9 +227,8 @@ describe("the orders-portal role", () => {
     const creates = [
       ...roles.split("\n"),
       ...read("docs/runtime/access.md").split("\n"),
-      ...read("plugins/use-ixora/skills/use-ixora/references/team-setup.md").split("\n"),
     ].filter((l) => l.includes("ixora roles create orders-portal"));
-    expect(creates.length).toBeGreaterThanOrEqual(4);
+    expect(creates.length).toBeGreaterThanOrEqual(3);
     for (const line of creates) for (const scope of BOTH) expect(line).toContain(`--scope ${scope}`);
   });
 

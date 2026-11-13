@@ -3,7 +3,7 @@
 
 Usage:
     python3 prepare.py --questions eval-questions.json --truth runs/truth.json \\
-        --variants full slim --models haiku sonnet [--trials 3] [--out runs/prepared]
+        --variants shipped with-guides --models haiku sonnet [--trials 3] [--out runs/prepared]
 
 The workflow script has no file access, so it cannot read the cases or
 truth.json itself. This script does that work deterministically: for every
@@ -45,8 +45,9 @@ dropped; the script refuses to write a file that still holds a host or an IBM i
 user field.
 
 It exits non-zero, listing every problem, when a (cell, trial) state, a truth
-key or a placeholder is missing from truth.json, or when the slim-refs variant
-is requested and slim_refs.py --check fails. Python standard library only.
+key or a placeholder is missing from truth.json, or when the with-guides
+variant is requested and with_guides.py --check fails. Python standard library
+only.
 """
 from __future__ import annotations
 
@@ -217,10 +218,10 @@ def main() -> int:
     errors: list[str] = []
     if args.trials < 1:
         errors.append("--trials must be 1 or more")
-    if "slim-refs" in args.variants:
-        import slim_refs
+    if "with-guides" in args.variants:
+        import with_guides
 
-        errors += slim_refs.check()
+        errors += with_guides.check()
     ids = [q["id"] for q in cases]
     for dup in sorted({i for i in ids if ids.count(i) > 1}):
         errors.append(f"case id {dup!r} appears more than once in {args.questions}")
