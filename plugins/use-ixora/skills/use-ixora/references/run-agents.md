@@ -65,8 +65,8 @@ ixora agents continue <agent_id> <run_id> --session-id <session_id> --reject 'Us
 
 - A continued run can pause again on the next call. Repeat until `status` is `COMPLETED`.
 - `--bypass-confirmations` on `run` approves every such call without asking, writes and CL commands included. Use it only when the user asked for an unattended run.
-- This form reads the pending calls from the server, so it works on any machine and for any run: a Task's or Routine's run, or one started elsewhere or by Ixora Assistant. `agents pending` reads a paused-run cache that is local to this machine, lasts 24 hours and holds only runs this CLI saw pause.
-- A member continues only runs they started; another person's run is refused as not found. An admin can continue anyone's run.
+- This form reads the pending calls from the server, so it works on any machine and for a run this CLI did not see pause: a Task's or Routine's run, or one started elsewhere or by Ixora Assistant. `agents pending` reads a paused-run cache that is local to this machine, lasts 24 hours and holds only runs this CLI saw pause.
+- A person continues only runs they started. Another person's run is refused as not found, for an admin too: the server loads the run under the caller's own user id.
 
 **A team run.** Teams have no `--confirm`. `teams continue <team_id> <run_id> --session-id <session_id> --requirements '<json>'` takes the paused run's `requirements[]` from its `-o json` output, with `tool_execution.confirmed` set to `true` or `false` on each pending entry. A message alone does not resolve the pause. See [teams.md](../docs/runtime/teams.md).
 

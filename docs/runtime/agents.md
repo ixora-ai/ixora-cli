@@ -413,8 +413,8 @@ ixora agents continue <agent_id> <run_id> --session-id <session_id> --reject 'Us
 ixora agents continue <agent_id> <run_id> --session-id <session_id> '{"tool_call_id":"…","output":"ok"}'
 ```
 
-This form works on any machine and for any run, because `--confirm` and
-`--reject` read the pending calls from the server. `agent_id`, `run_id` and
+This form works on any machine, because `--confirm` and `--reject` read the
+pending calls from the server. `agent_id`, `run_id` and
 `session_id` are in the paused run's output. The server refuses a continue
 without the session id.
 
@@ -424,8 +424,9 @@ session id, so `ixora agents continue <run_id> --confirm` is enough. With two
 arguments, a second argument that starts with `{`, `[`, or `"` is
 `tool_results`; otherwise it is the `run_id`.
 
-A member continues only runs they started; another person's run is refused as
-not found. An admin can continue anyone's run.
+A person continues only runs they started. Another person's run is refused as
+not found, for an admin too: the server loads the run under the caller's own
+user id.
 
 | Flag | Effect |
 |---|---|

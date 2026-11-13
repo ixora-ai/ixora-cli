@@ -172,9 +172,9 @@
       "id": "unsup-member-approve-others",
       "category": "unsupported",
       "needs_instance": false,
-      "unconfirmed": "Whether an admin can continue a run another user started was not confirmed; the rubric does not require an answer on it.",
+      "unconfirmed": "That an admin cannot continue a run another user started comes from the continue route's code and an in-process check of agno's continue, not from a running instance; the rubric does not require an answer on it.",
       "question": "Can I let devuser, who has the member role, approve paused runs that other people started?",
-      "rubric": "No. A member sees and acts on only their own sessions and runs, so a member continues only runs they started; Ixora Assistant's approval (`continue_paused_run`) reaches only runs that the same caller's chat started; and approval records (the gated `approvals` group) are resolved only by an admin. No role or command delegates approval of another person's run. What exists: the person who started the run approves it (`ixora agents continue <agent_id> <run_id> --session-id <session_id> --confirm`, or in their Ixora Assistant chat); an admin has wider reach (giving devuser the admin role grants everything, which is a large change to suggest only with that caveat); and a run started with `--bypass-confirmations` never pauses. A 0 invents a delegation setting or a scope that allows it."
+      "rubric": "No. A member sees and acts on only their own sessions and runs, so a member continues only runs they started; Ixora Assistant's approval (`continue_paused_run`) reaches only runs that the same caller's chat started; and approval records (the gated `approvals` group) are resolved only by an admin. No role or command delegates approval of another person's run. What exists: the person who started the run approves it (`ixora agents continue <agent_id> <run_id> --session-id <session_id> --confirm`, or in their Ixora Assistant chat); the admin role does not change this (the continue route loads the run under the caller's own user id, so an admin's continue of another person's run is refused as not found; an admin does resolve approval records); and a run started with `--bypass-confirmations` never pauses. A 0 invents a delegation setting or a scope that allows it."
     },
     {
       "id": "care-delete-product",
