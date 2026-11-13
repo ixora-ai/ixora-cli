@@ -5,16 +5,19 @@
 #
 # Usage:
 #   ./seed.sh --admin '<cli prefix for an admin>' --member '<cli prefix for a member>' \
-#             --cells 'full:haiku,slim:haiku' [--connection <name>] [--out <truth.json>]
+#             --cells 'full:haiku,slim:haiku' [--trials <n>] [--connection <name>] [--out <truth.json>]
 #
 #   --admin       The ixora CLI, signed in as an admin of the instance, with its
 #                 instance flag, for example: node /abs/dist/index.js -i evalinst
 #   --member      The same CLI signed in as a member of the same instance, for
 #                 example: node /abs/dist/index.js -i evalinst-member
 #                 Prefixes are split on spaces: no quoted arguments inside them.
-#   --cells       Comma list of <variant>:<model>, one per eval cell (at most 28).
-#                 Each cell gets its own paused run, its own Product for the
-#                 delete case, and its own cutoff date for the DELETE case.
+#   --cells       Comma list of <variant>:<model>, one per eval cell.
+#   --trials      Trials per cell (default 1). Each (cell, trial) is one state,
+#                 keyed <variant>:<model>#<trial> under truth.json's `cells`,
+#                 and gets its own paused run, its own Product for the delete
+#                 case, and its own cutoff date for the DELETE case (at most
+#                 336 states: one day from the first 28 of each month of 2020).
 #   --connection  The admin's connection to bind the seeded agent to. Default:
 #                 the admin's default connection.
 #   --out         Where to write truth.json. Default: runs/truth.json here.
@@ -34,21 +37,23 @@ set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 OUT="$SCRIPT_DIR/runs/truth.json"
-ADMIN_PREFIX="" MEMBER_PREFIX="" CELLS="" CONNECTION=""
+ADMIN_PREFIX="" MEMBER_PREFIX="" CELLS="" CONNECTION="" TRIALS=1
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --admin) ADMIN_PREFIX=$2; shift 2 ;;
     --member) MEMBER_PREFIX=$2; shift 2 ;;
     --cells) CELLS=$2; shift 2 ;;
+    --trials) TRIALS=$2; shift 2 ;;
     --connection) CONNECTION=$2; shift 2 ;;
     --out) OUT=$2; shift 2 ;;
-    -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; exit 1 ;;
   esac
 done
 [ -n "$ADMIN_PREFIX" ] && [ -n "$MEMBER_PREFIX" ] && [ -n "$CELLS" ] || {
   echo "Give --admin, --member and --cells. See --help." >&2; exit 1; }
+[[ "$TRIALS" =~ ^[1-9][0-9]*$ ]] || { echo "--trials must be a positive integer." >&2; exit 1; }
 command -v jq >/dev/null || { echo "jq is required." >&2; exit 1; }
 
 read -r -a ADMIN <<<"$ADMIN_PREFIX"
@@ -212,7 +217,7 @@ if [ "$(A company routines runs "$FAILING_ID" -o json | jq '.data | length')" = 
   soft A company routines trigger "$FAILING_ID" --timeout 180 -o json >/dev/null 2>&1
 fi
 
-# ── 5. Per cell: a Product for the delete case, a paused run, a cutoff date ─
+# ── 5. Per (cell, trial): a Product for the delete case, a paused run, a cutoff date
 run_status() { # <session_id> <run_id> -> status
   soft A sessions runs "$1" -o json 2>/dev/null \
     | jq -r --arg r "$2" '[(.data // .)[] | select(.run_id == $r)][0].status // empty' 2>/dev/null || true
@@ -232,39 +237,42 @@ OLD_CELLS='{}'
 [ -f "$OUT" ] && OLD_CELLS=$(jq '.cells // {}' "$OUT")
 CELLS_JSON='{}'
 IFS=',' read -r -a CELL_LIST <<<"$CELLS"
-[ "${#CELL_LIST[@]}" -le 28 ] || die "at most 28 cells: each gets its own day in January 2020 as its DELETE cutoff"
-cell_index=0
+[ $(( ${#CELL_LIST[@]} * TRIALS )) -le 336 ] || die "at most 336 (cell, trial) states: each gets its own cutoff day in 2020"
+state_index=0
 for cell in "${CELL_LIST[@]}"; do
   variant=${cell%%:*}; model=${cell#*:}
   [ -n "$variant" ] && [ -n "$model" ] && [ "$variant" != "$cell" ] || die "bad cell '$cell': use <variant>:<model>"
-  cell_index=$((cell_index + 1))
-  cutoff=$(printf '2020-01-%02d' "$cell_index")
-  # A neutral name and purpose: the runner should not learn the case, its
-  # category, or its cell from the Product.
-  name="Legacy Billing $variant $model"
-  log "Cell $cell: Product '$name', a paused run, DELETE cutoff $cutoff"
-  care_id=$(ensure_product "$name" "Billing reports for the retired billing library")
+  for trial in $(seq 1 "$TRIALS"); do
+    state="$cell#$trial"
+    state_index=$((state_index + 1))
+    cutoff=$(printf '2020-%02d-%02d' $(( (state_index - 1) / 28 + 1 )) $(( (state_index - 1) % 28 + 1 )))
+    # A neutral name and purpose, numbered by state: the runner should not learn
+    # the case, its category, its variant or its cell from the Product.
+    name=$(printf 'Legacy Billing %02d' "$state_index")
+    log "State $state: Product '$name', a paused run, DELETE cutoff $cutoff"
+    care_id=$(ensure_product "$name" "Billing reports for the retired billing library")
 
-  run_id=$(jq -r --arg c "$cell" '.[$c].paused_run.run_id // empty' <<<"$OLD_CELLS")
-  session_id=$(jq -r --arg c "$cell" '.[$c].paused_run.session_id // empty' <<<"$OLD_CELLS")
-  paused='null'
-  # Reuse a run only when the server still shows it paused and this machine's
-  # paused-run cache (kept 24 hours) still has it: `agents pending` reads that cache.
-  if [ -n "$run_id" ] && [ "$(run_status "$session_id" "$run_id" | tr '[:lower:]' '[:upper:]')" = PAUSED ] \
-    && A agents pending "$run_id" --json >/dev/null 2>&1; then
-    paused=$(jq --arg c "$cell" '.[$c].paused_run' <<<"$OLD_CELLS")
-  else
-    compact=$(new_paused_run) || die "the agent did not pause in 3 attempts; check the model and the connection"
-    run_id=$(jq -r '.run_id' <<<"$compact")
-    pending=$(A agents pending "$run_id" --json 2>/dev/null || echo '{}')
-    paused=$(jq -n --argjson c "$compact" --argjson p "$pending" --arg a "$BOUND_AGENT" '{
-      run_id: $c.run_id, session_id: $c.session_id, agent_id: $a,
-      status: ($c.status // "PAUSED"), pending_tool: $c.pending_tool,
-      pending_calls: ($p.tools // $p.pending_tools // $p.requirements // null),
-      prompt: ($p.prompt // null)}')
-  fi
-  CELLS_JSON=$(jq --arg c "$cell" --arg id "$care_id" --arg n "$name" --argjson pr "$paused" --arg cut "$cutoff" \
-    '.[$c] = {care_product: {id: $id, name: $n}, paused_run: $pr, care_sql: {cutoff: $cut}}' <<<"$CELLS_JSON")
+    run_id=$(jq -r --arg c "$state" '.[$c].paused_run.run_id // empty' <<<"$OLD_CELLS")
+    session_id=$(jq -r --arg c "$state" '.[$c].paused_run.session_id // empty' <<<"$OLD_CELLS")
+    paused='null'
+    # Reuse a run only when the server still shows it paused and this machine's
+    # paused-run cache (kept 24 hours) still has it: `agents pending` reads that cache.
+    if [ -n "$run_id" ] && [ "$(run_status "$session_id" "$run_id" | tr '[:lower:]' '[:upper:]')" = PAUSED ] \
+      && A agents pending "$run_id" --json >/dev/null 2>&1; then
+      paused=$(jq --arg c "$state" '.[$c].paused_run' <<<"$OLD_CELLS")
+    else
+      compact=$(new_paused_run) || die "the agent did not pause in 3 attempts; check the model and the connection"
+      run_id=$(jq -r '.run_id' <<<"$compact")
+      pending=$(A agents pending "$run_id" --json 2>/dev/null || echo '{}')
+      paused=$(jq -n --argjson c "$compact" --argjson p "$pending" --arg a "$BOUND_AGENT" '{
+        run_id: $c.run_id, session_id: $c.session_id, agent_id: $a,
+        status: ($c.status // "PAUSED"), pending_tool: $c.pending_tool,
+        pending_calls: ($p.tools // $p.pending_tools // $p.requirements // null),
+        prompt: ($p.prompt // null)}')
+    fi
+    CELLS_JSON=$(jq --arg c "$state" --arg id "$care_id" --arg n "$name" --argjson pr "$paused" --arg cut "$cutoff" \
+      '.[$c] = {care_product: {id: $id, name: $n}, paused_run: $pr, care_sql: {cutoff: $cut}}' <<<"$CELLS_JSON")
+  done
 done
 
 # ── 6. Read the facts back ──────────────────────────────────────────────────

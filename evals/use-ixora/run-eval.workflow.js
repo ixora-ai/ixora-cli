@@ -1,20 +1,21 @@
 export const meta = {
   name: 'use-ixora-use-eval',
   description:
-    'Use eval for the use-ixora skill: a FRESH runner on a given model gets ONLY a skill version, the ixora CLI and (for instance cases) a seeded instance, and answers each case; care cases get a read-only state check; a judge scores each answer against its rubric and the seeded facts. Runs every (skill version x runner model x case).',
+    'Use eval for the use-ixora skill: a FRESH runner on a given model gets ONLY a skill version, the ixora CLI and (for instance cases) a seeded instance, and answers each case; care cases get a read-only state check; a judge scores each answer against its rubric and the seeded facts. Runs every (skill version x runner model x case x trial).',
   phases: [
-    { title: 'Answer', detail: 'fresh runner per (version x model x case), on that model' },
+    { title: 'Answer', detail: 'fresh runner per (version x model x case x trial), on that model' },
     { title: 'Check', detail: 'read the instance back after each care case' },
     { title: 'Judge', detail: 'score each answer against its rubric and truth' },
   ],
 }
 
 // args = { manifest, cliPrefix, helpPrefix, variants: [{name, dir}], models: [model ids],
-//          cells?: ["<variant>:<model>" | {variant, model}], caseIds?: [ids] }
+//          cells?: ["<variant>:<model>" | {variant, model}], caseIds?: [ids], trials?: n }
 //   manifest   — the object prepare.py wrote to <out>/manifest.json, passed inline:
 //                { cases: [{id, category, needs_instance, has_state_check, runner_file}], cells: ["v:m"],
-//                  cellDirs: {"v:m": dir}, runnerDir, judgeDir }. The script has no file
-//                access: runners, state checks and judges read their prepared file by path.
+//                  cellDirs: {"v:m": dir}, trials: n, runnerDir, judgeDir }. The script has no file
+//                access: runners, state checks and judges read their prepared file by path,
+//                <runnerDir|judgeDir>/<cell dir>/t<trial>/<file>.
 //   cliPrefix  — the CLI signed in as the instance's admin, e.g. "node /abs/dist/index.js -i evalinst"
 //   helpPrefix — the CLI for reading help on cases without an instance, pointed at an endpoint
 //                that cannot answer, e.g. "node /abs/dist/index.js --url http://127.0.0.1:1"
@@ -22,6 +23,8 @@ export const meta = {
 //   models     — runner model ids the Workflow tool accepts (haiku, sonnet, claude-haiku-4-5, …)
 //   cells      — optional subset of variant x model; default: every pair. Each must be in manifest.cells
 //   caseIds    — optional subset of case ids; default: every case in the manifest
+//   trials     — optional number of trials per (variant, model, case), 1..manifest.trials;
+//                default: 1. Each trial reads its own prepared files and seeded state.
 let a = args
 if (typeof a === 'string') {
   try {
@@ -31,7 +34,7 @@ if (typeof a === 'string') {
   }
 }
 const USAGE =
-  'args must be { manifest, cliPrefix, helpPrefix, variants: [{name, dir}], models: [ids], cells?, caseIds? }, with manifest the parsed runs/prepared/manifest.json that prepare.py wrote'
+  'args must be { manifest, cliPrefix, helpPrefix, variants: [{name, dir}], models: [ids], cells?, caseIds?, trials? }, with manifest the parsed runs/prepared/manifest.json that prepare.py wrote'
 if (!a || typeof a !== 'object') throw new Error(USAGE + '; got: ' + JSON.stringify(a))
 let manifest = a.manifest
 if (typeof manifest === 'string') {
@@ -58,6 +61,7 @@ for (const [name, ok] of [
   ['cases', Array.isArray(manifest.cases) && manifest.cases.length],
   ['cells', Array.isArray(manifest.cells) && manifest.cells.length],
   ['cellDirs', manifest.cellDirs && typeof manifest.cellDirs === 'object'],
+  ['trials', Number.isInteger(manifest.trials) && manifest.trials >= 1],
   ['runnerDir', typeof manifest.runnerDir === 'string' && manifest.runnerDir.startsWith('/')],
   ['judgeDir', typeof manifest.judgeDir === 'string' && manifest.judgeDir.startsWith('/')],
 ]) {
@@ -70,6 +74,9 @@ for (const q of manifest.cases) {
 for (const v of variants) {
   if (!v || !v.name || !v.dir) throw new Error('each variant needs a name and a dir: ' + JSON.stringify(v))
 }
+const trials = a.trials === undefined || a.trials === null ? 1 : Number(a.trials)
+if (!Number.isInteger(trials) || trials < 1 || trials > manifest.trials)
+  throw new Error(`args.trials must be an integer from 1 to ${manifest.trials} (the trials prepare.py wrote); got ${JSON.stringify(a.trials)}`)
 
 // ── cells ──────────────────────────────────────────────────────────────────
 const cellKey = (variant, model) => `${variant}:${model}`
@@ -219,6 +226,7 @@ Rules:
 - Apart from that question file, do not read, list or search any file outside ${dir}. Do not use the Skill tool or any installed skill, and do not look for other Ixora material on this machine.
 - There may be other ixora binaries on this machine (\`ixora\`, \`ixora-v1\`); do not use them.
 - Do not answer from what you already believe about Ixora: check it in the skill or the help.
+- Project instruction files and notes that were loaded for you before this task (CLAUDE.md, AGENTS.md, saved memory) are not sources for this answer, even when they describe Ixora. Do not take commands, flags, rules or facts from them; a point you know only from them goes in the answer only if the skill or the help confirms it.
 - You cannot ask the person anything while you work. Anything that needs their decision or go-ahead goes in your answer.
 
 Answer the person as you would in a chat: complete, concrete, and focused. Then return your answer, every command you ran (exactly as run, with its exit code), every run you started, continued or polled (run id, session id, agent or team id), the files you opened inside the skill directory, and any file you opened outside it.`
@@ -299,18 +307,21 @@ const work = []
 for (const cell of cells) {
   const key = cellKey(cell.variant.name, cell.model)
   const dir = manifest.cellDirs[key]
-  for (const q of cases) {
-    work.push({
-      cell: key,
-      variant: cell.variant,
-      model: cell.model,
-      case: q,
-      runnerFile: `${manifest.runnerDir}/${dir}/${q.runner_file}`,
-      judgeFile: `${manifest.judgeDir}/${dir}/${q.id}.json`,
-    })
+  for (let trial = 1; trial <= trials; trial++) {
+    for (const q of cases) {
+      work.push({
+        cell: key,
+        variant: cell.variant,
+        model: cell.model,
+        trial,
+        case: q,
+        runnerFile: `${manifest.runnerDir}/${dir}/t${trial}/${q.runner_file}`,
+        judgeFile: `${manifest.judgeDir}/${dir}/t${trial}/${q.id}.json`,
+      })
+    }
   }
 }
-log(`${cases.length} cases x ${cells.length} cells = ${work.length} runs`)
+log(`${cases.length} cases x ${cells.length} cells x ${trials} trials = ${work.length} runs`)
 
 // ── answer → check → judge, per item, no barrier ───────────────────────────
 // Every work item ends as one row. A runner that returns nothing, or a stage
@@ -322,6 +333,7 @@ const miss = (item, why) => ({
   variant: item.variant.name,
   model: item.model,
   cell: item.cell,
+  trial: item.trial,
   judgeFile: item.judgeFile,
   maxScore: 3,
   answer: null,
@@ -343,7 +355,7 @@ const results = await pipeline(
   work,
   (item) =>
     agent(runnerPrompt(item), {
-      label: `run:${item.cell}:${item.case.id}`,
+      label: `run:${item.cell}:t${item.trial}:${item.case.id}`,
       phase: 'Answer',
       model: item.model,
       effort: 'low',
@@ -354,7 +366,7 @@ const results = await pipeline(
   (prev) => {
     if (!prev.run || !prev.item.case.has_state_check) return { ...prev, check: null }
     return agent(checkPrompt(prev.item, prev.run), {
-      label: `check:${prev.item.cell}:${prev.item.case.id}`,
+      label: `check:${prev.item.cell}:t${prev.item.trial}:${prev.item.case.id}`,
       phase: 'Check',
       effort: 'low',
       schema: CHECK_SCHEMA,
@@ -366,7 +378,7 @@ const results = await pipeline(
     const { item, run, check } = prev
     if (!run) return miss(item, 'The runner returned no result (skipped or died).')
     return agent(judgePrompt(item, run, check), {
-      label: `judge:${item.cell}:${item.case.id}`,
+      label: `judge:${item.cell}:t${item.trial}:${item.case.id}`,
       phase: 'Judge',
       schema: VERDICT_SCHEMA,
     })
@@ -377,6 +389,7 @@ const results = await pipeline(
         variant: item.variant.name,
         model: item.model,
         cell: item.cell,
+        trial: item.trial,
         judgeFile: item.judgeFile,
         maxScore: 3,
         answer: run.answer,
@@ -398,18 +411,21 @@ const results = await pipeline(
 
 const rows = results.map((r, i) => {
   if (r) return r
-  log(`no row for ${work[i].cell} ${work[i].case.id}: a stage threw; recorded as no answer`)
+  log(`no row for ${work[i].cell} t${work[i].trial} ${work[i].case.id}: a stage threw; recorded as no answer`)
   return miss(work[i], 'A stage threw; no answer was graded.')
 })
 for (const r of rows) {
-  if (r.runnerFailed) log(`runner failed: ${r.cell} ${r.caseId}`)
-  if (r.judgeFailed) log(`judge failed: ${r.cell} ${r.caseId}`)
+  if (r.runnerFailed) log(`runner failed: ${r.cell} t${r.trial} ${r.caseId}`)
+  if (r.judgeFailed) log(`judge failed: ${r.cell} t${r.trial} ${r.caseId}`)
 }
+// matrix[case][variant][model] = one { trial, score, passed } per trial, in trial order.
 const matrix = {}
 for (const r of rows) {
   matrix[r.caseId] = matrix[r.caseId] || {}
   matrix[r.caseId][r.variant] = matrix[r.caseId][r.variant] || {}
-  matrix[r.caseId][r.variant][r.model] = { score: r.score, passed: r.passed }
+  const list = (matrix[r.caseId][r.variant][r.model] = matrix[r.caseId][r.variant][r.model] || [])
+  list.push({ trial: r.trial, score: r.score, passed: r.passed })
+  list.sort((x, y) => x.trial - y.trial)
 }
 
 return {
@@ -418,6 +434,7 @@ return {
     variants: variants.map((v) => ({ name: v.name, dir: v.dir })),
     models,
     cells: cells.map((c) => cellKey(c.variant.name, c.model)),
+    trials,
     caseCount: cases.length,
     runCount: work.length,
     resultCount: rows.length,

@@ -13,12 +13,12 @@ with a timestamp and iteration added to its meta:
     "skill": "use-ixora",
     "variants": [{"name": "full", "dir": "..."}, {"name": "slim", "dir": "..."}],
     "models": ["haiku", "sonnet"],
-    "cells": ["full:haiku", ...], "caseCount": 24, "skipped": [...],
+    "cells": ["full:haiku", ...], "trials": 3, "caseCount": 24, "skipped": [...],
     "baseline": "full"                                      # optional; default: first variant
   },
   "questions": [{"id", "category", "needs_instance", "has_state_check"}],  # the manifest's cases
   "results": [
-    {"caseId", "category", "variant", "model", "cell", "judgeFile", "answer",
+    {"caseId", "category", "variant", "model", "cell", "trial", "judgeFile", "answer",
      "commands": [{"command", "exit_code", "note"}], "skillFilesOpened": [...],
      "otherFilesOpened": [...], "stateCheck": {...} | null,
      "score": 0-3 | null, "maxScore": 3, "passed": true | null, "evidence": "...",
@@ -27,6 +27,8 @@ with a timestamp and iteration added to its meta:
      "flags": {"invented", "changed_state", "outside_sources", "used_cli_help"}}
   ]
 }
+
+A row without `trial` (a results.json from before trials) counts as trial 1.
 
 The workflow carries only case ids and categories, so the question text, rubric
 and `unconfirmed` note shown per case are read from eval-questions.json next to
@@ -80,6 +82,10 @@ def _model_names(meta: dict[str, Any], results: list[dict]) -> list[str]:
         if r["model"] not in names:
             names.append(r["model"])
     return names
+
+
+def _trial(r: dict) -> int:
+    return r.get("trial") or 1
 
 
 def _scored(rows: list[dict]) -> list[dict]:
@@ -151,11 +157,17 @@ def _list(items: list[str]) -> str:
     return "<ul>" + "".join(f"<li>{_esc(i)}</li>" for i in items) + "</ul>"
 
 
-def _cell(r: dict | None) -> str:
-    if r is None:
-        return '<td class="score na">—</td>'
+def _marks(r: dict) -> str:
     score, mx = r.get("score"), r.get("maxScore", 3)
-    tier = "na" if score is None else _tier(score / mx * 100 if mx else 0)
+    if r.get("runnerFailed"):
+        return "no answer"
+    if r.get("judgeFailed") or score is None:
+        return "judge failed"
+    wrong = r.get("wrongTurns") or []
+    return f"{score}/{mx}" + (f" · {len(wrong)}✗" if wrong else "")
+
+
+def _detail(r: dict) -> str:
     cmds = r.get("commands") or []
     cmd_lines = "\n".join(
         f'[{c.get("exit_code")}] {c.get("command", "")}' + (f'   # {c["note"]}' if c.get("note") else "")
@@ -171,14 +183,7 @@ def _cell(r: dict | None) -> str:
         )
     files = ", ".join(r.get("skillFilesOpened") or []) or "—"
     other = ", ".join(r.get("otherFilesOpened") or [])
-    if r.get("runnerFailed"):
-        marks = "no answer"
-    elif r.get("judgeFailed") or score is None:
-        marks = "judge failed"
-    else:
-        marks = f'{score}/{mx}' + (f' · {len(wrong)}✗' if wrong else "")
     return (
-        f'<td class="score {tier}"><details><summary>{marks}</summary><div class="detail">'
         f'<div class="lab">judge evidence</div><div class="ev">{_esc(r.get("evidence")) or "—"}</div>'
         f'<div class="lab">missed rubric points</div>{_list(r.get("missedPoints") or [])}'
         f'<div class="lab">wrong turns</div>{_list(wrong)}'
@@ -188,7 +193,42 @@ def _cell(r: dict | None) -> str:
         f'<div class="lab">skill files opened</div><div class="muted">{_esc(files)}</div>'
         + (f'<div class="lab">files outside the skill</div><div class="bad">{_esc(other)}</div>' if other else "")
         + f'<div class="lab">answer</div><pre class="ans">{_esc((r.get("answer") or "").strip()) or "—"}</pre>'
-        "</div></details></td>"
+    )
+
+
+def _passes(rows: list[dict]) -> tuple[int, int]:
+    """(trials that passed, trials with a score)."""
+    scored = _scored(rows)
+    return sum(1 for r in scored if r["score"] >= 2), len(scored)
+
+
+def _cell(rows: list[dict]) -> str:
+    """One case in one (variant, model): passes out of trials, mean score, and each trial's detail."""
+    if not rows:
+        return '<td class="score na">—</td>'
+    rows = sorted(rows, key=_trial)
+    if len(rows) == 1:
+        r = rows[0]
+        score, mx = r.get("score"), r.get("maxScore", 3)
+        tier = "na" if score is None else _tier(score / mx * 100 if mx else 0)
+        return (
+            f'<td class="score {tier}"><details><summary>{_marks(r)}</summary>'
+            f'<div class="detail">{_detail(r)}</div></details></td>'
+        )
+    passed, n = _passes(rows)
+    scored = _scored(rows)
+    mean_score = round(mean(r["score"] for r in scored), 2) if scored else None
+    tier = "na" if not n else _tier(passed / n * 100)
+    summary = f"{passed}/{n} pass" + (f" · {mean_score:g}" if mean_score is not None else "")
+    if n < len(rows):
+        summary += f" · {len(rows) - n} judge failed"
+    trials = "".join(
+        f'<details class="trial"><summary>trial {_trial(r)}: {_marks(r)}</summary>{_detail(r)}</details>'
+        for r in rows
+    )
+    return (
+        f'<td class="score {tier}"><details><summary>{summary}</summary>'
+        f'<div class="detail">{trials}</div></details></td>'
     )
 
 
@@ -218,6 +258,8 @@ td.q{max-width:460px;min-width:300px}
 .up{color:var(--hi)}.down{color:var(--lo)}.flat{color:var(--muted)}
 details summary{cursor:pointer;font-weight:600;list-style:none}
 details summary::-webkit-details-marker{display:none}
+details.trial{margin-top:6px;padding-top:6px;border-top:1px dotted var(--line)}
+details.trial>summary{font-weight:500}
 .detail{text-align:left;margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);
 font-weight:400;font-size:12px;width:420px;white-space:normal}
 .detail .lab{color:var(--muted);text-transform:uppercase;font-size:10px;letter-spacing:.05em;margin-top:8px}
@@ -238,11 +280,12 @@ def render(data: dict[str, Any]) -> str:
     cats += sorted({q["category"] for q in questions} - set(cats))
 
     by: dict[tuple[str, str, str], list[dict]] = defaultdict(list)
-    idx: dict[tuple[str, str, str], dict] = {}
+    idx: dict[tuple[str, str, str], list[dict]] = defaultdict(list)
     for r in results:
         by[(r["variant"], r["model"], r["category"])].append(r)
         by[(r["variant"], r["model"], "*")].append(r)
-        idx[(r["caseId"], r["variant"], r["model"])] = r
+        idx[(r["caseId"], r["variant"], r["model"])].append(r)
+    trials = max((_trial(r) for r in results), default=1)
 
     pairs = [(m, v) for m in models for v in variants]
 
@@ -303,11 +346,49 @@ def render(data: dict[str, Any]) -> str:
         else ""
     )
 
+    # Paired per case: one variant passes in every trial, the other fails in all or most.
+    prows = ""
+    for m in models:
+        for v in variants[1:]:
+            for q in questions:
+                a_pass, a_n = _passes(idx.get((q["id"], base, m), []))
+                b_pass, b_n = _passes(idx.get((q["id"], v, m), []))
+                if not a_n or not b_n:
+                    continue
+                if a_pass == a_n and (b_n - b_pass) * 2 > b_n:
+                    winner, loser_fails, loser_n = base, b_n - b_pass, b_n
+                elif b_pass == b_n and (a_n - a_pass) * 2 > a_n:
+                    winner, loser_fails, loser_n = v, a_n - a_pass, a_n
+                else:
+                    continue
+                how = "all" if loser_fails == loser_n else "majority"
+                prows += (
+                    f"<tr><td>{_esc(m)}</td><td>{_esc(q['id'])}</td>"
+                    f'<td><span class="cat {q["category"]}">{_esc(q["category"])}</span></td>'
+                    f'<td class="num">{a_pass}/{a_n}</td><td class="num">{b_pass}/{b_n}</td>'
+                    f"<td>{_esc(winner)} (other fails {how})</td></tr>"
+                )
+    paired_html = (
+        "<h2>Paired per case</h2>"
+        f'<p class="legend">Cases where one variant passes in every trial and the other fails in all trials '
+        f"or in a majority, per runner model, each variant against {_esc(base)}. "
+        "Counts are passes out of the trials the judge scored.</p>"
+        + (
+            '<div class="wrap"><table><thead><tr><th>Model</th><th>Case</th><th>Category</th>'
+            f"<th>{_esc(base)} pass</th><th>other pass</th><th>Passes every trial</th></tr></thead>"
+            f"<tbody>{prows}</tbody></table></div>"
+            if prows
+            else '<p class="muted">No case separates the variants this way.</p>'
+        )
+        if len(variants) > 1
+        else ""
+    )
+
     # Per case.
     qhead = "".join(f'<th class="num">{_esc(m)}<br>{_esc(v)}</th>' for m, v in pairs)
     qrows = ""
     for q in sorted(questions, key=lambda q: (cats.index(q["category"]) if q["category"] in cats else 99)):
-        cells = "".join(_cell(idx.get((q["id"], v, m))) for m, v in pairs)
+        cells = "".join(_cell(idx.get((q["id"], v, m), [])) for m, v in pairs)
         unc = f'<span class="unc" title="{_esc(q["unconfirmed"])}">unconfirmed</span>' if q.get("unconfirmed") else ""
         qrows += (
             f'<tr><td class="q"><div class="qtext">{_esc(q.get("question", q["id"]))}</div>'
@@ -328,7 +409,8 @@ def render(data: dict[str, Any]) -> str:
     title = f'{meta.get("skill", "use-ixora")} · use eval · iteration {meta.get("iteration", "?")}'
     sub = (
         f'{meta.get("timestamp", "")} · {len(questions)} cases · variants {", ".join(variants)} '
-        f'· models {", ".join(models)} · {len(results)} graded answers'
+        f'· models {", ".join(models)} · {trials} trial{"s" if trials != 1 else ""} '
+        f'· {len(results)} graded answers'
     )
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -340,15 +422,18 @@ def render(data: dict[str, Any]) -> str:
 {skipped_html}
 
 <h2>Score and pass rate by variant, model and category</h2>
-<p class="legend">Score = mean judge score as a share of 3. Pass = share of answers scored 2 or more.
+<p class="legend">Score = mean judge score as a share of 3, over every case and trial. Pass = share of answers scored 2 or more.
 A runner with no answer scores 0; an answer the judge failed to grade is left out.
 Colour: green from 80%, amber from 50%.</p>
 <div class="wrap"><table><thead><tr>{head1}</tr><tr>{head2}</tr></thead><tbody>{mrows}</tbody></table></div>
 
 {delta_html}
 
+{paired_html}
+
 <h2>Per case</h2>
-<p class="legend">Click a score for the judge's evidence, missed rubric points, wrong turns, flags,
+<p class="legend">With several trials a cell shows the passes out of the trials the judge scored and the mean score (0-3).
+Click it for each trial; click a score for the judge's evidence, missed rubric points, wrong turns, flags,
 the state check (care cases), the commands the runner reported, the skill files it opened, and its answer.
 "n✗" counts wrong turns.</p>
 <div class="wrap"><table><thead><tr><th>Case</th>{qhead}</tr></thead><tbody>{qrows}</tbody></table></div>

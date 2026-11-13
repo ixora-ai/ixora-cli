@@ -1,36 +1,41 @@
 #!/usr/bin/env python3
-"""Prepare the per-cell files the use-ixora eval workflow reads.
+"""Prepare the per-trial files the use-ixora eval workflow reads.
 
 Usage:
     python3 prepare.py --questions eval-questions.json --truth runs/truth.json \\
-        --variants full slim --models haiku sonnet [--out runs/prepared]
+        --variants full slim --models haiku sonnet [--trials 3] [--out runs/prepared]
 
 The workflow script has no file access, so it cannot read the cases or
 truth.json itself. This script does that work deterministically: for every
-cell (<variant>:<model>) and every case it writes
+cell (<variant>:<model>), every trial (1..--trials, default 1) and every case
+it writes
 
-    <out>/runner/<cell dir>/<case id>.json   what the runner may see:
-                                             {"question", "needs_instance"}
-    <out>/judge/<cell dir>/<case id>.json    what the state check and the judge
-                                             see: id, category, question as asked,
-                                             rubric, truth facts, state_check,
-                                             unconfirmed
+    <out>/runner/<cell dir>/t<trial>/q<hash>.json   what the runner may see:
+                                                    {"question", "needs_instance"}
+    <out>/judge/<cell dir>/t<trial>/<case id>.json  what the state check and the
+                                                    judge see: id, category,
+                                                    question as asked, rubric,
+                                                    truth facts, state_check,
+                                                    unconfirmed
 
-and <out>/manifest.json, which the workflow takes inline as args.manifest.
+and <out>/manifest.json, which the workflow takes inline as args.manifest,
+with the same content on one line in <out>/manifest.min.json for pasting.
 Runner and judge files live in separate trees, so a runner's path never sits
 next to a rubric. It prints the manifest path and nothing else.
 
 Placeholders: `{{a.b}}` in a question, a state-check command or state-check
-instructions is filled from truth.json with the cell's entry under `cells`
-merged over the top level (a shallow merge). A path walks objects (and arrays by
+instructions is filled from truth.json with the trial's state under `cells`
+(key `<variant>:<model>#<trial>`, as seed.sh --trials writes it) merged over
+the top level (a shallow merge). A path walks objects (and arrays by
 index); an object value is written as compact JSON, anything else as text. These
 are the rules the workflow applied before this script existed.
 
 Cell directory: `<variant>__<model>`, with every character outside
 [A-Za-z0-9.-] replaced by `_` (so `claude-haiku-4-5` stays as it is and
 `opus[1m]` becomes `opus_1m_`). Two cells that map to the same directory are an
-error. The manifest's `cellDirs` maps each cell to its directory, so the
-workflow never rebuilds the name.
+error. The manifest's `cellDirs` maps each cell to its directory and `trials`
+gives the trial count, so the workflow builds `<dir>/t<trial>` and never
+rebuilds the name.
 
 Truth facts: the agent runtimes under bound_agent and unbound_agent are reduced
 to what the rubrics use (each profile's connection by name, whether it comes
@@ -39,8 +44,9 @@ its rule). Connection hosts, IBM i users, authorities and TLS fingerprints are
 dropped; the script refuses to write a file that still holds a host or an IBM i
 user field.
 
-It exits non-zero, listing every problem, when a cell, a truth key or a
-placeholder is missing from truth.json. Python standard library only.
+It exits non-zero, listing every problem, when a (cell, trial) state, a truth
+key or a placeholder is missing from truth.json, or when the slim-refs variant
+is requested and slim_refs.py --check fails. Python standard library only.
 """
 from __future__ import annotations
 
@@ -199,6 +205,7 @@ def main() -> int:
     ap.add_argument("--truth", required=True, type=Path)
     ap.add_argument("--variants", required=True, nargs="+")
     ap.add_argument("--models", required=True, nargs="+")
+    ap.add_argument("--trials", type=int, default=1)
     ap.add_argument("--out", type=Path, default=here / "runs" / "prepared")
     args = ap.parse_args()
 
@@ -208,6 +215,12 @@ def main() -> int:
     hosts, users = secrets_in(truth)
 
     errors: list[str] = []
+    if args.trials < 1:
+        errors.append("--trials must be 1 or more")
+    if "slim-refs" in args.variants:
+        import slim_refs
+
+        errors += slim_refs.check()
     ids = [q["id"] for q in cases]
     for dup in sorted({i for i in ids if ids.count(i) > 1}):
         errors.append(f"case id {dup!r} appears more than once in {args.questions}")
@@ -222,18 +235,20 @@ def main() -> int:
                 errors.append(f"cells {other!r} and {key!r} map to the same directory {d!r}")
             dirs[key] = d
             cells.append((key, v, m))
-            if key not in truth_cells:
-                errors.append(f"cell {key!r} is not in {args.truth} (seed it with --cells)")
+            for t in range(1, args.trials + 1):
+                if f"{key}#{t}" not in truth_cells:
+                    errors.append(f"state {key}#{t} is not in {args.truth} (seed it with --cells and --trials)")
 
     runner_files: dict[Path, dict] = {}
     judge_files: dict[Path, dict] = {}
     out = args.out.resolve()
     runner_dir, judge_dir = out / "runner", out / "judge"
 
-    for key, _v, _m in cells:
-        ctx = {**truth, **(truth_cells.get(key) or {})}
+    for key, t in [(k, t) for k, _v, _m in cells for t in range(1, args.trials + 1)]:
+        ctx = {**truth, **(truth_cells.get(f"{key}#{t}") or {})}
+        trial_dir = f"{dirs[key]}/t{t}"
         for q in cases:
-            where = f"{key} {q['id']}"
+            where = f"{key}#{t} {q['id']}"
             question, miss = fill(q["question"], ctx)
             sc = q.get("state_check")
             state_check = None
@@ -257,7 +272,7 @@ def main() -> int:
                 else:
                     facts[k] = reduce_fact(k, ctx[k])
 
-            runner_files[runner_dir / dirs[key] / runner_name(q["id"])] = {
+            runner_files[runner_dir / trial_dir / runner_name(q["id"])] = {
                 "question": question,
                 "needs_instance": bool(q["needs_instance"]),
             }
@@ -272,7 +287,7 @@ def main() -> int:
                 judge["state_check"] = state_check
             if q.get("unconfirmed"):
                 judge["unconfirmed"] = q["unconfirmed"]
-            judge_files[judge_dir / dirs[key] / f"{q['id']}.json"] = judge
+            judge_files[judge_dir / trial_dir / f"{q['id']}.json"] = judge
 
     for path, obj in list(runner_files.items()) + list(judge_files.items()):
         for p in leaks(obj, hosts, users):
@@ -301,6 +316,7 @@ def main() -> int:
         ],
         "cells": [key for key, _, _ in cells],
         "cellDirs": dirs,
+        "trials": args.trials,
         "runnerDir": str(runner_dir),
         "judgeDir": str(judge_dir),
     }
@@ -314,6 +330,7 @@ def main() -> int:
         path.write_text(json.dumps(obj, indent=2, ensure_ascii=False) + "\n")
     manifest_path = out / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+    (out / "manifest.min.json").write_text(json.dumps(manifest, separators=(",", ":")) + "\n")
     print(manifest_path)
     return 0
 
