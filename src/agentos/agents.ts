@@ -114,6 +114,7 @@ import {
   buildConfirmPayload,
   buildRejectPayload,
   buildRunForm,
+  isFinishedStatus,
   pollBackgroundRun,
   startBackgroundRun,
   type StartBackgroundRunInput,
@@ -720,6 +721,40 @@ agentsCommand
     },
   );
 
+/**
+ * The cached paused runs, each re-read from the instance. A run that has
+ * since finished (approved by `--bypass-confirmations`, from another
+ * terminal or over HTTP, or cancelled) leaves the cache and the list. A run
+ * the instance does not answer for, such as one from another instance, stays.
+ */
+async function dropFinishedPausedRuns(
+  cmd: Command,
+  cached: PausedRunState[],
+): Promise<PausedRunState[]> {
+  if (cached.length === 0) return cached;
+  let client: ReturnType<typeof getClient>;
+  try {
+    client = getClient(cmd);
+  } catch {
+    return cached; // no instance to ask: the cache stands
+  }
+  const finished = new Set<string>();
+  await Promise.all(
+    cached.map(async (s) => {
+      try {
+        const run = await pollBackgroundRun(client, "agent", s.agent_id, s.run_id, s.session_id);
+        if (typeof run.status === "string" && isFinishedStatus(run.status)) {
+          deletePausedRun(s.run_id);
+          finished.add(s.run_id);
+        }
+      } catch {
+        // Keep the entry.
+      }
+    }),
+  );
+  return cached.filter((s) => !finished.has(s.run_id));
+}
+
 agentsCommand
   .command("pending")
   .argument("[run_id]", "Show details for one paused run; omit to list all")
@@ -753,7 +788,7 @@ agentsCommand
         return;
       }
 
-      const all = listPausedRuns();
+      const all = await dropFinishedPausedRuns(cmd, listPausedRuns());
       const rows = all.map((s) => {
         const ageMs = Date.now() - new Date(s.paused_at ?? 0).getTime();
         const ageMin = Math.max(0, Math.round(ageMs / 60_000));
@@ -782,6 +817,9 @@ agentsCommand
           `${chalk.dim("Reject: ")} ixora agents continue <RUN ID> --reject --stream\n`,
         );
       }
+      process.stderr.write(
+        `${chalk.dim("Runs a Routine or Task started: ixora company routines runs <id>, ixora company tasks runs <id>")}\n`,
+      );
     } catch (err) {
       handleError(err, {
         resource: "Paused run",

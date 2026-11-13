@@ -477,8 +477,11 @@ not paused on a tool call exits `1` with
 
 ## `pending [run_id]`
 
-List or show runs paused for tool confirmation. Reads the local cache only; no
-network call.
+List or show runs paused for tool confirmation, from the local cache. The list
+re-reads each cached run from the instance and drops the ones that have since
+finished (approved elsewhere, driven by `--bypass-confirmations`, or
+cancelled). A run the instance does not answer for keeps its entry. Showing one
+run reads the cache only.
 
 ```bash
 ixora agents pending
@@ -493,10 +496,13 @@ ixora agents pending 5046ca44-ffc0-4468-8d92-db215001cbfe --json   # the cache e
 
 Approve: ixora agents continue <RUN ID> --confirm --stream
 Reject:  ixora agents continue <RUN ID> --reject --stream
+Runs a Routine or Task started: ixora company routines runs <id>, ixora company tasks runs <id>
 ```
 
-The cache is local: `pending` shows only runs this CLI saw pause. Entries older
-than 24 hours are pruned before listing.
+The cache is local: `pending` shows only runs this CLI saw pause. A run a
+Routine, Task or schedule started is not in it; list a Routine's or Task's runs
+with [`company routines runs`](company.md) or `company tasks runs`. Entries
+older than 24 hours are pruned before listing.
 
 ---
 
