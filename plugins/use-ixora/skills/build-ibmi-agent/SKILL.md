@@ -69,7 +69,7 @@ Toolsets and custom SQL tools run on the system, through the agent profile's con
 
 Agent profiles: by default declare none, and tools need no `profile:`. Declare one to give the agent `requires`. Declare several only when tools need different authority, usually from "Design the profiles" below. With several, every tool needs `profile:` or `tools.profile`, and `tools.profile` also carries the built-in IBM i tools and the toolsets: without it the agent has neither.
 
-Read [references/manifest.md](references/manifest.md) before you set anything past name, description, instructions, toolsets, and tools: several agent profiles, `requires`, `options`, `knowledge`, `skills`, `toolkits`, `learning`, or a key the instance rejects.
+Read [references/manifest.md](references/manifest.md) before you set anything past name, description, instructions, toolsets, and tools: several agent profiles, `requires`, `options`, `knowledge`, `skills`, `toolkits`, `learning`, `company`, or a key the instance rejects.
 
 The steps that depend on each other:
 

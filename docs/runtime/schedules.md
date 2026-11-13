@@ -21,7 +21,7 @@ ixora schedules trigger <id>
 
 ## Before you schedule
 
-1. **Check the instance's scheduler is on.** A local stack runs it: the compose file sets `IXORA_SCHEDULER` to `true` unless `.env` says otherwise. Elsewhere the scheduler is off unless the instance's operator sets `IXORA_SCHEDULER=true`. Without it, schedules are stored but never fire, and `trigger` fails with `Server unavailable: Scheduler is not running`. To turn it off on a local stack:
+1. **Check the instance's scheduler is on.** A local stack runs it: the compose file sets `IXORA_SCHEDULER` to `true` unless `.env` says otherwise. It is also the API's own default; an operator turns it off with `IXORA_SCHEDULER=false`. Without it, schedules are stored but never fire, and `trigger` fails with `Server unavailable: Scheduler is not running`. To turn it off on a local stack:
 
    ```bash
    ixora stack config set IXORA_SCHEDULER false

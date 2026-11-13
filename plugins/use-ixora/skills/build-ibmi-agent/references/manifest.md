@@ -44,13 +44,14 @@ tools:
 skills: [ibmi, {name: ops-runbook, scope: instance, version: 3}, {path: ./skills/my-skill}]   # platform skills (see Skills); apply pushes a {path} first
 knowledge: "User Documents"          # optional: a knowledge base by display name (ixora knowledge bases)
 learning: true                       # optional: wires the shared learning machine
+# company: false                     # optional: leave the Company tools off (on by default: read Products, Projects and Tasks, propose a Project or Task)
 options:                             # optional: raw agno Agent fields, under agno's names
   num_history_runs: 3
   add_history_to_context: true
 metadata: { owner: ops-team }        # optional, free-form except the reserved key `ixora`
 ```
 
-The valid top-level keys are `apiVersion, kind, id, name, description, instructions, model, profiles, tools, skills, knowledge, learning, options, metadata`. Keys are snake_case. `tools` groups `profile`, `toolsets`, `ibmi`, `ibmi_files`, and `toolkits`. Any other key is rejected with the list of valid ones.
+The valid top-level keys are `apiVersion, kind, id, name, description, instructions, model, profiles, tools, skills, knowledge, learning, company, options, metadata`. Keys are snake_case. `tools` groups `profile`, `toolsets`, `ibmi`, `ibmi_files`, and `toolkits`. Any other key is rejected with the list of valid ones.
 
 Any instance serves the manifest's JSON Schema at `GET /manifests/schema`, and the `$schema` line gives editors completion. Read it with a YAML 1.2 parser: YAML 1.1 reads the `on:` key of `sql_privileges` as boolean `true`.
 

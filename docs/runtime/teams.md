@@ -8,7 +8,7 @@ ixora teams get [team_id]
 ixora teams set-model [team_id [provider:model-id]] [--member <member_id>]
 ixora teams run <team_id> '<message>' [--stream | --background] [--bypass-confirmations]
 ixora teams runs [run_id] [--watch]
-ixora teams continue <team_id> <run_id> ['<message>'] [--requirements <json>]
+ixora teams continue <team_id> <run_id> --session-id <session_id> ['<message>'] [--requirements <json>]
 ixora teams resume <team_id> <run_id>
 ixora teams cancel <team_id> <run_id>
 ```
@@ -131,7 +131,7 @@ ixora teams runs <run_id> --watch
 
 ## `continue <team_id> <run_id> ['<message>']`
 
-Resume a paused team run. Pass `--requirements`, a message, or both.
+Resume a paused team run. Pass `--requirements`, a message, or both, with `--session-id`: the server refuses a continue without the session id, and `teams continue` has no local cache to supply it. Take `run_id` and `session_id` from the paused run's output.
 
 - `--requirements <json>` resolves the pause. Take `requirements[]` from the paused run's `-o json` output. On each pending entry, set `tool_execution.confirmed` to `true` or `false` (optionally `tool_execution.confirmation_note`). Keep every entry's `id` and `tool_execution.tool_call_id`, and send the whole array.
 - `'<message>'` is appended to the run before it resumes.
@@ -139,8 +139,9 @@ Resume a paused team run. Pass `--requirements`, a message, or both.
 ```bash
 ixora teams run ibmi-team--default 'audit job log volumes on QSYS' -o json > paused.json   # exits 4 when paused
 run=$(jq -r .run_id paused.json)
+session=$(jq -r .session_id paused.json)
 reqs=$(jq -c '.requirements | map(if .tool_execution.confirmed == null then .tool_execution.confirmed = true else . end)' paused.json)
-ixora teams continue ibmi-team--default "$run" --requirements "$reqs"
+ixora teams continue ibmi-team--default "$run" --session-id "$session" --requirements "$reqs"
 ```
 
 Approve a tool confirmation with `--requirements` alone:

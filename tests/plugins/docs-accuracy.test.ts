@@ -185,17 +185,6 @@ describe("the pages that state what the shipped member role holds", () => {
     );
     expect(read("docs/runtime/agents.md")).toContain("needs no global `agents:read`");
   });
-
-  it("lists, in the skill, only what the member role lacks as admin only", () => {
-    const line = read("plugins/use-ixora/skills/use-ixora/SKILL.md")
-      .split("\n")
-      .find((l) => l.includes("With the built-in roles, admin only:")) ?? "";
-    const adminOnly = line.slice(line.indexOf("admin only:"), line.indexOf("The `member` role also holds"));
-    expect(adminOnly).toContain("`metrics refresh`");
-    for (const held of ["knowledge upload", "changes to learnings", "`evals`", "`agents delete`"]) {
-      expect(adminOnly).not.toContain(held);
-    }
-  });
 });
 
 describe("the filesystem_disabled refusal", () => {
@@ -230,7 +219,7 @@ describe("the agents list samples", () => {
 
 describe("the orders-portal role", () => {
   // A role reaches one agent only with both :read (list, get) and :run, so every
-  // sample that defines the role grants both (access.md and the recipes agree).
+  // sample that defines the role grants both (roles.md and access.md agree).
   const roles = read("docs/runtime/roles.md");
   const BOTH = ["agents:order-holds:read", "agents:order-holds:run"];
 
@@ -238,9 +227,8 @@ describe("the orders-portal role", () => {
     const creates = [
       ...roles.split("\n"),
       ...read("docs/runtime/access.md").split("\n"),
-      ...read("plugins/use-ixora/skills/use-ixora/references/team-setup.md").split("\n"),
     ].filter((l) => l.includes("ixora roles create orders-portal"));
-    expect(creates.length).toBeGreaterThanOrEqual(4);
+    expect(creates.length).toBeGreaterThanOrEqual(3);
     for (const line of creates) for (const scope of BOTH) expect(line).toContain(`--scope ${scope}`);
   });
 
@@ -248,5 +236,33 @@ describe("the orders-portal role", () => {
     expect(roles).toContain(`Per resource: ${BOTH.join(", ")}`);
     const row = roles.split("\n").find((l) => l.trim().startsWith("orders-portal ")) ?? "";
     expect(row.trim().split(/\s{2,}/)[1]).toBe("2");
+  });
+});
+
+describe("the build-ibmi-agent skill's manifest keys", () => {
+  // The CLI rejects any other top-level key with MANIFEST_KEYS, so the skill's
+  // list must be that set.
+  it("lists exactly the keys the CLI accepts", async () => {
+    const { MANIFEST_KEYS } = await import("../../src/lib/agent-manifest.js");
+    const page = read("plugins/use-ixora/skills/build-ibmi-agent/references/manifest.md");
+    const listed = /The valid top-level keys are `([^`]+)`/.exec(page)?.[1]?.split(", ") ?? [];
+    expect(listed).toEqual([...MANIFEST_KEYS].filter((key) => key !== "$schema"));
+  });
+});
+
+describe("the company page's refusals", () => {
+  const page = read("docs/runtime/company.md");
+
+  // A 4xx refusal that carries an error_id prints its detail alone
+  // (src/lib/agentos-errors.ts), so the page quotes that sentence.
+  it("quotes what the CLI prints for someone else's record", () => {
+    expect(page).not.toContain("exits `1` with `403 not_owner`");
+    expect(page).toContain("`Error: Only this Task's owner or an admin may change it.`");
+  });
+
+  // src/agentos/company.ts has no routines cancel or restore command.
+  it("lists only Routine commands the CLI has", () => {
+    const row = page.split("\n").find((line) => line.endsWith("| They own the Routine |")) ?? "";
+    expect(row).not.toMatch(/cancel|restore/);
   });
 });

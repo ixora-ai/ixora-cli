@@ -470,6 +470,12 @@ export const AGENT_MANIFEST_SCHEMA = {
       "description": "`true` wires the shared learning machine.",
       "title": "Learning"
     },
+    "company": {
+      "default": true,
+      "description": "Company tools: read Products, Projects and Tasks and propose a Project or Task. false leaves them off.",
+      "title": "Company",
+      "type": "boolean"
+    },
     "options": {
       "additionalProperties": true,
       "description": "Raw agno Agent fields under agno's own names (num_history_runs, markdown, …). Keys with a top-level field of their own are refused.",

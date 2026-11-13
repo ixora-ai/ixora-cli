@@ -49,9 +49,35 @@ Each route checks a scope; `ixora roles show <role>` lists what a role holds.
 | `tasks restore` | `tasks:delete` |
 | `apply` | `products:write`; `sources:write` when the file has Sources; `routines:write` and `schedules:write` when it has Routines. In a table, `apply` also reads `company-setup` first to report what it added; without `products:read` it still applies and prints a shorter summary. |
 
-Company records are shared: every user with the read scope sees every Product, Source, Routine, Project, and Task. The `Created by` and `Owner` fields only say who created a record.
+Company records are shared to read: every user with the read scope sees every Product, Source, Routine, Project, and Task.
 
-The member role holds only the `:read` scopes, so a member can list and read Projects and Tasks but not create, accept, start, or move them. A write without the scope exits `1` with the server's message: `Insufficient permissions. Required scope(s): tasks:write (403)`.
+A record belongs to the user who created it (`Created by`, `Owner`). The member role can create Products, Projects, Tasks, and Routines, and change only what the member owns. An admin changes any record. A custom role follows the member rows: holding a Company `:write` or `:delete` scope does not let it change another user's record or write the company wiki; only `admin` does.
+
+| Action | A member can when |
+|---|---|
+| Create a Product; create a Project or Task in any Product | Always |
+| Edit, archive, or restore a Product; write its wiki; add or archive its Sources; create a Routine in it | They own the Product |
+| Archive a Product or Project | They own it and every live Project and Task in it (archiving takes those too) |
+| `apply` | No Product exists yet, or they own the `company-setup` Product |
+| Edit, pause, resume, trigger, or archive a Routine | They own the Routine |
+| Edit, approve, complete, cancel, archive, or restore a Project | They own the Project |
+| Edit, accept, start, review, cancel, archive, or restore a Task | They own the Task |
+| Write the company wiki; delete a Routine for good | Never (admin) |
+
+- A change to someone else's record exits `1` with the server's message, for example `Error: Only this Task's owner or an admin may change it.` (the API answers `403` with `error_id: not_owner`).
+- A record your service account created is yours too, whichever credential you use.
+- A Project or Task an agent proposes belongs to the user whose chat or Routine the agent ran in, so that user approves or accepts it.
+- A Task runs as its owner. A Routine runs as its owner.
+- A member's Routine or Task that reaches IBM i runs only on a [binding](agents.md#bind-agent_id-slotconnection) to a connection the member owns: bind your own agent to your own connection first. A slot bound to someone else's connection is refused (the API answers `403 connection_not_owned`), and an unbound slot too (`409 bindings_required`); the CLI prints the refusal's sentence. An admin's Routines and Tasks run on any binding. A plain schedule runs on whatever binding is in force, the same one you reach by running the agent directly.
+
+### Agents in Company
+
+Every manifest agent has the Company tools unless its manifest says `company: false` ([manifest keys](agents.md#the-manifest)). With them an agent lists Products, Projects, and Tasks and proposes a Project or a Task. It cannot accept, approve, edit, or delete a record.
+
+- In a chat, the agent asks before it proposes.
+- In a Routine or Task run, the agent proposes without asking, and only in that run's Product.
+- A Routine run proposes Projects. A Task proposal is refused there.
+- The agent's final reply in a Task run is saved as the Task's result.
 
 ---
 
