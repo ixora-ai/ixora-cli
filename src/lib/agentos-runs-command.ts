@@ -14,7 +14,9 @@ import {
   waitingOn,
 } from "./agentos-background.js";
 import {
+  awaitsQueuedContinue,
   listBackgroundRuns,
+  markContinued,
   readBackgroundRun,
   trackBackgroundRun,
   updateBackgroundRunStatus,
@@ -202,7 +204,7 @@ export function emitQueuedContinue(
   resourceId: string,
   runId: string,
   result: unknown,
-  ctx: { sessionId?: string; prompt?: string },
+  ctx: { sessionId?: string; prompt?: string; resolved?: string },
 ): boolean {
   const body = result as Record<string, unknown> | null;
   if (typeof body?.status !== "string" || body.status.toUpperCase() !== "PENDING") {
@@ -211,6 +213,7 @@ export function emitQueuedContinue(
   const sessionId =
     typeof body.session_id === "string" ? body.session_id : (ctx.sessionId ?? null);
   trackBackgroundRun(kind, resourceId, runId, sessionId, body.status, ctx.prompt ?? "");
+  if (ctx.resolved !== undefined) markContinued(runId, toolCallIds(ctx.resolved));
   const format = getOutputFormat(cmd);
   if (format === "json") printJson(body);
   else if (format === "compact") printJson(projectCompact(body, []));
@@ -219,6 +222,32 @@ export function emitQueuedContinue(
     chalk.dim(`  Poll:   ixora ${PATH_PREFIX[kind]} runs ${runId}\n`),
   );
   return true;
+}
+
+/**
+ * The tool call ids in a continue's `tools` (agents) or `requirements`
+ * (teams) JSON array; none when it does not parse.
+ */
+function toolCallIds(json: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(json);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map((entry) => {
+        const item = entry as { tool_call_id?: unknown; tool_execution?: { tool_call_id?: unknown } };
+        return item?.tool_call_id ?? item?.tool_execution?.tool_call_id;
+      })
+      .filter((id): id is string => typeof id === "string");
+  } catch {
+    return [];
+  }
+}
+
+/** The tool call ids a PAUSED run still waits on. */
+function pendingIds(run: Record<string, unknown>): string[] {
+  return extractPendingTools(run)
+    .map((tool) => tool.tool_call_id)
+    .filter((id): id is string => typeof id === "string");
 }
 
 /**
@@ -285,6 +314,11 @@ export async function watchRun(
           continue;
         }
         sentApproval = JSON.stringify(approval.payload);
+        continue;
+      }
+      if (awaitsQueuedContinue(runId, pendingIds(run))) {
+        process.stderr.write(chalk.dim("[poll] status=PAUSED  (continuation queued)\n"));
+        await sleep(opts.intervalMs);
         continue;
       }
       surfacePausedRun(kind, resourceId, runId, sessionId ?? null, run, ctx.prompt);
@@ -412,6 +446,17 @@ export function runsAction(
         status,
         typeof run.session_id === "string" ? run.session_id : undefined,
       );
+      if (status.toUpperCase() === "PAUSED" && awaitsQueuedContinue(runId, pendingIds(run))) {
+        // The calls are already resolved: the continuation waits for the
+        // worker. Not a pause to act on.
+        process.stderr.write(
+          chalk.dim(
+            `The continue is queued; the run reads PAUSED until the worker picks it up. Poll again, or watch it: ixora ${PATH_PREFIX[kind]} runs ${runId} --watch\n`,
+          ),
+        );
+        emitRunResult(cmd, run);
+        return;
+      }
       if (status.toUpperCase() === "PAUSED") {
         surfacePausedRun(
           kind,

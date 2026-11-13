@@ -285,6 +285,45 @@ describe("background runs on a durable-queue AgentOS", () => {
     expect(process.exitCode).toBe(0);
   });
 
+  it("runs --watch right after a queued continue waits for the worker instead of reporting the pause", async () => {
+    mergePausedRun({
+      agent_id: "ag-1",
+      run_id: "run-1",
+      session_id: "sess-1",
+      resource_type: "agent",
+      paused_at: new Date().toISOString(),
+      tools: [PENDING_TOOL],
+    });
+    agentContinueFn.mockRejectedValue(QUEUE_409);
+    serve(() => QUEUED);
+    await run("agents", "continue", "run-1", "--confirm");
+
+    // The row reads PAUSED on the approved call until the worker claims it.
+    stdout = [];
+    stderr = [];
+    serve(() => PAUSED);
+    await run("agents", "runs", "run-1", "-o", "json");
+    expect(stderr.join("")).toContain("The continue is queued");
+    expect(stderr.join("")).not.toContain("To confirm");
+    expect(process.exitCode).toBe(0);
+
+    stderr = [];
+    const polls = [PAUSED, { ...PAUSED, status: "COMPLETED", tools: [], content: "done" }];
+    serve(() => polls.shift());
+    await run("agents", "runs", "run-1", "--watch", "--interval", "1");
+    expect(stderr.join("")).toContain("[poll] status=PAUSED  (continuation queued)");
+    expect(stderr.join("")).not.toContain("To confirm");
+    expect(process.exitCode).toBe(0);
+
+    // A pause on a new call after the continuation is a pause to act on.
+    stderr = [];
+    const next = { ...PENDING_TOOL, tool_call_id: "tc-2" };
+    serve(() => ({ ...PAUSED, tools: [next] }));
+    await run("agents", "runs", "run-1", "--watch", "--interval", "1");
+    expect(stderr.join("")).toContain("To confirm");
+    expect(process.exitCode).toBe(4);
+  });
+
   it("teams continue on a queued run goes through the queue and names the poll", async () => {
     teamContinueFn.mockRejectedValue(QUEUE_409);
     serve(() => QUEUED);

@@ -443,6 +443,7 @@ teamsCommand
         } else if (
           !emitQueuedContinue(cmd, "team", teamId, runId, result, {
             sessionId: options.sessionId,
+            resolved: requirements,
           })
         ) {
           await handleNonStreamRun(

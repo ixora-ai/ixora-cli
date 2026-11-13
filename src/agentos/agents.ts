@@ -621,6 +621,7 @@ agentsCommand
           !emitQueuedContinue(cmd, "agent", agentId, runId, result, {
             sessionId,
             prompt: cached?.prompt,
+            resolved: tools,
           })
         ) {
           const status =

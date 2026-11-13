@@ -393,6 +393,10 @@ queue (`QueueConfig(durable=True)`). On such an instance:
 - `runs --watch` waits while the queue is still finishing the run's previous
   step (the server answers `already queued or executing`) and approves on a
   later poll.
+- Until the worker picks the continue up, the server still shows the run as
+  `PAUSED` on the calls you resolved. `runs` then says the continue is queued
+  and exits `0`, and `runs --watch` keeps polling. A pause on a new call is
+  reported as usual.
 
 On an instance without the queue, nothing changes.
 
