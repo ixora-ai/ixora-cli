@@ -487,6 +487,27 @@ describe("ixora company", () => {
       expect(stderr()).not.toContain("POST /company");
       expect(process.exitCode).toBe(1);
     });
+
+    it("trigger on a paused Routine names the resume command", async () => {
+      serve({
+        "GET /company/routines/r-1": ROUTINE,
+        "POST /company/routines/r-1/trigger": new APIError(409, '{"detail":"Routine is paused"}'),
+      });
+      await run("routines", "trigger", "r-1");
+      expect(stderr()).toContain("Error: Routine is paused. Run `ixora company routines resume r-1`, then trigger it again.");
+      expect(stderr()).not.toContain("API error");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("pause on an on-demand Routine says why without the API prefix", async () => {
+      serve({
+        "POST /company/routines/r-1/pause": new APIError(409, '{"detail":"On-demand Routines cannot be paused"}'),
+      });
+      await run("routines", "pause", "r-1");
+      expect(stderr()).toContain("Error: On-demand Routines cannot be paused: it has no schedule to pause.");
+      expect(stderr()).not.toContain("API error");
+      expect(process.exitCode).toBe(1);
+    });
   });
 
   describe("sources", () => {

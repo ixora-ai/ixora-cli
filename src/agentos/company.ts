@@ -139,6 +139,11 @@ function companyMessage(cmd: Command, status: number, detail: string, listComman
       return "A run of this Routine is in progress. Wait for it to finish, then try again.";
     }
     if (/ is not archived$/.test(detail)) return `${detail}.`;
+    if (detail === "Routine is paused") {
+      const id = cmd.args[0] || "<id>";
+      return `Routine is paused. Run \`ixora company routines resume ${id}\`, then trigger it again.`;
+    }
+    if (detail === "On-demand Routines cannot be paused") return `${detail}: it has no schedule to pause.`;
   }
   return null;
 }
