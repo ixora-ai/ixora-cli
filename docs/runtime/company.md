@@ -120,6 +120,7 @@ ixora company routines runs <id>
 
 - `list` columns: `ID`, `NAME`, `PRODUCT`, `SCHEDULE` (the cron expression, or `on demand`), `ENABLED`, `LAST RUN`, `NEXT RUN`, `ARCHIVED`. `--sort-by` takes `created_at`, `updated_at`, `next_run_at`, `schedule_type`, or `enabled`.
 - `get` without an id asks you to choose in a terminal.
+- `runs` columns: `ID`, `ATTEMPT`, `STATUS`, `RUN ID`, `TRIGGERED`, `COMPLETED`, `BY`, `ERROR`. `ERROR` is the HTTP status and the refusal's `error_id` (for example `403 schedule_owner_denied`), or the error message; `-o json` has the full error.
 
 ### `create`
 

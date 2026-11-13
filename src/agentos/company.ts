@@ -148,6 +148,26 @@ function companyMessage(cmd: Command, status: number, detail: string, listComman
   return null;
 }
 
+/**
+ * Why a Routine run failed, short enough for a table cell: the HTTP status
+ * and the refusal's `error_id` when agno stored a JSON response body as the
+ * error, else the message. `-o json` keeps the full row.
+ */
+function runErrorSummary(run: JsonObject): string {
+  const error = str(run.error);
+  if (!error) return "";
+  let reason = "";
+  try {
+    const parsed: unknown = JSON.parse(error);
+    const errorId = parsed && typeof parsed === "object" ? (parsed as { error_id?: unknown }).error_id : undefined;
+    if (typeof errorId === "string") reason = errorId;
+  } catch {
+    // plain text
+  }
+  reason ||= sanitizeServerMessage(error);
+  return typeof run.status_code === "number" ? `${run.status_code} ${reason}` : reason;
+}
+
 /** Report a failed request: Company OS wording where it has one, else handleError. */
 function fail(cmd: Command, err: unknown, listCommand?: string): never {
   if (isPromptCancellation(err)) throw err;
@@ -937,11 +957,12 @@ routinesCommand
               triggered_at: time(r.triggered_at),
               completed_at: time(r.completed_at),
               user_id: str(r.user_id),
+              error: runErrorSummary(r),
             }))
           : data;
       await outputList(cmd, rows, {
-        columns: ["ID", "ATTEMPT", "STATUS", "RUN ID", "TRIGGERED", "COMPLETED", "BY"],
-        keys: ["id", "attempt", "status", "run_id", "triggered_at", "completed_at", "user_id"],
+        columns: ["ID", "ATTEMPT", "STATUS", "RUN ID", "TRIGGERED", "COMPLETED", "BY", "ERROR"],
+        keys: ["id", "attempt", "status", "run_id", "triggered_at", "completed_at", "user_id", "error"],
         meta: result.meta,
       });
     } catch (err) {

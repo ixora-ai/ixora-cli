@@ -884,6 +884,23 @@ describe("ixora company", () => {
       expect(stdout()).toContain("success");
     });
 
+    it("runs shows why a fire failed in a table", async () => {
+      const refused = {
+        id: "run-2",
+        attempt: 1,
+        status: "failed",
+        status_code: 403,
+        run_id: null,
+        error: JSON.stringify({ detail: "Schedule owner 'devuser' no longer holds agents:run", error_id: "schedule_owner_denied" }),
+        triggered_at: T,
+      };
+      const crashed = { id: "run-3", attempt: 1, status: "failed", error: "All connection attempts failed", triggered_at: T };
+      serve({ "GET /company/routines/r-1/runs?limit=20&page=1": { data: [refused, crashed], meta: META } });
+      await run("routines", "runs", "r-1", "-o", "table");
+      expect(stdout()).toContain("403 schedule_owner_denied");
+      expect(stdout()).toContain("All connection attempts failed");
+    });
+
     it("archive with --yes posts /archive", async () => {
       serve({ "POST /company/routines/r-1/archive": { ...ROUTINE, deleted_at: T } });
       await run("routines", "archive", "r-1", "--yes", "-o", "table");
