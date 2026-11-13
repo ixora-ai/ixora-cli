@@ -8,7 +8,7 @@ import {
   instanceLabel,
   urlContext,
 } from "../lib/agentos-client.js";
-import { handleError } from "../lib/agentos-errors.js";
+import { continueErrorContext, handleError } from "../lib/agentos-errors.js";
 import { canPick, needArgument, pickOne } from "../lib/agentos-pick.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
@@ -454,9 +454,7 @@ teamsCommand
         }
       } catch (err) {
         handleError(err, {
-          resource: "Team",
-          identifier: teamId,
-          listCommand: "ixora teams list",
+          ...continueErrorContext(err, "Team", teamId, "ixora teams list", runId),
           ...urlContext(cmd),
         });
       }

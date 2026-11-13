@@ -2,7 +2,7 @@ import { parseNonNegativeInt, parsePositiveInt } from "../lib/agentos-options.js
 import type { AgentOSClient } from "@worksofadam/agentos-sdk";
 import { Command } from "commander";
 import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
-import { handleError } from "../lib/agentos-errors.js";
+import { continueErrorContext, handleError } from "../lib/agentos-errors.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
   getOutputFormat,
@@ -326,9 +326,7 @@ workflowsCommand
         }
       } catch (err) {
         handleError(err, {
-          resource: "Workflow",
-          identifier: workflowId,
-          listCommand: "ixora workflows list",
+          ...continueErrorContext(err, "Workflow", workflowId, "ixora workflows list", runId),
           ...urlContext(cmd),
         });
       }

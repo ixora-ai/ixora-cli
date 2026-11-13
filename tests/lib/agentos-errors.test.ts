@@ -5,11 +5,17 @@ import {
   BadRequestError,
   ConflictError,
   InternalServerError,
+  NotFoundError,
   RemoteServerUnavailableError,
   UnprocessableEntityError,
 } from "@worksofadam/agentos-sdk";
 import { AuthRequestError } from "../../src/lib/agentos-auth.js";
-import { describeError, handleError, sanitizeServerMessage } from "../../src/lib/agentos-errors.js";
+import {
+  continueErrorContext,
+  describeError,
+  handleError,
+  sanitizeServerMessage,
+} from "../../src/lib/agentos-errors.js";
 import { CLI_NAME } from "../../src/lib/constants.js";
 
 // Regression: a 503 from AgentOS carries an actionable backend detail (e.g.
@@ -482,5 +488,31 @@ describe("sanitizeServerMessage and the error paths that use it", () => {
     const { message } = describeError(err);
     expect(message).not.toContain(PASSWORD);
     expect(message).toContain("password");
+  });
+});
+
+// A continue on a run the caller cannot see (another user's run, or a wrong
+// run or session id) answers 404 "No runs found for run ID <id>". It must
+// name the run and the owner rule, not report the agent as missing.
+describe("continueErrorContext", () => {
+  const ctx = (err: unknown) =>
+    continueErrorContext(err, "Agent", "ibmi-agent", "ixora agents list", "run-1");
+
+  it("names the run, keeps the server's words and states the owner rule", () => {
+    const err = new NotFoundError("No runs found for run ID run-1");
+    const { message, exitCode } = describeError(err, ctx(err));
+    expect(message).toContain("Run 'run-1' not found.");
+    expect(message).toContain("No runs found for run ID run-1");
+    expect(message).toContain("Only the user a run belongs to can continue it");
+    expect(message).not.toContain("Agent 'ibmi-agent'");
+    expect(exitCode).toBe(1);
+  });
+
+  it("still reports a missing agent as the agent", () => {
+    const err = new NotFoundError("Agent not found");
+    const { message } = describeError(err, ctx(err));
+    expect(message).toBe(
+      "Agent 'ibmi-agent' not found. Run `ixora agents list` to see available IDs.",
+    );
   });
 });

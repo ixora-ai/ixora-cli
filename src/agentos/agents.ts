@@ -16,7 +16,12 @@ import {
   instanceLabel,
   urlContext,
 } from "../lib/agentos-client.js";
-import { handleError, isNotFoundError, sanitizeServerMessage } from "../lib/agentos-errors.js";
+import {
+  continueErrorContext,
+  handleError,
+  isNotFoundError,
+  sanitizeServerMessage,
+} from "../lib/agentos-errors.js";
 import { IXORA_DIR_DISPLAY } from "../lib/constants.js";
 import {
   ManifestError,
@@ -579,6 +584,7 @@ agentsCommand
       // Snapshot of the parsed agent_id so the catch handler can echo it.
       // The actual destructure below keeps the original narrowed types.
       let capturedAgentId: string | undefined;
+      let capturedRunId: string | undefined;
       try {
         const client = getClient(cmd);
 
@@ -592,6 +598,7 @@ agentsCommand
         }
         let { agentId, runId, toolResults } = parsed;
         capturedAgentId = agentId;
+        capturedRunId = runId;
 
         let cached: PausedRunState | null = null;
         if (!agentId || options.confirm || options.reject !== undefined) {
@@ -706,9 +713,7 @@ agentsCommand
         }
       } catch (err) {
         handleError(err, {
-          resource: "Agent",
-          identifier: capturedAgentId,
-          listCommand: "ixora agents list",
+          ...continueErrorContext(err, "Agent", capturedAgentId, "ixora agents list", capturedRunId),
           ...urlContext(cmd),
         });
       }
