@@ -9,8 +9,7 @@ ixora agents get [agent_id]
 ixora agents inspect [agent_id] [--all | --changed]
 ixora agents run <agent_id> '<message>' [--stream | --background] [--bypass-confirmations] [--model <provider:model-id>]
 ixora agents runs [run_id] [--watch]
-ixora agents continue <run_id> [--confirm | --reject [note] | <tool_results>]
-ixora agents continue <agent_id> <run_id> [tool_results]   # legacy 2-argument form
+ixora agents continue <agent_id> <run_id> --session-id <session_id> [--confirm | --reject [note] | <tool_results>]
 ixora agents pending [run_id]
 ixora agents resume <agent_id> <run_id>
 ixora agents cancel <agent_id> <run_id>
@@ -308,8 +307,8 @@ Resolve it one of two ways:
 
    ```bash
    ixora agents pending
-   ixora agents continue <run_id> --confirm --stream
-   ixora agents continue <run_id> --reject 'Use a soft delete instead'
+   ixora agents continue <agent_id> <run_id> --session-id <session_id> --confirm --stream
+   ixora agents continue <agent_id> <run_id> --session-id <session_id> --reject 'Use a soft delete instead'
    ```
 
 ---
@@ -362,8 +361,8 @@ cannot set it:
 
 - **Started with `--bypass-confirmations`:** `--watch` approves every pause.
 - **Started without it:** `--watch` stops at the first pause (exit `4`). A poll
-  records the pending tools in the paused-run cache, so you can resolve them
-  with `continue <run_id> --confirm`.
+  records the pending tools in the paused-run cache; resolve them with
+  [`continue`](#continue-agent_id-run_id-tool_results).
 
 The CLI does not fork a watcher. Put it in the background with the shell:
 
@@ -409,20 +408,24 @@ On an instance without the queue, nothing changes.
 Resume a paused or interrupted run.
 
 ```bash
-# Cache form: agent_id comes from the paused-run cache
-ixora agents continue <run_id> --confirm
-ixora agents continue <run_id> --reject 'Use a soft delete instead'
-
-# Legacy form: pass agent_id
-ixora agents continue <agent_id> <run_id> --confirm
-
-# Raw tool results JSON (no cache needed)
-ixora agents continue <run_id> '{"tool_call_id":"…","output":"ok"}'
-ixora agents continue <agent_id> <run_id> '{"tool_call_id":"…","output":"ok"}'
+ixora agents continue <agent_id> <run_id> --session-id <session_id> --confirm
+ixora agents continue <agent_id> <run_id> --session-id <session_id> --reject 'Use a soft delete instead'
+ixora agents continue <agent_id> <run_id> --session-id <session_id> '{"tool_call_id":"…","output":"ok"}'
 ```
 
-With two arguments, a second argument that starts with `{`, `[`, or `"` is
+This form works on any machine and for any run, because `--confirm` and
+`--reject` read the pending calls from the server. `agent_id`, `run_id` and
+`session_id` are in the paused run's output. The server refuses a continue
+without the session id.
+
+On the machine where the run paused, within 24 hours, the
+[paused-run cache](#the-paused-run-cache) supplies the agent id and the
+session id, so `ixora agents continue <run_id> --confirm` is enough. With two
+arguments, a second argument that starts with `{`, `[`, or `"` is
 `tool_results`; otherwise it is the `run_id`.
+
+A member continues only runs they started; another person's run is refused as
+not found. An admin can continue anyone's run.
 
 | Flag | Effect |
 |---|---|
@@ -437,7 +440,7 @@ With two arguments, a second argument that starts with `{`, `[`, or `"` is
 Paused runs live at `~/.ixora/agentos-paused-runs/<run_id>.json` for 24 hours.
 Each entry holds:
 
-- `agent_id`, used by the cache form.
+- `agent_id`, used when `continue` is given only the run id.
 - `session_id`, sent with `--confirm` and `--reject`. The server needs it to
   continue a run. The entry is merged on every new pause, so a later event
   without a session id does not erase it.
@@ -452,8 +455,8 @@ When the cache has no entry and no agent id is given, the command exits `1`:
 Error: No cached paused state for run run_abc. Pass agent_id explicitly: ixora agents continue <agent_id> run_abc --confirm --session-id <session_id>
 ```
 
-With the agent id, `--confirm` and `--reject` read the pending calls from the
-server instead. This is how to resolve a pause in a run this machine did not
+With the agent id and `--session-id`, `--confirm` and `--reject` read the
+pending calls from the server instead. This is how to resolve a pause in a run this machine did not
 start, such as a Company Task's run or one Ixora Assistant started. A run that is
 not paused on a tool call exits `1` with
 `Run <run_id> is not waiting for a tool confirmation (status <status>).`
@@ -1224,9 +1227,9 @@ ixora sessions runs "$SESSION_ID"
 
 ```bash
 ixora agents pending --json \
-  | jq -r '.data[].run_id' \
-  | while read -r run_id; do
-      ixora agents continue "$run_id" --confirm --stream
+  | jq -r '.data[] | "\(.agent_id) \(.run_id)"' \
+  | while read -r agent_id run_id; do
+      ixora agents continue "$agent_id" "$run_id" --confirm --stream   # the session id comes from the cache
     done
 ```
 
