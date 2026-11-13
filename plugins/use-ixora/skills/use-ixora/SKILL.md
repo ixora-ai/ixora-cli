@@ -33,7 +33,7 @@ Ixora is an AgentOS for IBM i, built on agno. An instance (local or remote) serv
 
 Two clients use that API:
 
-- **The `ixora` CLI** covers the whole API with deterministic commands and JSON output, and also manages a local Docker or Podman stack (`ixora stack …`). This is what you run.
+- **The `ixora` CLI** covers the platform with deterministic commands and JSON output, except the Company wiki and the queue's admin routes, and also manages a local Docker or Podman stack (`ixora stack …`). This is what you run.
 - **Ixora Assistant** (the team `superagent`) is a built-in assistant on the instance. It chats with a person, runs the agents, teams and workflows that person may run, and uses the Company tools and Platform Builder. A bare `ixora chat` opens it.
 
 The CLI's flag reference ships with this skill in [docs/](docs/README.md), one page per command group under [docs/runtime/](docs/runtime/README.md). `ixora <group> <command> --help` works without an instance, and `ixora help --json` prints the whole command tree. Look commands up there rather than guessing flags.
@@ -144,10 +144,9 @@ Details: [docs/runtime/company.md](docs/runtime/company.md).
 ## What Ixora does not do
 
 - **It delivers no results.** Nothing pushes a schedule's, Routine's or Task's result to Slack, email or a webhook. Results stay on the instance: read them with `schedules runs`, `company routines runs`, `company tasks get`, `traces` and `sessions`. Output leaves the instance only through a tool the agent itself calls, such as a toolkit (the built-in `slack` toolkit exists only while the instance has `SLACK_TOKEN`).
-- **Unattended runs never use a default connection**, and nothing approves their pauses: a scheduled, Routine or Task run that reaches an approval tool waits for a person.
+- **Nothing approves an unattended run's pause**: a scheduled, Routine or Task run that reaches an approval tool waits for a person.
 - **No per-run model in the background.** `--model` works on a foreground `agents run` only; a background run with a model is refused (`model_not_supported_in_background`). `teams run` has no `--model`.
 - **A queued run is tried once.** A run interrupted by a restart of the instance ends in `ERROR` and is not run again (an admin can requeue it through the API).
-- **No stdio MCP servers** as toolkits, and no chat without a terminal.
 
 ## Toolkits
 
