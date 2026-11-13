@@ -119,7 +119,7 @@ The server URL is `add`'s second argument (`--server-url` on `update`), and the 
 | The model catalog, the default model and model provider keys on the instance (no restart) | `models list`, `add`, `remove`, `default`; `models providers add`, `update`, `check`, `remove` | [models](docs/runtime/models.md) |
 | Other instance secrets (integration keys) | `secrets` | [secrets](docs/runtime/secrets.md) |
 | Run agents and teams, answer pauses | `agents run`, `runs`, `pending`, `continue`, `resume`, `cancel`; `teams …` | [agents](docs/runtime/agents.md), [teams](docs/runtime/teams.md) |
-| Build, version or bind an agent; platform skills | `agents init`, `diff`, `apply`, `bind`, `versions`, `rollback`, `set-model`, `delete`; `agents skills` | build-ibmi-agent skill; [agents](docs/runtime/agents.md) |
+| Build, version or bind an agent; platform skills | `agents init`, `diff`, `apply`, `bind`, `versions`, `rollback`, `set-model`, `set-approval`, `delete`; `agents skills` | build-ibmi-agent skill; [agents](docs/runtime/agents.md) |
 | Look into past runs | `traces`, `sessions`, `stack logs` | [traces](docs/runtime/traces.md), [sessions](docs/runtime/sessions.md) |
 | Knowledge bases | `knowledge bases`, `upload`, `search`, `list` | [knowledge](docs/runtime/knowledge.md) |
 | What agents learned | `learnings`, `memories` | [learnings](docs/runtime/learnings.md), [memories](docs/runtime/memories.md) |
@@ -156,6 +156,7 @@ These are the fragile parts; follow them as written.
 - Before a command that deletes, revokes or overwrites, say what it will change and wait for the user's go-ahead. Where the command takes `--dry-run`, run that first and show the plan.
 - `ixora stack uninstall --purge` deletes the data volumes and all of `~/.ixora`, including the vault keys that decrypt stored IBM i passwords and secrets, and the keyring entries `.env` refers to. Plain `uninstall` keeps them.
 - `ixora stack upgrade` migrates the database in place, and without a terminal it does not stop to offer the backup. Back up first as [docs/stack/lifecycle.md](docs/stack/lifecycle.md) describes, unless the user says the data does not matter.
+- Never set an approval mode to `bypass` on your own (`agents set-approval`, `approvals mode`), and never to get past a pause: under `bypass`, SQL, write statements and CL run without asking on the caller's IBM i profile. The user decides; give them the command.
 - `ixora logout` on a local stack removes the bootstrap `admin` key, and `admin` has no password to sign in with again. `ixora stack restart` issues a new key.
 
 ## Gotchas

@@ -45,7 +45,7 @@ Custom agents are built with `agents init`, `diff`, `apply` and `bind`; see [`ag
 
 - [Runtime overview](runtime/README.md): instance targeting and shared conventions for these groups.
 - [`chat`](runtime/chat.md): a chat screen for agents, teams and workflows, with inline tool approval; opens Ixora Assistant (the team `superagent`) by default. Needs a terminal.
-- [`agents`](runtime/agents.md): `list`, `get`, `run`, `runs`, `continue`, `pending`, `resume`, `cancel`; `init`, `apply`, `diff`, `bind`, `versions`, `rollback`, `set-model`, `delete`; `skills` (platform skills) and `toolsets`.
+- [`agents`](runtime/agents.md): `list`, `get`, `run`, `runs`, `continue`, `pending`, `resume`, `cancel`; `init`, `apply`, `diff`, `bind`, `versions`, `rollback`, `set-model`, `set-approval`, `delete`; `skills` (platform skills) and `toolsets`.
 - [`teams`](runtime/teams.md): `list`, `get`, `set-model`, `run`, `runs`, `continue`, `resume`, `cancel`.
 - [`workflows`](runtime/workflows.md): `list`, `get`, `run`, `runs`, `continue`, `resume`, `cancel`. Gated.
 - [`traces`](runtime/traces.md): `list`, `get`, `stats`, `search`, `browse`.
@@ -54,7 +54,7 @@ Custom agents are built with `agents init`, `diff`, `apply` and `bind`; see [`ag
 - [`learnings`](runtime/learnings.md): `list`, `get`, `create`, `update`, `delete`, `users`, `delete-user`.
 - [`knowledge`](runtime/knowledge.md): `upload`, `list`, `get`, `search`, `status`, `delete`, `delete-all`, `config`, `bases`.
 - [`evals`](runtime/evals.md): `list`, `get`, `run`, `delete`. Gated.
-- [`approvals`](runtime/approvals.md): `list`, `get`, `resolve`. Gated.
+- [`approvals`](runtime/approvals.md): `list`, `get`, `resolve`, `mode`. Gated.
 - [`schedules`](runtime/schedules.md): `list`, `get`, `create`, `update`, `delete`, `pause`, `resume`, `runs`, `get-run`, `trigger`. Gated.
 - [`company`](runtime/company.md): `show`, `set`, `apply`; `products` (`list`, `get`, `create`, `update`, `delete`, `restore`), `sources` (`list`, `add`, `remove`), `routines` (`list`, `get`, `create`, `update`, `trigger`, `pause`, `resume`, `runs`, `archive`), `projects` (`list`, `get`, `create`, `update`, `approve`, `complete`, `cancel`, `delete`, `restore`), `tasks` (`list`, `get`, `create`, `update`, `accept`, `start`, `revise`, `review`, `complete`, `cancel`, `backlog`, `cancel-run`, `runs`, `delete`, `restore`).
 - [`metrics`](runtime/metrics.md): `get`, `refresh`, `refresh-status`.

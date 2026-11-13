@@ -6,6 +6,8 @@
 
 List and resolve **approval records**: requests for human sign-off that
 AgentOS stores when a tool declared with an approval requirement pauses a run.
+Show and set the instance's default **approval mode** with
+[`mode`](#mode-mode----clear).
 
 Ixora's IBM i tools do not create approval records. They pause the run for
 confirmation instead, which you resolve with
@@ -17,6 +19,7 @@ empty.
 ixora approvals list [--status <status>] [--agent-id <id>]
 ixora approvals get [id]
 ixora approvals resolve <id> --status approved|rejected [--resolution-data '<json>']
+ixora approvals mode [confirm|bypass] [--clear]
 ```
 
 ## Who can do what
@@ -24,6 +27,8 @@ ixora approvals resolve <id> --status approved|rejected [--resolution-data '<jso
 - **Members** list and get their own approval records only.
 - **Admins** list and get every record. Only an admin can resolve one: for a
   member, `resolve` answers not found.
+- **Everyone** can show the default approval mode. Only an admin can set or
+  clear it (`config:write`).
 
 ---
 
@@ -87,11 +92,53 @@ ixora approvals resolve <id> --status rejected \
 
 ---
 
+## `mode [mode] | --clear`
+
+Show or set the instance's default approval mode. It applies to every agent
+without its own setting
+([`agents set-approval`](agents.md#set-approval-agent_id-mode----clear)),
+built-in agents and manifest agents alike.
+
+| Mode | Effect |
+|---|---|
+| `confirm` (default) | Each call to `validate_and_run_sql`, `run_cl`, `run_write_tool`, or a toolkit tool under `confirm` pauses the run until a person approves or rejects it. |
+| `bypass` | Those calls run without asking. Write statements and CL commands run on the caller's IBM i profile. |
+
+The IBM i toolkit's own checks and the profile's authority still apply under
+`bypass`. The full list of what `bypass` does not change is in
+[`agents set-approval`](agents.md#set-approval-agent_id-mode----clear).
+
+```bash
+ixora approvals mode               # show the default
+ixora approvals mode bypass        # set it (admin)
+ixora approvals mode --clear       # remove it: confirm applies again (admin)
+```
+
+```text
+$ ixora approvals mode
+Default approval mode on prod: confirm (nothing set)
+```
+
+- The setting is stored on the instance and read when a run starts or
+  continues. No restart.
+- An agent's own setting wins over the default.
+- `nothing set` means no default is stored, so `confirm` applies. `set by an
+  admin` means one is stored.
+- Setting prints `Success: Default approval mode on prod is now bypass (was
+  confirm). …`. Setting `bypass` adds a warning line on stderr.
+- `-o json`: showing or clearing prints `{mode, source}` (`source` is `api`
+  or `builtin`); setting prints `{mode, source, previous}`.
+- An unknown mode, or a mode with `--clear`, exits `1` before any request. A
+  member who sets or clears it gets `403` (exit `1`).
+- [`ixora status`](status.md) shows the default and each agent's mode.
+
+---
+
 ## Approvals and paused runs
 
 | Mechanism | Created when | Resolve with |
 |---|---|---|
-| Paused run (Ixora's IBM i tools) | A run calls `validate_and_run_sql`, `run_cl`, or `run_write_tool` | `ixora agents continue <run_id> --confirm` or `--reject [note]`, or inline with `--stream` |
+| Paused run (Ixora's IBM i tools) | A run calls `validate_and_run_sql`, `run_cl`, or `run_write_tool`, and the agent's approval mode is `confirm` | `ixora agents continue <run_id> --confirm` or `--reject [note]`, or inline with `--stream` |
 | Approval record | A tool declared with an approval requirement pauses a run | `ixora approvals resolve <id> --status approved` |
 
 ---

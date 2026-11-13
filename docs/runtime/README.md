@@ -25,7 +25,7 @@ Groups marked *gated* are hidden until you run `ixora features enable <group>`. 
 ### Run agents
 
 - [`chat`](chat.md): full-screen chat with an agent, team, or workflow (terminal only).
-- [`agents`](agents.md): run agents and manage their runs; define agents with `init`, `diff`, and `apply`; `bind` profile slots; `versions`, `rollback`, `set-model`, `delete`; `skills` and `toolsets`.
+- [`agents`](agents.md): run agents and manage their runs; define agents with `init`, `diff`, and `apply`; `bind` profile slots; `versions`, `rollback`, `set-model`, `set-approval`, `delete`; `skills` and `toolsets`.
 - [`teams`](teams.md): run teams and manage their runs; `set-model` (admin).
 - [`workflows`](workflows.md): run workflows and manage their runs. *Gated.*
 
@@ -56,7 +56,7 @@ Groups marked *gated* are hidden until you run `ixora features enable <group>`. 
 
 ### Governance and scheduling
 
-- [`approvals`](approvals.md): resolve approval requests. *Gated.*
+- [`approvals`](approvals.md): resolve approval requests; `mode`, the instance's default approval mode. *Gated.*
 - [`evals`](evals.md): run and review evals. *Gated.*
 - [`schedules`](schedules.md): run agents, teams, and workflows on a cron schedule. *Gated.*
 - [`company`](company.md): Company OS: the company details, Products, their Sources, Routines, Projects and Tasks, and setup from a file.
