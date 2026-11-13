@@ -155,6 +155,13 @@ A background run on an instance with a durable job queue is continued in the bac
 
 Teams have no `--confirm` or `--reject` shortcut and no paused-run cache. `teams run --bypass-confirmations` approves inline.
 
+| Flag | Effect |
+|---|---|
+| `--requirements <json>` | The resolved `requirements[]`. Must be a JSON array. |
+| `--stream` | Stream the response. |
+| `--session-id <id>` | Session of the run. |
+| `--user-id <id>` | Same as on `run`. |
+
 ### Approve a run Ixora Assistant handed off
 
 When an agent or team that Ixora Assistant (the team `superagent`) runs pauses for a tool confirmation, Ixora Assistant's run pauses on its tool `continue_paused_run`. `teams run superagent` exits `4`; stderr shows `Tool: continue_paused_run` with `Args:` that hold the agent's pending calls. Resolve it with `continue`:
@@ -169,13 +176,6 @@ ixora teams continue superagent "$run" --session-id "$sid" --requirements "$reqs
 
 - `confirmed: true` runs the agent's pending calls, and the reply holds Ixora Assistant's answer with the agent's result. A new pause exits `4` again.
 - `confirmed: false` (optionally with `confirmation_note`) ends the agent's pending calls without running them, and Ixora Assistant passes the note to the agent.
-
-| Flag | Effect |
-|---|---|
-| `--requirements <json>` | The resolved `requirements[]`. Must be a JSON array. |
-| `--stream` | Stream the response. |
-| `--session-id <id>` | Session of the run. |
-| `--user-id <id>` | Same as on `run`. |
 
 ---
 
