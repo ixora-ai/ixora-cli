@@ -221,6 +221,12 @@ export function displayPausedToolInfo(
   );
 }
 
+/** ` --session-id <id>` for a continue hint: teams and workflows have no
+ *  paused-run cache, and their continue routes need the session. */
+function sessionFlag(sessionId: string | null): string {
+  return sessionId ? ` --session-id ${sessionId}` : "";
+}
+
 /**
  * Surface a paused run that won't be auto-confirmed, per kind: agents cache
  * the pending tools (`agents continue --confirm` reads that cache) and get
@@ -273,7 +279,7 @@ export function surfacePausedRun(
       `\n${chalk.yellow.bold(`[Run Paused -- step '${String(active.step_name ?? active.step_id)}' needs input]`)}\n`,
     );
     process.stderr.write(
-      `${chalk.dim(`Resolve with \`ixora workflows continue ${resourceId} ${runId} '<step_requirements JSON>'\`: take step_requirements[] from the paused run's JSON output (-o json), resolve the LAST entry (confirmed / user_input / selected_choices) and send the whole array.`)}\n`,
+      `${chalk.dim(`Resolve with \`ixora workflows continue ${resourceId} ${runId}${sessionFlag(sessionId)} '<step_requirements JSON>'\`: take step_requirements[] from the paused run's JSON output (-o json), resolve the LAST entry (confirmed / user_input / selected_choices) and send the whole array.`)}\n`,
     );
     return [];
   }
@@ -311,9 +317,10 @@ export function surfacePausedRun(
   );
   for (const tool of tools) {
     process.stderr.write(`  Tool: ${chalk.cyan(String(tool.tool_name))}\n`);
+    process.stderr.write(`  Args: ${JSON.stringify(tool.tool_args ?? {})}\n`);
   }
   process.stderr.write(
-    `${chalk.dim(`Resolve with \`ixora teams continue ${resourceId} ${runId} --requirements '<requirements JSON>'\`: take requirements[] from the paused run's JSON output (-o json), set tool_execution.confirmed true/false on each pending entry and send the array; or re-run the task with --bypass-confirmations to auto-approve.`)}\n`,
+    `${chalk.dim(`Resolve with \`ixora teams continue ${resourceId} ${runId}${sessionFlag(sessionId)} --requirements '<requirements JSON>'\`: take requirements[] from the paused run's JSON output (-o json), set tool_execution.confirmed true/false on each pending entry and send the array; or re-run the task with --bypass-confirmations to auto-approve.`)}\n`,
   );
   return tools;
 }
@@ -354,6 +361,7 @@ export async function handleStreamRun(
   const errorEvent = ERROR_EVENTS[resourceType];
   const pausedEvent = PAUSED_EVENTS[resourceType];
   const startedEvent = STARTED_EVENTS[resourceType];
+  const runEvents = new Set([contentEvent, completedEvent, errorEvent, pausedEvent]);
 
   /** Shared pause handling for both output branches: surface the pause
    *  (hint + agent cache) and publish the IDs the caller resumes with. */
@@ -396,6 +404,12 @@ export async function handleStreamRun(
       for await (const event of stream) {
         if (format === "json") events.push(event);
         const ev = event as Record<string, unknown>;
+        if (runEvents.has(event.event)) {
+          // A partial replay (`resume --last-event-index`) skips the started
+          // event; the run's own later events carry the same ids.
+          accSessionId ??= (ev.session_id as string | undefined) ?? null;
+          accRunId ??= (ev.run_id as string | undefined) ?? null;
+        }
         if (startedEvent && event.event === startedEvent) {
           accSessionId = (ev.session_id as string) ?? accSessionId;
           accRunId = (ev.run_id as string) ?? accRunId;

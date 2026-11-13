@@ -13,6 +13,7 @@ import {
 } from "./agent-manifest.js";
 import type { TableSpec } from "./agentos-output.js";
 import { modelRuleLabel, type ModelWiring } from "./agentos-set-model.js";
+import { approvalText, type ApprovalView } from "./approval-mode.js";
 
 /** One authority check of a bound connection against its slot's `requires` (warn only). */
 export interface Finding {
@@ -94,6 +95,8 @@ export interface AgentRuntime {
   /** A binding allows override, but this version uses a personal toolkit: everyone runs on the binding. */
   override_ignored: boolean;
   model: { id: string | null; rule: ModelWiring["rule"] };
+  /** Whether confirmation-required tools pause the run, and which setting chose it. */
+  approval: ApprovalView;
   schedules: Array<{ id: string; name: string; cron: string; enabled: boolean }>;
 }
 
@@ -376,7 +379,7 @@ function versionLine(runtime: AgentRuntime): string {
 
 /**
  * The `agents get` detail rows (J5): agent, name, description, version,
- * resolved model, schedules (one per line), and whether a schedule can run
+ * resolved model, approval mode, schedules (one per line), and whether a schedule can run
  * it. The profile table and the readiness lines print after them.
  */
 export function runtimeDetail(runtime: AgentRuntime, description: string | null): Array<[string, string]> {
@@ -388,6 +391,7 @@ export function runtimeDetail(runtime: AgentRuntime, description: string | null)
     "Model",
     runtime.model.id ? `${runtime.model.id} (${modelRuleLabel(runtime.model.rule)})` : "(none)",
   ]);
+  rows.push(["Approvals", approvalText(runtime.approval)]);
   rows.push([
     "Schedules",
     runtime.schedules.length === 0

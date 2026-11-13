@@ -21,7 +21,7 @@ ixora schedules trigger <id>
 
 ## Before you schedule
 
-1. **Check the instance's scheduler is on.** A local stack runs it: the compose file sets `IXORA_SCHEDULER` to `true` unless `.env` says otherwise. Elsewhere the scheduler is off unless the instance's operator sets `IXORA_SCHEDULER=true`. Without it, schedules are stored but never fire, and `trigger` fails with `Server unavailable: Scheduler is not running`. To turn it off on a local stack:
+1. **Check the instance's scheduler is on.** A local stack runs it: the compose file sets `IXORA_SCHEDULER` to `true` unless `.env` says otherwise. It is also the API's own default; an operator turns it off with `IXORA_SCHEDULER=false`. Without it, schedules are stored but never fire, and `trigger` fails with `Server unavailable: Scheduler is not running`. To turn it off on a local stack:
 
    ```bash
    ixora stack config set IXORA_SCHEDULER false
@@ -46,7 +46,7 @@ ixora schedules trigger <id>
 A schedule that runs an agent (`/agents/<id>/runs`) needs a binding for every profile slot of the agent. `create`, and an `update` that changes `--endpoint` or `--method`, is refused otherwise. The CLI exits 1 with the instance's message, which ends with the `ixora agents bind` line that fixes it:
 
 ```text
-Error: Cannot schedule: ibmi-agent--default has 1 profile unbound (default), and scheduled runs use bindings only, never a default connection. Run: ixora agents bind ibmi-agent--default <connection>
+Error: Cannot schedule: ibmi-agent--default has 1 profile unbound (default), and scheduled and Company runs use bindings only, never a default connection. Run: ixora agents bind ibmi-agent--default <connection>
 ```
 
 `ixora agents get <id>` shows `Schedulable: yes` once every slot is bound.
@@ -54,7 +54,7 @@ Error: Cannot schedule: ibmi-agent--default has 1 profile unbound (default), and
 - **Code-defined team or workflow** (`/teams/<id>/runs`, `/workflows/<id>/runs`): checked through every IBM i agent it runs, and a team leader with IBM i tools. The message lists unbound slots as `<agent>/<slot>` and joins the bind lines with `&&`.
 - **Stored team or workflow**: it names its members only when it runs, so `create` does not check it. Each tool call on an unbound slot is refused when the schedule fires.
 
-The instance checks again at fire time. A scheduled run of an agent, or of a code-defined team or workflow, with an unbound slot fails with `409 bindings_required` (`Scheduled run refused: ...`); `get-run` shows the message under `Error`.
+The instance checks again at fire time. A scheduled run of an agent, or of a code-defined team or workflow, with an unbound slot fails with `409 bindings_required` (`Run refused: <agent> has N profile unbound (...), and scheduled and Company runs use bindings only, never a default connection. Run: ixora agents bind <agent> <connection>`); `get-run` shows the message under `Error`.
 
 A scheduled run always runs the agent's current version.
 
@@ -206,6 +206,7 @@ ixora schedules trigger <id> --timeout 120
 ```
 
 - Output: `Run ID`, `Schedule ID`, `Attempt`, `Status`, `Agent Run ID`, `Triggered At`.
+- A run that does not succeed, a refused fire included, exits `1` with `Error: Schedule run <status> (HTTP <code>): <detail>.` A paused run exits `0`.
 - A paused schedule is refused (`API error (409): Schedule is disabled`). Resume it first.
 - The server answers only when the run finishes. It polls the run every 30 seconds, so even a short run takes about 30 seconds.
 - Without `--timeout`, the CLI waits for the schedule's `--timeout-seconds` plus 60 seconds. `--timeout <seconds>` waits less.

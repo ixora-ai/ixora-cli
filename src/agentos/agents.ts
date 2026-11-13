@@ -16,7 +16,12 @@ import {
   instanceLabel,
   urlContext,
 } from "../lib/agentos-client.js";
-import { handleError, isNotFoundError, sanitizeServerMessage } from "../lib/agentos-errors.js";
+import {
+  continueErrorContext,
+  handleError,
+  isNotFoundError,
+  sanitizeServerMessage,
+} from "../lib/agentos-errors.js";
 import { IXORA_DIR_DISPLAY } from "../lib/constants.js";
 import {
   ManifestError,
@@ -51,7 +56,7 @@ import {
   type Connection,
   type RollbackResult,
 } from "../lib/agent-runtime.js";
-import { fetchAgentsWithRuntime, overviewRow, stateText } from "../lib/agent-overview.js";
+import { approvalCell, fetchAgentsWithRuntime, overviewRow, stateText } from "../lib/agent-overview.js";
 import {
   inspectDetail,
   SETTINGS_TABLE,
@@ -69,6 +74,7 @@ import {
   type PushSkillResult,
 } from "../lib/agent-skills.js";
 import { interactiveResume } from "../lib/agentos-interactive.js";
+import { isRunStream, sendContinue } from "../lib/agentos-continue.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
   getOutputFormat,
@@ -89,7 +95,7 @@ import {
   readPausedRun,
 } from "../lib/agentos-paused-runs.js";
 import type { PausedRunState } from "../lib/agentos-paused-runs.js";
-import { requestResumeStream } from "../lib/agentos-resume.js";
+import { requestResumeStream, resumeErrorContext } from "../lib/agentos-resume.js";
 import {
   componentChoices,
   modelRuleLabel,
@@ -99,6 +105,7 @@ import {
 import {
   displayPausedToolInfo,
   EXIT_CODE_PAUSED,
+  extractPendingTools,
   handleNonStreamRun,
   handleStreamRun,
   type StreamRunResult,
@@ -107,18 +114,58 @@ import {
   buildConfirmPayload,
   buildRejectPayload,
   buildRunForm,
+  isFinishedStatus,
+  pollBackgroundRun,
   startBackgroundRun,
   type StartBackgroundRunInput,
 } from "../lib/agentos-background.js";
 import { parseModelId } from "../lib/models.js";
+import {
+  APPROVAL_MODES,
+  approvalRuleLabel,
+  BYPASS_HELP,
+  isApprovalMode,
+  type ApprovalMode,
+  type ApprovalView,
+  type DefaultApproval,
+} from "../lib/approval-mode.js";
 import { writeBackgroundRun } from "../lib/agentos-background-runs.js";
 import {
   cancelRun,
   emitBackgroundStart,
+  emitQueuedContinue,
   pausedSummary,
   runsAction,
   watchRun,
 } from "../lib/agentos-runs-command.js";
+
+/**
+ * A paused run's pending calls read from the server, in the paused-run cache's
+ * shape; null (exit 1, error printed) when the run is not paused on one.
+ */
+async function fetchPausedRun(
+  client: AgentOSClient,
+  agentId: string,
+  runId: string,
+  sessionId: string | undefined,
+): Promise<PausedRunState | null> {
+  const run = await pollBackgroundRun(client, "agent", agentId, runId, sessionId);
+  const status = String(run.status ?? "UNKNOWN");
+  const tools = extractPendingTools(run);
+  if (status.toUpperCase() !== "PAUSED" || tools.length === 0) {
+    writeError(`Run ${runId} is not waiting for a tool confirmation (status ${status}).`);
+    process.exitCode = 1;
+    return null;
+  }
+  return {
+    agent_id: agentId,
+    run_id: runId,
+    session_id: typeof run.session_id === "string" ? run.session_id : (sessionId ?? null),
+    resource_type: "agent",
+    paused_at: new Date().toISOString(),
+    tools,
+  };
+}
 
 export const agentsCommand = new Command("agents").description("Manage agents");
 
@@ -155,7 +202,7 @@ agentsCommand
       }
 
       // The table says how each agent stands for you: who it runs as, its
-      // model, whether it can run. The description is in `-o wide`.
+      // model, its approval mode, whether it can run. The description is in `-o wide`.
       const { paged } = pageOf(await fetchAgentsWithRuntime(client));
       const rows = paged.map(({ agent, runtime }) => ({
         ...overviewRow(agent, runtime),
@@ -172,22 +219,24 @@ agentsCommand
       const wide = isWideOutput(cmd);
       const spec: TableSpec = wide
         ? {
-            columns: ["ID", "RUNS AS", "MODEL", "STATE", "DESCRIPTION"],
-            keys: ["id", "runs_as", "model", "state", "description"],
+            columns: ["ID", "RUNS AS", "MODEL", "APPROVALS", "STATE", "DESCRIPTION"],
+            keys: ["id", "runs_as", "model", "approval", "state", "description"],
             hints: {
               id: { protected: true },
               runs_as: { protected: true },
               model: { protected: true },
+              approval: { protected: true, format: approvalCell },
               state: { protected: true, ...state },
               description: { overflow: "wrap" },
             },
           }
         : {
-            columns: ["ID", "RUNS AS", "MODEL", "STATE"],
-            keys: ["id", "runs_as", "model", "state"],
+            columns: ["ID", "RUNS AS", "MODEL", "APPROVALS", "STATE"],
+            keys: ["id", "runs_as", "model", "approval", "state"],
             hints: {
               id: { protected: true },
               runs_as: { overflow: "truncate-middle" },
+              approval: { format: approvalCell },
               state,
             },
           };
@@ -536,6 +585,7 @@ agentsCommand
       // Snapshot of the parsed agent_id so the catch handler can echo it.
       // The actual destructure below keeps the original narrowed types.
       let capturedAgentId: string | undefined;
+      let capturedRunId: string | undefined;
       try {
         const client = getClient(cmd);
 
@@ -549,6 +599,7 @@ agentsCommand
         }
         let { agentId, runId, toolResults } = parsed;
         capturedAgentId = agentId;
+        capturedRunId = runId;
 
         let cached: PausedRunState | null = null;
         if (!agentId || options.confirm || options.reject !== undefined) {
@@ -557,7 +608,7 @@ agentsCommand
         if (!agentId) {
           if (!cached) {
             writeError(
-              `No cached paused state for run ${runId}. Pass agent_id explicitly: ixora agents continue <agent_id> ${runId}`,
+              `No cached paused state for run ${runId}. Pass agent_id explicitly: ixora agents continue <agent_id> ${runId} --confirm --session-id <session_id>`,
             );
             process.exitCode = 1;
             return;
@@ -567,6 +618,13 @@ agentsCommand
 
         let tools: string;
         let sessionId = options.sessionId as string | undefined;
+
+        if (!cached && (options.confirm || options.reject !== undefined)) {
+          // A run this machine did not see pause (a Company Task's run, or
+          // one Ixora Assistant started): read its pending calls from the server.
+          cached = await fetchPausedRun(client, agentId, runId, sessionId);
+          if (!cached) return;
+        }
 
         if (options.confirm) {
           if (!cached) {
@@ -602,27 +660,26 @@ agentsCommand
 
         let rePaused = false;
         let streamResult: StreamRunResult | undefined;
-        if (options.stream) {
-          const stream = await client.agents.continue(agentId, runId, {
-            tools,
-            sessionId,
-            userId: options.userId,
-            stream: true,
+        const result = await sendContinue(
+          client,
+          agentId,
+          runId,
+          { kind: "agent", tools },
+          { sessionId, userId: options.userId, stream: Boolean(options.stream) },
+        );
+        if (isRunStream(result)) {
+          streamResult = await handleStreamRun(cmd, result, "agent", {
+            resourceId: agentId,
+            prompt: cached?.prompt,
           });
-          streamResult = await handleStreamRun(
-            cmd,
-            stream as AgentStream,
-            "agent",
-            { resourceId: agentId, prompt: cached?.prompt },
-          );
           rePaused = streamResult.paused;
-        } else {
-          const result = await client.agents.continue(agentId, runId, {
-            tools,
+        } else if (
+          !emitQueuedContinue(cmd, "agent", agentId, runId, result, {
             sessionId,
-            userId: options.userId,
-            stream: false,
-          });
+            prompt: cached?.prompt,
+            resolved: tools,
+          })
+        ) {
           const status =
             typeof (result as Record<string, unknown>)?.status === "string"
               ? ((result as Record<string, unknown>).status as string).toLowerCase()
@@ -657,14 +714,46 @@ agentsCommand
         }
       } catch (err) {
         handleError(err, {
-          resource: "Agent",
-          identifier: capturedAgentId,
-          listCommand: "ixora agents list",
+          ...continueErrorContext(err, "Agent", capturedAgentId, "ixora agents list", capturedRunId),
           ...urlContext(cmd),
         });
       }
     },
   );
+
+/**
+ * The cached paused runs, each re-read from the instance. A run that has
+ * since finished (approved by `--bypass-confirmations`, from another
+ * terminal or over HTTP, or cancelled) leaves the cache and the list. A run
+ * the instance does not answer for, such as one from another instance, stays.
+ */
+async function dropFinishedPausedRuns(
+  cmd: Command,
+  cached: PausedRunState[],
+): Promise<PausedRunState[]> {
+  if (cached.length === 0) return cached;
+  let client: ReturnType<typeof getClient>;
+  try {
+    client = getClient(cmd);
+  } catch {
+    return cached; // no instance to ask: the cache stands
+  }
+  const finished = new Set<string>();
+  await Promise.all(
+    cached.map(async (s) => {
+      try {
+        const run = await pollBackgroundRun(client, "agent", s.agent_id, s.run_id, s.session_id);
+        if (typeof run.status === "string" && isFinishedStatus(run.status)) {
+          deletePausedRun(s.run_id);
+          finished.add(s.run_id);
+        }
+      } catch {
+        // Keep the entry.
+      }
+    }),
+  );
+  return cached.filter((s) => !finished.has(s.run_id));
+}
 
 agentsCommand
   .command("pending")
@@ -699,7 +788,7 @@ agentsCommand
         return;
       }
 
-      const all = listPausedRuns();
+      const all = await dropFinishedPausedRuns(cmd, listPausedRuns());
       const rows = all.map((s) => {
         const ageMs = Date.now() - new Date(s.paused_at ?? 0).getTime();
         const ageMin = Math.max(0, Math.round(ageMs / 60_000));
@@ -728,6 +817,9 @@ agentsCommand
           `${chalk.dim("Reject: ")} ixora agents continue <RUN ID> --reject --stream\n`,
         );
       }
+      process.stderr.write(
+        `${chalk.dim("Runs a Routine or Task started: ixora company routines runs <id>, ixora company tasks runs <id>")}\n`,
+      );
     } catch (err) {
       handleError(err, {
         resource: "Paused run",
@@ -764,9 +856,7 @@ agentsCommand
       await handleStreamRun(cmd, stream, "agent", { resourceId: agentId });
     } catch (err) {
       handleError(err, {
-        resource: "Agent",
-        identifier: agentId,
-        listCommand: "ixora agents list",
+        ...resumeErrorContext(err, "agent", agentId, runId),
         ...urlContext(cmd),
       });
     }
@@ -1078,6 +1168,145 @@ agentsCommand
       }
     },
   );
+
+agentsCommand
+  .command("set-approval")
+  .argument("[agent_id]", "Agent ID (with --default, the mode); omit it to choose in a terminal")
+  .argument("[mode]", "confirm or bypass; omit it to choose in a terminal (with --default, to show the default otherwise)")
+  .option("--clear", "Remove the setting: the instance default (with --default, confirm) applies again")
+  .option("--default", "Set the instance default for agents without their own setting (admin)")
+  .description(
+    "Set whether an agent's confirmation-required tools pause for approval (the agent's owner or an admin), or the instance default",
+  )
+  .addHelpText(
+    "after",
+    `\n${BYPASS_HELP}\n\nAn admin sets any agent and the instance default; the owner of a stored agent\nsets their own. The next run uses the new mode; nothing restarts.\n\nExamples:\n  ixora agents set-approval ibmi-agent bypass\n  ixora agents set-approval --default bypass\n  ixora agents set-approval --default --clear\n`,
+  )
+  .action(
+    async (
+      agentArg: string | undefined,
+      modeArg: string | undefined,
+      options: { clear?: boolean; default?: boolean },
+      cmd,
+    ) => {
+      if (options.default) {
+        if (modeArg !== undefined) {
+          writeError("With --default, pass only the mode.");
+          process.exitCode = 1;
+          return;
+        }
+        await setDefaultApproval(cmd, agentArg, options.clear === true);
+        return;
+      }
+      if (options.clear && modeArg !== undefined) {
+        writeError("Pass a mode or --clear, not both.");
+        process.exitCode = 1;
+        return;
+      }
+      if (modeArg !== undefined && !isApprovalMode(modeArg)) {
+        writeError(`Invalid mode '${modeArg}'. Expected ${APPROVAL_MODES.join(" or ")}.`);
+        process.exitCode = 1;
+        return;
+      }
+      let agentId = agentArg ?? "";
+      try {
+        const client = getClient(cmd);
+        agentId = agentArg ?? (await chooseAgent(cmd, client));
+        const mode: ApprovalMode | null = options.clear ? null : (modeArg ?? (await chooseApprovalMode(cmd)));
+        const view = await client.request<ApprovalView>(
+          "PUT",
+          `/agents/${encodeURIComponent(agentId)}/approval-mode`,
+          jsonBody({ mode }),
+        );
+        const verb = options.clear ? "setting cleared; it uses" : "set to";
+        reportMutation(
+          cmd,
+          { agent_id: agentId, ...view },
+          `Agent '${agentId}' approval mode ${verb} ${view.mode} (${approvalRuleLabel(view.rule)}) on ${instanceLabel(cmd)}.`,
+        );
+        if (view.mode === "bypass" && getOutputFormat(cmd) === "table") {
+          process.stderr.write(
+            `${chalk.yellow("!")} Its confirmation-required tools now run without asking. Set by its owner, this covers the owner's runs; set by an admin, everyone's.\n`,
+          );
+        }
+      } catch (err) {
+        if (isPromptCancellation(err)) throw err;
+        if (isNotFoundError(err)) {
+          writeError(
+            `Agent '${agentId}' not found. Run \`ixora agents list\` to see available IDs.`,
+          );
+          process.exitCode = 1;
+          return;
+        }
+        handleError(err, {
+          resource: "Agent",
+          identifier: agentId,
+          listCommand: "ixora agents list",
+          ...urlContext(cmd),
+        });
+      }
+    },
+  );
+
+/** `PUT /approval-mode`: the new default and the one it replaced. */
+interface DefaultApprovalSet extends DefaultApproval {
+  previous: ApprovalMode;
+}
+
+/** `set-approval --default [mode] | --clear`: the instance default (admin). */
+async function setDefaultApproval(cmd: Command, modeArg: string | undefined, clear: boolean): Promise<void> {
+  if (clear && modeArg !== undefined) {
+    writeError("Pass a mode or --clear, not both.");
+    process.exitCode = 1;
+    return;
+  }
+  if (modeArg !== undefined && !isApprovalMode(modeArg)) {
+    writeError(`Invalid mode '${modeArg}'. Expected ${APPROVAL_MODES.join(" or ")}.`);
+    process.exitCode = 1;
+    return;
+  }
+  try {
+    const client = getClient(cmd);
+    const instance = instanceLabel(cmd);
+    if (clear) {
+      await client.request("DELETE", "/approval-mode");
+      const current = await client.request<DefaultApproval>("GET", "/approval-mode");
+      reportMutation(
+        cmd,
+        { ...current },
+        `Default approval mode on ${instance} cleared; it is ${current.mode}. Agents without their own setting use it on their next run.`,
+      );
+      return;
+    }
+    if (modeArg === undefined && !canPick(cmd)) {
+      // No mode and nothing to choose with: show the default.
+      const current = await client.request<DefaultApproval>("GET", "/approval-mode");
+      if (getOutputFormat(cmd) !== "table") {
+        printJson(current);
+        return;
+      }
+      process.stdout.write(
+        `Default approval mode on ${instance}: ${current.mode} (${current.source === "api" ? "set by an admin" : "nothing set"})\n`,
+      );
+      return;
+    }
+    const mode = (modeArg as ApprovalMode | undefined) ?? (await chooseApprovalMode(cmd));
+    const result = await client.request<DefaultApprovalSet>("PUT", "/approval-mode", jsonBody({ mode }));
+    reportMutation(
+      cmd,
+      { ...result },
+      `Default approval mode on ${instance} is now ${result.mode} (was ${result.previous}). Agents without their own setting use it on their next run.`,
+    );
+    if (result.mode === "bypass" && getOutputFormat(cmd) === "table") {
+      process.stderr.write(
+        `${chalk.yellow("!")} Confirmation-required tools of those agents now run without asking, on the caller's IBM i profile.\n`,
+      );
+    }
+  } catch (err) {
+    if (isPromptCancellation(err)) throw err;
+    handleError(err, urlContext(cmd));
+  }
+}
 
 agentsCommand
   .command("delete")
@@ -1508,6 +1737,19 @@ async function chooseAgent(cmd: Command, client: AgentOSClient): Promise<string>
   return pickOne("Agent", componentChoices(await client.agents.list()), {
     empty: `No agents on ${instanceLabel(cmd)}. Create one first: ixora agents init <dir>, then ixora agents apply <dir>`,
   });
+}
+
+/** `set-approval` with no mode: choose in a terminal with table output; otherwise it is required. */
+async function chooseApprovalMode(cmd: Command): Promise<ApprovalMode> {
+  if (!canPick(cmd)) throw needArgument("a mode: confirm or bypass");
+  return pickOne<ApprovalMode>(
+    "Approval mode",
+    [
+      { name: `confirm  ${chalk.dim("each confirmation-required call pauses for approval")}`, value: "confirm" },
+      { name: `bypass   ${chalk.dim("those calls run without asking, on the caller's IBM i profile")}`, value: "bypass" },
+    ],
+    { empty: "No modes" },
+  );
 }
 
 /**

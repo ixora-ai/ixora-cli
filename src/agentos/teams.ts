@@ -1,6 +1,6 @@
 import { parseNonNegativeInt, parsePositiveInt } from "../lib/agentos-options.js";
 import { APIError } from "@worksofadam/agentos-sdk";
-import type { AgentOSClient, AgentStream } from "@worksofadam/agentos-sdk";
+import type { AgentOSClient } from "@worksofadam/agentos-sdk";
 import { Command } from "commander";
 import { isPromptCancellation } from "../lib/agentos-admin.js";
 import {
@@ -8,7 +8,7 @@ import {
   instanceLabel,
   urlContext,
 } from "../lib/agentos-client.js";
-import { handleError } from "../lib/agentos-errors.js";
+import { continueErrorContext, handleError } from "../lib/agentos-errors.js";
 import { canPick, needArgument, pickOne } from "../lib/agentos-pick.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
@@ -23,7 +23,7 @@ import {
   resolveModelChoice,
   type SetModelResponse,
 } from "../lib/agentos-set-model.js";
-import { requestResumeStream } from "../lib/agentos-resume.js";
+import { requestResumeStream, resumeErrorContext } from "../lib/agentos-resume.js";
 import {
   handleNonStreamRun,
   handleStreamRun,
@@ -34,11 +34,13 @@ import { writeBackgroundRun } from "../lib/agentos-background-runs.js";
 import {
   type ContinuePayload,
   isJsonArray,
+  isRunStream,
   sendContinue,
 } from "../lib/agentos-continue.js";
 import {
   cancelRun,
   emitBackgroundStart,
+  emitQueuedContinue,
   pausedSummary,
   runsAction,
   watchRun,
@@ -429,21 +431,21 @@ teamsCommand
           ...(requirements !== undefined ? { requirements } : {}),
           ...(message !== undefined ? { input: message } : {}),
         };
-        if (options.stream) {
-          const stream = await sendContinue(client, teamId, runId, payload, {
-            sessionId: options.sessionId,
-            userId: options.userId,
-            stream: true,
-          });
-          await handleStreamRun(cmd, stream as AgentStream, "team", {
+        const result = await sendContinue(client, teamId, runId, payload, {
+          sessionId: options.sessionId,
+          userId: options.userId,
+          stream: Boolean(options.stream),
+        });
+        if (isRunStream(result)) {
+          await handleStreamRun(cmd, result, "team", {
             resourceId: teamId,
           });
-        } else {
-          const result = await sendContinue(client, teamId, runId, payload, {
+        } else if (
+          !emitQueuedContinue(cmd, "team", teamId, runId, result, {
             sessionId: options.sessionId,
-            userId: options.userId,
-            stream: false,
-          });
+            resolved: requirements,
+          })
+        ) {
           await handleNonStreamRun(
             cmd,
             { result },
@@ -452,9 +454,7 @@ teamsCommand
         }
       } catch (err) {
         handleError(err, {
-          resource: "Team",
-          identifier: teamId,
-          listCommand: "ixora teams list",
+          ...continueErrorContext(err, "Team", teamId, "ixora teams list", runId),
           ...urlContext(cmd),
         });
       }
@@ -487,9 +487,7 @@ teamsCommand
       await handleStreamRun(cmd, stream, "team", { resourceId: teamId });
     } catch (err) {
       handleError(err, {
-        resource: "Team",
-        identifier: teamId,
-        listCommand: "ixora teams list",
+        ...resumeErrorContext(err, "team", teamId, runId),
         ...urlContext(cmd),
       });
     }

@@ -44,6 +44,8 @@ export interface ErrorContext {
   instanceKind?: "stack" | "external" | "workspace";
   /** The resolved instance id (from `urlContext`); undefined for a `--url` target. */
   instanceId?: string;
+  /** Text appended to a NotFoundError message, after the id. */
+  detail?: string;
 }
 
 /**
@@ -187,6 +189,31 @@ export function isNotFoundError(err: unknown): boolean {
 }
 
 /**
+ * Error context for a failed `continue`. The route answers 404 for a missing
+ * agent, team or workflow, and also ("No runs found for run ID <id>") for a
+ * run the caller cannot see: another user's run, or a wrong run or session
+ * id. The second names the run, keeps the server's words and states the
+ * owner rule.
+ */
+export function continueErrorContext(
+  err: unknown,
+  resource: string,
+  identifier: string | undefined,
+  listCommand: string,
+  runId: string | undefined,
+): ErrorContext {
+  const message = err instanceof Error ? err.message : "";
+  if (isNotFoundError(err) && /\b(no runs found|run not found)\b/i.test(message)) {
+    return {
+      resource: "Run",
+      identifier: runId,
+      detail: `The server said: ${sanitizeServerMessage(message)}. Only the user a run belongs to can continue it; check the run id and --session-id.`,
+    };
+  }
+  return { resource, identifier, listCommand };
+}
+
+/**
  * True when the SDK gave up waiting for a response: it raises a status-0
  * `APIError("Request timed out after <n>ms")`. Lets long-blocking commands
  * say what the server is still doing instead of the generic `API error (0)`.
@@ -268,7 +295,8 @@ function writeErr(msg: string): void {
 function formatNotFound(ctx?: ErrorContext): string {
   const what = ctx?.resource ?? "Resource";
   const id = ctx?.identifier;
-  const head = id ? `${what} '${id}' not found.` : `${what} not found.`;
+  const base = id ? `${what} '${id}' not found.` : `${what} not found.`;
+  const head = ctx?.detail ? `${base} ${ctx.detail}` : base;
   if (!ctx?.listCommand) return head;
   return `${head} Run \`${ctx.listCommand}\` to see available IDs.`;
 }

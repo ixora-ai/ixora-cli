@@ -113,6 +113,8 @@ ixora workflows continue nightly-audit "$(jq -r .run_id paused.json)" "$reqs"
 
 `continue` takes `--stream`, `--session-id <id>`, and `--user-id <id>` (same meaning as on `run`).
 
+A background run on an instance with a durable job queue is continued in the background. `continue` prints `status: PENDING` (with `-o json`, `{run_id, session_id, status: "PENDING"}`) instead of the result, and the poll command. Poll it with `workflows runs <run_id>`. See [Instances with a durable job queue](agents.md#instances-with-a-durable-job-queue).
+
 ---
 
 ## `resume <workflow_id> <run_id>`

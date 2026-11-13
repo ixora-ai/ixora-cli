@@ -2,8 +2,9 @@
 //
 // Rendered ABOVE the editor (not as a fullscreen overlay) so the transcript
 // stays visible — Claude Code-style inline confirmation. Shows the tool name
-// + args (capped to a preview; full args are never load-bearing for the
-// decision) with Approve / Reject / Reject with note / (Approve all,
+// + args (in full up to a cap that only a pathological payload reaches: the
+// args are the decision, e.g. the SQL statements in a continue_paused_run
+// approval) with Approve / Reject / Reject with note / (Approve all,
 // multi-tool pauses only). "Reject with note" swaps to an inline Input for
 // the note. Esc/Ctrl+C resolve as REJECT with the default note — the safe
 // choice, and the continue is still always sent (HITL defect B), so the run
@@ -33,8 +34,12 @@ export type PauseChoice =
   | { kind: "approve-all" }
   | { kind: "reject"; note?: string };
 
-/** Args previews are capped so one huge payload can't flood the screen. */
-const ARGS_PREVIEW_LINES = 8;
+/**
+ * Args are shown in full up to this many wrapped lines, so a long statement
+ * or several pending calls stay visible while one huge payload can't flood
+ * the screen.
+ */
+const ARGS_PREVIEW_LINES = 60;
 
 /** Capped args body, wrapped to width (never exceeds it). */
 class ArgsBody implements Component {
@@ -56,7 +61,9 @@ class ArgsBody implements Component {
       .flatMap((line) => wrapTextWithAnsi(this.theme.dim(line), innerWidth));
     const capped = lines.slice(0, ARGS_PREVIEW_LINES);
     if (lines.length > capped.length) {
-      capped.push(this.theme.dim(`… (+${lines.length - capped.length} more lines)`));
+      capped.push(
+        this.theme.dim(`… (+${lines.length - capped.length} more lines)`),
+      );
     }
     return capped.map((line) => "  " + line);
   }

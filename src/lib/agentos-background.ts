@@ -72,9 +72,19 @@ export async function startBackgroundRun(
   input: StartBackgroundRunInput,
 ): Promise<BackgroundRunStart> {
   const path = `/${PATH_PREFIX[kind]}/${encodeURIComponent(resourceId)}/runs`;
-  const body = await client.request<Record<string, unknown>>("POST", path, {
-    body: buildBackgroundForm(input),
-  });
+  let body: Record<string, unknown>;
+  try {
+    body = await client.request<Record<string, unknown>>("POST", path, {
+      body: buildBackgroundForm(input),
+    });
+  } catch (err) {
+    if (isQueueFull(err)) {
+      throw new Error(
+        "The instance's job queue is full, so the run was not started. Wait for queued runs to finish, then retry.",
+      );
+    }
+    throw err;
+  }
   const runId = body?.run_id;
   if (typeof runId !== "string" || runId.length === 0) {
     throw new Error(
@@ -86,6 +96,25 @@ export async function startBackgroundRun(
     session_id: (body.session_id as string | undefined) ?? null,
     status: (body.status as string | undefined) ?? "PENDING",
   };
+}
+
+/** agno's durable queue answers a background start with 429 when it is at max_queue_depth. */
+function isQueueFull(err: unknown): boolean {
+  const e = err as { status?: unknown; message?: unknown } | null;
+  return (
+    e?.status === 429 &&
+    typeof e.message === "string" &&
+    e.message.includes("Job queue is full")
+  );
+}
+
+/**
+ * The run a PENDING run is queued behind: agno's durable queue runs one turn
+ * per session at a time and names the blocking run in `waiting_on`.
+ */
+export function waitingOn(run: Record<string, unknown>): string | undefined {
+  const value = run.waiting_on;
+  return typeof value === "string" && value !== "" ? value : undefined;
 }
 
 /**

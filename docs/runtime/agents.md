@@ -9,8 +9,7 @@ ixora agents get [agent_id]
 ixora agents inspect [agent_id] [--all | --changed]
 ixora agents run <agent_id> '<message>' [--stream | --background] [--bypass-confirmations] [--model <provider:model-id>]
 ixora agents runs [run_id] [--watch]
-ixora agents continue <run_id> [--confirm | --reject [note] | <tool_results>]
-ixora agents continue <agent_id> <run_id> [tool_results]   # legacy 2-argument form
+ixora agents continue <agent_id> <run_id> --session-id <session_id> [--confirm | --reject [note] | <tool_results>]
 ixora agents pending [run_id]
 ixora agents resume <agent_id> <run_id>
 ixora agents cancel <agent_id> <run_id>
@@ -21,6 +20,8 @@ ixora agents bind [agent_id [[slot=]<connection> ...]] [--allow-override]
 ixora agents versions <agent_id>
 ixora agents rollback <agent_id> <version>
 ixora agents set-model [agent_id [provider:model-id]] [--clear]
+ixora agents set-approval [agent_id [confirm|bypass]] [--clear]
+ixora agents set-approval --default [confirm|bypass] [--clear]
 ixora agents delete <agent_id> [--dry-run]
 ixora agents skills push|list|get|delete …
 ixora agents toolsets list|get …
@@ -45,10 +46,11 @@ show member` lists what your instance's role holds.
   `run` work on it.
 - **A service account** lists, gets, and runs the published agents its role reads and runs, its owner's and the instance's included, as `sa:<name>`. It owns only the agents it creates, so on its owner's agent it gets `403 not_agent_owner`, as anyone else does. Its owner's drafts stay the owner's (`404`). See [`access.md`](access.md#service-accounts-sa).
 - **The agent's owner or an admin** can apply new versions, roll back, bind
-  profile slots, set the default model, and delete (archive) it. The owner is
+  profile slots, set the default model, set the approval mode, and delete
+  (archive) it. The owner is
   whoever first applied the agent. Anyone else gets `403 not_agent_owner`.
 - **Built-in agents** have no owner. Only an admin binds them or sets their
-  model. No manifest can take a built-in agent's id.
+  model or approval mode. No manifest can take a built-in agent's id.
 - You bind only connections you own. A slot filled by another user's
   connection is theirs, or an admin's, to rebind (`409 profile_bound`).
 
@@ -71,9 +73,9 @@ ixora agents list --json id,name
 | `--limit <n>` | `20` | Results per page |
 | `--page <n>` | `1` | Page number |
 
-Columns: `ID`, `RUNS AS`, `MODEL`, `STATE`, the same as in
+Columns: `ID`, `RUNS AS`, `MODEL`, `APPROVALS`, `STATE`, the same as in
 [`ixora status`](status.md#output): the connection each agent runs on for you,
-the model it resolves to, and whether you can run it. `-o wide` adds
+the model it resolves to, its approval mode, and whether you can run it. `-o wide` adds
 `DESCRIPTION`, wrapped to fit the terminal; a terminal too narrow for it
 leaves it out. [`get`](#get-agent_id) has the detail for one agent.
 
@@ -84,15 +86,15 @@ and needs no global `agents:read`. A role with no agent read scope gets a
 When stdout is not a terminal, the output is the full JSON agent objects from
 `GET /agents`, which can be large, and without the runtime columns. Project
 fields with `--json id,name` in scripts; `ixora status -o json` has
-`runs_as`, `model`, `state` and `runnable` for every agent.
+`runs_as`, `model`, `approval`, `state` and `runnable` for every agent.
 
 ---
 
 ## `get <agent_id>`
 
 Show one agent: the version that runs, the connection each profile slot runs
-on for you, the resolved model, its schedules, and whether a schedule can run
-it.
+on for you, the resolved model, the approval mode, its schedules, and whether
+a schedule can run it.
 
 ```bash
 ixora agents get order-holds
@@ -105,6 +107,7 @@ Name:         Order Holds
 Description:  Reports orders stuck on hold and releases credit holds that qualify.
 Version:      version 4 (v1.1.0@3f9c2e1)
 Model:        anthropic:claude-sonnet-4-6 (instance default)
+Approvals:    confirm (instance default)
 Schedules:    order-holds-daily  0 7 * * 1-5
 Schedulable:  yes
 
@@ -142,6 +145,11 @@ How to read it:
 - **`Model`.** The resolved model and the rule that picked it: `override`
   ([`set-model`](#set-model-agent_id-model----clear)), `manifest preference`, or
   `instance default`.
+- **`Approvals`.** The approval mode, `confirm` or `bypass`, and the setting
+  that chose it: `agent setting`
+  ([`set-approval`](#set-approval-agent_id-mode----clear----default)) or
+  `instance default` (`set-approval --default`). The mode is the one your
+  runs get: another owner's `bypass` covers only that owner's runs.
 - **`(unbound)`.** A slot that runs on nothing for you. The output then ends
   with `Not runnable` and the [`bind`](#bind-agent_id-slotconnection) command
   that fixes it.
@@ -158,7 +166,8 @@ The JSON form is everything `GET /agents/{id}` returns (tools, model config,
 knowledge, …) plus `runtime`, the `GET /agents/{id}/runtime` payload:
 `source`, `version`, `source_ref`, `source_commit`, `dirty`, `profiles`,
 `unbound`, `bind_command`, `runnable`, `schedulable`, `can_bind` (you are
-the owner or an admin), `override_ignored`, `model`, `schedules`. Each
+the owner or an admin), `override_ignored`, `model`, `approval`
+(`{mode, rule}`, `rule` is `override` or `default`), `schedules`. Each
 `profiles` row carries `connection` (the binding), `allow_override`, and
 `effective`: the connection the slot runs on for you and `via` (`binding`, or
 `default` for your default connection, override included), or `null`.
@@ -283,7 +292,8 @@ An agent with a slot that runs on nothing for you is refused with
 Three IBM i tools pause for your approval: `validate_and_run_sql` (ad-hoc
 SQL), `run_cl` (CL commands), and `run_write_tool` (a named tool that changes
 data). Named read-only SQL tools do not pause. A [toolkit](toolkits.md) tool
-listed under `confirm` pauses too. The CLI caches the paused run
+listed under `confirm` pauses too. None of them pause when the agent's
+approval mode is `bypass` ([`set-approval`](#set-approval-agent_id-mode----clear----default)). The CLI caches the paused run
 for 24 hours and prints the next steps on stderr, so `-o json` and
 `-o compact` output on stdout stays clean:
 
@@ -308,8 +318,8 @@ Resolve it one of two ways:
 
    ```bash
    ixora agents pending
-   ixora agents continue <run_id> --confirm --stream
-   ixora agents continue <run_id> --reject 'Use a soft delete instead'
+   ixora agents continue <agent_id> <run_id> --session-id <session_id> --confirm --stream
+   ixora agents continue <agent_id> <run_id> --session-id <session_id> --reject 'Use a soft delete instead'
    ```
 
 ---
@@ -335,7 +345,14 @@ ixora agents runs <run_id> --watch      # poll until it finishes or pauses
 | `--session-id <id>` | — | Session id, when the cached run has none. |
 
 List columns: `RUN ID`, `RESOURCE`, `STATUS`, `AGE`, `PROMPT`. The list reads
-the local cache only. Poll a run for its current server status.
+the local cache and re-reads each unfinished run from the server, so `STATUS`
+is current. A run the instance does not answer for keeps the last status the
+CLI saw.
+
+A `PENDING` run that waits behind another run in its session names that run:
+a poll prints `waiting on run: <run_id>`, and `--watch` prints
+`[poll] status=PENDING  (waiting on run <run_id>)`. See
+[Instances with a durable job queue](#instances-with-a-durable-job-queue).
 
 ### Exit codes (poll and `--watch`)
 
@@ -355,14 +372,45 @@ cannot set it:
 
 - **Started with `--bypass-confirmations`:** `--watch` approves every pause.
 - **Started without it:** `--watch` stops at the first pause (exit `4`). A poll
-  records the pending tools in the paused-run cache, so you can resolve them
-  with `continue <run_id> --confirm`.
+  records the pending tools in the paused-run cache; resolve them with
+  [`continue`](#continue-agent_id-run_id-tool_results).
 
 The CLI does not fork a watcher. Put it in the background with the shell:
 
 ```bash
 nohup ixora agents runs <run_id> --watch > <run_id>.log 2>&1 &
 ```
+
+### Instances with a durable job queue
+
+An AgentOS on agno 3.2 or later can run background runs through a durable job
+queue (`QueueConfig(durable=True)`). On such an instance:
+
+- A background run waits in the queue until a worker takes it. Runs in one
+  session execute one at a time, so a second run in the same session stays
+  `PENDING` and names the run it waits on.
+- When the queue is full, `run --background` exits `2` with
+  `The instance's job queue is full, so the run was not started.` Wait for
+  queued runs to finish, then retry.
+- A paused background run is continued through the queue. `continue` and
+  `runs --watch` do this for you: the server refuses an ordinary continue, and
+  the CLI sends it again with `background=true` and prints
+  `Run <run_id> was started in the background; continuing it in the background.`
+- `continue` then returns before the run finishes, also with `--stream`. It
+  prints `status: PENDING` (with `-o json`, the server's
+  `{run_id, session_id, status: "PENDING"}`) and the poll command,
+  `ixora agents runs <run_id>`. The run is added to the background-run cache,
+  so that command works for a run this machine did not start, such as a
+  Routine run. Poll it for the result, or `--watch` it.
+- `runs --watch` waits while the queue is still finishing the run's previous
+  step (the server answers `already queued or executing`) and approves on a
+  later poll.
+- Until the worker picks the continue up, the server still shows the run as
+  `PAUSED` on the calls you resolved. `runs` then says the continue is queued
+  and exits `0`, and `runs --watch` keeps polling. A pause on a new call is
+  reported as usual.
+
+On an instance without the queue, nothing changes.
 
 ---
 
@@ -371,26 +419,31 @@ nohup ixora agents runs <run_id> --watch > <run_id>.log 2>&1 &
 Resume a paused or interrupted run.
 
 ```bash
-# Cache form: agent_id comes from the paused-run cache
-ixora agents continue <run_id> --confirm
-ixora agents continue <run_id> --reject 'Use a soft delete instead'
-
-# Legacy form: pass agent_id
-ixora agents continue <agent_id> <run_id> --confirm
-
-# Raw tool results JSON (no cache needed)
-ixora agents continue <run_id> '{"tool_call_id":"…","output":"ok"}'
-ixora agents continue <agent_id> <run_id> '{"tool_call_id":"…","output":"ok"}'
+ixora agents continue <agent_id> <run_id> --session-id <session_id> --confirm
+ixora agents continue <agent_id> <run_id> --session-id <session_id> --reject 'Use a soft delete instead'
+ixora agents continue <agent_id> <run_id> --session-id <session_id> '{"tool_call_id":"…","output":"ok"}'
 ```
 
-With two arguments, a second argument that starts with `{`, `[`, or `"` is
+This form works on any machine, because `--confirm` and `--reject` read the
+pending calls from the server. `agent_id`, `run_id` and
+`session_id` are in the paused run's output. The server refuses a continue
+without the session id.
+
+On the machine where the run paused, within 24 hours, the
+[paused-run cache](#the-paused-run-cache) supplies the agent id and the
+session id, so `ixora agents continue <run_id> --confirm` is enough. With two
+arguments, a second argument that starts with `{`, `[`, or `"` is
 `tool_results`; otherwise it is the `run_id`.
+
+A person continues only runs they started. Another person's run is refused as
+not found, for an admin too: the server loads the run under the caller's own
+user id.
 
 | Flag | Effect |
 |---|---|
-| `--confirm` | Build the approval from the paused-run cache. |
-| `--reject [note]` | Build a rejection from the cache. The note becomes `confirmation_note`. |
-| `--stream` | Stream the resumed run. In a terminal, a new pause prompts inline until the run completes or you quit. |
+| `--confirm` | Build the approval from the paused-run cache, or with `agent_id` and no cache entry, from the run on the server. |
+| `--reject [note]` | Build a rejection the same way. The note becomes `confirmation_note`. |
+| `--stream` | Stream the resumed run. In a terminal, a new pause prompts inline until the run completes or you quit. A background run on an instance with a durable job queue cannot stream: it is continued in the background ([details](#instances-with-a-durable-job-queue)). |
 | `--session-id <id>` | Session id. Defaults to the cached one. |
 | `--user-id <id>` | User id, as for `run`. |
 
@@ -399,7 +452,7 @@ With two arguments, a second argument that starts with `{`, `[`, or `"` is
 Paused runs live at `~/.ixora/agentos-paused-runs/<run_id>.json` for 24 hours.
 Each entry holds:
 
-- `agent_id`, used by the cache form.
+- `agent_id`, used when `continue` is given only the run id.
 - `session_id`, sent with `--confirm` and `--reject`. The server needs it to
   continue a run. The entry is merged on every new pause, so a later event
   without a session id does not erase it.
@@ -408,20 +461,27 @@ Each entry holds:
 A `continue` that resolves the pause deletes the entry. A run that pauses again
 keeps it.
 
-When the cache has no entry, the command exits `1`:
+When the cache has no entry and no agent id is given, the command exits `1`:
 
 ```text
-Error: No cached paused state for run run_abc. Pass agent_id explicitly: ixora agents continue <agent_id> run_abc
+Error: No cached paused state for run run_abc. Pass agent_id explicitly: ixora agents continue <agent_id> run_abc --confirm --session-id <session_id>
 ```
 
-Pass the agent id and the tool results JSON instead.
+With the agent id and `--session-id`, `--confirm` and `--reject` read the
+pending calls from the server instead. This is how to resolve a pause in a run this machine did not
+start, such as a Company Task's run or one Ixora Assistant started. A run that is
+not paused on a tool call exits `1` with
+`Run <run_id> is not waiting for a tool confirmation (status <status>).`
 
 ---
 
 ## `pending [run_id]`
 
-List or show runs paused for tool confirmation. Reads the local cache only; no
-network call.
+List or show runs paused for tool confirmation, from the local cache. The list
+re-reads each cached run from the instance and drops the ones that have since
+finished (approved elsewhere, driven by `--bypass-confirmations`, or
+cancelled). A run the instance does not answer for keeps its entry. Showing one
+run reads the cache only.
 
 ```bash
 ixora agents pending
@@ -436,10 +496,13 @@ ixora agents pending 5046ca44-ffc0-4468-8d92-db215001cbfe --json   # the cache e
 
 Approve: ixora agents continue <RUN ID> --confirm --stream
 Reject:  ixora agents continue <RUN ID> --reject --stream
+Runs a Routine or Task started: ixora company routines runs <id>, ixora company tasks runs <id>
 ```
 
-The cache is local: `pending` shows only runs this CLI saw pause. Entries older
-than 24 hours are pruned before listing.
+The cache is local: `pending` shows only runs this CLI saw pause. A run a
+Routine, Task or schedule started is not in it; list a Routine's or Task's runs
+with [`company routines runs`](company.md) or `company tasks runs`. Entries
+older than 24 hours are pruned before listing.
 
 ---
 
@@ -539,6 +602,7 @@ tools:
 skills: [ibmi]                       # a name, {name, scope, version}, or {path: skills/mine}
 # knowledge: "User Documents"        # ixora knowledge bases
 # learning: true
+# company: false                   # leave the Company tools off
 # options: { num_history_runs: 3 }   # raw agno Agent fields, agno's names
 ```
 
@@ -556,6 +620,7 @@ skills: [ibmi]                       # a name, {name, scope, version}, or {path:
 | `skills` | Platform skills: a name (its latest version, resolved as in [Scopes](#scopes)), `{name, scope, version}` to pick a scope or pin a version, `owner/name` or `{name, owner}` for another member's personal skill, or `{path}` for a local folder `apply` pushes to your personal scope first. See [skills](#skills-push-dir--skills-list--skills-get-name--skills-delete-name). |
 | `knowledge` | A knowledge base by **display name**, for example `"User Documents"`. List names with [`ixora knowledge bases`](knowledge.md#bases). |
 | `learning` | `true` wires the shared learning machine. |
+| `company` | Company tools, on by default: the agent reads Products, Projects and Tasks and proposes a Project or a Task, and changes nothing else in Company. `false` leaves them off. See [Agents in Company](company.md#agents-in-company). |
 | `options` | Raw agno `Agent` fields under agno's names. A key that has its own top-level field is refused, as are `filesystem`, `offload_tool_results`, and `save_response_to_file`, which no stored agent can set (400). |
 | `metadata` | Free-form mapping. |
 
@@ -563,7 +628,7 @@ The CLI rejects an unknown key, including one under `tools` or in a skills
 entry, before it pushes or sends anything:
 
 ```text
-Error: Unknown field(s) in manifest: stage. Valid keys: apiVersion, kind, id, name, description, instructions, model, profiles, tools, skills, knowledge, learning, options, metadata.
+Error: Unknown field(s) in manifest: stage. Valid keys: apiVersion, kind, id, name, description, instructions, model, profiles, tools, skills, knowledge, learning, company, options, metadata.
 ```
 
 The instance checks the rest (profiles, tool definitions, slot rules, an
@@ -1002,6 +1067,106 @@ Add models to the catalog, and set the instance default, with
 
 ---
 
+## `set-approval [agent_id] [mode] | --clear | --default`
+
+Set whether the agent's confirmation-required tools pause the run for
+approval, or, with `--default`, the instance default for agents without their
+own setting. The setting is stored on the instance. It applies to the next run
+and every later one, with no restart, however the run starts: `agents run`,
+background runs, schedules, team members, runs Ixora Assistant starts, MCP,
+and `chat`. A team takes no mode of its own: the leader of `ibmi-team` (and of
+a stored team) runs with the instance default, and the members of `ibmi-team`
+run with the mode of the built-in agent each one copies (`ibmi-agent` and the
+others).
+
+| Mode | Effect |
+|---|---|
+| `confirm` (default) | Each call to `validate_and_run_sql`, `run_cl`, `run_write_tool`, or a toolkit tool under `confirm` pauses the run until a person approves or rejects it. |
+| `bypass` | Those calls run without asking, on the caller's IBM i profile. |
+
+Under `bypass`, `validate_and_run_sql` runs what the connection's access
+allows:
+
+- `read only`: one SELECT, WITH or VALUES statement.
+- `read call` (the default): also CALL. A CALL can run any procedure,
+  including `QSYS2.QCMDEXC`, which runs any CL command. The read-only CL
+  setting applies to `run_cl` only, not to a CALL through this tool.
+- `all`: any statement, writes included.
+
+To keep an agent under `bypass` to reads, bind it to a connection with access
+`read only`.
+
+`bypass` does not change:
+
+- describe-before-run and the toolset scope;
+- the connection a call runs on, and that IBM i profile's authority;
+- tools that ask the user for input, and approval records
+  ([`approvals`](approvals.md));
+- Ixora Assistant's own tools and Platform Builder. Their confirmations,
+  such as `continue_paused_run`, always pause.
+
+Under an instance default of `bypass`, the leader of `ibmi-team` runs its own
+IBM i tools without pausing too.
+
+To stop Ixora Assistant (the team `superagent`) pausing on SQL, set the
+instance default, or the mode of the agent it delegates to.
+
+The instance resolves an agent's mode in this order:
+
+1. the agent's own setting (`set-approval <agent_id>`);
+2. the instance default (`set-approval --default`);
+3. `confirm`.
+
+A `bypass` set by the agent's owner covers only the owner's own runs; anyone
+else who runs the agent gets the instance default. A `bypass` set by an admin,
+and any `confirm`, cover every run.
+
+```bash
+ixora agents set-approval ibmi-agent--default bypass
+ixora agents set-approval ibmi-agent--default            # in a terminal: choose the mode
+ixora agents set-approval                                # in a terminal: choose the agent, then the mode
+ixora agents set-approval ibmi-agent--default --clear    # back to the instance default
+ixora agents set-approval --default bypass               # the instance default (admin)
+ixora agents set-approval --default --clear              # remove it: confirm applies again (admin)
+ixora agents set-approval --default -o json             # show the instance default
+```
+
+| Argument / flag | Purpose |
+|---|---|
+| `[agent_id]` | A built-in agent, an agent applied from a manifest, or an agent built in Studio. Omit it in a terminal to choose from the instance's agents. A team id is not found. |
+| `[mode]` | `confirm` or `bypass`. Omit it in a terminal to choose. Any other value exits `1` before a request is sent. |
+| `--clear` | Remove the setting (sends `{"mode": null}`, or `DELETE /approval-mode` with `--default`). Cannot be combined with a mode. |
+| `--default` | Set the instance default (`PUT /approval-mode`) instead of an agent's. Takes the mode as its only argument; without one, it shows the default (`GET /approval-mode`) outside a terminal and lets you choose in one. Setting it is admin only (`config:write`). |
+
+- Only the agent's owner or an admin may change an agent's mode
+  (`403 not_agent_owner`). A built-in agent's mode is admin-only.
+- The output names the mode in force, the setting that chose it, and the
+  instance:
+  `Success: Agent 'ibmi-agent--default' approval mode set to bypass (agent setting) on prod.`
+  With `--default`: `Success: Default approval mode on prod is now bypass (was
+  confirm). …`. Setting `bypass` adds a warning line on stderr.
+- `-o json` prints `{agent_id, mode, rule}`. `rule` is `override` (the agent's
+  setting) or `default` (the instance default). With `--default`, setting
+  prints `{mode, source, previous}`, and `--clear` and showing the default
+  print `{mode, source}` (`source` is `api` or `builtin`).
+- Outside a terminal, or with `-o json` or `-o compact`, `set-approval` never
+  prompts: pass the agent id and the mode (or `--clear`). A missing one is an
+  error (exit `1`). `set-approval --default` with no mode shows the default
+  instead.
+- An unknown agent exits `1` and points at `ixora agents list`.
+- [`ixora status`](status.md) shows the instance default and each agent's
+  mode.
+
+The run record shows what ran under `bypass`: its `metadata.ixora_approval`
+is `{"mode": …, "rule": …, "tools": [...]}`, the tools whose confirmation was
+removed. A call to one of those tools with no `confirmed` value in the run's
+`tools` ran without confirmation.
+
+`run --bypass-confirmations` is different: the server still pauses, and the
+CLI approves each pause for that one run.
+
+---
+
 ## `delete <agent_id>`
 
 Archive an agent. Only its owner or an admin can archive it. Anyone else gets
@@ -1182,9 +1347,9 @@ ixora sessions runs "$SESSION_ID"
 
 ```bash
 ixora agents pending --json \
-  | jq -r '.data[].run_id' \
-  | while read -r run_id; do
-      ixora agents continue "$run_id" --confirm --stream
+  | jq -r '.data[] | "\(.agent_id) \(.run_id)"' \
+  | while read -r agent_id run_id; do
+      ixora agents continue "$agent_id" "$run_id" --confirm --stream   # the session id comes from the cache
     done
 ```
 

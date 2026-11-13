@@ -59,6 +59,7 @@ function runtime(id: string, profiles: BindingRow[], extra: Partial<AgentRuntime
     can_bind: false,
     override_ignored: false,
     model: { id: "anthropic:claude-sonnet-4-6", rule: "default" },
+    approval: { mode: "confirm", rule: "default" },
     schedules: [],
     ...extra,
   };
@@ -88,6 +89,7 @@ describe("overviewRow", () => {
     });
     expect(overviewRow({ id: "a", name: "A" }, rt)).toMatchObject({
       runs_as: "svc@acmedev",
+      approval: "confirm",
       state: "ready · 1 schedule",
       runnable: true,
     });

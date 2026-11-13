@@ -495,6 +495,7 @@ describe("agents bind/get/versions/rollback", () => {
     can_bind: false,
     override_ignored: false,
     model: { id: "anthropic:claude-sonnet-4-6", rule: "default" },
+    approval: { mode: "confirm", rule: "default" },
     schedules: [{ id: "s1", name: "order-holds-daily", cron: "0 7 * * 1-5", enabled: true }],
   };
 
@@ -510,6 +511,7 @@ describe("agents bind/get/versions/rollback", () => {
       "Description:  Holds.",
       "Version:  version 4 (v1.1.0@3f9c2e1)",
       "Model:  anthropic:claude-sonnet-4-6 (instance default)",
+      "Approvals:  confirm (instance default)",
       "Schedules:  order-holds-daily  0 7 * * 1-5",
       "Schedulable:  yes",
       "",
@@ -542,6 +544,7 @@ describe("agents bind/get/versions/rollback", () => {
       "Name:  Jobs",
       "Version:  code-defined",
       "Model:  anthropic:claude-sonnet-4-6 (instance default)",
+      "Approvals:  confirm (instance default)",
       "Schedules:  (none)",
       "Schedulable:  no",
       "",
@@ -809,7 +812,7 @@ describe("agents bind/get/versions/rollback", () => {
 
   // ------------------------------------------------------------------ list
 
-  it("list shows who each agent runs as for you, its model and state, from one GET /agents:runtime; the description under -o wide", async () => {
+  it("list shows who each agent runs as for you, its model, approval mode and state, from one GET /agents:runtime; the description under -o wide", async () => {
     requestFn.mockImplementation(async (_method: string, path: string) => {
       if (path === "/agents:runtime") {
         return [
@@ -819,6 +822,7 @@ describe("agents bind/get/versions/rollback", () => {
             description: "Finds held orders.",
             profiles: [slot("default", null, null, ADAM)],
             runnable: true,
+            approval: { mode: "bypass", rule: "override" },
             schedules: [{ id: "s1", name: "Nightly", cron: "0 2 * * *", enabled: true }],
           },
         ];
@@ -828,15 +832,15 @@ describe("agents bind/get/versions/rollback", () => {
     await run("list");
 
     const lines = screen();
-    expect(lines[0]).toBe("ID  RUNS AS  MODEL  STATE");
-    expect(lines).toContain("order-holds  adam@acmedev (your default)  anthropic:claude-sonnet-4-6  ready · 1 schedule");
+    expect(lines[0]).toBe("ID  RUNS AS  MODEL  APPROVALS  STATE");
+    expect(lines).toContain("order-holds  adam@acmedev (your default)  anthropic:claude-sonnet-4-6  bypass  ready · 1 schedule");
     expect(stdout()).not.toContain("Finds held orders.");
     expect(requestFn).toHaveBeenCalledTimes(1);
     expect(agentsListFn).not.toHaveBeenCalled();
 
     stdoutSpy.mockClear();
     await run("list", "-o", "wide");
-    expect(screen()[0]).toBe("ID  RUNS AS  MODEL  STATE  DESCRIPTION");
+    expect(screen()[0]).toBe("ID  RUNS AS  MODEL  APPROVALS  STATE  DESCRIPTION");
     expect(stdout()).toContain("Finds held orders.");
   });
 
@@ -847,7 +851,7 @@ describe("agents bind/get/versions/rollback", () => {
     ]);
     await run("list");
 
-    expect(screen()).toContain("plain  -  gpt-4o  -");
+    expect(screen()).toContain("plain  -  gpt-4o  -  -");
   });
 
   it("list -o json is the /agents payload, with no runtime reads", async () => {

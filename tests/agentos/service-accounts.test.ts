@@ -190,6 +190,8 @@ describe("service-accounts commands", () => {
     resetClient();
     clearAgentOSContext();
     process.exitCode = 0;
+    // The fixture's dates are fixed, so pin the clock inside its 30-day life (expires 2026-10-23).
+    vi.setSystemTime(new Date("2026-09-23T16:10:00Z"));
     ttyDesc = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
     errTtyDesc = Object.getOwnPropertyDescriptor(process.stderr, "isTTY");
     setTTY(false);
@@ -201,6 +203,7 @@ describe("service-accounts commands", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     if (ttyDesc) Object.defineProperty(process.stdin, "isTTY", ttyDesc);
     else delete (process.stdin as { isTTY?: boolean }).isTTY;
     if (errTtyDesc) Object.defineProperty(process.stderr, "isTTY", errTtyDesc);

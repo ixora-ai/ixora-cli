@@ -1,8 +1,8 @@
 import { parseNonNegativeInt, parsePositiveInt } from "../lib/agentos-options.js";
-import type { AgentOSClient, AgentStream } from "@worksofadam/agentos-sdk";
+import type { AgentOSClient } from "@worksofadam/agentos-sdk";
 import { Command } from "commander";
 import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
-import { handleError } from "../lib/agentos-errors.js";
+import { continueErrorContext, handleError } from "../lib/agentos-errors.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
   getOutputFormat,
@@ -10,7 +10,7 @@ import {
   outputList,
   writeError,
 } from "../lib/agentos-output.js";
-import { requestResumeStream } from "../lib/agentos-resume.js";
+import { requestResumeStream, resumeErrorContext } from "../lib/agentos-resume.js";
 import {
   handleNonStreamRun,
   handleStreamRun,
@@ -18,10 +18,11 @@ import {
 } from "../lib/agentos-stream.js";
 import { startBackgroundRun } from "../lib/agentos-background.js";
 import { writeBackgroundRun } from "../lib/agentos-background-runs.js";
-import { isJsonArray, sendContinue } from "../lib/agentos-continue.js";
+import { isJsonArray, isRunStream, sendContinue } from "../lib/agentos-continue.js";
 import {
   cancelRun,
   emitBackgroundStart,
+  emitQueuedContinue,
   pausedSummary,
   runsAction,
   watchRun,
@@ -303,21 +304,20 @@ workflowsCommand
         }
         const client = getClient(cmd);
         const payload = { kind: "workflow", stepRequirements } as const;
-        if (options.stream) {
-          const stream = await sendContinue(client, workflowId, runId, payload, {
-            sessionId: options.sessionId,
-            userId: options.userId,
-            stream: true,
-          });
-          await handleStreamRun(cmd, stream as AgentStream, "workflow", {
+        const result = await sendContinue(client, workflowId, runId, payload, {
+          sessionId: options.sessionId,
+          userId: options.userId,
+          stream: Boolean(options.stream),
+        });
+        if (isRunStream(result)) {
+          await handleStreamRun(cmd, result, "workflow", {
             resourceId: workflowId,
           });
-        } else {
-          const result = await sendContinue(client, workflowId, runId, payload, {
+        } else if (
+          !emitQueuedContinue(cmd, "workflow", workflowId, runId, result, {
             sessionId: options.sessionId,
-            userId: options.userId,
-            stream: false,
-          });
+          })
+        ) {
           await handleNonStreamRun(
             cmd,
             { result },
@@ -326,9 +326,7 @@ workflowsCommand
         }
       } catch (err) {
         handleError(err, {
-          resource: "Workflow",
-          identifier: workflowId,
-          listCommand: "ixora workflows list",
+          ...continueErrorContext(err, "Workflow", workflowId, "ixora workflows list", runId),
           ...urlContext(cmd),
         });
       }
@@ -369,9 +367,7 @@ workflowsCommand
       });
     } catch (err) {
       handleError(err, {
-        resource: "Workflow",
-        identifier: workflowId,
-        listCommand: "ixora workflows list",
+        ...resumeErrorContext(err, "workflow", workflowId, runId),
         ...urlContext(cmd),
       });
     }

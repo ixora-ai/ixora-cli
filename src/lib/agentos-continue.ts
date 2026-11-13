@@ -1,4 +1,5 @@
 import type { AgentOSClient, AgentStream } from "@worksofadam/agentos-sdk";
+import chalk from "chalk";
 
 // Human-in-the-loop `continue` payloads, one shape per AgentOS route. Each
 // route resolves a paused run from a DIFFERENT form field and silently drops
@@ -36,8 +37,109 @@ export interface ContinueCallOptions {
   stream: boolean;
 }
 
-/** Issue the SDK continue call that matches the payload's route. */
-export function sendContinue(
+/**
+ * True when AgentOS refused an inline continue because the run belongs to its
+ * durable job queue (agno >= 3.2, `QueueConfig(durable=True)`): a run that
+ * was submitted with background=true is continued only with background=true.
+ */
+export function isQueueOwnedContinueRefusal(err: unknown): boolean {
+  const e = err as { status?: unknown; message?: unknown } | null;
+  return (
+    e?.status === 409 &&
+    typeof e.message === "string" &&
+    e.message.includes("continue it with background=true")
+  );
+}
+
+/**
+ * True when AgentOS refused a continue because the durable queue still owns
+ * the run's previous leg: the row already reads PAUSED while its ticket is
+ * running (agno's "settling" window). The same continue succeeds a moment
+ * later.
+ */
+export function isContinueInFlight(err: unknown): boolean {
+  const e = err as { status?: unknown; message?: unknown } | null;
+  return (
+    e?.status === 409 &&
+    typeof e.message === "string" &&
+    (e.message.includes("already queued or executing") ||
+      e.message.includes("settling between execution legs"))
+  );
+}
+
+/** The continue form with background=true, stream=false: the queue's door. */
+export function buildBackgroundContinueForm(
+  payload: ContinuePayload,
+  options: Omit<ContinueCallOptions, "stream">,
+): FormData {
+  const form = new FormData();
+  switch (payload.kind) {
+    case "agent":
+      form.append("tools", payload.tools);
+      break;
+    case "team":
+      if (payload.requirements !== undefined) {
+        form.append("requirements", payload.requirements);
+      }
+      if (payload.input !== undefined) form.append("input", payload.input);
+      break;
+    case "workflow":
+      form.append("step_requirements", payload.stepRequirements);
+      break;
+  }
+  form.append("stream", "false");
+  form.append("background", "true");
+  if (options.sessionId) form.append("session_id", options.sessionId);
+  if (options.userId) form.append("user_id", options.userId);
+  return form;
+}
+
+/** True when a continue result is an SSE stream rather than a JSON body. */
+export function isRunStream(value: unknown): value is AgentStream {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { [Symbol.asyncIterator]?: unknown })[
+      Symbol.asyncIterator
+    ] === "function"
+  );
+}
+
+/**
+ * Issue the continue call that matches the payload's route.
+ *
+ * A run started in the background on an instance with agno's durable queue
+ * refuses this inline continue with a 409 that asks for background=true; the
+ * call is then sent once more through the queue (background=true,
+ * stream=false). That answer is the `202` run metadata, never a stream, even
+ * when `stream` was requested: a background run's continuation has no event
+ * stream to attach to. Instances without the queue never send that 409, so
+ * they keep the inline continue.
+ */
+export async function sendContinue(
+  client: AgentOSClient,
+  resourceId: string,
+  runId: string,
+  payload: ContinuePayload,
+  options: ContinueCallOptions,
+): Promise<AgentStream | unknown> {
+  try {
+    return await sendInlineContinue(client, resourceId, runId, payload, options);
+  } catch (err) {
+    if (!isQueueOwnedContinueRefusal(err)) throw err;
+  }
+  process.stderr.write(
+    chalk.dim(
+      `Run ${runId} was started in the background; continuing it in the background.\n`,
+    ),
+  );
+  const path = `/${payload.kind}s/${encodeURIComponent(resourceId)}/runs/${encodeURIComponent(runId)}/continue`;
+  return client.request("POST", path, {
+    body: buildBackgroundContinueForm(payload, options),
+  });
+}
+
+function sendInlineContinue(
   client: AgentOSClient,
   resourceId: string,
   runId: string,

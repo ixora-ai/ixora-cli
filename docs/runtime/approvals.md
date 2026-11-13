@@ -91,7 +91,7 @@ ixora approvals resolve <id> --status rejected \
 
 | Mechanism | Created when | Resolve with |
 |---|---|---|
-| Paused run (Ixora's IBM i tools) | A run calls `validate_and_run_sql`, `run_cl`, or `run_write_tool` | `ixora agents continue <run_id> --confirm` or `--reject [note]`, or inline with `--stream` |
+| Paused run (Ixora's IBM i tools) | A run calls `validate_and_run_sql`, `run_cl`, or `run_write_tool`, and the agent's approval mode is `confirm` ([`agents set-approval`](agents.md#set-approval-agent_id-mode----clear----default)) | `ixora agents continue <run_id> --confirm` or `--reject [note]`, or inline with `--stream` |
 | Approval record | A tool declared with an approval requirement pauses a run | `ixora approvals resolve <id> --status approved` |
 
 ---

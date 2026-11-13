@@ -135,6 +135,26 @@ describe("schedules trigger", () => {
     expect(process.exitCode).toBe(0);
   });
 
+  it("exits 1 when the fire is refused, in a table and in JSON", async () => {
+    const refused = {
+      ...RUN,
+      status: "failed",
+      status_code: 409,
+      run_id: null,
+      error: JSON.stringify({ detail: "Run refused: x has 1 profile unbound (default).", error_id: "bindings_required" }),
+    };
+    triggerFn.mockResolvedValue(refused);
+    for (const format of ["table", "json"]) {
+      process.exitCode = 0;
+      stderrSpy.mockClear();
+      await run(["trigger", "sch-1", "-o", format]);
+      const stderr = stripAnsi(stderrSpy.mock.calls.map((c) => String(c[0])).join(""));
+      expect(stderr).toContain("Error: Schedule run failed (HTTP 409): Run refused: x has 1 profile unbound (default).");
+      expect(stderr).not.toContain("Schedule triggered");
+      expect(process.exitCode).toBe(1);
+    }
+  });
+
   it("keeps an explicit --timeout as the bound", async () => {
     await run(["trigger", "sch-1", "--timeout", "5"]);
 
