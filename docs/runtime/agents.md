@@ -1062,7 +1062,8 @@ approval, or, with `--default`, the instance default for agents without their
 own setting. The setting is stored on the instance. It applies to the next run
 and every later one, with no restart, however the run starts: `agents run`,
 background runs, schedules, team members, runs Ixora Assistant starts, MCP,
-and `chat`.
+and `chat`. The members of `ibmi-team` run with the mode of the built-in agent
+each one copies (`ibmi-agent` and the others).
 
 | Mode | Effect |
 |---|---|
@@ -1111,6 +1112,7 @@ ixora agents set-approval                                # in a terminal: choose
 ixora agents set-approval ibmi-agent--default --clear    # back to the instance default
 ixora agents set-approval --default bypass               # the instance default (admin)
 ixora agents set-approval --default --clear              # remove it: confirm applies again (admin)
+ixora agents set-approval --default -o json             # show the instance default
 ```
 
 | Argument / flag | Purpose |
@@ -1118,7 +1120,7 @@ ixora agents set-approval --default --clear              # remove it: confirm ap
 | `[agent_id]` | A built-in agent, an agent applied from a manifest, or an agent built in Studio. Omit it in a terminal to choose from the instance's agents. A team id is not found. |
 | `[mode]` | `confirm` or `bypass`. Omit it in a terminal to choose. Any other value exits `1` before a request is sent. |
 | `--clear` | Remove the setting (sends `{"mode": null}`, or `DELETE /approval-mode` with `--default`). Cannot be combined with a mode. |
-| `--default` | Set the instance default (`PUT /approval-mode`) instead of an agent's. Takes the mode as its only argument. Admin only (`config:write`). |
+| `--default` | Set the instance default (`PUT /approval-mode`) instead of an agent's. Takes the mode as its only argument; without one, it shows the default (`GET /approval-mode`) outside a terminal and lets you choose in one. Setting it is admin only (`config:write`). |
 
 - Only the agent's owner or an admin may change an agent's mode
   (`403 not_agent_owner`). A built-in agent's mode is admin-only.
@@ -1129,11 +1131,12 @@ ixora agents set-approval --default --clear              # remove it: confirm ap
   confirm). …`. Setting `bypass` adds a warning line on stderr.
 - `-o json` prints `{agent_id, mode, rule}`. `rule` is `override` (the agent's
   setting) or `default` (the instance default). With `--default`, setting
-  prints `{mode, source, previous}` and `--clear` prints `{mode, source}`
-  (`source` is `api` or `builtin`).
+  prints `{mode, source, previous}`, and `--clear` and showing the default
+  print `{mode, source}` (`source` is `api` or `builtin`).
 - Outside a terminal, or with `-o json` or `-o compact`, `set-approval` never
   prompts: pass the agent id and the mode (or `--clear`). A missing one is an
-  error (exit `1`).
+  error (exit `1`). `set-approval --default` with no mode shows the default
+  instead.
 - An unknown agent exits `1` and points at `ixora agents list`.
 - [`ixora status`](status.md) shows the instance default and each agent's
   mode.

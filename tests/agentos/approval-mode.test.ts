@@ -5,7 +5,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 //   * an invalid mode, or a mode with --clear, errors client-side (no request)
 //   * a missing mode outside a terminal names the argument (no request)
 //   * 404 is an actionable error; a 403 not_agent_owner prints the server's detail (exit 1)
-//   * --default sets with PUT /approval-mode, clears with DELETE; it is not gated
+//   * --default sets with PUT /approval-mode, clears with DELETE, and with no
+//     mode outside a terminal shows the default (GET); it is not gated
 
 const requestFn = vi.fn();
 const agentsListFn = vi.fn();
@@ -180,6 +181,17 @@ describe("approval mode commands", () => {
       await run(["agents", "set-approval", "--default", "confirm", "-o", "json"]);
 
       expect(JSON.parse(stdout())).toEqual(result);
+    });
+
+    it("with no mode and no terminal, GETs and shows the default", async () => {
+      requestFn.mockResolvedValueOnce({ mode: "bypass", source: "api" });
+
+      await run(["agents", "set-approval", "--default", "-o", "json"]);
+
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(requestFn).toHaveBeenCalledWith("GET", "/approval-mode");
+      expect(JSON.parse(stdout())).toEqual({ mode: "bypass", source: "api" });
+      expect(process.exitCode).toBe(0);
     });
 
     it("--clear DELETEs the default and shows the mode now in force", async () => {

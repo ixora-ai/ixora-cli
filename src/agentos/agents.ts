@@ -1131,7 +1131,7 @@ agentsCommand
 agentsCommand
   .command("set-approval")
   .argument("[agent_id]", "Agent ID (with --default, the mode); omit it to choose in a terminal")
-  .argument("[mode]", "confirm or bypass; omit it to choose in a terminal")
+  .argument("[mode]", "confirm or bypass; omit it to choose in a terminal (with --default, to show the default otherwise)")
   .option("--clear", "Remove the setting: the instance default (with --default, confirm) applies again")
   .option("--default", "Set the instance default for agents without their own setting (admin)")
   .description(
@@ -1234,6 +1234,18 @@ async function setDefaultApproval(cmd: Command, modeArg: string | undefined, cle
         cmd,
         { ...current },
         `Default approval mode on ${instance} cleared; it is ${current.mode}. Agents without their own setting use it on their next run.`,
+      );
+      return;
+    }
+    if (modeArg === undefined && !canPick(cmd)) {
+      // No mode and nothing to choose with: show the default.
+      const current = await client.request<DefaultApproval>("GET", "/approval-mode");
+      if (getOutputFormat(cmd) !== "table") {
+        printJson(current);
+        return;
+      }
+      process.stdout.write(
+        `Default approval mode on ${instance}: ${current.mode} (${current.source === "api" ? "set by an admin" : "nothing set"})\n`,
       );
       return;
     }
