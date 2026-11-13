@@ -206,6 +206,7 @@ ixora schedules trigger <id> --timeout 120
 ```
 
 - Output: `Run ID`, `Schedule ID`, `Attempt`, `Status`, `Agent Run ID`, `Triggered At`.
+- A run that does not succeed, a refused fire included, exits `1` with `Error: Schedule run <status> (HTTP <code>): <detail>.` A paused run exits `0`.
 - A paused schedule is refused (`API error (409): Schedule is disabled`). Resume it first.
 - The server answers only when the run finishes. It polls the run every 30 seconds, so even a short run takes about 30 seconds.
 - Without `--timeout`, the CLI waits for the schedule's `--timeout-seconds` plus 60 seconds. `--timeout <seconds>` waits less.

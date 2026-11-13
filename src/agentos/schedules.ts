@@ -8,7 +8,7 @@ import {
   instanceLabel,
   urlContext,
 } from "../lib/agentos-client.js";
-import { handleError, isTimeoutError } from "../lib/agentos-errors.js";
+import { handleError, isTimeoutError, sanitizeServerMessage } from "../lib/agentos-errors.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
   getOutputFormat,
@@ -603,14 +603,27 @@ schedulesCommand
           );
       triggered = true;
       const result = await triggerClient.schedules.trigger(id);
+      const run = result as Record<string, unknown>;
+      // The route answers 200 with the run row whatever the run's outcome; a
+      // run that did not succeed (a refused fire included) exits 1. A paused
+      // run waits for approval and is not a failure.
+      const failed = run.status !== "success" && run.status !== "paused";
+      const reportFailure = () => {
+        const error = typeof run.error === "string" ? sanitizeServerMessage(run.error) : "";
+        const code = typeof run.status_code === "number" ? ` (HTTP ${run.status_code})` : "";
+        writeError(
+          `Schedule run ${String(run.status ?? "did not succeed")}${code}${error ? `: ${error}` : ""}`.replace(/\.?$/, "."),
+        );
+        process.exitCode = 1;
+      };
 
       const format = getOutputFormat(cmd);
       if (format === "json") {
         printJson(result);
+        if (failed) reportFailure();
         return;
       }
 
-      const run = result as Record<string, unknown>;
       outputDetail(
         cmd,
         {
@@ -640,7 +653,8 @@ schedulesCommand
           ],
         },
       );
-      writeSuccess("Schedule triggered.");
+      if (failed) reportFailure();
+      else writeSuccess("Schedule triggered.");
     } catch (err) {
       if (triggered && isTimeoutError(err)) {
         // The server does not cancel the run when the client goes away, so
