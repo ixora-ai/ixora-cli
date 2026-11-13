@@ -148,6 +148,30 @@ A pause that needs something other than a confirmation (user input, or an
 external approval) cannot be answered in chat. The run stays paused, and chat
 names the `continue` command and `ixora approvals list` to resolve it with.
 
+### When Ixora Assistant hands off work
+
+Ixora Assistant runs other agents and teams as separate runs. When one of them
+pauses for a tool confirmation, the approval appears in Ixora Assistant's
+conversation, as a prompt for its tool `continue_paused_run`. The tool's
+`calls` argument holds the agent's pending calls (tool name and arguments, such
+as the SQL statement).
+
+- **Approve** runs the pending calls. Ixora Assistant answers with the agent's
+  result in the same conversation. A new pause prompts again.
+- **Reject** or **Reject with note** ends the pending calls without running
+  them, and Ixora Assistant passes the note to the agent.
+- What runs is the call the agent is paused on. If `calls` does not match it,
+  nothing runs. `--bypass-confirmations` approves `continue_paused_run` with no
+  prompt.
+- Only the conversation that started the agent's run can approve it. A paused
+  workflow, or a call that waits for input or an admin's approval, cannot be
+  approved here.
+- If a pending call is still waiting after you reject, ask Ixora Assistant in
+  the same conversation to reject it.
+
+For scripts, `ixora teams run superagent` exits `4` at the same approval. See
+[`teams.md`](teams.md#approve-a-run-ixora-assistant-handed-off).
+
 ---
 
 ## Sessions
