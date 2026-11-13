@@ -12,7 +12,7 @@ export const meta = {
 // args = { manifest, cliPrefix, helpPrefix, variants: [{name, dir}], models: [model ids],
 //          cells?: ["<variant>:<model>" | {variant, model}], caseIds?: [ids] }
 //   manifest   — the object prepare.py wrote to <out>/manifest.json, passed inline:
-//                { cases: [{id, category, needs_instance, has_state_check}], cells: ["v:m"],
+//                { cases: [{id, category, needs_instance, has_state_check, runner_file}], cells: ["v:m"],
 //                  cellDirs: {"v:m": dir}, runnerDir, judgeDir }. The script has no file
 //                access: runners, state checks and judges read their prepared file by path.
 //   cliPrefix  — the CLI signed in as the instance's admin, e.g. "node /abs/dist/index.js -i evalinst"
@@ -305,7 +305,7 @@ for (const cell of cells) {
       variant: cell.variant,
       model: cell.model,
       case: q,
-      runnerFile: `${manifest.runnerDir}/${dir}/${q.id}.json`,
+      runnerFile: `${manifest.runnerDir}/${dir}/${q.runner_file}`,
       judgeFile: `${manifest.judgeDir}/${dir}/${q.id}.json`,
     })
   }

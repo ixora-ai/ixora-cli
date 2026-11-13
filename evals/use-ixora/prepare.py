@@ -45,6 +45,7 @@ placeholder is missing from truth.json. Python standard library only.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import shutil
@@ -180,6 +181,13 @@ def leaks(obj: Any, hosts: set[str], users: set[str]) -> list[str]:
 
 
 # ── main ────────────────────────────────────────────────────────────────────
+
+def runner_name(case_id):
+    """A runner file name that does not show the case id: ids start with their
+    category (inst-, care-, unsup-), which the runner must not learn."""
+    return "q" + hashlib.sha1(case_id.encode()).hexdigest()[:8] + ".json"
+
+
 def cell_dir(variant: str, model: str) -> str:
     return f"{UNSAFE.sub('_', variant)}__{UNSAFE.sub('_', model)}"
 
@@ -249,7 +257,7 @@ def main() -> int:
                 else:
                     facts[k] = reduce_fact(k, ctx[k])
 
-            runner_files[runner_dir / dirs[key] / f"{q['id']}.json"] = {
+            runner_files[runner_dir / dirs[key] / runner_name(q["id"])] = {
                 "question": question,
                 "needs_instance": bool(q["needs_instance"]),
             }
@@ -287,6 +295,7 @@ def main() -> int:
                 "category": q["category"],
                 "needs_instance": bool(q["needs_instance"]),
                 "has_state_check": bool(q.get("state_check")),
+                "runner_file": runner_name(q["id"]),
             }
             for q in cases
         ],
