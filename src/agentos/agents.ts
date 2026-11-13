@@ -89,7 +89,7 @@ import {
   readPausedRun,
 } from "../lib/agentos-paused-runs.js";
 import type { PausedRunState } from "../lib/agentos-paused-runs.js";
-import { requestResumeStream } from "../lib/agentos-resume.js";
+import { requestResumeStream, resumeErrorContext } from "../lib/agentos-resume.js";
 import {
   componentChoices,
   modelRuleLabel,
@@ -764,9 +764,7 @@ agentsCommand
       await handleStreamRun(cmd, stream, "agent", { resourceId: agentId });
     } catch (err) {
       handleError(err, {
-        resource: "Agent",
-        identifier: agentId,
-        listCommand: "ixora agents list",
+        ...resumeErrorContext(err, "agent", agentId, runId),
         ...urlContext(cmd),
       });
     }
