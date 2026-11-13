@@ -1100,6 +1100,13 @@ describe("ixora company", () => {
   const MEMBER_403 = (scope = "tasks:write") =>
     new APIError(403, `{"detail":"Insufficient permissions. Required scope(s): ${scope}"}`);
 
+  /** An APIError as agentos-sdk builds it: a string `detail` is the message, `error_id` is `errorId`. */
+  const apiError = (status: number, body: { detail: unknown; error_id?: string }) => {
+    const e = new APIError(status, typeof body.detail === "string" ? body.detail : JSON.stringify(body));
+    (e as { errorId?: string }).errorId = body.error_id;
+    return e;
+  };
+
   describe("projects", () => {
     it("list sends the product and status filters with paging", async () => {
       serve({
@@ -1176,6 +1183,13 @@ describe("ixora company", () => {
         target_date: Date.parse("2026-12-31") / 1000,
       });
       expect(stderr()).toContain("Created Project Quiet the operator queue (p-1), status proposed.");
+    });
+
+    it("create refuses an all-digit --target-date shorter than epoch seconds", async () => {
+      await run("projects", "create", "--product", PID, "--name", "Q", "--target-date", "20261231");
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("--target-date must be a date such as 2026-12-31, or epoch seconds.");
+      expect(process.exitCode).toBe(1);
     });
 
     it("create refuses a bad --target-date before any request", async () => {
@@ -1273,6 +1287,13 @@ describe("ixora company", () => {
       expect(stderr()).toContain("Archived Project p-1.");
     });
 
+    it("delete --dry-run verifies the Project without archiving", async () => {
+      serve({ "GET /company/projects/p-1": PROJECT });
+      await run("projects", "delete", "p-1", "--dry-run");
+      expect(calls()).toEqual([["GET", "/company/projects/p-1"]]);
+      expect(JSON.parse(stdout())).toEqual({ dry_run: true, action: "company.projects.delete", target: "p-1" });
+    });
+
     it("delete without --yes and no terminal refuses before any request", async () => {
       await run("projects", "delete", "p-1");
       expect(requestFn).not.toHaveBeenCalled();
@@ -1353,7 +1374,14 @@ describe("ixora company", () => {
     executor_id: null,
     accepted_by: null,
     transitions: [],
-    allowed_transitions: [option("ready"), option("in_progress"), option("cancelled")],
+    // agno lists every TASK_TRANSITIONS target of Backlog, plus a start.
+    allowed_transitions: [
+      option("ready"),
+      option("in_progress"),
+      option("in_review", false, "Review requires a previous Task attempt"),
+      option("done", false, "Completion requires a previous Task attempt"),
+      option("cancelled"),
+    ],
   };
 
   describe("tasks", () => {
@@ -1553,9 +1581,65 @@ describe("ixora company", () => {
 
     it("a move to a status not in allowed_transitions names the Task's status", async () => {
       serve({ "GET /company/tasks/t-1": BACKLOG_TASK });
+      await run("tasks", "backlog", "t-1");
+      expect(calls()).toEqual([["GET", "/company/tasks/t-1"]]);
+      expect(stderr()).toContain("Cannot backlog Task t-1: it is backlog. Next steps it allows: accept, start, cancel.");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("review of a Backlog Task prints agno's reason", async () => {
+      serve({ "GET /company/tasks/t-1": BACKLOG_TASK });
       await run("tasks", "review", "t-1");
       expect(calls()).toEqual([["GET", "/company/tasks/t-1"]]);
-      expect(stderr()).toContain("Cannot review Task t-1: it is backlog. Next steps it allows: accept, start, cancel.");
+      expect(stderr()).toContain("Cannot review Task t-1: Review requires a previous Task attempt.");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it.each([
+      ["backlog", BACKLOG_TASK, "accept, start, cancel"],
+      ["done", { ...TASK, status: "done", allowed_transitions: [option("backlog"), option("ready"), option("cancelled")] }, "backlog, accept, cancel"],
+    ])("revise of a %s Task is refused without posting", async (status, task, steps) => {
+      serve({ "GET /company/tasks/t-1": task });
+      await run("tasks", "revise", "t-1", "--reason", "Keep the messages from QSECOFR");
+      expect(calls()).toEqual([["GET", "/company/tasks/t-1"]]);
+      expect(stderr()).toContain(
+        `Cannot revise Task t-1: it is ${status}, and revise sends an In review Task back to Ready. Next steps it allows: ${steps}.`,
+      );
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("accept of an In review Task names revise without posting", async () => {
+      serve({ "GET /company/tasks/t-1": { ...TASK, status: "in_review", allowed_transitions: [option("ready")] } });
+      await run("tasks", "accept", "t-1");
+      expect(calls()).toEqual([["GET", "/company/tasks/t-1"]]);
+      expect(stderr()).toContain(
+        "Task t-1 is in review. Send it back with `ixora company tasks revise t-1 --reason '<feedback>'`.",
+      );
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("accept in a proposed Project names the approve command", async () => {
+      serve({
+        "GET /company/tasks/t-1": BACKLOG_TASK,
+        "POST /company/tasks/t-1/transitions": apiError(409, {
+          detail: "Project approval is required before creating Tasks outside Backlog or moving them to Ready",
+        }),
+      });
+      await run("tasks", "accept", "t-1");
+      expect(stderr()).toContain(
+        "Error: Task t-1's Project is proposed. Approve it first with `ixora company projects approve p-1`.",
+      );
+      expect(stderr()).not.toContain("API error");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("a move in a cancelled Project says only cancel applies", async () => {
+      serve({
+        "GET /company/tasks/t-1": BACKLOG_TASK,
+        "POST /company/tasks/t-1/transitions": apiError(409, { detail: "Cannot change Task status in a cancelled Project" }),
+      });
+      await run("tasks", "accept", "t-1");
+      expect(stderr()).toContain("Error: Task t-1's Project is cancelled, so the Task can only be cancelled.");
       expect(process.exitCode).toBe(1);
     });
 
@@ -1628,15 +1712,34 @@ describe("ixora company", () => {
     });
 
     it("delete with --yes archives the Task; without it and no terminal it refuses", async () => {
+      serve({ "GET /company/tasks/t-1": TASK, "DELETE /company/tasks/t-1": undefined });
       await run("tasks", "delete", "t-1");
-      expect(requestFn).not.toHaveBeenCalled();
+      expect(calls()).toEqual([["GET", "/company/tasks/t-1"]]);
       expect(stderr()).toContain("Pass --yes");
       expect(process.exitCode).toBe(1);
-      serve({ "DELETE /company/tasks/t-1": undefined });
+      requestFn.mockClear();
       process.exitCode = 0;
       await run("tasks", "delete", "t-1", "--yes", "-o", "table");
-      expect(calls()).toEqual([["DELETE", "/company/tasks/t-1"]]);
+      expect(calls()).toEqual([
+        ["GET", "/company/tasks/t-1"],
+        ["DELETE", "/company/tasks/t-1"],
+      ]);
       expect(stderr()).toContain("Archived Task t-1.");
+    });
+
+    it.each(["--yes", "--dry-run"])("delete %s refuses a Task whose run is live, without archiving", async (flag) => {
+      serve({
+        "GET /company/tasks/t-1": {
+          ...TASK,
+          status: "in_progress",
+          job_id: "run-1",
+          last_run: { status: "RUNNING", run_id: "run-1", session_id: "ts-1" },
+        },
+      });
+      await run("tasks", "delete", "t-1", flag);
+      expect(calls()).toEqual([["GET", "/company/tasks/t-1"]]);
+      expect(stderr()).toContain("Task t-1 has a live run. Cancel it first with `ixora company tasks cancel-run t-1`.");
+      expect(process.exitCode).toBe(1);
     });
 
     it("delete --dry-run verifies the Task without archiving", async () => {
@@ -1712,8 +1815,68 @@ describe("ixora company", () => {
       expect(stdout()).toMatch(/Status:\s+in_review/);
       expect(stdout()).toMatch(/Result:\s+COMPLETED: Removed 14 inquiry messages\./);
       expect(stderr()).toContain("[poll] task=in_progress  run=PENDING");
-      expect(stderr()).toContain("Success: Task Clear QSYSOPR backlog is in review.");
+      expect(stderr()).toContain("Success: Task Clear QSYSOPR backlog run completed; the Task is in_review.");
       expect(process.exitCode).toBe(0);
+    });
+
+    it("exits 0 when the completed run moves the Task to Done", async () => {
+      serveStart([TASK, running("COMPLETED", { status: "done" })]);
+      await run("tasks", "start", "t-1", "-o", "table");
+      expect(stderr()).toContain("Success: Task Clear QSYSOPR backlog run completed; the Task is done.");
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("exits 0 when the run completed and a reviewer sent the Task back within a poll", async () => {
+      serveStart([TASK, running("COMPLETED", { status: "ready" })]);
+      await run("tasks", "start", "t-1", "-o", "table");
+      expect(stderr()).toContain("Success: Task Clear QSYSOPR backlog run completed; the Task is ready.");
+      expect(stderr()).not.toContain("Error:");
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("exits 1 when a later run replaced this one, instead of polling forever", async () => {
+      serveStart([
+        TASK,
+        running("ERROR", { last_run: { status: "ERROR", run_id: "run-2", session_id: "ts-1", attempt: 2 } }),
+      ]);
+      await run("tasks", "start", "t-1", "-o", "table");
+      expect(delays).toEqual([]);
+      expect(stderr()).toContain(
+        "Error: Run run-1 is no longer Task Clear QSYSOPR backlog's last run: run run-2 started after it. See both with `ixora company tasks runs t-1`.",
+      );
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("exits 1 when the run is cancelled", async () => {
+      serveStart([TASK, running("CANCELLED")]);
+      await run("tasks", "start", "t-1", "-o", "table");
+      expect(stderr()).toContain("Error: Task Clear QSYSOPR backlog run was cancelled.");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("says the run keeps going when a poll fails, with the system exit code", async () => {
+      serveStart([TASK, new Error("fetch failed")]);
+      await run("tasks", "start", "t-1", "-o", "table");
+      expect(stderr()).toContain("Error: Stopped waiting for run run-1: Cannot connect");
+      expect(stderr()).toContain("The run keeps going on the server; follow it with `ixora company tasks get t-1`.");
+      expect(process.exitCode).toBe(2);
+    });
+
+    it("exits 2 when the start answers 503", async () => {
+      serveStart([TASK], apiError(503, { detail: "Company requires a database" }));
+      await run("tasks", "start", "t-1");
+      expect(stderr()).toContain("Company requires a database");
+      expect(process.exitCode).toBe(2);
+    });
+
+    it("words the earlier run still being released without naming cancel-run", async () => {
+      serveStart([TASK], apiError(409, { detail: "The previous Task run is still active" }));
+      await run("tasks", "start", "t-1");
+      expect(stderr()).toContain(
+        "Error: Task t-1's earlier run is still being released from the queue. Start it again in a few seconds; `ixora company tasks get t-1` shows its last run.",
+      );
+      expect(stderr()).not.toContain("cancel-run");
+      expect(process.exitCode).toBe(1);
     });
 
     it("keeps polling while the completed run's result is not yet saved", async () => {
@@ -1739,18 +1902,18 @@ describe("ixora company", () => {
       expect(process.exitCode).toBe(1);
     });
 
-    it("exits 1 when the Task is withdrawn to Backlog before its run finishes", async () => {
+    it("exits 1 when someone moves the Task while its run is queued", async () => {
+      // agno withdraws the queued run and reports it as the cancelled last run.
       serveStart([
         TASK,
         {
           ...BACKLOG_TASK,
-          transitions: [{ from: "ready", target: "backlog", reason: "Task executor requires a database for durable runs" }],
+          job_id: "run-1",
+          last_run: { status: "CANCELLED", run_id: "run-1", session_id: "ts-1", triggered_at: T, attempt: 1 },
         },
       ]);
       await run("tasks", "start", "t-1", "-o", "table");
-      expect(stderr()).toContain(
-        "Error: Task Clear QSYSOPR backlog moved to backlog before its run finished: Task executor requires a database for durable runs.",
-      );
+      expect(stderr()).toContain("Error: Task Clear QSYSOPR backlog run was cancelled.");
       expect(process.exitCode).toBe(1);
     });
 
@@ -1769,22 +1932,26 @@ describe("ixora company", () => {
     });
 
     it("refuses a run on an agent with an unbound profile and shows the bind command", async () => {
-      const refusal = new APIError(
-        409,
-        JSON.stringify({
-          detail:
-            "Run refused: ibmi-agent has 1 profile unbound (default), and scheduled and Company runs use bindings only, never a default connection. Run: ixora agents bind ibmi-agent <connection>",
-          error_id: "bindings_required",
-          unbound: ["default"],
-          bind_command: "ixora agents bind ibmi-agent <connection>",
-        }),
-      );
-      (refusal as { errorId?: string }).errorId = "bindings_required";
+      const refusal = apiError(409, {
+        detail:
+          "Run refused: ibmi-agent has 1 profile unbound (default), and scheduled and Company runs use bindings only, never a default connection. Run: ixora agents bind ibmi-agent <connection>",
+        error_id: "bindings_required",
+      });
       serveStart([TASK], refusal);
       await run("tasks", "start", "t-1");
       expect(stderr()).toContain("Error: Run refused: ibmi-agent has 1 profile unbound (default)");
       expect(stderr()).toContain("Run: ixora agents bind ibmi-agent <connection>");
-      expect(stderr()).not.toContain("error_id");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("prints a bindings refusal longer than 300 characters in full", async () => {
+      const binds = ["agent-a", "agent-b", "agent-c", "agent-d"].map((a) => `ixora agents bind ${a} <connection>`);
+      const detail = `Run refused: ops-team has 4 members with unbound profiles (agent-a, agent-b, agent-c, agent-d), and scheduled and Company runs use bindings only, never a default connection. Run: ${binds.join(" && ")}`;
+      expect(detail.length).toBeGreaterThan(300);
+      serveStart([TASK], apiError(409, { detail, error_id: "bindings_required" }));
+      await run("tasks", "start", "t-1");
+      expect(stderr()).toContain(`${binds[3]}\n`);
+      expect(stderr()).not.toContain("…");
       expect(process.exitCode).toBe(1);
     });
 
@@ -1840,6 +2007,26 @@ describe("ixora company", () => {
         session_id: "ts-1",
         status: "PAUSED",
       });
+    });
+
+    it("exits 4 when the run pauses even if the executor run cannot be read", async () => {
+      serveStart([TASK, running("PAUSED")], STARTED, {
+        "GET /agents/ibmi-agent/runs/run-1?session_id=ts-1": MEMBER_403("agents:read"),
+      });
+      await run("tasks", "start", "t-1", "-o", "table");
+      expect(stderr()).toContain("Task Clear QSYSOPR backlog run is waiting for approval.");
+      expect(stderr()).toContain("Could not read the paused run run-1: Insufficient permissions");
+      expect(stderr()).not.toContain("tasks list");
+      expect(process.exitCode).toBe(4);
+    });
+
+    it("--no-wait in a table names the run's status", async () => {
+      serveStart([TASK], { ...STARTED, status: "RUNNING" });
+      await run("tasks", "start", "t-1", "--no-wait", "-o", "table");
+      expect(stderr()).toContain(
+        "Task Clear QSYSOPR backlog run run-1 is RUNNING. Follow it with `ixora company tasks get t-1`.",
+      );
+      expect(process.exitCode).toBe(0);
     });
 
     it("--no-wait prints the queued run and does not poll", async () => {

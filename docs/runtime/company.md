@@ -40,10 +40,13 @@ Each route checks a scope; `ixora roles show <role>` lists what a role holds.
 | `projects create`, `update`, `approve`, `complete`, `cancel` | `projects:write` |
 | `projects delete`, `restore` | `projects:delete` |
 | `tasks list`, `get`, `runs` | `tasks:read` |
-| `tasks create`, `update`, `revise`, `review`, `complete`, `cancel`, `backlog`, `cancel-run` | `tasks:write` |
-| `tasks accept` | `tasks:write`, plus permission to run the executor it names |
-| `tasks start` | `tasks:write` and `wiki:read`, plus permission to run the Task's executor |
-| `tasks delete`, `restore` | `tasks:delete` |
+| `tasks create`, `update` | `tasks:write` |
+| `tasks revise`, `review`, `complete`, `cancel`, `backlog` | `tasks:read` and `tasks:write` |
+| `tasks accept` | `tasks:read` and `tasks:write`, plus permission to run the executor it names |
+| `tasks cancel-run` | `tasks:read` and `tasks:write`, plus permission to run the Task's executor |
+| `tasks start` | `tasks:read`, `tasks:write` and `wiki:read`, plus permission to run the Task's executor |
+| `tasks delete` | `tasks:read` and `tasks:delete` |
+| `tasks restore` | `tasks:delete` |
 | `apply` | `products:write`; `sources:write` when the file has Sources; `routines:write` and `schedules:write` when it has Routines. In a table, `apply` also reads `company-setup` first to report what it added; without `products:read` it still applies and prints a shorter summary. |
 
 Company records are shared: every user with the read scope sees every Product, Source, Routine, Project, and Task. The `Created by` and `Owner` fields only say who created a record.
@@ -205,7 +208,7 @@ ixora company projects restore <id>
 
 - `list` columns: `ID`, `NAME`, `PRODUCT`, `STATUS`, `OPEN TASKS` (backlog, ready, in progress, in review), `TARGET`, `ARCHIVED`, `UPDATED`.
 - `get` shows the outcome, target date, and task counts by status. Without an id, it asks you to choose in a terminal.
-- `--target-date` takes a date (`2026-12-31`) or epoch seconds. On `update`, `--outcome ''` and `--target-date ''` clear the value.
+- `--target-date` takes a date (`2026-12-31`) or epoch seconds (9 or more digits; `20261231` is refused). On `update`, `--outcome ''` and `--target-date ''` clear the value.
 - `approve`, `complete`, and `cancel` record a reason on the Project. Without `--reason` the reason is `Approved`, `Completed`, or `Cancelled`.
 - `complete` is refused while a Task is open: `Error: Project has open Tasks: <title> (<id>). Complete or cancel them first.`
 - `cancel` cannot be undone, so it asks first; `--yes` skips the prompt, which is required without a terminal. `--dry-run` checks the Project exists and prints the plan.
@@ -237,18 +240,18 @@ ixora company tasks restore <id>
 ```
 
 - `list` columns: `ID`, `TITLE`, `PROJECT`, `STATUS`, `EXECUTOR` (`<type>:<id>`), `LAST RUN` (the run's status), `ARCHIVED`, `UPDATED`. `--failed` lists only In progress Tasks whose last run failed or was cancelled.
-- `get` shows the status, executor, brief, last run, the run's error and result, the session id, and the steps the Task allows next. `Next steps` names the commands that apply now; `Blocked` names the others with the server's reason. Without an id, it asks you to choose in a terminal. The result is cut at 500 characters; `-o json` has all of it.
+- `get` shows the status, executor, brief, last run, the run's error and result, the session id, and the steps the Task allows next. `Next steps` names the commands that apply now; `Blocked` names the others with the server's reason. For a Backlog Task, `start` needs `--executor-type` and `--executor-id`. Without an id, it asks you to choose in a terminal. The result is cut at 500 characters; `-o json` has all of it.
 - `create` adds the Task to Backlog. The Project must belong to the same Product.
 - `update` changes the title, brief, or Project. Outside Backlog only the title can change: anything else exits `1` with `The Task is accepted, so only its title can change. Move it back with ixora company tasks backlog <id> to change the rest.`
 - `runs` lists the runs of the Task's session: `RUN ID`, `TYPE`, `EXECUTOR`, `STATUS`, `CREATED`, `UPDATED`.
-- `delete` archives the Task and asks first; `--yes` skips the prompt, which is required without a terminal. `restore` brings it back.
+- `delete` archives the Task and asks first; `--yes` skips the prompt, which is required without a terminal. A Task whose run is live is refused with `Task <id> has a live run. Cancel it first with ixora company tasks cancel-run <id>.`, also under `--dry-run`. `restore` brings it back.
 
 ### Moving a Task
 
 | Command | Moves to | Notes |
 |---|---|---|
-| `accept <id> [--executor-type agent\|team\|workflow --executor-id <id>]` | `ready` | Names the executor. Without the flags the Task keeps its executor, or runs on Mini Agent when it has none. |
-| `revise <id> --reason <feedback>` | `ready` | From In review. The reason is the feedback the next run acts on. |
+| `accept <id> [--executor-type agent\|team\|workflow --executor-id <id>]` | `ready` | Names the executor. Without the flags the Task keeps its executor, or runs on Mini Agent when it has none. An In review Task is refused; use `revise`. |
+| `revise <id> --reason <feedback>` | `ready` | From In review only; any other status is refused. The reason is the feedback the next run acts on. |
 | `review <id>` | `in_review` | Needs an earlier run unless the Task is In progress. |
 | `complete <id>` | `done` | Needs an earlier run unless the Task is In review. |
 | `cancel <id>` | `cancelled` | |
@@ -264,6 +267,8 @@ Error: Cannot complete Task 3f0c9e4a-…: Completion requires a previous Task at
 
 A Task whose run is going cannot leave In progress. Cancel the run with `cancel-run <id>`, then move the Task.
 
+The steps the server lists do not check the Project. A move to Ready in a proposed Project exits `1` with `Task <id>'s Project is proposed. Approve it first with ixora company projects approve <project_id>.`, and a move in a cancelled Project with `Task <id>'s Project is cancelled, so the Task can only be cancelled.`
+
 ### `start`
 
 ```bash
@@ -273,17 +278,28 @@ ixora company tasks start <id> --no-wait
 ixora company tasks start <id> --dry-run
 ```
 
-`start` starts a run of the Task through the instance's durable queue, then reads the Task every 3 seconds until the run settles. The executor is chosen when a Task is accepted, or when a Backlog Task starts with `--executor-type` and `--executor-id`. The automation tick also starts accepted Ready Tasks on its own, so `start` is needed only to run one now.
+`start` starts a run of the Task through the instance's durable queue, then reads the Task every 3 seconds until the run settles. It runs:
+
+- a Ready Task, on its executor;
+- a Backlog Task with `--executor-type` and `--executor-id`, which accepts it onto that executor;
+- an In review Task again, as a new attempt without review feedback (use `revise` to send feedback);
+- an In progress Task whose last run failed or was cancelled, as a retry.
+
+Starting a Task whose run is going joins that run and waits for it. The executor is chosen when a Task is accepted, or when a Backlog Task starts with the executor flags. The automation tick also starts accepted Ready Tasks on its own, so `start` is needed only to run one now.
+
+`start` waits until the run settles, with no time limit. `--timeout` limits each request, not the wait. Use `--no-wait` in scripts that must not block.
 
 | Outcome | Output | Exit |
 |---|---|---|
-| The Task reaches In review (or Done) | The Task, then `Success: Task <title> is in review.` | `0` |
-| The run fails or is cancelled | The Task, then `Error: Task <title> run failed: <error>.` | `1` |
-| The Task leaves the run (it is withdrawn to Backlog, or someone moves it) | The Task, then `Error: Task <title> moved to <status> before its run finished: <reason>.` | `1` |
-| The server refuses the start | `Error:` with what to do (below) | `1` |
+| The run completes and its result is saved | The Task, then `Success: Task <title> run completed; the Task is <status>.` | `0` |
+| The run fails or is cancelled | The Task, then `Error: Task <title> run failed: <error>.` or `Error: Task <title> run was cancelled.` | `1` |
+| Someone moves the Task while its run is queued | The run is withdrawn: the Task, then `Error: Task <title> run was cancelled.` | `1` |
+| A later run replaced this one | The Task, then `Error: Run <run_id> is no longer Task <title>'s last run: run <run_id> started after it. See both with ixora company tasks runs <id>.` | `1` |
+| The server refuses the start | `Error:` with what to do (below) | `1`; `2` for a server fault such as `503` |
+| A read fails while waiting | `Error: Stopped waiting for run <run_id>: <error> The run keeps going on the server; follow it with ixora company tasks get <id>.` | `1` or `2`, as for the error |
 | The run pauses for a tool confirmation | The Task, `Task <title> run is waiting for approval.`, the pending calls, and the command that resolves them | `4` |
 
-A paused run is handled as for `routines trigger`: the executor run is added to the background-run cache, so `ixora <agents|teams|workflows> runs <run_id>` polls it, and the continue command for its executor kind is printed. Continuing the run finishes the work; `tasks get <id>` then shows the Task in review.
+A paused run is handled as for `routines trigger`: the executor run is added to the background-run cache, so `ixora <agents|teams|workflows> runs <run_id>` polls it, and the continue command for its executor kind is printed. When the executor run cannot be read, the CLI prints `Could not read the paused run <run_id>: <error>` and still exits `4`. Continuing the run finishes the work; `tasks get <id>` then shows the Task in review.
 
 Refusals:
 
@@ -293,12 +309,12 @@ Refusals:
 | A Backlog Task without an executor | `Task <id> is in Backlog. Accept it first with ixora company tasks accept <id>, or name its executor: ixora company tasks start <id> --executor-type agent --executor-id <id>.` |
 | The Project is proposed | `Task <id>'s Project is proposed. Approve it first with ixora company projects approve <project_id>.` |
 | An IBM i agent with an unbound profile (`409 bindings_required`) | `Run refused: <agent> has N profile unbound (...), and scheduled and Company runs use bindings only, never a default connection. Run: ixora agents bind <agent> <connection>` |
-| The last run completed | `Task <id>'s last run completed. To run it again, send it back with ixora company tasks revise <id> --reason '<feedback>'.` |
-| A run is already going | `... Follow it with ixora company tasks get <id>, or cancel it with ixora company tasks cancel-run <id>.` |
+| The earlier run is still being released from the queue | `Task <id>'s earlier run is still being released from the queue. Start it again in a few seconds; ixora company tasks get <id> shows its last run.` |
+| The last run completed and the Task is not In review or Ready (rare) | `Task <id>'s last run completed and the Task is <status>. Move it to review with ixora company tasks review <id>, then start or revise it.` |
 
 Company runs use profile bindings only, never a default connection. Bind the agent with the command the message names, then start again.
 
-- `--no-wait` returns once the run is queued and prints `{run_id, session_id, status}` under JSON output.
+- `--no-wait` returns once the run is queued. In a table it prints `Task <title> run <run_id> is <status>.`; under JSON output, `{run_id, session_id, status}`. A script that used `--no-wait` polls `ixora company tasks get <id> --json status,last_run`; running `start` again can start a new attempt once the first has finished.
 - `--dry-run` checks the Task exists and prints the plan, with the executor when one is given, without starting it.
 - Ctrl-C stops waiting. The run keeps going on the server; follow it with `tasks get <id>`.
 

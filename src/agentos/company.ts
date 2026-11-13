@@ -11,7 +11,13 @@ import {
   instanceLabel,
   urlContext,
 } from "../lib/agentos-client.js";
-import { ConfigError, handleError, isTimeoutError, sanitizeServerMessage } from "../lib/agentos-errors.js";
+import {
+  ConfigError,
+  describeError,
+  handleError,
+  isTimeoutError,
+  sanitizeServerMessage,
+} from "../lib/agentos-errors.js";
 import { parsePositiveInt } from "../lib/agentos-options.js";
 import {
   getOutputFormat,
@@ -1032,11 +1038,14 @@ const projectsCommand = companyCommand
   .command("projects")
   .description("Manage Projects: the outcomes a Product's Tasks work toward");
 
-/** `--target-date`: a date (2026-12-31), epoch seconds, or '' to clear it. */
+/**
+ * `--target-date`: a date (2026-12-31), epoch seconds (9 or more digits, so
+ * 20261231 is not read as a 1970 date), or '' to clear it.
+ */
 function targetDate(raw: string): number | null {
   if (raw === "") return null;
-  if (/^\d+$/.test(raw)) return Number(raw);
-  const ms = Date.parse(raw);
+  if (/^\d{9,}$/.test(raw)) return Number(raw);
+  const ms = /^\d+$/.test(raw) ? Number.NaN : Date.parse(raw);
   if (Number.isNaN(ms)) throw new ConfigError("--target-date must be a date such as 2026-12-31, or epoch seconds.");
   return Math.floor(ms / 1000);
 }
@@ -1556,24 +1565,52 @@ function executorBody(opts: { executorType?: string; executorId?: string }, with
 /**
  * Move a Task to `target`: read it first, so a move its `allowed_transitions`
  * refuses fails with the server's reason and the steps it does allow.
+ * `refuse` names why this verb does not apply to the Task's status (accept
+ * and revise both move to Ready, from different statuses), or returns null.
  */
-async function moveTask(cmd: Command, id: string, target: string, reason: string, extra: JsonObject = {}): Promise<void> {
+async function moveTask(
+  cmd: Command,
+  id: string,
+  target: string,
+  reason: string,
+  extra: JsonObject = {},
+  refuse: (status: string, steps: string) => string | null = () => null,
+): Promise<void> {
   const client = getClient(cmd);
   const task = await client.request<JsonObject>("GET", idPath("tasks", id));
   const status = str(task.status);
+  const steps = nextSteps(task);
+  const refusal = refuse(status, steps ? ` Next steps it allows: ${steps}.` : "");
+  if (refusal !== null) throw new ConfigError(refusal);
   const option = transitionOptions(task).find((o) => o.target === target);
   if (!option?.allowed) {
     const why = option ? taskReason(str(option.reason), id) : `it is ${status}`;
-    const steps = nextSteps(task);
     throw new ConfigError(
       `Cannot ${taskVerb(status, target)} Task ${id}: ${why}.${steps ? ` Next steps it allows: ${steps}.` : ""}`,
     );
   }
-  const moved = await client.request<JsonObject>(
-    "POST",
-    idPath("tasks", id, "/transitions"),
-    jsonBody({ target, reason, ...extra }),
-  );
+  let moved: JsonObject;
+  try {
+    moved = await client.request<JsonObject>(
+      "POST",
+      idPath("tasks", id, "/transitions"),
+      jsonBody({ target, reason, ...extra }),
+    );
+  } catch (err) {
+    // `allowed_transitions` does not check the Project; these refusals do.
+    if (err instanceof APIError && err.status === 409) {
+      const detail = sanitizeServerMessage(err.message).trim();
+      if (detail.startsWith("Project approval is required")) {
+        throw new ConfigError(
+          `Task ${id}'s Project is proposed. Approve it first with \`ixora company projects approve ${str(task.project_id)}\`.`,
+        );
+      }
+      if (detail === "Cannot change Task status in a cancelled Project") {
+        throw new ConfigError(`Task ${id}'s Project is cancelled, so the Task can only be cancelled.`);
+      }
+    }
+    throw err;
+  }
   const executor = target === "ready" ? ` on ${executorLabel(moved)}` : "";
   reportMutation(cmd, moved, `Task ${str(moved.title)} (${id}) is ${str(moved.status)}${executor}.`);
 }
@@ -1589,7 +1626,11 @@ tasksCommand
     try {
       const opts = cmd.opts();
       const executor = executorBody(opts, "use the Task's executor, or Mini Agent when it has none");
-      await moveTask(cmd, id, "ready", opts.reason ?? "Accepted", executor);
+      await moveTask(cmd, id, "ready", opts.reason ?? "Accepted", executor, (status) =>
+        status === "in_review"
+          ? `Task ${id} is in review. Send it back with \`ixora company tasks revise ${id} --reason '<feedback>'\`.`
+          : null,
+      );
     } catch (err) {
       fail(cmd, err, TASKS_LIST);
     }
@@ -1602,7 +1643,11 @@ tasksCommand
   .requiredOption("--reason <text>", "Review feedback for the next run (required)")
   .action(async (id: string, _options, cmd: Command) => {
     try {
-      await moveTask(cmd, id, "ready", cmd.opts().reason);
+      await moveTask(cmd, id, "ready", cmd.opts().reason, {}, (status, steps) =>
+        status === "in_review"
+          ? null
+          : `Cannot revise Task ${id}: it is ${status}, and revise sends an In review Task back to Ready.${steps}`,
+      );
     } catch (err) {
       fail(cmd, err, TASKS_LIST);
     }
@@ -1636,17 +1681,8 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
  */
 function startRefusal(err: unknown, id: string, task: JsonObject): string | null {
   if (!(err instanceof APIError) || err.status !== 409) return null;
-  let body: { detail?: unknown; error_id?: unknown; bind_command?: unknown } = {};
-  try {
-    body = JSON.parse(err.message) as typeof body;
-  } catch {
-    // plain text
-  }
-  if (body.error_id === "bindings_required" && typeof body.detail === "string") {
-    // Unshortened, so the bind command at its end is kept.
-    const command = typeof body.bind_command === "string" ? body.bind_command : "";
-    return command && !body.detail.includes(command) ? `${body.detail} Run: ${command}` : body.detail;
-  }
+  // Unshortened: ixora's detail ends with `Run: <bind commands>`.
+  if (err.errorId === "bindings_required") return err.message;
   const detail = sanitizeServerMessage(err.message).trim();
   const status = str(task.status);
   switch (detail) {
@@ -1659,19 +1695,19 @@ function startRefusal(err: unknown, id: string, task: JsonObject): string | null
     case "Approve the Project before starting Task work":
       return `Task ${id}'s Project is proposed. Approve it first with \`ixora company projects approve ${str(task.project_id)}\`.`;
     case "Request revisions before starting another successful attempt":
-      return `Task ${id}'s last run completed. To run it again, send it back with \`ixora company tasks revise ${id} --reason '<feedback>'\`.`;
+      return `Task ${id}'s last run completed and the Task is ${status}. Move it to review with \`ixora company tasks review ${id}\`, then start or revise it.`;
     case "The previous Task run is still active":
-    case "A run is already in progress":
-      return `${detail}. Follow it with \`ixora company tasks get ${id}\`, or cancel it with \`ixora company tasks cancel-run ${id}\`.`;
+      return `Task ${id}'s earlier run is still being released from the queue. Start it again in a few seconds; \`ixora company tasks get ${id}\` shows its last run.`;
     default:
       return null;
   }
 }
 
 /**
- * Read the Task until the run `runId` settles: exit 0 once the Task is In
- * review or Done, 1 when the run fails or the Task leaves the run, 4 when
- * the run pauses for approval (like `routines trigger`).
+ * Read the Task until the run `runId` settles: exit 0 once the run completed
+ * and its result is saved (the Task has left In progress), 1 when the run
+ * fails, is cancelled or another run replaced it, 4 when the run pauses for
+ * approval (like `routines trigger`).
  */
 async function waitForTask(cmd: Command, client: AgentOSClient, id: string, runId: string): Promise<void> {
   for (;;) {
@@ -1679,12 +1715,19 @@ async function waitForTask(cmd: Command, client: AgentOSClient, id: string, runI
     const status = str(task.status);
     const run = lastRun(task);
     const runStatus = str(run?.status).toUpperCase();
-    const ours = run !== null && str(run.run_id) === runId;
     const title = str(task.title);
-    const completed = ours && runStatus === "COMPLETED";
-    if (completed && (status === "in_review" || status === "done")) {
+    if (run !== null && str(run.run_id) !== runId) {
       outputTask(cmd, task);
-      if (getOutputFormat(cmd) === "table") writeSuccess(`Task ${title} is ${status === "done" ? "done" : "in review"}.`);
+      writeError(
+        `Run ${runId} is no longer Task ${title}'s last run: run ${str(run.run_id)} started after it. See both with \`ixora company tasks runs ${id}\`.`,
+      );
+      process.exitCode = 1;
+      return;
+    }
+    const ours = run !== null;
+    if (ours && runStatus === "COMPLETED" && status !== "in_progress") {
+      outputTask(cmd, task);
+      if (getOutputFormat(cmd) === "table") writeSuccess(`Task ${title} run completed; the Task is ${status}.`);
       return;
     }
     if (ours && (runStatus === "ERROR" || runStatus === "CANCELLED")) {
@@ -1701,23 +1744,22 @@ async function waitForTask(cmd: Command, client: AgentOSClient, id: string, runI
       if (kind === "agent" || kind === "team" || kind === "workflow") {
         const executorId = str(task.executor_id);
         const sessionId = str(run?.session_id) || str(task.session_id) || null;
-        const executorRun = await pollBackgroundRun(client, kind, executorId, runId, sessionId);
-        // Indexed so `<plural> runs <run_id>` shows and polls it, as for a Routine run.
-        trackBackgroundRun(kind, executorId, runId, sessionId, "PAUSED", `Task ${title}`);
-        surfacePausedRun(kind, executorId, runId, sessionId, executorRun);
+        try {
+          const executorRun = await pollBackgroundRun(client, kind, executorId, runId, sessionId);
+          // Indexed so `<plural> runs <run_id>` shows and polls it, as for a Routine run.
+          trackBackgroundRun(kind, executorId, runId, sessionId, "PAUSED", `Task ${title}`);
+          surfacePausedRun(kind, executorId, runId, sessionId, executorRun);
+        } catch (err) {
+          writeError(`Could not read the paused run ${runId}: ${describeError(err, urlContext(cmd)).message}`);
+        }
       }
       process.exitCode = EXIT_CODE_PAUSED;
       return;
     }
-    // In progress until the run's result is saved; Ready until the run is
-    // reserved on the Task.
-    const settling = status === "in_progress" || (status === "ready" && !completed);
-    if (!settling) {
-      // The run was refused and the Task withdrawn, or someone moved it.
+    // In progress until the run's result is saved.
+    if (status !== "in_progress") {
       outputTask(cmd, task);
-      const history = Array.isArray(task.transitions) ? (task.transitions as JsonObject[]) : [];
-      const why = str(history[history.length - 1]?.reason);
-      writeError(`Task ${title} moved to ${status} before its run finished${why ? `: ${why}` : ""}`.replace(/\.?$/, "."));
+      writeError(`Task ${title} is ${status} and run ${runId} reads ${runStatus || "no status"}.`);
       process.exitCode = 1;
       return;
     }
@@ -1729,7 +1771,9 @@ async function waitForTask(cmd: Command, client: AgentOSClient, id: string, runI
 tasksCommand
   .command("start")
   .argument("<id>", "Task ID")
-  .description("Start a run of a Ready Task (or a Backlog Task with an executor) and wait for it")
+  .description(
+    "Start a run and wait for it: a Ready Task, a Backlog Task with an executor, an In review Task again, or a retry of an In progress Task whose last run failed or was cancelled; a run that is going is joined",
+  )
   .addOption(
     new Option("--executor-type <type>", "Executor kind (with --executor-id); only for a Backlog Task").choices(
       EXECUTOR_TYPES,
@@ -1751,15 +1795,25 @@ tasksCommand
         return;
       }
       const start = await client.request<JsonObject>("POST", idPath("tasks", id, "/runs"), jsonBody(executor ?? {}));
+      const runId = str(start.run_id);
       if (!opts.wait) {
         reportMutation(
           cmd,
           start,
-          `Started Task ${str(task.title)} (run ${str(start.run_id)}). Follow it with \`ixora company tasks get ${id}\`.`,
+          `Task ${str(task.title)} run ${runId} is ${str(start.status)}. Follow it with \`ixora company tasks get ${id}\`.`,
         );
         return;
       }
-      await waitForTask(cmd, client, id, str(start.run_id));
+      try {
+        await waitForTask(cmd, client, id, runId);
+      } catch (err) {
+        // The run started: say so, rather than report a plain failure.
+        const d = describeError(err, urlContext(cmd));
+        writeError(
+          `Stopped waiting for run ${runId}: ${d.message} The run keeps going on the server; follow it with \`ixora company tasks get ${id}\`.`,
+        );
+        process.exitCode = d.exitCode;
+      }
     } catch (err) {
       const refusal = task ? startRefusal(err, id, task) : null;
       if (refusal) {
@@ -1829,14 +1883,19 @@ tasksCommand
 tasksCommand
   .command("delete")
   .argument("<id>", "Task ID")
-  .description("Archive a Task")
+  .description("Archive a Task (refused while its run is live)")
   .option("--yes", "Archive without the confirmation prompt")
   .option("--dry-run", "Verify the Task exists and emit the plan as JSON without archiving")
   .action(async (id: string, _options, cmd: Command) => {
     try {
       const client = getClient(cmd);
+      // The server archives a Task whose run is live, and the run's result is
+      // then not saved on it.
+      const task = await client.request<JsonObject>("GET", idPath("tasks", id));
+      if (["PENDING", "RUNNING", "PAUSED"].includes(str(lastRun(task)?.status).toUpperCase())) {
+        throw new ConfigError(`Task ${id} has a live run. Cancel it first with \`ixora company tasks cancel-run ${id}\`.`);
+      }
       if (isDryRun(cmd)) {
-        await client.request("GET", idPath("tasks", id));
         emitDryRunPlan({ action: "company.tasks.delete", target: id });
         return;
       }
