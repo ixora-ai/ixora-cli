@@ -92,7 +92,7 @@ Two kinds of seeded state depend on a model doing what it is asked: the Tasks re
 
 ## Run it
 
-1. **Pick the variants.** `full` is the shipped skill, `plugins/use-ixora/skills/use-ixora`. `slim` is `evals/use-ixora/variants/slim`. A variant directory must contain `SKILL.md` and reach the CLI docs at `<dir>/docs` (both use a `docs` link to the repository's `docs/`). To freeze a version while the shipped skill changes, copy it with links resolved: `cp -RL plugins/use-ixora/skills/use-ixora runs/full-snapshot`.
+1. **Pick the variants.** `full` is the shipped skill, `plugins/use-ixora/skills/use-ixora`: its `SKILL.md`, its four `references/` guides (command recipes and checklists) and `docs/`. `slim` is `evals/use-ixora/variants/slim`: a shorter `SKILL.md` and `docs/`, with no `references/`, so a slim runner finds commands through `--help` and the per-command pages. A variant directory must contain `SKILL.md` and reach the CLI docs at `<dir>/docs` (both use a `docs` link to the repository's `docs/`). To freeze a version while the shipped skill changes, copy it with links resolved: `cp -RL plugins/use-ixora/skills/use-ixora runs/full-snapshot`.
 
 2. **Run the workflow** from a coding agent with the Workflow tool. All paths are absolute:
 
