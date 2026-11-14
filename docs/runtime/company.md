@@ -72,7 +72,9 @@ A record belongs to the user who created it (`Created by`, `Owner`). The member 
 
 ### Agents in Company
 
-Every manifest agent has the Company tools unless its manifest says `company: false` ([manifest keys](agents.md#the-manifest)). With them an agent lists Products, Projects, and Tasks and proposes a Project or a Task. It cannot accept, approve, edit, or delete a record.
+The built-in agents have the Company tools. So does every manifest agent, unless its manifest says `company: false` ([manifest keys](agents.md#the-manifest)). With them an agent lists Products, Projects, and Tasks and proposes a Project or a Task. It cannot accept, approve, edit, or delete a record.
+
+The built-in team (`ibmi-team`) and the agents in it do not have the Company tools. Ixora Assistant works with Company records through its own tools.
 
 - In a chat, the agent asks before it proposes.
 - In a Routine or Task run, the agent proposes without asking, and only in that run's Product.
