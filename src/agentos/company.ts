@@ -78,7 +78,7 @@ const PROJECTS_LIST = "ixora company projects list";
 const TASKS_LIST = "ixora company tasks list";
 
 export const companyCommand = new Command("company").description(
-  "Manage Company OS: company details, Products, Sources, Routines, Projects and Tasks",
+  "Manage Company OS: company details, Products, Sources, Routines, Projects, Tasks and notes",
 );
 
 // ── shared helpers ─────────────────────────────────────────────────────────
@@ -149,7 +149,8 @@ function companyMessage(cmd: Command, status: number, detail: string, listComman
                 : undefined;
     // Keep the caller's hint when it lists the same record (it may add flags).
     const hint = recordList && !listCommand?.startsWith(recordList) ? recordList : listCommand;
-    return `${record}.${hint ? ` Run \`${hint}\` to see available IDs.` : ""}`;
+    const what = record === "File not found" ? "the files" : "available IDs";
+    return `${record}.${hint ? ` Run \`${hint}\` to see ${what}.` : ""}`;
   }
   if (status === 409) {
     const duplicate = /^Schedule with name '([^.']*)\.(.*)' already exists$/.exec(detail);
@@ -1881,6 +1882,26 @@ tasksCommand
   });
 
 tasksCommand
+  .command("files")
+  .argument("[id]", "Task ID; omit it to choose in a terminal")
+  .description("List the files a Task's runs wrote")
+  .option("--limit <n>", "Results per page (at most 200)", parsePositiveInt, 20)
+  .option("--page <n>", "Page number", parsePositiveInt, 1)
+  .action(async (id: string | undefined, _options, cmd: Command) => {
+    await listFiles(cmd, (client) => taskFolder(cmd, client, id), TASKS_LIST);
+  });
+
+tasksCommand
+  .command("file")
+  .argument("[id]", "Task ID; omit it to choose in a terminal")
+  .argument("[path]", "File path, as `tasks files` lists it; omit it to choose in a terminal")
+  .description("Print one of a Task's files")
+  .option("--offset <n>", "Read one part from this character offset, not the whole file", parseNonNegativeInt)
+  .action(async (id: string | undefined, filePath: string | undefined, _options, cmd: Command) => {
+    await readFile(cmd, (client) => taskFolder(cmd, client, id), filePath, TASKS_LIST);
+  });
+
+tasksCommand
   .command("delete")
   .argument("<id>", "Task ID")
   .description("Archive a Task (refused while its run is live)")
@@ -1918,6 +1939,155 @@ tasksCommand
     } catch (err) {
       fail(cmd, err, `${TASKS_LIST} --include-deleted`);
     }
+  });
+
+// ── files: a Task's folder and the shared notes ────────────────────────────
+
+/** Encode each segment of a path inside a folder, keeping the slashes. */
+function encodePath(filePath: string): string {
+  return filePath.split("/").map(encodeURIComponent).join("/");
+}
+
+function parseNonNegativeInt(raw: string): number {
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0) throw new ConfigError(`--offset must be a whole number, 0 or more.`);
+  return n;
+}
+
+/** A bare 404 here is a server before agno 3.2.1, which has Company OS but not these routes. */
+function failFiles(cmd: Command, err: unknown, listCommand?: string): never {
+  if (err instanceof APIError && err.status === 404 && sanitizeServerMessage(err.message).trim() === "Not Found") {
+    writeError(
+      `${instanceLabel(cmd)} does not serve Company files: its AgentOS needs agno 3.2.1 or later, with a company configured.`,
+    );
+    process.exitCode = 1;
+    process.exit();
+  }
+  fail(cmd, err, listCommand);
+}
+
+/** A folder of the file tree: its route and the command that lists its files. */
+interface Folder {
+  url: string;
+  listCommand: string;
+  empty: string;
+}
+
+async function taskFolder(cmd: Command, client: AgentOSClient, id: string | undefined): Promise<Folder> {
+  const taskId = id ?? (await chooseTask(cmd, client));
+  return {
+    url: idPath("tasks", taskId, "/files"),
+    listCommand: `ixora company tasks files ${taskId}`,
+    empty: `Task ${taskId} has no files yet.`,
+  };
+}
+
+const NOTES_FOLDER: Folder = {
+  url: "/company/notes",
+  listCommand: "ixora company notes list",
+  empty: `There are no shared notes yet.`,
+};
+
+async function listFiles(
+  cmd: Command,
+  folder: (client: AgentOSClient) => Promise<Folder>,
+  listCommand?: string,
+): Promise<void> {
+  try {
+    const opts = cmd.opts();
+    const client = getClient(cmd);
+    const { url } = await folder(client);
+    const result = await client.request<Page>("GET", path(url, { limit: opts.limit, page: opts.page }));
+    const data = result.data ?? [];
+    const rows =
+      getOutputFormat(cmd) === "table"
+        ? data.map((f) => ({
+            path: str(f.path),
+            size_bytes: str(f.size_bytes),
+            version: str(f.version),
+            updated_at: time(f.updated_at),
+          }))
+        : data;
+    await outputList(cmd, rows, {
+      columns: ["PATH", "BYTES", "VERSION", "UPDATED"],
+      keys: ["path", "size_bytes", "version", "updated_at"],
+      meta: result.meta,
+    });
+  } catch (err) {
+    failFiles(cmd, err, listCommand);
+  }
+}
+
+/** A missing file path: choose it from the folder's newest files. */
+function chooseFile(cmd: Command, client: AgentOSClient, folder: Folder): Promise<string> {
+  return pickArgument(cmd, {
+    what: "a file path",
+    listCommand: folder.listCommand,
+    message: "File",
+    empty: folder.empty,
+    load: async () =>
+      pageChoices(await client.request("GET", path(folder.url, { limit: PICK_LIMIT })), "path", (f) => ({
+        label: f.path,
+        details: [`${str(f.size_bytes)} bytes`, ago(f.updated_at)],
+      })),
+  });
+}
+
+/**
+ * Print a file. The server returns at most 40,000 characters a read, so
+ * without --offset this follows `next_offset` to the end of the file.
+ */
+async function readFile(
+  cmd: Command,
+  folder: (client: AgentOSClient) => Promise<Folder>,
+  filePath: string | undefined,
+  listCommand?: string,
+): Promise<void> {
+  try {
+    const client = getClient(cmd);
+    const where = await folder(client);
+    listCommand = where.listCommand;
+    const url = `${where.url}/${encodePath(filePath ?? (await chooseFile(cmd, client, where)))}`;
+    const offset = cmd.opts().offset as number | undefined;
+    let read = await client.request<JsonObject>("GET", path(url, { offset: offset ?? 0 }));
+    let content = str(read.content);
+    while (offset === undefined && typeof read.next_offset === "number") {
+      read = await client.request<JsonObject>("GET", path(url, { offset: read.next_offset }));
+      content += str(read.content);
+    }
+    if (getOutputFormat(cmd) === "json") {
+      printJson({ ...read, content });
+      return;
+    }
+    process.stdout.write(content.endsWith("\n") || content === "" ? content : `${content}\n`);
+    if (offset !== undefined && typeof read.next_offset === "number") {
+      process.stderr.write(`The file continues. Read the next part with --offset ${read.next_offset}.\n`);
+    }
+  } catch (err) {
+    failFiles(cmd, err, listCommand);
+  }
+}
+
+const notesCommand = companyCommand
+  .command("notes")
+  .description("Read the shared notes agents write while they work");
+
+notesCommand
+  .command("list")
+  .description("List the shared notes")
+  .option("--limit <n>", "Results per page (at most 200)", parsePositiveInt, 20)
+  .option("--page <n>", "Page number", parsePositiveInt, 1)
+  .action(async (_options, cmd: Command) => {
+    await listFiles(cmd, async () => NOTES_FOLDER);
+  });
+
+notesCommand
+  .command("get")
+  .argument("[path]", "Note path, as `notes list` lists it; omit it to choose in a terminal")
+  .description("Print one note")
+  .option("--offset <n>", "Read one part from this character offset, not the whole note", parseNonNegativeInt)
+  .action(async (notePath: string | undefined, _options, cmd: Command) => {
+    await readFile(cmd, async () => NOTES_FOLDER, notePath, NOTES_FOLDER.listCommand);
   });
 
 // ── apply ──────────────────────────────────────────────────────────────────

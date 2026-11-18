@@ -1,7 +1,7 @@
 import { parsePositiveInt } from "../lib/agentos-options.js";
 import { Command, Option } from "commander";
 import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
-import { handleError } from "../lib/agentos-errors.js";
+import { handleError, isNotFoundError, sanitizeServerMessage } from "../lib/agentos-errors.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
   fmt,
@@ -358,6 +358,57 @@ sessionsCommand
         keys: ["run_id", "status", "created_at"],
       });
     } catch (err) {
+      handleError(err, {
+        resource: "Session",
+        identifier: sessionId,
+        listCommand: "ixora sessions list",
+        ...urlContext(cmd),
+      });
+    }
+  });
+
+sessionsCommand
+  .command("compactions")
+  .argument("[session_id]", "Session ID; omit it to choose in a terminal")
+  .description("List a session's context compactions, newest first")
+  .addOption(
+    new Option("--type <type>", "Session type").choices(["agent", "team", "workflow"]),
+  )
+  .option("--user-id <id>", "User ID")
+  .option("--db-id <id>", "Database ID")
+  .action(async (sessionId: string | undefined, _options, cmd) => {
+    try {
+      const opts = cmd.optsWithGlobals();
+      const client = getClient(cmd);
+      sessionId ??= await chooseSession(cmd, client, opts.dbId);
+      const params = new URLSearchParams();
+      if (opts.type) params.set("type", opts.type);
+      if (opts.userId) params.set("user_id", opts.userId);
+      if (opts.dbId) params.set("db_id", opts.dbId);
+      const qs = params.toString();
+      // No SDK method yet: agno 3.2.1 added the route.
+      const compactions = await client.request<Record<string, unknown>[]>(
+        "GET",
+        `/sessions/${encodeURIComponent(sessionId)}/compactions${qs ? `?${qs}` : ""}`,
+      );
+
+      await outputList(cmd, compactions, {
+        columns: ["ID", "RUN_ID", "MESSAGES", "TOKENS_BEFORE", "TOKENS_AFTER", "ARCHIVED", "CREATED_AT"],
+        keys: ["id", "run_id", "messages_compacted", "tokens_before", "tokens_after", "archived", "created_at"],
+        hints: {
+          id: { format: fmt.shortId },
+          run_id: { format: fmt.shortId },
+          created_at: { format: fmt.relativeTime },
+        },
+      });
+    } catch (err) {
+      if (isPromptCancellation(err)) throw err;
+      // A bare "Not Found" is FastAPI's answer for a route the server lacks.
+      if (isNotFoundError(err) && sanitizeServerMessage((err as Error).message).trim() === "Not Found") {
+        writeError(`${instanceLabel(cmd)} does not list compactions: its AgentOS needs agno 3.2.1 or later.`);
+        process.exitCode = 1;
+        return;
+      }
       handleError(err, {
         resource: "Session",
         identifier: sessionId,

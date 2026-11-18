@@ -2053,4 +2053,120 @@ describe("ixora company", () => {
       });
     });
   });
+
+  // ── files ─────────────────────────────────────────────────────────────────
+
+  describe("Task files and notes", () => {
+    const FILE = { path: "reports/summary.md", size_bytes: 120, version: 2, updated_at: T };
+
+    it("tasks files lists the Task's folder with paging", async () => {
+      serve({ "GET /company/tasks/t-1/files?limit=50&page=2": { data: [FILE], meta: META } });
+      await run("tasks", "files", "t-1", "--limit", "50", "--page", "2", "-o", "table");
+      expect(stdout()).toMatch(/reports\/summary\.md\s+120\s+2/);
+    });
+
+    it("tasks file follows next_offset to the end and keeps slashes in the path", async () => {
+      serve({
+        "GET /company/tasks/t-1/files/reports/my%20summary.md?offset=0": {
+          content: "part one ",
+          metadata: FILE,
+          next_offset: 9,
+        },
+        "GET /company/tasks/t-1/files/reports/my%20summary.md?offset=9": {
+          content: "part two",
+          metadata: FILE,
+          next_offset: null,
+        },
+      });
+      await run("tasks", "file", "t-1", "reports/my summary.md", "-o", "table");
+      expect(stdout()).toBe("part one part two\n");
+    });
+
+    it("tasks file --offset reads one part and says where the next starts", async () => {
+      serve({
+        "GET /company/tasks/t-1/files/a.md?offset=40000": { content: "x", metadata: FILE, next_offset: 80000 },
+      });
+      await run("tasks", "file", "t-1", "a.md", "--offset", "40000", "-o", "table");
+      expect(stdout()).toBe("x\n");
+      expect(stderr()).toContain("--offset 80000");
+    });
+
+    it("tasks file -o json prints the whole content with the metadata", async () => {
+      serve({ "GET /company/tasks/t-1/files/a.md?offset=0": { content: "hi", metadata: FILE, next_offset: null } });
+      await run("tasks", "file", "t-1", "a.md", "-o", "json");
+      expect(JSON.parse(stdout())).toEqual({ content: "hi", metadata: FILE, next_offset: null });
+    });
+
+    it("a missing file names the Task's file list", async () => {
+      serve({ "GET /company/tasks/t-1/files/nope.md?offset=0": new APIError(404, "File not found") });
+      await run("tasks", "file", "t-1", "nope.md");
+      expect(stderr()).toContain("File not found. Run `ixora company tasks files t-1` to see the files.");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("notes list and get read the shared notes", async () => {
+      serve({
+        "GET /company/notes?limit=20&page=1": { data: [{ ...FILE, path: "ops.md" }], meta: META },
+        "GET /company/notes/ops.md?offset=0": { content: "# Ops", metadata: FILE, next_offset: null },
+      });
+      await run("notes", "list", "-o", "table");
+      expect(stdout()).toMatch(/ops\.md\s+120/);
+      outSpy.mockClear();
+      await run("notes", "get", "ops.md", "-o", "table");
+      expect(stdout()).toBe("# Ops\n");
+    });
+
+    it("tasks file without an id or path in a terminal picks the Task, then the file", async () => {
+      setTTY(true);
+      serve({
+        "GET /company/tasks?limit=50": { data: [TASK], meta: META },
+        "GET /company/tasks/t-1/files?limit=50": { data: [FILE], meta: META },
+        "GET /company/tasks/t-1/files/reports/summary.md?offset=0": { content: "ok", metadata: FILE, next_offset: null },
+      });
+      selectFn.mockResolvedValueOnce("t-1").mockResolvedValueOnce("reports/summary.md");
+      await run("tasks", "file", "-o", "table");
+      expect(selectFn).toHaveBeenCalledTimes(2);
+      expect(stdout()).toBe("ok\n");
+    });
+
+    it("tasks files without an id in a terminal picks the Task", async () => {
+      setTTY(true);
+      serve({
+        "GET /company/tasks?limit=50": { data: [TASK], meta: META },
+        "GET /company/tasks/t-1/files?limit=20&page=1": { data: [FILE], meta: META },
+      });
+      selectFn.mockResolvedValueOnce("t-1");
+      await run("tasks", "files", "-o", "table");
+      expect(stdout()).toContain("reports/summary.md");
+    });
+
+    it("notes get without a path and no terminal names the list command", async () => {
+      await run("notes", "get");
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("Give a file path");
+      expect(stderr()).toContain("ixora company notes list");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("notes get without a path in a terminal picks the note; an empty folder says so", async () => {
+      setTTY(true);
+      serve({
+        "GET /company/notes?limit=50": { data: [{ ...FILE, path: "ops.md" }], meta: META },
+        "GET /company/notes/ops.md?offset=0": { content: "# Ops", metadata: FILE, next_offset: null },
+      });
+      selectFn.mockResolvedValueOnce("ops.md");
+      await run("notes", "get", "-o", "table");
+      expect(stdout()).toBe("# Ops\n");
+      serve({ "GET /company/notes?limit=50": { data: [], meta: { ...META, total_count: 0 } } });
+      await run("notes", "get", "-o", "table");
+      expect(stderr()).toContain("There are no shared notes yet.");
+    });
+
+    it("a server without the routes says it needs agno 3.2.1", async () => {
+      serve({ "GET /company/notes?limit=20&page=1": new APIError(404, "Not Found") });
+      await run("notes", "list");
+      expect(stderr()).toContain("does not serve Company files: its AgentOS needs agno 3.2.1 or later");
+      expect(process.exitCode).toBe(1);
+    });
+  });
 });
