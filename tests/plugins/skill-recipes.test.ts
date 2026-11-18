@@ -63,6 +63,18 @@ describe("trace lookups", () => {
   });
 });
 
+describe("skill output format", () => {
+  const pages = markdown("plugins");
+
+  it.each(pages)("%s runs no command with -o table or -o wide", (page) => {
+    const commands = read(page)
+      .split("\n")
+      .filter((l) => /(^|[\s`$(])ixora\s/.test(l))
+      .map((l) => l.replace(/Do not use `-o table` or `-o wide`/g, ""));
+    for (const line of commands) expect(line).not.toMatch(/-o (table|wide)\b/);
+  });
+});
+
 describe("the build skill's profile step", () => {
   const skill = read(`${SKILL}/SKILL.md`);
   const profiles = read(`${SKILL}/references/profiles.md`);
@@ -72,13 +84,13 @@ describe("the build skill's profile step", () => {
     expect(step.split("\n\n")[1]).toMatch(/^After the first successful `ixora agents diff`/);
   });
 
-  it("shows bind as a table and documents the JSON bind returns", () => {
+  it("reads bind as JSON and documents the JSON bind returns", () => {
     const blocks = [...skill.matchAll(/```bash\n([^`]*)```/g)].map((m) => m[1] ?? "");
     const binds = blocks.flatMap((b) => b.split("\n")).filter((l) => l.startsWith("ixora agents bind"));
     expect(binds.length).toBeGreaterThan(0);
-    for (const bind of binds) expect(bind).toContain("-o table");
+    for (const bind of binds) expect(bind).toContain("--json");
     expect(skill).toMatch(/Bind's JSON[^\n]*`findings\[\]`[^\n]*`unknown`[^\n]*`notes\[\]`/);
-    expect(profiles).toMatch(/`ixora agents bind [^`]*-o table`/);
+    expect(profiles).toMatch(/`ixora agents bind [^`]*--json`/);
   });
 
   it("rehearses toolset tools with their statement, which explore tool cannot resolve", () => {

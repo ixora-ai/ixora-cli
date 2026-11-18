@@ -15,8 +15,8 @@ ixora explore -c <conn> sql --limit 20 -- "$(cat <file>.sql)"   # one read-only 
 ixora explore -c <conn> tool <tool> ./<agent-id> --param <name>=<value> --limit 5   # a manifest tool, parameters bound
 ```
 
-- `-o json` prints the whole result, including `meta.ran_as`. `--json A,B` keeps only those columns of the rows.
-- `schemas` and `tables` return at most 100 rows, and the footer says `truncated at 100 rows` when there are more. Narrow with `schemas --filter`, or query `QSYS2.SYSTABLES` with `explore sql`.
+- `--json` prints the whole result, including `meta.ran_as`. `--json A,B` keeps only those columns of the rows.
+- `schemas` and `tables` return at most 100 rows, and `meta.truncated` is `true` when there are more. Narrow with `schemas --filter`, or query `QSYS2.SYSTABLES` with `explore sql`.
 - `describe` takes a qualified `SCHEMA.OBJECT` and needs SQL access level `read call` or `all`: it runs `CALL QSYS2.GENERATE_SQL`. Under `read only`, use `columns` and `related`.
 - Names in `describe` and `related` are upper-cased unless you double-quote them.
 - `validate` and `sql` take the statement after `--`, from a file (SKILL.md shows the heredoc). `validate` parses with the connection's naming, so `LIB/FILE` works under `naming=system`; `sql` and `tool` run the statement, which is the real naming check.

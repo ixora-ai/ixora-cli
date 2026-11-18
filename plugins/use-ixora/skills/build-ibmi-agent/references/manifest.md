@@ -98,9 +98,9 @@ tools:
     - {name: jira, scope: instance}                  # this scope only
 ```
 
-A manifest can narrow a toolkit, never widen it, and never change its URL or header values. Filters take the server's tool names (`name` in `ixora toolkits test <toolkit> -o json`). The agent sees each tool as `<prefix>_<tool>` (`agent_name`), where the prefix defaults to the toolkit's name.
+A manifest can narrow a toolkit, never widen it, and never change its URL or header values. Filters take the server's tool names (`name` in `ixora toolkits test <toolkit> --json`). The agent sees each tool as `<prefix>_<tool>` (`agent_name`), where the prefix defaults to the toolkit's name.
 
-Which toolkit a name means, and which ones an agent may use (`ixora toolkits list -o table` shows each toolkit's SCOPE and OWNER):
+Which toolkit a name means, and which ones an agent may use (`ixora toolkits list --json` shows each toolkit's `scope` and `owner`):
 
 - Each toolkit lives in a scope: `personal` (one person's), `instance` (shared; admins add it), or `builtin` (`web`, and `slack` when the instance has a Slack token). Names are unique within a scope, so you and the instance can each have a `tracker`.
 - A name resolves as the person who applies: their personal toolkit, then the instance's, then the built-in one. `scope:` in an entry picks one. Apply pins the result, so nobody else's personal toolkits change the agent.
@@ -113,9 +113,9 @@ Which toolkit a name means, and which ones an agent may use (`ixora toolkits lis
 When the agent needs a toolkit that does not exist yet, the user adds it and you test it:
 
 ```bash
-ixora toolkits list -o table
+ixora toolkits list --json
 ixora toolkits add tracker https://tracker.example.com/mcp --header Authorization   # the user runs this; it prompts for the value
-ixora toolkits test tracker -o table   # connects as a run would; lists the tools agents get after its filters
+ixora toolkits test tracker --json     # connects as a run would; lists the tools agents get after its filters
 ```
 
 The server URL is `add`'s second argument: `--url` is the global option that picks the instance. `test` warns when the toolkit's own filters name a tool the server does not offer. It does not check the manifest's filters, and nothing before a run does: check each name in the manifest's `include_tools` and `exclude_tools` against `test`'s list, because a name the server does not offer leaves the toolkit out of every run.
@@ -128,7 +128,7 @@ Diff and apply print one line per skill and per toolkit, with the scope each nam
   toolkit    jira (instance) sends data to jira.example.com, outside this instance
 ```
 
-At run time the instance checks the URL again. It leaves a toolkit out of the run, with a warning in the API log, when it cannot connect, when an `include_tools` or `exclude_tools` name (the toolkit's or the manifest's) is a tool the server does not offer, or when it is a personal toolkit whose owner did not apply the running version or is disabled. The agent still runs, without those tools. In the verify run, check that the toolkit's tools ran: `ixora sessions runs <session-id> -o json | jq -r '.data[].tools[]?.tool_name'` lists every call.
+At run time the instance checks the URL again. It leaves a toolkit out of the run, with a warning in the API log, when it cannot connect, when an `include_tools` or `exclude_tools` name (the toolkit's or the manifest's) is a tool the server does not offer, or when it is a personal toolkit whose owner did not apply the running version or is disabled. The agent still runs, without those tools. In the verify run, check that the toolkit's tools ran: `ixora sessions runs <session-id> --json | jq -r '.data[].tools[]?.tool_name'` lists every call.
 
 ### Slack
 
@@ -146,7 +146,7 @@ The manifest has no channel setting. Name the channel in the agent's instruction
 
 ## Skills
 
-A skill's name is `name` in its SKILL.md frontmatter, else the folder name. Each skill lives in a scope: `builtin` (seeded at boot: `ibmi`, `sysadmin`, …), `instance` (shared; admins push with `--scope instance`), or `personal` (yours; the default for `ixora agents skills push`). Names are unique within a scope. `ixora agents skills list -o table` shows every skill, other members' personal ones included, with SCOPE and OWNER.
+A skill's name is `name` in its SKILL.md frontmatter, else the folder name. Each skill lives in a scope: `builtin` (seeded at boot: `ibmi`, `sysadmin`, …), `instance` (shared; admins push with `--scope instance`), or `personal` (yours; the default for `ixora agents skills push`). Names are unique within a scope. `ixora agents skills list --json` shows every skill, other members' personal ones included, with its `scope` and `owner`.
 
 A name resolves as the person who applies: their personal skill, then the instance's, then the builtin. An instance skill with a builtin's name (an `ibmi` tailored to the shop) therefore replaces the builtin for everyone without a personal one.
 

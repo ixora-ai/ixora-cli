@@ -18,14 +18,14 @@ Derive probes from the agent's instructions and tools, and write down the expect
 ## 2. Run and judge
 
 ```bash
-RID=$(ixora agents run "$AGENT" '<probe>' --session-id probe-<n> --bypass-confirmations -o json | jq -r .run_id)   # a new session per probe
-TID=$(ixora traces list --run-id "$RID" -o json | jq -r '.data[0].trace_id')   # a run id is not a trace id
-ixora traces get "$TID" -o json | jq '.tree'                                     # which tools fired, in order
+RID=$(ixora agents run "$AGENT" '<probe>' --session-id probe-<n> --bypass-confirmations --json | jq -r .run_id)   # a new session per probe
+TID=$(ixora traces list --run-id "$RID" --json | jq -r '.data[0].trace_id')   # a run id is not a trace id
+ixora traces get "$TID" --json | jq '.tree'                                     # which tools fired, in order
 ```
 
 Judge two things: did the answer match, and did the right tool fire? Judge from the trace, not from the answer alone. `--bypass-confirmations` matters only when the agent falls back to `validate_and_run_sql` or `run_cl`, or calls a write tool; its read-only named tools never pause. Never pass it on an adversarial probe, or on any probe of an agent with a write tool: a write must pause for the user instead of running.
 
-A tool that fails on missing authority is a binding or grant problem, not a prompt problem. `ixora agents get "$AGENT"` shows each agent profile's connection, and `ixora agents bind "$AGENT" … -o table` reprints what the bound user profile lacks (a note says when it has `*ALLOBJ`, which hides missing grants). Reproduce the failure with `ixora explore -c <that connection> tool <tool> ./$AGENT --param <name>=<value>`, using the parameter values from the failing call in the trace.
+A tool that fails on missing authority is a binding or grant problem, not a prompt problem. `ixora agents get "$AGENT" --json` shows each agent profile's connection, and `ixora agents bind "$AGENT" … --json` reprints what the bound user profile lacks in `findings[]` (a note says when it has `*ALLOBJ`, which hides missing grants). Reproduce the failure with `ixora explore -c <that connection> tool <tool> ./$AGENT --param <name>=<value>`, using the parameter values from the failing call in the trace.
 
 ## 3. Fix, one lever per round
 

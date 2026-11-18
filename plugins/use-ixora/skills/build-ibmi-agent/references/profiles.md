@@ -22,7 +22,7 @@ A usual order. What depends on what: `requires` comes from diff, the scripts fro
 ```text
 - [ ] Ask about the shop's conventions that bear on this agent
 - [ ] Agree on the agent profile split with the user
-- [ ] Fill each agent profile's `requires` from `ixora agents diff ./<agent-id> -o json`
+- [ ] Fill each agent profile's `requires` from `ixora agents diff ./<agent-id> --json`
 - [ ] Write `profiles/<profile>.sql` per agent profile and show each one to the user
 - [ ] The user creates the user profiles (they run the scripts; you never do)
 - [ ] Rehearse: add the connections, bind, compare each tool's rows
@@ -71,7 +71,7 @@ A write that is not a `CALL` (`INSERT`, `UPDATE`, `DELETE`) runs only on a conne
 
 ## `requires` from diff
 
-`ixora agents diff ./<agent-id> -o json` returns (apply returns the same when it writes):
+`ixora agents diff ./<agent-id> --json` returns (apply returns the same when it writes):
 
 - `suggested_requires.<profile>`: what the agent profile's tools use, in `requires` form. A read of a file is `*USE` on it and `*EXECUTE` on its library, in CL system names (`ORDLIB/ORDHDR`, not the SQL name `ORDER_HEADERS`). A change is `*CHANGE`. A routine is `EXECUTE` on it (SQL name) and `*EXECUTE` on its library. An IBM service adds what IBM documents it needs.
 - `references[]`: `{tool, slot, object, type, usage, requires, note}` per object a tool names (`slot` is the agent profile), with a `note` where an IBM service needs more in some cases (other users' data, column groups, the object a parameter names).
@@ -158,7 +158,7 @@ CL: GRTOBJAUT OBJ(ORDLIB/ORDHDR) OBJTYPE(*FILE) USER(OHINSPECT) AUT(*USE);
 --   ixora connections add --host <host> --user OHINSPECT
 --   ixora agents bind order-holds inspect=ohinspect@<system>
 -- Rehearse: completeness, not only success.
---   [ ] The bind reports no missing authority, no "could not check", and no *ALLOBJ note for inspect.
+--   [ ] The bind reports no missing or unknown findings, and no *ALLOBJ note for inspect.
 --   [ ] Each read tool returns the same rows, with the same columns filled, as it does as <conn>:
 --         ixora explore -c ohinspect@<system> tool <tool> agents/order-holds --param <name>=<value>
 --         ixora explore -c <conn> tool <tool> agents/order-holds --param <name>=<value>
@@ -187,7 +187,7 @@ GRANT EXECUTE ON PROCEDURE ORDLIB.RELEASE_HOLD TO OHRELEASE;
 --   ixora connections add --host <host> --user OHRELEASE
 --   ixora agents bind order-holds release=ohrelease@<system>
 -- Rehearse: completeness, not only success.
---   [ ] The bind reports no missing authority, no "could not check", and no *ALLOBJ note for release.
+--   [ ] The bind reports no missing or unknown findings, and no *ALLOBJ note for release.
 --   [ ] release_hold writes: run the agent without --bypass-confirmations, approve the pending call, and check the change it made.
 --   [ ] A verify run shows each tool it calls ran as OHRELEASE@<SYSTEM> via binding.
 ```
@@ -203,7 +203,7 @@ Show each script to the user: say what each line grants and which tool needs it,
 After the user creates the user profiles:
 
 1. `ixora connections add --host <host> --user <USRPRF>` for each user profile. The user runs it and types the password.
-2. `ixora agents bind <agent-id> <profile>=<connection> … -o table`: expect no missing authority, no `could not check`, and no `*ALLOBJ` note. In JSON: no `findings[]` with status `missing` or `unknown`, and `notes[]` empty.
+2. `ixora agents bind <agent-id> <profile>=<connection> … --json`: expect no `findings[]` with status `missing` or `unknown`, and `notes[]` empty (no `*ALLOBJ` note).
 3. Run each read tool as the new user profile and as `<conn>`, and compare rows and filled columns. Fewer rows or null columns as the new user profile is a gap in `requires`, even when both succeed.
    - A manifest tool: `ixora explore -c <connection> tool <tool> ./<agent-id> --param <name>=<value>`.
    - A toolset tool on the agent profile (`explore tool` does not resolve toolset tools, and services such as `SYSTEM_STATUS` return nulls instead of failing): save its statement, write a value in place of each `:<param>` in the file, and run it with `explore sql`:
