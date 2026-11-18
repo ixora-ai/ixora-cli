@@ -35,7 +35,7 @@ A manifest names no host, user profile, or password, and neither `.env` nor `DB2
 2. the caller's **default connection**, when the agent is theirs or built in; else
 3. nothing: the run is refused (`409 profile_unbound`) with the fix named.
 
-Working alone, you need no binding. Bind before other users or a schedule run the agent, or when an agent profile must run as a user profile made for this agent. Allow override for an agent that works on any system (curated toolsets, `QSYS2` services), so each person runs it with their own authority; bind without it when the tools read one system's data (a named library, application tables). `ixora agents get <agent-id>` shows the connection each agent profile runs on for you, and `Schedulable: yes` once every one is bound: schedules never use a default connection, and creating one is refused before that. `requires` never blocks anything: diff, apply, and bind report what the user profile lacks, with the grant that fixes it.
+Working alone, you need no binding. Bind before other users or a schedule run the agent, or when an agent profile must run as a user profile made for this agent. Allow override for an agent that works on any system (curated toolsets, `QSYS2` services), so each person runs it with their own authority; bind without it when the tools read one system's data (a named library, application tables). `ixora agents get <agent-id> --json` shows the connection each agent profile runs on for you in `runtime`, and `runtime.schedulable` is `true` once every one is bound: schedules never use a default connection, and creating one is refused before that. `requires` never blocks anything: diff, apply, and bind report what the user profile lacks, with the grant that fixes it.
 
 Read [references/manifest.md](references/manifest.md#versions-and-bindings) when a run is refused although you applied or bound the agent, or when someone else applied to your agent.
 
@@ -100,7 +100,7 @@ Write each tool read-only and parameterized, inline under `tools.ibmi` or in a f
 
 ```bash
 ixora explore -c <conn> tool <tool> ./<agent-id> --param <name>=<value> --limit 5   # the tool as defined, run read-only as <conn>
-ixora agents diff ./<agent-id> -o table                                               # the instance validates every tool; writes nothing
+ixora agents diff ./<agent-id> --json                                                 # the instance validates every tool; writes nothing
 ```
 
 Fix what either reports and run them again. A `SQL0204` (not found) or `SQL0551` (not authorized) from `explore` is what the agent will hit at run time: fix the statement, the grant, or the connection now. `explore tool` refuses write tools and statements that start with `CALL`; the verify run tests those. Read [references/introspection.md](references/introspection.md) when you need the rest of the explore surface (`describe`, `related`, `services`, `sql`) or want to know what each test proves.
@@ -110,25 +110,22 @@ Fix what either reports and run them again. A `SQL0204` (not found) or `SQL0551`
 Apply changes a running instance that other users may share, so apply after the user agrees to the diff.
 
 ```bash
-ixora agents diff ./<agent-id> -o table    # changes classified as content, surface, or authority
-ixora agents apply ./<agent-id> -o table   # a new version only when the definition changed
-# -> Applied <agent-id> version 1 (main@3f9c2e1) on <instance>
-#      runs as you  default → your default <connection>
-#      for other users and schedules: ixora agents bind <agent-id> <connection>
+ixora agents diff ./<agent-id> --json      # changes classified as content, surface, or authority
+ixora agents apply ./<agent-id> --json     # a new version only when the definition changed
 ```
 
-Relay each authority line (a missing grant and the command that fixes it) to the user; they run grants on the system. A `CHGUSRPRF … SPCAUT` fix replaces the user profile's whole special-authority list: keep its comment when you relay it, so the user lists the ones the user profile already has. A note says when the checked user profile has `*ALLOBJ`: every object check then passes and proves nothing about least privilege. To act on the result, read `-o json`: one object with `action` (`created|updated|unchanged`), `version`, `changes[]`, `warnings[]`, `unbound[]` (agent profiles with no binding), `defaulted[]` (those your default connection runs), `findings[]` (`{slot, kind, target, required, status: ok|missing|unknown, fix}`), `checks[]`, `suggested_requires`, and `references[]`.
+Relay each finding with status `missing` or `unknown` (the grant it needs and its `fix` command) to the user; they run grants on the system. A `CHGUSRPRF … SPCAUT` fix replaces the user profile's whole special-authority list: keep its comment when you relay it, so the user lists the ones the user profile already has. A note says when the checked user profile has `*ALLOBJ`: every object check then passes and proves nothing about least privilege. Diff and apply print one object with `action` (`created|updated|unchanged`), `version`, `changes[]`, `warnings[]`, `unbound[]` (agent profiles with no binding), `defaulted[]` (those your default connection runs), `findings[]` (`{slot, kind, target, required, status: ok|missing|unknown, fix}`), `checks[]`, `suggested_requires`, and `references[]`.
 
 ```bash
-ixora agents bind <agent-id> <conn> -o table                           # an agent with one agent profile
-ixora agents bind <agent-id> inspect=<conn> release=<conn> -o table    # several agent profiles
+ixora agents bind <agent-id> <conn> --json                             # an agent with one agent profile
+ixora agents bind <agent-id> inspect=<conn> release=<conn> --json      # several agent profiles
 ```
 
-Diff and apply check authority on an agent's first apply and for agent profiles that are new or whose `requires` changed; bind checks the bound user profiles every time, with the same lines. Bind's JSON is one object: `bindings[]` (`{slot, connection, allow_override, effective: {connection, via}}`), `findings[]` (as apply's; `unknown` is the table's `could not check`), `notes[]` (the `*ALLOBJ` note), and `bind_command`.
+Diff and apply check authority on an agent's first apply and for agent profiles that are new or whose `requires` changed; bind checks the bound user profiles every time, with the same findings. Bind's JSON is one object: `bindings[]` (`{slot, connection, allow_override, effective: {connection, via}}`), `findings[]` (as apply's; `unknown` means the instance could not check), `notes[]` (the `*ALLOBJ` note), and `bind_command`.
 
 **When `<conn>` is not your default connection.** An unbound agent profile runs on your default connection, and diff and apply check authority through it, so the agent would run as a user profile you did not test. Say so before you apply and let the user choose:
 
-- **Bind** the agent to `<conn>` after apply. It changes only this agent, so it is usually the right choice. Everyone who runs the agent, and every schedule, then runs it as `<conn>`. Relay bind's authority lines, not apply's: apply checked your default connection.
+- **Bind** the agent to `<conn>` after apply. It changes only this agent, so it is usually the right choice. Everyone who runs the agent, and every schedule, then runs it as `<conn>`. Relay bind's findings, not apply's: apply checked your default connection.
 - **Make `<conn>` the default connection** with `ixora connections default <conn>`. The user's other unbound agents and every built-in agent move to it too.
 
 With no default connection at all, the agent is `Not runnable` for the user until one of the two happens, and diff and apply cannot check its unbound agent profiles (no findings, no `suggested_requires`): apply, bind, then diff again. When a schedule or other users will run the agent, bind it even when `<conn>` is the default connection.
@@ -150,8 +147,8 @@ Stage nothing it names. Ask the user to put `<choose>` back, then run the check 
 Run the agent in a fresh session, then check which tools ran and as whom:
 
 ```bash
-ixora agents run <agent-id> '<a focused question>' --session-id smoke-1 --bypass-confirmations -o json | jq -r '.run_id, .content'
-ixora sessions runs smoke-1 -o json | jq -r '.data[].tools[]? | (.result | fromjson? | .meta?) as $m | select($m.ran_as) | "\(.tool_args.tool_name // .tool_name)  \($m.ran_as)  via \($m.via)  \($m.connection)"'
+ixora agents run <agent-id> '<a focused question>' --session-id smoke-1 --bypass-confirmations --json | jq -r '.run_id, .content'
+ixora sessions runs smoke-1 --json | jq -r '.data[].tools[]? | (.result | fromjson? | .meta?) as $m | select($m.ran_as) | "\(.tool_args.tool_name // .tool_name)  \($m.ran_as)  via \($m.via)  \($m.connection)"'
 ```
 
 The first prints the run id and the answer. The second prints one line per IBM i tool call: the tool, the user profile it ran as (`ran_as`, `USER@SYSTEM`), `via` (`binding` or `default`), and the connection. Check that the expected tools ran as `<conn>` or the bound user profile. `via default` where you expected `binding` means the agent profile has no binding in force: it was never bound, or someone else changed the agent's tools since it was bound ([references/manifest.md](references/manifest.md#versions-and-bindings)). Use a new `--session-id` per verify run, and keep the question focused (a broad one can exceed the request timeout; raise it with `--timeout`).
@@ -161,8 +158,8 @@ When the agent has a write tool, or a toolkit tool under `confirm`, run without 
 To see the order the tools fired in, read the run's trace:
 
 ```bash
-ixora traces list --run-id <run_id> -o json | jq -r '.data[0].trace_id'
-ixora traces get <trace_id> -o json | jq '.tree'
+ixora traces list --run-id <run_id> --json | jq -r '.data[0].trace_id'
+ixora traces get <trace_id> --json | jq '.tree'
 ```
 
 Then give the user a couple of example questions to try, each exercising a different tool.
@@ -177,7 +174,7 @@ Read [references/hardening.md](references/hardening.md) when the user wants the 
 
 ## Gotchas
 
-- `ixora` prints JSON when stdout is not a terminal, which is the usual case for a coding agent. Pass `-o table` for the summaries you show the user and `-o json` when you act on fields.
+- Read every `ixora` result as JSON. End each command with `--json` (or `--json a,b` to keep only those fields) and parse it with `jq`. Do not use `-o table` or `-o wide`: tables shorten ids, cut long values, and hide columns. Write your own summary of the parsed JSON for the user. Put `--json` last, or before `--`: it takes the next word as its field list.
 - `--instance` picks the Ixora instance, not the system; the system is the one an agent profile's connection signs on to. Connection names resolve per instance: `devuser@acmedev` on one instance is another connection, or none, on the next. Use one instance for the whole build and pass the same `--instance` (or none) to every command.
 - Explore with `ixora explore -c <conn>`, not a local `ibmi` CLI. `ibmi` signs on with its own local credential, which can be another user profile, other JDBC options, or another system, so SQL that passes there can fail when the agent runs. `ixora explore` runs on the instance as the stored connection (its user profile, JDBC options, library list, and vault password) and is read-only whatever its SQL access level. Without `-c` it runs as your default connection, not necessarily `<conn>`.
 - Your bindings and a model override (`ixora agents set-model`) persist across your applies. Only the agent's owner (whoever applied it first) or an admin can apply to it, roll it back, bind it, or set its model. An id held by a built-in, archived, or Studio-built agent is refused.

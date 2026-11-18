@@ -7,8 +7,8 @@ Choosing the agent, running it from a script or in the background, and handling 
 List what the instance offers; the descriptions say what each is for:
 
 ```bash
-ixora agents list -o table
-ixora teams list -o table
+ixora agents list --json
+ixora teams list --json
 ```
 
 An instance with the built-in pack has these (pack ids end with the instance id on a stack):
@@ -27,7 +27,7 @@ Prefer a custom agent built for the user's application when one fits: its named 
 A run with an agent profile that has no connection for you is refused with `409 profile_unbound` and the command that fixes it. To check before a scripted run:
 
 ```bash
-ixora agents get <agent_id> -o json | jq '.runtime | {runnable, schedulable, unbound, bind_command, model}'
+ixora agents get <agent_id> --json | jq '.runtime | {runnable, schedulable, unbound, bind_command, model}'
 ```
 
 - `runnable: false`: an agent profile has no connection for you. Set a default connection (it covers built-in agents and agents whose running version you applied), or ask the agent's owner (an admin for a built-in agent) to run `bind_command`.
@@ -68,11 +68,11 @@ ixora agents continue <agent_id> <run_id> --session-id <session_id> --reject 'Us
 - This form reads the pending calls from the server, so it works on any machine and for a run this CLI did not see pause: a Task's or Routine's run, or one started elsewhere or by Ixora Assistant. `agents pending` reads a paused-run cache that is local to this machine, lasts 24 hours and holds only runs this CLI saw pause.
 - A person continues only runs they started. Another person's run is refused as not found, for an admin too: the server loads the run under the caller's own user id.
 
-**A team run.** Teams have no `--confirm`. `teams continue <team_id> <run_id> --session-id <session_id> --requirements '<json>'` takes the paused run's `requirements[]` from its `-o json` output, with `tool_execution.confirmed` set to `true` or `false` on each pending entry. A message alone does not resolve the pause. See [teams.md](../docs/runtime/teams.md).
+**A team run.** Teams have no `--confirm`. `teams continue <team_id> <run_id> --session-id <session_id> --requirements '<json>'` takes the paused run's `requirements[]` from its `--json` output, with `tool_execution.confirmed` set to `true` or `false` on each pending entry. A message alone does not resolve the pause. See [teams.md](../docs/runtime/teams.md).
 
 **Ixora Assistant.** When an agent or team the assistant ran pauses, the assistant's own run pauses on its tool `continue_paused_run`, and `teams run superagent` exits `4`. Stderr shows `Tool: continue_paused_run` with `Args:` holding the agent's pending calls: show those to the user. Resolve it as any team run, with `teams continue superagent <run_id> --session-id <session_id> --requirements '<json>'`. `confirmed: true` runs the agent's calls and the reply carries the assistant's answer; `confirmed: false`, with an optional `confirmation_note`, makes the platform reject the agent's pending calls with that note and resume the agent's run without them: none of them runs, and the assistant reports the rejection. In `ixora chat` the same approval is an inline prompt. Only the conversation that started the agent's run can approve or reject it there; a paused workflow cannot be approved through the assistant.
 
-**A Company Routine or Task run.** `company routines trigger` and `company tasks start` print the executor run's pending calls and the continue command for its kind (agent, team or workflow), and exit `4`. They add the executor run to the background-run cache, so `ixora agents runs <run_id>` (or `teams runs`, `workflows runs`) polls it, and `-o json` shows the `requirements[]` to resolve. Continuing it finishes the work; the Task then moves to In review.
+**A Company Routine or Task run.** `company routines trigger` and `company tasks start` print the executor run's pending calls and the continue command for its kind (agent, team or workflow), and exit `4`. They add the executor run to the background-run cache, so `ixora agents runs <run_id>` (or `teams runs`, `workflows runs`) polls it, and `--json` shows the `requirements[]` to resolve. Continuing it finishes the work; the Task then moves to In review.
 
 ## Background runs
 
