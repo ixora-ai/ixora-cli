@@ -111,7 +111,7 @@ These options belong to the commands listed and go after the command name (`ixor
 | `agents skills push\|list\|get\|delete` / `agents toolsets` | Platform skills that manifests reference, in personal or instance scope; the curated IBM i toolset catalog |
 | `teams list\|get\|run\|runs\|continue\|resume\|cancel\|set-model` | Run and manage teams |
 | `workflows list\|get\|run\|runs\|continue\|resume\|cancel` | Run and manage workflows (**gated**) |
-| `sessions list\|get\|create\|update\|delete\|delete-all\|runs\|browse` | Manage sessions; `browse` is interactive |
+| `sessions list\|get\|create\|update\|delete\|delete-all\|runs\|compactions\|browse` | Manage sessions; `browse` is interactive |
 | `traces list\|get\|stats\|search\|browse` | Inspect traces; `browse` is interactive |
 | `memories list\|get\|create\|update\|delete\|delete-all\|topics\|stats\|optimize` | Manage memories |
 | `learnings list\|get\|create\|update\|delete\|users\|delete-user` | Manage learnings |
@@ -119,7 +119,7 @@ These options belong to the commands listed and go after the command name (`ixor
 | `evals list\|get\|run\|delete` | Manage eval runs (**gated**) |
 | `approvals list\|get\|resolve` | Manage approvals (**gated**) |
 | `schedules list\|get\|create\|update\|delete\|pause\|resume\|runs\|get-run\|trigger` | Manage schedules (**gated**; scheduled runs need bindings) |
-| `company show\|set\|apply` / `company products\|sources\|routines\|projects\|tasks` | Company OS: company details, Products, their Sources, Routines, Projects and Tasks; `tasks start` runs a Task and waits for it; `apply` sets up a Product from a file |
+| `company show\|set\|apply` / `company products\|sources\|routines\|projects\|tasks\|notes` | Company OS: company details, Products, their Sources, Routines, Projects, Tasks and the files agents write; `tasks start` runs a Task and waits for it; `apply` sets up a Product from a file |
 | `metrics get\|refresh\|refresh-status` | View and refresh metrics |
 | `databases migrate` | Re-run schema migrations on every database (`--all`) or one |
 | `registries list` | List registry items |

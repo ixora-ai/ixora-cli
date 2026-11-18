@@ -9,7 +9,8 @@ ixora company products list | get [id] | create | update <id> | delete <id> | re
 ixora company sources list | add | remove <id>
 ixora company routines list | get [id] | create | update <id> | trigger <id> | pause <id> | resume <id> | runs <id> | archive <id>
 ixora company projects list | get [id] | create | update <id> | approve <id> | complete <id> | cancel <id> | delete <id> | restore <id>
-ixora company tasks list | get [id] | create | update <id> | accept <id> | start <id> | revise <id> | review <id> | complete <id> | cancel <id> | backlog <id> | cancel-run <id> | runs <id> | delete <id> | restore <id>
+ixora company tasks list | get [id] | create | update <id> | accept <id> | start <id> | revise <id> | review <id> | complete <id> | cancel <id> | backlog <id> | cancel-run <id> | runs <id> | files [id] | file [id] [path] | delete <id> | restore <id>
+ixora company notes list | get [path]
 ixora company apply <file> [--dry-run]
 ```
 
@@ -40,6 +41,8 @@ Each route checks a scope; `ixora roles show <role>` lists what a role holds.
 | `projects create`, `update`, `approve`, `complete`, `cancel` | `projects:write` |
 | `projects delete`, `restore` | `projects:delete` |
 | `tasks list`, `get`, `runs` | `tasks:read` |
+| `tasks files`, `file` | `tasks:read` and `wiki:read` |
+| `notes list`, `get` | `wiki:read` |
 | `tasks create`, `update` | `tasks:write` |
 | `tasks revise`, `review`, `complete`, `cancel`, `backlog` | `tasks:read` and `tasks:write` |
 | `tasks accept` | `tasks:read` and `tasks:write`, plus permission to run the executor it names |
@@ -263,6 +266,8 @@ ixora company tasks get [id] [--include-deleted]
 ixora company tasks create --product <id> --project <id> --title 'Clear QSYSOPR backlog' [--brief <text>]
 ixora company tasks update <id> [--title <title>] [--brief <text>] [--project <id>]
 ixora company tasks runs <id>
+ixora company tasks files [id] [--limit <n>] [--page <n>]
+ixora company tasks file [id] [path] [--offset <n>]
 ixora company tasks delete <id> [--yes] [--dry-run]
 ixora company tasks restore <id>
 ```
@@ -272,6 +277,7 @@ ixora company tasks restore <id>
 - `create` adds the Task to Backlog. The Project must belong to the same Product.
 - `update` changes the title, brief, or Project. Outside Backlog only the title can change: anything else exits `1` with `The Task is accepted, so only its title can change. Move it back with ixora company tasks backlog <id> to change the rest.`
 - `runs` lists the runs of the Task's session: `RUN ID`, `TYPE`, `EXECUTOR`, `STATUS`, `CREATED`, `UPDATED`.
+- `files` lists the files the Task's runs wrote: `PATH`, `BYTES`, `VERSION`, `UPDATED`. `--limit` is at most 200. `file` prints one of them; pass the path as `files` lists it. Without an id or path, both ask you to choose in a terminal. See [Files](#files).
 - `delete` archives the Task and asks first; `--yes` skips the prompt, which is required without a terminal. A Task whose run is live is refused with `Task <id> has a live run. Cancel it first with ixora company tasks cancel-run <id>.`, also under `--dry-run`. `restore` brings it back.
 
 ### Moving a Task
@@ -349,6 +355,24 @@ Company runs use profile bindings only, never a default connection. Bind the age
 ### `cancel-run`
 
 `cancel-run <id>` cancels the Task's live run (pending, running, or paused). The Task stays where it is; move it after with `cancel`, `backlog`, or `accept`. A Task with no live run exits `1` with `Task <id> has no live run.`
+
+---
+
+## Files
+
+Agents write files while they work: each Task has its own folder, and the shared notes hold what is not tied to one Task. `tasks files` and `tasks file` read a Task's folder; `notes` reads the shared notes.
+
+```bash
+ixora company notes list [--limit <n>] [--page <n>]
+ixora company notes get [path] [--offset <n>]
+```
+
+- `list` columns: `PATH`, `BYTES`, `VERSION`, `UPDATED`. `--limit` is at most 200.
+- `get` and `tasks file` print the whole file. The server returns at most 40,000 characters a read, so the CLI reads on until the end. `--offset <n>` reads one part only, from that character, and prints the offset of the next part on stderr. `-o json` returns `content`, `metadata`, and `next_offset`.
+- Without a path, `get` and `tasks file` ask you to choose from the 50 newest files in a terminal.
+- A path that does not exist exits `1` with `File not found.`
+- The files are read-only from the CLI.
+- The instance must run agno 3.2.1 or later. An older one exits `1` with `<instance> does not serve Company files: its AgentOS needs agno 3.2.1 or later, with a company configured.`
 
 ---
 

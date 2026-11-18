@@ -7,6 +7,7 @@ ixora sessions list [--type <t>] [--component-id <id>] [--user-id <id>]
 ixora sessions browse [filters]
 ixora sessions get [session_id]
 ixora sessions runs <session_id>
+ixora sessions compactions [session_id] [--type agent|team|workflow] [--user-id <id>]
 ixora sessions create --type <t> --component-id <id> [--name <name>]
 ixora sessions update <session_id> [--name ...] [--state <json>] [--metadata <json>] [--summary ...]
 ixora sessions delete <session_id> [--dry-run]
@@ -100,6 +101,23 @@ ixora sessions runs 9539952f-3adb-4046-8dbc-4f1c9bc0bc88
 ```
 
 Columns: `RUN_ID`, `STATUS`, `CREATED_AT`. To find the trace of a run, use `ixora traces list --run-id <run_id>`.
+
+---
+
+## `compactions [session_id]`
+
+Lists the times the session's context was compacted, newest first. A compaction replaces older messages with a summary so the conversation fits the model's context.
+
+```bash
+ixora sessions compactions 9539952f-3adb-4046-8dbc-4f1c9bc0bc88
+```
+
+- Columns: `ID`, `RUN_ID`, `MESSAGES` (how many messages the compaction replaced), `TOKENS_BEFORE`, `TOKENS_AFTER`, `ARCHIVED` (the replaced messages were stored), `CREATED_AT`.
+- Without a session ID, it asks you to choose in a terminal.
+- `RUN_ID` is empty for a manual compaction, which no run made.
+- The summary text and the replaced messages are not returned.
+- The list is empty when the instance's database does not store compactions (only SQLite and Postgres do).
+- The instance must run agno 3.2.1 or later. An older one exits `1` with `<instance> does not list compactions: its AgentOS needs agno 3.2.1 or later.`
 
 ---
 
