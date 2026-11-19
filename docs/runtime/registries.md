@@ -50,8 +50,8 @@ other entries are identified by `NAME`.
                         ibmi                                 tool
 ```
 
-Built-in agent and team ids carry an instance suffix on a stack you installed,
-for example `ibmi-agent--default`.
+Built-in agent and team ids carry an instance suffix when the instance sets
+`IXORA_SYSTEM_ID`, for example `ibmi-agent--prod`.
 
 ---
 

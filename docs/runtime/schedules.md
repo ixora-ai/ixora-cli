@@ -21,11 +21,11 @@ ixora schedules trigger <id>
 
 ## Before you schedule
 
-1. **Check the instance's scheduler is on.** A local stack runs it: the compose file sets `IXORA_SCHEDULER` to `true` unless `.env` says otherwise. It is also the API's own default; an operator turns it off with `IXORA_SCHEDULER=false`. Without it, schedules are stored but never fire, and `trigger` fails with `Server unavailable: Scheduler is not running`. To turn it off on a local stack:
+1. **Check the instance's scheduler is on.** It is on by default; an operator turns it off with `IXORA_SCHEDULER=false`. Without it, schedules are stored but never fire, and `trigger` fails with `Server unavailable: Scheduler is not running`. To turn it off on a local instance, set it in the `.env` next to its `compose.yaml` and recreate the API container:
 
    ```bash
-   ixora stack config set IXORA_SCHEDULER false
-   ixora stack restart
+   echo 'IXORA_SCHEDULER=false' >> .env
+   docker compose up -d api        # or: podman compose up -d api
    ```
 
 2. **Bind the target's profile slots.** A scheduled run uses bindings only, never anyone's default connection, even when a binding allows override. See [Bindings](#bindings).

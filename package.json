@@ -8,12 +8,6 @@
     "ixora-v1": "./dist/index.js",
     "ixora-use": "./scripts/ixora-use"
   },
-  "exports": {
-    "./infra": {
-      "types": "./dist/infra.d.ts",
-      "import": "./dist/infra.js"
-    }
-  },
   "files": [
     "dist",
     "scripts/ixora-use",
@@ -54,10 +48,8 @@
     "chalk": "^5.4.0",
     "cli-truncate": "^4.0.0",
     "commander": "^14.0.3",
-    "dockerode": "^5.0.0",
     "execa": "^9.0.0",
     "ink": "^7.1.1",
-    "jiti": "^2.7.0",
     "ora": "^8.0.0",
     "react": "^19.3.0",
     "string-width": "^8.2.1",
@@ -66,7 +58,6 @@
     "yaml": "^2.7.0"
   },
   "devDependencies": {
-    "@types/dockerode": "^4.0.1",
     "@types/node": "^22.0.0",
     "@types/react": "^19.3.0",
     "ink-testing-library": "^4.0.0",

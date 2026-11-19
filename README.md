@@ -1,9 +1,9 @@
 # ixora
 
 > [!IMPORTANT]
-> **v1-dev branch.** This branch builds `ixora-v1` (`@ibm/ixora-v1`, not published), a development build of the 1.0 CLI that runs beside the released `ixora` 0.7.x. Install it from source and read [docs/v1-dev.md](docs/v1-dev.md) first. The rest of this README describes the release (`ixora`, `~/.ixora`, ports 18000 / 15432 / 13000); on this build those are `ixora-v1`, `~/.ixora-v1`, and 38000 / 35432 / 33000.
+> **v1-dev branch.** This branch builds `ixora-v1` (`@ibm/ixora-v1`, not published), a development build of the 1.0 CLI that runs beside the released `ixora` 0.7.x. Install it from source and read [docs/v1-dev.md](docs/v1-dev.md) first. The rest of this README describes the release (`ixora`, `~/.ixora`); on this build those are `ixora-v1` and `~/.ixora-v1`.
 
-The CLI for Ixora, AI agents for IBM i. It installs and runs the local Ixora stack, and it drives the running AgentOS: agents, IBM i connections, sessions, traces, and more.
+The CLI for Ixora, AI agents for IBM i. It drives a running Ixora instance, local or remote: agents, IBM i connections, sessions, traces, and more. It does not start or stop instances: a local one runs from a release's compose file with Docker or Podman ([Run Ixora locally](docs/local-instance.md)).
 
 > [!TIP]
 > Full documentation is in [`docs/`](docs/README.md). Start with [Getting started](docs/getting-started.md).
@@ -14,72 +14,39 @@ The CLI for Ixora, AI agents for IBM i. It installs and runs the local Ixora sta
 npm install -g @ibm/ixora
 ```
 
-To run without a global install: `npx @ibm/ixora stack install`.
+To run without a global install: `npx @ibm/ixora <command>`.
 
 Requirements:
 
 - Node.js 22 or later
-- Docker or Podman, with Compose, running
-- An API key for a model provider: Anthropic, OpenAI, Google, or a custom API provider such as DeepSeek or xAI. Ollama and OpenAI-compatible servers need none.
+- An Ixora instance, or Docker or Podman with Compose to run one locally
+- An API key for a model provider: Anthropic, OpenAI, Google, or a custom API provider such as DeepSeek or xAI. OpenAI-compatible servers may need none.
 - An IBM i running the [Mapepire](https://mapepire-ibmi.github.io/) server (port 8076), and a user profile for agents to run as
 
 ## Quick start
 
+Start a local instance with Docker or Podman ([Run Ixora locally](docs/local-instance.md)), or get an invite code for a remote one. Then:
+
 ```sh
-ixora stack install                                          # interactive: model provider, packs; starts the stack, sets the default model
-ixora whoami                                                 # you are signed in as admin on a local stack
+ixora instances add --id local --agentos-url http://127.0.0.1:8000 --invite   # register it and sign in
+ixora models providers add anthropic                         # store a model provider key (admin)
+ixora models default anthropic:claude-sonnet-4-6             # the model agents run on
 ixora connections add --host acmedev.example.com --user DEVUSER   # store an IBM i sign-on; the first becomes your default
-ixora agents list                                            # built-in ids end in --default on the first stack
-ixora agents run ibmi-agent--default 'What OS version is this IBM i running?'
+ixora agents run ibmi-agent 'What OS version is this IBM i running?'
 ixora agents continue <run_id> --confirm                     # approve each SQL statement or CL command the agent runs
 ```
 
-The installer never asks for IBM i credentials. `ixora connections add` shows the Mapepire server's TLS certificate for you to trust, prompts for the password, and stores it encrypted on the instance. See [Getting started](docs/getting-started.md).
+The CLI never asks for IBM i credentials up front. `ixora connections add` shows the Mapepire server's TLS certificate for you to trust, prompts for the password, and stores it encrypted on the instance. See [Getting started](docs/getting-started.md).
 
 ## Commands
 
 `ixora --help` lists every group. Each group has a page in [`docs/`](docs/README.md).
 
-### Stack: `ixora stack ...`
-
-Manage the local stack. These commands do not take `--instance`; they target an instance by id where it matters (`ixora stack start <id>`).
-
-| Command | Description |
-|---|---|
-| `stack install` | First-time setup (interactive) |
-| `stack register` | Store the registry token for the private images and log in to ghcr.io |
-| `stack start\|stop\|restart [target]` | Start, stop, or restart all services, one instance by id, or one service |
-| `stack status` | Show the stack profile, image version, and container status |
-| `stack upgrade [version]` | Pull images and restart |
-| `stack uninstall` | Stop services and remove images (`--purge` also removes volumes, `~/.ixora`, and its keyring entries) |
-| `stack logs [service]` | Tail service logs |
-| `stack version` | Show CLI and image versions |
-| `stack config show\|set\|edit` | View and edit `~/.ixora/.env` |
-| `stack secrets status` | Show OS keyring availability and which keys are keyring references |
-| `stack packs list\|select [instance]` | List packs and choose which are enabled on an instance |
-| `stack add` / `stack remove <id>` / `stack list` | Add, remove, or list local stack instances |
-
-Options on `ixora stack` (for example `ixora stack start --profile headless` or `ixora stack install --runtime podman`):
-
-| Option | Purpose |
-|---|---|
-| `--profile <name>` | `full` (default) or `headless`; see [Stack profiles](#stack-profiles) |
-| `--runtime <name>` | Force `docker` or `podman` |
-
-These options belong to the commands listed and go after the command name (`ixora stack install --no-pull`):
-
-| Option | Command | Purpose |
-|---|---|---|
-| `--packs <ids>` | `install` | Comma-separated pack ids, or `all`; skips the pack picker |
-| `--image-version <tag>` | `install`, `upgrade` | Pin the image version; it must be in the CLI's major |
-| `--no-pull` | `install`, `upgrade` | Skip pulling images |
-| `--purge` | `uninstall` | Also remove volumes, `~/.ixora`, and the keyring entries `.env` refers to |
-
 ### Management
 
 | Command | Description |
 |---|---|
-| `instances list\|info\|add\|remove\|default` | List, inspect, register, and target every instance: stack, external, workspace |
+| `instances list\|info\|add\|remove\|default` | List, inspect, register, and target instances, each labeled local or remote |
 | `whoami` | Show who the CLI is signed in as: user or service account, role, scopes, default connection |
 | `login` / `logout` | Sign in with a password or one-time code (stores a sign-in key) / revoke the sign-in key |
 | `ui` | Open the web UI signed in as you (single-use link, valid 60 s) |
@@ -99,7 +66,6 @@ These options belong to the commands listed and go after the command name (`ixor
 |---|---|
 | `explore schemas\|tables\|columns\|related\|describe\|validate\|sql\|services\|tool` | Read the IBM i as one of your connections, read-only, while building agents |
 | `skills install\|list\|update` | Install the Ixora skills bundle into your coding agent |
-| `workspace create\|up\|down\|patch\|restart\|config\|delete` | Scaffold and run standalone AgentOS projects from starter templates (**gated**) |
 
 ### Runtime
 
@@ -133,7 +99,7 @@ These options belong to the commands listed and go after the command name (`ixor
 
 ### Gated command groups
 
-`workflows`, `evals`, `approvals`, `schedules`, and `workspace` are off by default: hidden from `--help` and not runnable.
+`workflows`, `evals`, `approvals`, and `schedules` are off by default: hidden from `--help` and not runnable.
 
 ```sh
 ixora features list                 # every gated group and its state
@@ -145,7 +111,7 @@ A disabled command prints how to enable it and exits non-zero. Precedence: `IXOR
 
 ## Targeting an instance
 
-Runtime commands run against one instance. With one available, they target it. With two or more:
+Runtime commands run against one instance. With one configured, they target it. With two or more:
 
 ```sh
 ixora --instance prod agents list   # one command
@@ -153,18 +119,7 @@ ixora instances default prod        # every command from now on
 ixora instances default --clear     # back to requiring --instance
 ```
 
-`--instance` always wins over the default. Register an AgentOS running elsewhere with `ixora instances add`; it offers to sign in. See [docs/runtime/access.md](docs/runtime/access.md) and [docs/stack/systems.md](docs/stack/systems.md).
-
-## Stack profiles
-
-`--profile` chooses which containers run. The choice is saved in `~/.ixora/.env` and reused by later `stack` commands.
-
-| Profile | Containers |
-|---|---|
-| `full` (default) | Database, API, web UI |
-| `headless` | Database and API; no web UI |
-
-The old names `mcp`, `api`, and `cli` still work as aliases for `headless`, with a warning. Each stack instance gets its own database by default. See [docs/stack/profiles.md](docs/stack/profiles.md).
+`--instance` always wins over the default. Register an AgentOS running elsewhere with `ixora instances add`; it offers to sign in. See [docs/runtime/access.md](docs/runtime/access.md) and [docs/instances.md](docs/instances.md).
 
 ## Global options
 

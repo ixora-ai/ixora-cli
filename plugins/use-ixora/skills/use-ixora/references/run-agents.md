@@ -11,7 +11,7 @@ ixora agents list --json
 ixora teams list --json
 ```
 
-An instance with the built-in pack has these (pack ids end with the instance id on a stack):
+An instance with the built-in pack has these (ids end with the instance id when the instance sets `IXORA_SYSTEM_ID`):
 
 | Id | Use for |
 |---|---|

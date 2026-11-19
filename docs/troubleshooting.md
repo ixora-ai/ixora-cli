@@ -1,119 +1,62 @@
 # Troubleshooting
 
-Find the message you see, then apply the fix. The CLI prints errors on stderr as `Error: …`. Exit code `1` means a problem with the request or your access; `2` means a server, network or stack problem. See [Exit codes](global-options.md#exit-codes).
+Find the message you see, then apply the fix. The CLI prints errors on stderr as `Error: …`. Exit code `1` means a problem with the request or your access; `2` means a server or network problem. See [Exit codes](global-options.md#exit-codes).
 
 A server's error text is shown as its detail only, cut at 300 characters. A validation error shows each field and its message, never the value the server echoes back, which could be a password you sent.
 
 ---
 
-## Installation
+## Local instance
 
-### `Neither 'docker compose', 'podman compose', nor 'docker-compose' found.`
+These entries cover an instance run from a release's `compose.yaml` ([`local-instance.md`](local-instance.md)). Run the commands in the folder that holds `compose.yaml`. With Podman, use `podman compose` wherever a command says `docker compose`.
 
-Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) or [Podman](https://podman.io/). The CLI tries `docker compose`, then `podman compose`, then the older `docker-compose`. To choose one, pass `--runtime docker` or `--runtime podman` to a `stack` command.
+### `unknown command: compose` or `podman compose` finds no provider
 
-### `Docker Desktop is not running.` or `Podman is not running.`
+Docker needs the Compose plugin: install Docker Desktop, or the `docker-compose-plugin` package on Linux. Podman runs an external provider: install `podman-compose` (`pip install podman-compose`) or the `docker-compose` binary.
 
-Start Docker Desktop, or the Podman machine (`podman machine start`). The CLI runs `docker info` or `podman info` before it does anything else.
+### `Cannot connect to the Docker daemon` or `Cannot connect to Podman`
 
-### `Registry denied access` or `The Ixora images are private; a registry token is required.`
+The engine is not running. Start Docker Desktop, or run `podman machine start` on macOS. On Linux, start the service: `systemctl --user start podman.socket`.
 
-The images on `ghcr.io` are private and need a registered token, and yours is missing, expired or revoked. Get a current token, then:
+### `required variable DB_PASS is missing a value`
 
-```bash
-ixora stack register
-```
+`.env` is missing, or its `DB_PASS` is empty. Copy `example.env` to `.env` and set `DB_PASS` ([`local-instance.md`](local-instance.md#2-set-the-database-password)).
 
-A failed pull during `install`, `start` or `upgrade` points at the same fix. See [Register](stack/register.md).
+### The `api` service is not `healthy`
 
-### `Image version <tag> cannot run under CLI <version>, which runs <N>.x images only.`
-
-The stack is pinned to an image of another major, such as a preview install under a 1.x CLI, or `--image-version` names one. `install`, `start`, `restart` and `upgrade` refuse before they change anything. Follow the cutover guide the message links to.
-
-### `No image version to install.`
-
-Install has no tag to offer (the tag list could not be fetched, or holds no tag in the CLI's major) and no concrete tag is pinned. Name one: `ixora stack install --image-version <tag>`.
-
-### The database uses the default password
-
-`Error: The stack's database uses the default password 'ai' …` means `DB_PASS` is not set in `~/.ixora/.env`, or is `ai`. `stack install` generates `DB_PASS` for a new data volume, but Postgres keeps the password a volume was created with, so a volume created without one (an older install, or a lost `.env`) still uses the image default. `install`, `start`, `restart`, `upgrade` and `stack add` refuse such a stack before they change anything.
-
-If the data can go, remove it and install again: `ixora stack uninstall --purge`, then `ixora stack install`.
-
-To keep the data, change the password in Postgres, then store it. With the stack stopped, start Postgres alone on the data volume (use `podman` for `docker` on Podman; if you set `DB_USER`, use it for `ai`):
+Read the API log:
 
 ```bash
-ixora stack stop
-NEW=$(openssl rand -hex 24)
-docker run -d --name ixora-dbfix -v ixora_pgdata:/var/lib/postgresql docker.io/agnohq/pgvector:18
-until docker exec ixora-dbfix pg_isready -U ai; do sleep 1; done
-printf "ALTER USER ai PASSWORD '%s';\n" "$NEW" | docker exec -i ixora-dbfix psql -U ai -d postgres
-docker rm -f ixora-dbfix
-printf '%s' "$NEW" | ixora stack config set DB_PASS --value-stdin
-ixora stack start
+docker compose logs api
 ```
 
-### `API container failed to start` or `Services did not become healthy within 30s`
+- **`could not connect to server`**: Postgres is still starting. Wait, then check `docker compose ps` again.
+- **`VaultUnavailable`**: the `ixora-data` volume lost its vault key while the database still holds secrets. Restore both volumes from the same backup.
+- **`password authentication failed`**: `DB_PASS` changed after the database volume was created. Put the old value back in `.env`, then run `docker compose up -d`.
 
-`install`, `start` and `restart` wait 30 seconds for the API to report healthy; `upgrade` waits 10 minutes, because the first boot on a new image migrates the database. A container that exits, or keeps crashing and restarting (`API container failed to start: it keeps crashing (restarted N times in Ns)`), fails the wait within seconds. `install`, `start` and `restart` then exit `2`; `upgrade` rolls back to the previous version.
+### `port is already allocated` or `address already in use`
 
-Read the logs:
+Another process holds port 8000, 3000 or 5432. Choose other host ports in `.env`, then start again:
 
-```bash
-ixora stack logs api-default     # the API of instance "default"
-ixora stack logs agentos-db      # Postgres
+```env
+IXORA_API_PORT=8001
+IXORA_UI_PORT=3001
+IXORA_DB_PORT=5433
 ```
 
-Common causes:
-
-- **Out of memory.** The CLI adds a note when the engine reports the container was OOM-killed. Free memory or raise the container engine's memory limit.
-- **The vault key file.** Stored passwords and instance secrets are encrypted with `~/.ixora/secrets/<id>.vault.key`. The API refuses to start when the file is missing while the vault holds secrets, or when it lacks the key the secrets were sealed with. Restore the file from backup. See [Auth and the vault key](stack/install.md#auth-and-the-vault-key).
-- **A failed database migration.** See [`Database schema is behind this AgentOS version`](#database-schema-is-behind-this-agentos-version).
-
-### Port already in use
-
-The stack publishes these host ports:
-
-- `13000`: web UI (fixed in the generated compose file)
-- `18000`: the first stack instance's API; later instances use `18001`, `18002`, …
-- `15432`: Postgres
-
-All three are on `127.0.0.1` (the API and UI move with `IXORA_PUBLISH_ADDRESS`).
-
-Stop the program that holds the port, or move the API and database ports:
-
-```bash
-ixora stack config set IXORA_API_PORT 28000
-ixora stack config set DB_PORT 25432
-ixora stack restart
-```
+Register the instance with the new API port: `ixora instances add --agentos-url http://127.0.0.1:8001 …`.
 
 ### Ollama is unreachable from the containers
 
-The containers reach Ollama at `http://host.docker.internal:11434` by default, which works on macOS and Windows. On Linux, use the host's bridge address:
-
-```bash
-ixora stack config set OLLAMA_HOST http://172.17.0.1:11434
-ixora stack restart
-```
-
-Check that Ollama is running (`ollama serve`).
-
-### Change your install answers
-
-```bash
-ixora stack install
-```
-
-On an existing install it asks `Reconfigure` or `Cancel`. `Reconfigure` runs the setup prompts again and rewrites the model settings and the image version. Other settings are kept; see [Reconfigure or start over](stack/install.md#reconfigure-or-start-over).
+Inside a container, `localhost` is the container. Give the model provider the host's address: `http://host.docker.internal:11434` on Docker Desktop, `http://host.containers.internal:11434` on Podman. On Linux with Docker, add `extra_hosts: ["host.docker.internal:host-gateway"]` to the `api` service.
 
 ---
 
 ## Choosing an instance
 
-### `Multiple instances are available. Specify --instance <name>.`
+### `Multiple instances are configured. Specify --instance <name>.`
 
-Two or more instances are available and none is the default, and the command could not ask: it ran without a terminal, or with `-o json`, `-o compact` or `--json`. In a terminal with table output the CLI asks which instance to use instead. Pick one per command, or set a default:
+Two or more instances are configured and none is the default, and the command could not ask: it ran without a terminal, or with `-o json`, `-o compact` or `--json`. In a terminal with table output the CLI asks which instance to use instead. Pick one per command, or set a default:
 
 ```bash
 ixora --instance <id> agents list     # this command only
@@ -122,29 +65,17 @@ ixora instances default <id>          # every command from now on
 
 The default is stored in `~/.ixora/.env` as `IXORA_DEFAULT_INSTANCE`; exporting it in your shell has no effect. See [How the CLI picks the instance](global-options.md#how-the-cli-picks-the-instance).
 
-### `No instances are available.` or `No instances configured.`
+### `No instances configured.`
 
-No stack instance is running, or none is registered.
-
-```bash
-ixora instances            # what is registered, and which is running
-ixora stack status         # are the containers up?
-ixora stack start          # start them
-```
-
-If the containers are up and the error stays, and both Docker and Podman are installed, the CLI may be asking the wrong engine. Run `ixora stack start` once: it saves the engine it used as `IXORA_RUNTIME` in `~/.ixora/.env`, and later commands use it.
-
-### `Instance '<id>' is not running.`
-
-`--instance` named a stack instance whose API container is stopped. Start it with `ixora stack start <id>`.
+The CLI knows no instance. Register one: `ixora instances add` ([`instances.md`](instances.md#ixora-instances-add--register-an-instance)). To run one on this machine first, see [`local-instance.md`](local-instance.md).
 
 ### `Cannot connect to <url> -- …`
 
-The CLI found no API at that address. The hint depends on the target: a stack instance suggests `ixora stack status`, an external instance or `--url` suggests `curl <url>/health`, and a workspace suggests `ixora workspace up`.
+The CLI found no API at that address. For a local instance the message asks whether it is running; for a remote one, or `--url`, it suggests `curl <url>/health`.
 
 ```bash
-ixora stack status              # is api-<id> up?
-ixora stack logs api-default    # did it fail at startup?
+docker compose ps               # local: is the api service up? (or podman compose ps)
+docker compose logs api         # local: did it fail at startup?
 ixora health                    # ping /health: status, uptime, latency
 ```
 
@@ -320,22 +251,22 @@ When the server no longer buffers the run, add `--session-id <session_id>` to re
 The API image is newer than the schema in Postgres. The command exits `2`. The API migrates the schema when it boots, so this means that migration failed part-way. Find the cause, then run it again:
 
 ```bash
-ixora stack logs api-<id>          # the table and the error
+docker compose logs api            # local instance: the table and the error
 ixora databases migrate --all      # exits 1 and names the database if it fails again
 ```
 
-See [`ixora databases`](runtime/databases.md) and [Database migration](stack/lifecycle.md#database-migration).
+See [`ixora databases`](runtime/databases.md).
 
 ---
 
 ## Configuration
 
-### `ixora stack config set` had no effect
+### A change to a local instance's `.env` had no effect
 
-Containers read settings when they start. Restart them:
+Containers read settings when they are created, and `restart` keeps the old environment. Recreate the API container:
 
 ```bash
-ixora stack restart
+docker compose up -d api        # or: podman compose up -d api
 ```
 
 ### `Invalid JSON for --filter` (or `--payload`, `--state`, …)
@@ -355,36 +286,3 @@ Valid JSON can still be refused by the instance. For example, a trace filter wit
 ixora instances             # the DEFAULT column marks it with *
 ixora instances default     # in a script: prints the default, or "No default instance set." (a terminal offers to change it)
 ```
-
----
-
-## Upgrade and removal
-
-### Check an upgrade
-
-`ixora stack upgrade` pulls the new images and restarts the stack. Confirm the result:
-
-```bash
-ixora stack version     # CLI version and image version
-ixora stack status      # services and their state
-```
-
-Pin a version with `ixora stack upgrade <version>`.
-
-### Go back to an earlier image
-
-```bash
-ixora stack config set IXORA_VERSION <version>
-ixora stack restart
-```
-
-An older image may not read a database that a newer image migrated. Read [Database migration](stack/lifecycle.md#database-migration) before you go back.
-
-### Remove everything
-
-```bash
-ixora stack uninstall            # stop the containers and remove the images; keeps ~/.ixora and the data
-ixora stack uninstall --purge    # also delete the data volume, ~/.ixora, and its keyring entries
-```
-
-`--purge` deletes every instance's sessions, memories, knowledge, stored connections, the vault key files, and the keyring entries `.env` refers to. To keep a copy, back up the data volume first. See [Database migration](stack/lifecycle.md#database-migration) for the backup command.

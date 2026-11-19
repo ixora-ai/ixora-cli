@@ -55,7 +55,6 @@ function target(credential: string): void {
     securityKey: credential,
     timeout: 60,
     instanceId: "prod",
-    kind: "external",
   });
 }
 
@@ -219,7 +218,7 @@ describe("credential exchange", () => {
 
   it.each([KEY, PAT])("sends nothing over plain http to a remote host (%s)", async (credential) => {
     stubFetch(() => reply(200, []));
-    setAgentOSContext({ baseUrl: "http://prod.test", securityKey: credential, timeout: 60, instanceId: "prod", kind: "external" });
+    setAgentOSContext({ baseUrl: "http://prod.test", securityKey: credential, timeout: 60, instanceId: "prod" });
 
     await expect(getClient().request("GET", "/agents")).rejects.toThrow(
       /^Refusing to send credentials to prod\.test over plain HTTP/,

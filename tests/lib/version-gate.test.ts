@@ -2,10 +2,8 @@ import type { ResolvedAgentOSContext } from "../../src/lib/agentos-context.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UPGRADE_GUIDE_URL } from "../../src/lib/constants.js";
 import {
-  imageVersionRefusal,
   inCliMajor,
   semverMajor,
-  tagsForCli,
   serverVersionSkew,
   startServerVersionCheck,
 } from "../../src/lib/version-gate.js";
@@ -20,18 +18,17 @@ describe("version gate", () => {
     expect(semverMajor("v1.2")).toBeNull();
   });
 
-  it("compares an image tag's major to the CLI's", () => {
+  it("compares a version's major to the CLI's", () => {
     expect(inCliMajor("v1.4.0", "1.0.0")).toBe(true);
     expect(inCliMajor("v0.0.42", "1.0.0")).toBe(false);
     expect(inCliMajor("v2.0.0", "1.3.1")).toBe(false);
   });
 
-  it("lets non-semver tags pass, except latest (the preview image)", () => {
+  it("lets non-semver versions pass, except latest", () => {
     expect(inCliMajor("m2-scratch", "1.0.0")).toBe(true);
     expect(inCliMajor("dev-56d9f78", "1.0.0")).toBe(true);
     expect(inCliMajor("latest", "1.0.0")).toBe(false);
     expect(inCliMajor("latest", "0.7.9")).toBe(true);
-    expect(imageVersionRefusal("latest", "1.0.0")).toContain("1.x images only");
   });
 
   it("is inert while the CLI is 0.x or its version is unknown", () => {
@@ -39,27 +36,8 @@ describe("version gate", () => {
     expect(inCliMajor("v0.0.42", "unknown")).toBe(true);
   });
 
-  it("tagsForCli keeps only the CLI's major, in the order given", () => {
-    expect(
-      tagsForCli(["v2.0.0", "v1.1.0", "v1.0.0", "v0.0.42"], "1.0.0"),
-    ).toEqual(["v1.1.0", "v1.0.0"]);
-    expect(tagsForCli(["v1.0.0", "v0.0.42"], "0.7.9")).toEqual([
-      "v1.0.0",
-      "v0.0.42",
-    ]);
-  });
-
-  it("refuses a tag outside the CLI's major with the cutover guide", () => {
-    const refusal = imageVersionRefusal("v0.0.42", "1.0.0");
-    expect(refusal).toContain("v0.0.42");
-    expect(refusal).toContain("1.x images only");
-    expect(refusal).toContain(UPGRADE_GUIDE_URL);
-    expect(imageVersionRefusal("v1.0.0", "1.0.0")).toBeNull();
-    expect(imageVersionRefusal("", "1.0.0")).toBeNull();
-  });
-
   describe("serverVersionSkew", () => {
-    const ctx = (baseUrl: string) => ({ kind: "external", baseUrl, timeout: 30 }) as ResolvedAgentOSContext;
+    const ctx = (baseUrl: string) => ({ baseUrl, timeout: 30 }) as ResolvedAgentOSContext;
 
     afterEach(() => {
       vi.unstubAllGlobals();
@@ -103,7 +81,7 @@ describe("version gate", () => {
   });
 
   describe("startServerVersionCheck", () => {
-    const ctx = { kind: "external", baseUrl: "http://localhost:18000", timeout: 30 } as ResolvedAgentOSContext;
+    const ctx = { baseUrl: "http://localhost:18000", timeout: 30 } as ResolvedAgentOSContext;
 
     let stderr: ReturnType<typeof vi.spyOn>;
     let once: ReturnType<typeof vi.spyOn>;
@@ -163,7 +141,7 @@ describe("serverVersionSkew credential", () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ os_version: "1.0.0" })));
     vi.stubGlobal("fetch", fetchMock);
     await serverVersionSkew(
-      { kind: "external", baseUrl: "http://localhost:18000", timeout: 30, securityKey: "agno_pat_x" } as ResolvedAgentOSContext,
+      { baseUrl: "http://localhost:18000", timeout: 30, securityKey: "agno_pat_x" } as ResolvedAgentOSContext,
       "default",
       "1.0.0",
     );

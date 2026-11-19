@@ -54,7 +54,7 @@ Report the npm version and the release URL. For a release on `next`, check `npm 
 The CLI pairs with images of its own major only (`src/lib/version-gate.ts`), so a new major ships alongside the platform's images of that major.
 
 1. Release as above. The tag push publishes on `next`, because the major is above `latest`.
-2. Rehearse from npm: `npx @ibm/ixora@next stack install`.
+2. Rehearse from npm: `npx @ibm/ixora@next --cli-version`, then `npx @ibm/ixora@next instances list`.
 3. At go-live, with the user's explicit approval, move `latest`:
 
    ```bash

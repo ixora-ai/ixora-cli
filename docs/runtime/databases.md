@@ -59,14 +59,14 @@ agno stops a database's migration at the first failing table and records the tab
 
 - The `agentos-db` tables: sessions, runs, memories, metrics, evals, schedules, components, and learnings.
 - Not the knowledge contents tables (`agentos-db:<table>`). Only the boot migration reaches them; `migrate agentos-db:<table>` fails as not found.
-- One instance. By default each stack instance has its own `ai_<id>` Postgres database, so run the command once per instance (`-i <instance>`).
+- One instance. Each instance has its own Postgres database, so run the command once per instance (`-i <instance>`).
 
 ---
 
 ## When to run it
 
 - **After a failed boot migration.** Duplicate schedule names, for example, stop the agno 3.0 migration. Remove the duplicates (`ixora schedules list`, after `ixora features enable schedules`), then run `ixora databases migrate --all`.
-- **Before going back to an older image.** Run `ixora databases migrate --all --target-version 2.5.6` against the new image, then re-pin the old one. The metrics table is not reverted once it holds per-user rows (the API logs a warning and skips it); restore a volume backup in that case. See [Database migration](../stack/lifecycle.md#database-migration).
+- **Before going back to an older image.** Run `ixora databases migrate --all --target-version 2.5.6` against the new image, then re-pin the old one. The metrics table is not reverted once it holds per-user rows (the API logs a warning and skips it); restore a volume backup in that case. See [Back up and remove](../local-instance.md#back-up-and-remove).
 - **When a command says so.** agno checks a table's schema the first time it reads it, so `ixora health` stays green while a command fails with:
 
   ```text
@@ -77,6 +77,5 @@ agno stops a database's migration at the first failing table and records the tab
 
 ## See also
 
-- [`../stack/lifecycle.md#database-migration`](../stack/lifecycle.md#database-migration): the boot migration, backup, and rollback
-- [`../configuration.md`](../configuration.md#per-system-database-isolation-default): one database per instance, or one shared
+- [`../local-instance.md`](../local-instance.md#upgrade): upgrading a local instance, and backing it up
 - [`status.md`](status.md): the database IDs an instance reports

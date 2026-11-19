@@ -1,7 +1,7 @@
 # `ixora agents`
 
 Run agents, and build, version, and wire your own. A built-in agent ships with
-the stack. An agent you build is a **manifest** that you apply to an instance.
+the instance's image. An agent you build is a **manifest** that you apply to an instance.
 
 ```bash
 ixora agents list
@@ -30,8 +30,8 @@ ixora agents toolsets list|get …
 Every subcommand accepts the [global flags](../global-options.md) (`--instance`,
 `--url`, `--key`, `--json`, `-o`, …).
 
-On a stack you installed, built-in agent ids carry an instance suffix, for
-example `ibmi-agent--default`. Copy the exact id from `ixora agents list`.
+On an instance that sets `IXORA_SYSTEM_ID`, built-in agent ids carry it as a
+suffix, for example `ibmi-agent--prod`. Copy the exact id from `ixora agents list`.
 
 ## Who can do what
 
@@ -172,8 +172,7 @@ the owner or an admin), `override_ignored`, `model`, `approval`
 `effective`: the connection the slot runs on for you and `via` (`binding`, or
 `default` for your default connection, override included), or `null`.
 
-On an instance without `GET /agents/{id}/runtime`, such as a workspace or a
-plain AgentOS, `get` shows the plain agent: `ID`, `Name`, `Description`, and
+On an instance without `GET /agents/{id}/runtime`, such as a plain AgentOS, `get` shows the plain agent: `ID`, `Name`, `Description`, and
 `Model`. Its JSON is the agent payload with no `runtime` key.
 
 ---
@@ -684,7 +683,7 @@ Every skill and toolkit lives in one scope:
 
 | Scope | Holds | Who writes it | Who sees and uses it |
 |---|---|---|---|
-| `builtin` | The skills the stack seeds at boot (`ibmi`, `sysadmin`, …), the `web` toolkit, and the `slack` toolkit when the instance has a Slack token | The image | Everyone |
+| `builtin` | The skills the instance seeds at boot (`ibmi`, `sysadmin`, …), the `web` toolkit, and the `slack` toolkit when the instance has a Slack token | The image | Everyone |
 | `instance` | Shared skills and toolkits | Admins | Everyone |
 | `personal` | One person's skills and toolkits | That person | Skills: everyone reads them. Toolkits: that person; admins can list and delete them |
 
@@ -1207,9 +1206,9 @@ A **platform skill** is a folder that an agent can load by name from its
 manifest's `skills:` list. It holds `SKILL.md` (YAML frontmatter `name` and
 `description`, then the instructions) plus optional `references/` and
 `scripts/` text files. Scripts are stored and readable by the agent, never
-executed on the stack.
+executed on the instance.
 
-Each skill lives in a [scope](#scopes). The stack seeds its built-in skills
+Each skill lives in a [scope](#scopes). The instance seeds its built-in skills
 (`ibmi`, `sysadmin`, …) at boot, as `builtin`. `push` adds to your `personal`
 scope; an admin shares a skill with `push --scope instance`. An instance skill
 may take a builtin's name: it then wins for everyone who has no personal skill

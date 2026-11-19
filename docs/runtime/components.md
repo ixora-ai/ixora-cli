@@ -10,8 +10,8 @@ generic `/components` API.
   `restore`, and [`ixora agents rollback`](agents.md#versions-agent_id--rollback-agent_id-version)
   stay allowed.
 - **Built-in agents and teams are not stored components.** They come from the
-  deployed image and do not appear in `components list`. To see which packs
-  the image declares, use [`ixora stack packs list`](../stack/config.md#stack-packs).
+  deployed image and do not appear in `components list`. List them with
+  [`ixora agents list`](agents.md) and [`ixora teams list`](teams.md).
 
 ```bash
 ixora components list [--type agent|team|workflow] [--include-deleted]
@@ -226,6 +226,5 @@ ixora components config delete night-ops-team 2
 ## See also
 
 - [`agents.md`](agents.md): apply, version, and roll back agents from a manifest
-- [`../stack/config.md`](../stack/config.md#stack-packs): `ixora stack packs list`, the packs and built-in components the image declares
 - [`registries.md`](registries.md): the building blocks the instance registers (models, databases, tools)
 - [`status.md`](status.md): a point-in-time list of agents, teams, and workflows

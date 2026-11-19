@@ -25,7 +25,7 @@ import { type ContinuePayload, sendContinue } from "../agentos-continue.js";
 import { describeError, handleError } from "../agentos-errors.js";
 import { getAgentOSContext, setAgentOSContext } from "../agentos-context.js";
 import { resolveAgentOSTarget } from "../agentos-resolver.js";
-import { readSystems } from "../systems.js";
+import { instanceLocation, readSystems } from "../systems.js";
 import { envGet } from "../env.js";
 import type { ChatShell } from "./app.js";
 import {
@@ -629,7 +629,7 @@ export class ChatController {
       const systems = readSystems();
       if (systems.length === 0) {
         this.addError(
-          `no instances configured. Run \`${CLI_NAME} stack install\` or \`ixora instances add\`.`,
+          `no instances configured. Register one with \`${CLI_NAME} instances add\`.`,
         );
         return;
       }
@@ -645,19 +645,14 @@ export class ChatController {
         ordered.map((s) => ({
           value: s.id,
           label: s.id === defaultId ? `${s.id} (default)` : s.id,
-          description:
-            s.kind === "external"
-              ? `external · ${s.url}`
-              : s.kind === "workspace"
-                ? `workspace · ${s.workspace}`
-                : "stack",
+          description: `${instanceLocation(s.url)} · ${s.url}`,
         })),
       );
       if (!item) return;
       target = item.value;
     }
     try {
-      // The resolver's helpers (e.g. getApiPortBase) console.warn on bad
+      // The resolver's helpers may console.warn on bad
       // config values — a raw stdout write would corrupt the live TUI.
       // Capture and re-render as transcript lines instead.
       const warnings: string[] = [];

@@ -123,9 +123,9 @@ describe("instances add: sign in", () => {
     expect(bodies).toEqual([
       expect.objectContaining({ code: "ixc_9Hs1", password: "correct horse battery", client: "cli" }),
     ]);
-    expect(readSystems().find((s) => s.id === "prod")).toMatchObject({ kind: "external" });
+    expect(readSystems().find((s) => s.id === "prod")).toMatchObject({ url: "https://ixora-api.example.com" });
     expect(readFileSync(ENV_FILE, "utf-8")).toContain(`SYSTEM_PROD_AGENTOS_KEY='${KEY}'`);
-    expect(logs).toContain("==> Added instance prod (external) → https://ixora-api.example.com");
+    expect(logs).toContain("==> Added instance prod (remote) → https://ixora-api.example.com");
     expect(logs).toContain(
       `==> Signed in to prod as alice (admin). Sign-in key SYSTEM_PROD_AGENTOS_KEY (expires 2026-12-22) stored in ${IXORA_DIR_DISPLAY}/.env (plaintext, mode 0600: no OS keyring is usable).`,
     );

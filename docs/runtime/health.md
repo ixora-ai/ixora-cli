@@ -19,7 +19,7 @@ In a terminal:
 ```text
 $ ixora health
 
-✓ default (http://localhost:18000)
+✓ default (http://localhost:8000)
   status:  ok
   uptime:  51m 44s (since 2026-09-23T22:34:17.268412Z)
   latency: 34ms
@@ -33,7 +33,7 @@ Piped, or with `-o json`:
 {
   "ok": true,
   "status": "ok",
-  "url": "http://localhost:18000",
+  "url": "http://localhost:8000",
   "instance_id": "default",
   "instantiated_at": "2026-09-23T22:34:17.268412Z",
   "uptime_seconds": 3104,
@@ -68,10 +68,10 @@ ixora -i prod health > /dev/null && echo 'prod is healthy'
 An unreachable instance prints:
 
 ```text
-Error: Cannot connect to http://localhost:18000 -- verify the URL is reachable (e.g. `curl http://localhost:18000/health`).
+Error: Cannot connect to http://localhost:8000 -- verify the URL is reachable (e.g. `curl http://localhost:8000/health`).
 ```
 
-The API answers nothing, `/health` included, while a boot-time database migration runs. See [Database migration](../stack/lifecycle.md#database-migration).
+The API answers nothing, `/health` included, while a boot-time database migration runs. On a local instance, follow it with `docker compose logs -f api` (or `podman compose logs -f api`).
 
 ---
 
@@ -91,5 +91,5 @@ done
 ## See also
 
 - [`status.md`](status.md): what you can run, as whom, and what needs attention
-- [`../stack/lifecycle.md#status`](../stack/lifecycle.md#status): container status of a local stack
+- [`../local-instance.md`](../local-instance.md#everyday-commands): container status of a local instance
 - [`../troubleshooting.md`](../troubleshooting.md): what to check when `health` fails

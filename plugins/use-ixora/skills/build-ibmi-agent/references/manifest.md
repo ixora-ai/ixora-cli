@@ -107,7 +107,7 @@ Which toolkit a name means, and which ones an agent may use (`ixora toolkits lis
 - An agent may use its applier's personal toolkits, instance toolkits, and the built-in ones. Another person's personal toolkit is unknown to the apply.
 - `ixora toolkits add` makes a personal toolkit; an admin adds one every agent may use with `--scope instance`. An admin can stop members adding personal toolkits (`IXORA_MEMBER_TOOLKITS=false`).
 - **Every run sends the toolkit's header values (API keys, tokens), whoever runs the agent**: a personal toolkit's owner's, an instance toolkit's own. Other users and schedules that run the agent use that credential, as they use a connection bound to the agent. Tell the user whose credential the agent will use.
-- A member's personal toolkit may use only an `https` URL whose host resolves to public addresses. A server on a private network, or on the stack's own network, needs an admin's personal toolkit or an instance toolkit.
+- A member's personal toolkit may use only an `https` URL whose host resolves to public addresses. A server on a private network, or on the instance's own network, needs an admin's personal toolkit or an instance toolkit.
 - Stdio MCP servers are not supported. Run one as a sidecar that serves it over HTTP, and add the sidecar's URL. A sidecar on a private address needs an admin to add it.
 
 When the agent needs a toolkit that does not exist yet, the user adds it and you test it:

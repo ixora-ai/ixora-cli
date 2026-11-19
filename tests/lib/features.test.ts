@@ -47,7 +47,7 @@ describe("features lib", () => {
     it("accepts the gated names and rejects others", () => {
       expect(isValidFeatureName("workflows")).toBe(true);
       expect(isValidFeatureName("schedules")).toBe(true);
-      expect(isValidFeatureName("workspace")).toBe(true);
+      expect(isValidFeatureName("workspace")).toBe(false);
       expect(isValidFeatureName("agents")).toBe(false);
       expect(isValidFeatureName("toString")).toBe(false);
     });

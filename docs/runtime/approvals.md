@@ -10,7 +10,7 @@ AgentOS stores when a tool declared with an approval requirement pauses a run.
 Ixora's IBM i tools do not create approval records. They pause the run for
 confirmation instead, which you resolve with
 [`agents continue`](agents.md#continue-agent_id-run_id-tool_results) or inline
-with `--stream`. On a stack that runs only Ixora's agents, this list is usually
+with `--stream`. On an instance that runs only Ixora's agents, this list is usually
 empty.
 
 ```bash

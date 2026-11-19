@@ -13,7 +13,7 @@ ixora teams resume <team_id> <run_id>
 ixora teams cancel <team_id> <run_id>
 ```
 
-Team runs work like [agent runs](agents.md). This page covers what differs. Examples use `ibmi-team--default`, the team a stack instance named `default` ships. List yours with `ixora teams list`.
+Team runs work like [agent runs](agents.md). This page covers what differs. Examples use `ibmi-team--default`, the team an instance with `IXORA_SYSTEM_ID=default` ships (without that variable the id is `ibmi-team`). List yours with `ixora teams list`.
 
 ---
 

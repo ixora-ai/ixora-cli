@@ -26,8 +26,6 @@ import {
 // (`/secrets`), exported to the instance's environment at startup when that
 // variable is not already set. Values are write-only; nothing reads them back.
 // Model provider keys are not secrets: they go to `ixora models providers`.
-// Not to be confused with `ixora stack secrets`, which manages the local OS
-// keyring.
 
 const SECRET_NAME = /^[A-Z][A-Z0-9_]{1,63}$/;
 

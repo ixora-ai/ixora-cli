@@ -12,7 +12,7 @@ The bundle has two skills:
 
 | Skill | What it does |
 |---|---|
-| `use-ixora` | Operate the platform: the local stack, instances, sign-in, running agents, teams and workflows, and reading traces, sessions, knowledge and memories. |
+| `use-ixora` | Operate the platform: running a local instance with Docker or Podman, instances, sign-in, running agents, teams and workflows, and reading traces, sessions, knowledge and memories. |
 | `build-ibmi-agent` | Build a custom IBM i agent: explore the IBM i with `ixora explore` as one of your connections, write an `agent.yaml` manifest, check it with `ixora agents diff`, apply it with `ixora agents apply`, and bind its profile slots with `ixora agents bind`. |
 
 These are skills for your coding agent. Platform skills, the `SKILL.md` bundles your Ixora agents load at run time, are a different thing: see `ixora agents skills` in [`agents`](runtime/agents.md).

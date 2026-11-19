@@ -9,7 +9,7 @@ describe("instanceLabel", () => {
   afterEach(() => clearAgentOSContext());
 
   it("names a resolved instance by its id", () => {
-    setAgentOSContext({ baseUrl: "http://localhost:18000", timeout: 60, instanceId: "local", kind: "stack" });
+    setAgentOSContext({ baseUrl: "http://localhost:18000", timeout: 60, instanceId: "local" });
     expect(instanceLabel()).toBe("local");
   });
 

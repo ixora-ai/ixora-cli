@@ -135,7 +135,7 @@ function keyringGet(account: string): string {
   const Entry = loadKeyring();
   if (!Entry) {
     throw new Error(
-      `keyring backend unavailable (${loadError}). Store it in .env as plaintext instead: ${CLI_NAME} stack config set ${account} (prompts for the value)`,
+      `keyring backend unavailable (${loadError}). Sign in again with ${CLI_NAME} login (the key is then kept in .env as plaintext)`,
     );
   }
   let value: string | undefined | null;
@@ -149,7 +149,7 @@ function keyringGet(account: string): string {
   if (value == null) {
     throw new Error(
       `entry '${account}' not found in the OS keyring — was ${IXORA_DIR_DISPLAY} copied from another machine? ` +
-        `Store it again with: ${CLI_NAME} stack config set ${account} --secret (prompts for the value)`,
+        `Sign in again with: ${CLI_NAME} login`,
     );
   }
   return value;
@@ -204,36 +204,6 @@ export function resolveRef(value: string): string {
         `unknown secret backend '${backend}' (supported: keyring, cmd)`,
       );
   }
-}
-
-export interface ResolveFailure {
-  key: string;
-  ref: string;
-  message: string;
-}
-
-/**
- * Resolve every ref-valued entry. Never throws — failures are collected so
- * callers can report all of them at once instead of one per run.
- */
-export function resolveEnvSecrets(refs: Record<string, string>): {
-  resolved: Record<string, string>;
-  failures: ResolveFailure[];
-} {
-  const resolved: Record<string, string> = {};
-  const failures: ResolveFailure[] = [];
-  for (const [key, ref] of Object.entries(refs)) {
-    try {
-      resolved[key] = resolveRef(ref);
-    } catch (err) {
-      failures.push({
-        key,
-        ref,
-        message: err instanceof Error ? err.message : String(err),
-      });
-    }
-  }
-  return { resolved, failures };
 }
 
 // --- write helpers ---------------------------------------------------------

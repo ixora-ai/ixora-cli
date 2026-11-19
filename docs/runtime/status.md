@@ -7,7 +7,7 @@ ixora status
 ixora status -o json
 ```
 
-No subcommands and no flags of its own. Anyone signed in can run it. It shows your own view: another user sees their own connections and fixes. To check only that the API is up, use [`ixora health`](health.md). For everything on the instance (users, providers, the model catalog, counts), use [`ixora instances info`](../stack/systems.md#ixora-instances-info-id). For the containers of a local stack, use [`ixora stack status`](../stack/lifecycle.md#status).
+No subcommands and no flags of its own. Anyone signed in can run it. It shows your own view: another user sees their own connections and fixes. To check only that the API is up, use [`ixora health`](health.md). For everything on the instance (users, providers, the model catalog, counts), use [`ixora instances info`](../instances.md#ixora-instances-info-id). For the containers of a local instance, run `docker compose ps` (or `podman compose ps`) in its folder.
 
 ---
 

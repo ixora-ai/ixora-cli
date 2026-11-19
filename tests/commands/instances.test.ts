@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { DEFAULT_API_PORT } from "../../src/lib/flavor.js";
 import {
   mkdtempSync,
   writeFileSync,
@@ -19,19 +18,7 @@ vi.mock("../../src/lib/constants.js", async () => {
     ...actual,
     IXORA_DIR: tmpDir,
     ENV_FILE: join(tmpDir, ".env"),
-    COMPOSE_FILE: join(tmpDir, "docker-compose.yml"),
     SYSTEMS_CONFIG: join(tmpDir, "ixora-systems.yaml"),
-  };
-});
-
-const writeComposeFileMock = vi.fn();
-vi.mock("../../src/lib/compose.js", async () => {
-  const actual = await vi.importActual<typeof import("../../src/lib/compose.js")>(
-    "../../src/lib/compose.js",
-  );
-  return {
-    ...actual,
-    writeComposeFile: writeComposeFileMock,
   };
 });
 
@@ -66,22 +53,20 @@ describe("instances commands", () => {
   });
 
   describe("cmdInstancesList (unified directory)", () => {
-    it("shows managed, external, and workspace kinds together", async () => {
-      writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
+    it("labels each instance local or remote from its URL, and names entries with no URL", async () => {
+      writeFileSync(ENV_FILE, "");
       writeFileSync(
         SYSTEMS_CONFIG,
         `systems:
   - id: local
     name: 'Local'
-    mode: full
+    url: 'http://127.0.0.1:8000'
   - id: cloud
     name: 'Cloud'
-    kind: external
     url: 'https://agentos.example.com'
-  - id: myagent
-    name: 'myagent'
-    kind: workspace
-    workspace: '/tmp/ixora-nonexistent-workspace-xyz'
+  - id: old
+    name: 'Old stack'
+    kind: stack
 `,
       );
 
@@ -89,43 +74,43 @@ describe("instances commands", () => {
       // The heading and help go through console.log; the table itself is
       // written to stdout by the shared table renderer.
       const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
       await cmdInstancesList();
       const table = stdoutSpy.mock.calls.map((c) => String(c[0])).join("");
+      const warned = [...errSpy.mock.calls, ...warnSpy.mock.calls, ...consoleSpy.mock.calls]
+        .map((c) => String(c[0]))
+        .join("\n");
       stdoutSpy.mockRestore();
+      errSpy.mockRestore();
+      warnSpy.mockRestore();
 
-      const output = `${consoleSpy.mock.calls.map((c) => c[0]).join("\n")}\n${table}`;
-      expect(output).toContain("AgentOS instances");
-      expect(table).toMatch(/ID\s+URL\s+KIND\s+USER\s+NOTE\s+DEFAULT/);
-      // managed → computed local URL
-      expect(output).toContain("local");
-      expect(output).toContain(`http://localhost:${DEFAULT_API_PORT}`);
-      // external → verbatim URL
-      expect(output).toContain("cloud");
-      expect(output).toContain("https://agentos.example.com");
-      expect(output).toContain("external");
-      // workspace → workspace gone, so shows stopped
-      expect(output).toContain("myagent");
-      expect(output).toContain("workspace");
-      expect(output).toContain("(stopped)");
+      expect(table).toMatch(/ID\s+URL\s+LOCATION\s+USER\s+DEFAULT/);
+      const line = (id: string) => table.split("\n").find((l) => l.trimStart().startsWith(`${id} `)) ?? "";
+      expect(line("local")).toContain("http://127.0.0.1:8000");
+      expect(line("local")).toContain("local");
+      expect(line("cloud")).toContain("https://agentos.example.com");
+      expect(line("cloud")).toContain("remote");
+      // A 0.x entry with no URL is not listed, but named.
+      expect(line("old")).toBe("");
+      expect(warned).toContain("Skipped old");
     });
 
-    it("marks only a configured default and pluralizes the pack count", async () => {
+    it("marks only a configured default", async () => {
       // No IXORA_DEFAULT_INSTANCE: the resolver has no `default` fallback, so
       // an instance named `default` gets no marker.
-      writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
+      writeFileSync(ENV_FILE, "");
       writeFileSync(
         SYSTEMS_CONFIG,
         `systems:
   - id: default
     name: 'Default'
-    mode: full
+    url: 'http://localhost:8000'
   - id: lab
     name: 'Lab'
-    mode: full
+    url: 'https://lab.example.com'
 `,
       );
-      const { writeUserProfile } = await import("../../src/lib/profiles.js");
-      writeUserProfile("lab", { packs: ["core"] });
 
       const { cmdInstancesList } = await import("../../src/commands/instances.js");
       const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
@@ -139,10 +124,8 @@ describe("instances commands", () => {
 
       const unset = await table();
       expect(unset).not.toContain("*");
-      expect(line(unset, "lab")).toContain("1 pack");
-      expect(line(unset, "lab")).not.toContain("1 packs");
 
-      writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\nIXORA_DEFAULT_INSTANCE='lab'\n");
+      writeFileSync(ENV_FILE, "IXORA_DEFAULT_INSTANCE='lab'\n");
       const set = await table();
       stdoutSpy.mockRestore();
       expect(line(set, "lab")).toContain("*");
@@ -150,13 +133,13 @@ describe("instances commands", () => {
     });
 
     it("emits a flat JSON array when --json is passed", async () => {
-      writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
+      writeFileSync(ENV_FILE, "");
       writeFileSync(
         SYSTEMS_CONFIG,
         `systems:
   - id: local
     name: 'Local'
-    mode: full
+    url: 'http://localhost:8000'
   - id: cloud
     name: 'Cloud'
     kind: external
@@ -184,12 +167,12 @@ describe("instances commands", () => {
         expect.arrayContaining([
           expect.objectContaining({
             id: "local",
-            kind: "stack",
-            url: `http://localhost:${DEFAULT_API_PORT}`,
+            location: "local",
+            url: "http://localhost:8000",
           }),
           expect.objectContaining({
             id: "cloud",
-            kind: "external",
+            location: "remote",
             url: "https://agentos.example.com",
           }),
         ]),
@@ -212,7 +195,7 @@ describe("instances commands", () => {
         `systems:
   - id: local
     name: 'Local'
-    mode: full
+    url: 'http://localhost:8000'
   - id: cloud
     name: 'Cloud'
     kind: external
@@ -234,7 +217,7 @@ describe("instances commands", () => {
       const table = stdoutSpy.mock.calls.map((c) => String(c[0])).join("");
       stdoutSpy.mockClear();
 
-      expect(table).toMatch(/ID\s+URL\s+KIND\s+USER\s+NOTE\s+DEFAULT/);
+      expect(table).toMatch(/ID\s+URL\s+LOCATION\s+USER\s+DEFAULT/);
       const line = (id: string) => table.split("\n").find((l) => l.trimStart().startsWith(`${id} `)) ?? "";
       expect(line("local")).toContain("devuser · member");
       expect(line("cloud")).toContain("sa token");
@@ -262,7 +245,7 @@ describe("instances commands", () => {
     });
 
     it("shows the empty message when nothing is configured", async () => {
-      writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
+      writeFileSync(ENV_FILE, "");
       if (existsSync(SYSTEMS_CONFIG)) unlinkSync(SYSTEMS_CONFIG);
 
       const { cmdInstancesList } = await import("../../src/commands/instances.js");
@@ -273,10 +256,10 @@ describe("instances commands", () => {
     });
   });
 
-  describe("cmdInstancesAdd (external registration)", () => {
-    it("registers an external endpoint from flags without prompting", async () => {
+  describe("cmdInstancesAdd", () => {
+    it("registers an instance from flags without prompting", async () => {
       if (existsSync(SYSTEMS_CONFIG)) unlinkSync(SYSTEMS_CONFIG);
-      writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
+      writeFileSync(ENV_FILE, "");
 
       // The inquirer mock throws on any prompt, so this resolving at all proves
       // --agentos-url/--agentos-key reached the command (no interactive
@@ -299,11 +282,13 @@ describe("instances commands", () => {
 
       const { readSystems } = await import("../../src/lib/systems.js");
       const cloud = readSystems().find((s) => s.id === "cloud");
-      expect(cloud).toMatchObject({
+      expect(cloud).toEqual({
         id: "cloud",
-        kind: "external",
+        name: "Cloud AgentOS",
         url: "https://ixora.up.railway.app/full",
       });
+      // The file has no kind line any more.
+      expect(readFileSync(SYSTEMS_CONFIG, "utf-8")).not.toContain("kind:");
 
       // The API key is persisted to .env, not the systems YAML.
       const env = readFileSync(ENV_FILE, "utf-8");
@@ -313,7 +298,7 @@ describe("instances commands", () => {
 
     it("warns that a plain-http URL on another host will not get credentials", async () => {
       if (existsSync(SYSTEMS_CONFIG)) unlinkSync(SYSTEMS_CONFIG);
-      writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
+      writeFileSync(ENV_FILE, "");
 
       const { cmdInstancesAdd } = await import("../../src/commands/instances.js");
       await cmdInstancesAdd({ id: "lab", name: "Lab", url: "http://lab.example.com:8000", key: "agno_pat_x" });
@@ -325,7 +310,7 @@ describe("instances commands", () => {
 
     it("defaults the optional key to blank when stdin is not a TTY", async () => {
       if (existsSync(SYSTEMS_CONFIG)) unlinkSync(SYSTEMS_CONFIG);
-      writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
+      writeFileSync(ENV_FILE, "");
 
       const ttyDesc = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
       Object.defineProperty(process.stdin, "isTTY", {
@@ -352,7 +337,6 @@ describe("instances commands", () => {
       const { readSystems } = await import("../../src/lib/systems.js");
       expect(readSystems().find((s) => s.id === "cloud")).toMatchObject({
         id: "cloud",
-        kind: "external",
         url: "https://agentos.example.com",
       });
       // Blank key → no credential written to .env.
@@ -363,7 +347,7 @@ describe("instances commands", () => {
 
     it("fails fast with an Error when a required flag is missing and stdin is not a TTY", async () => {
       if (existsSync(SYSTEMS_CONFIG)) unlinkSync(SYSTEMS_CONFIG);
-      writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
+      writeFileSync(ENV_FILE, "");
 
       const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
       const exitSpy = vi.spyOn(process, "exit").mockImplementation(((): never => {
@@ -409,10 +393,10 @@ describe("instances commands", () => {
         `systems:
   - id: dev
     name: 'Dev'
-    mode: full
+    url: 'http://localhost:8000'
 `,
       );
-      writeFileSync(ENV_FILE, "IXORA_PROFILE='full'\n");
+      writeFileSync(ENV_FILE, "");
 
       const { cmdInstancesDefault } = await import(
         "../../src/commands/instances.js"
@@ -429,8 +413,8 @@ describe("instances commands", () => {
     });
   });
 
-  describe("instances remove (any kind)", () => {
-    it("prunes an external entry from the directory", async () => {
+  describe("instances remove", () => {
+    it("prunes the entry from the directory", async () => {
       writeFileSync(ENV_FILE, "SYSTEM_CLOUD_AGENTOS_KEY='k'\n");
       writeFileSync(
         SYSTEMS_CONFIG,

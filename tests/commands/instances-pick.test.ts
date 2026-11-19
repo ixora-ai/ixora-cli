@@ -114,7 +114,7 @@ describe("instances default/remove with no ID", () => {
       expect(prompt.message).toBe("Default instance (now dev)");
       expect(context).toEqual({ output: process.stderr });
       expect(choices().map((c) => c.value)).toEqual(["dev", "prod", null]);
-      expect(strip(choices()[0]?.name ?? "")).toBe("dev  external  (default)");
+      expect(strip(choices()[0]?.name ?? "")).toBe("dev  remote  (default)");
       expect(choices()[2]?.name).toBe("Clear the default");
       expect(envFile()).toMatch(/IXORA_DEFAULT_INSTANCE=['"]?prod/);
       expect(logged()).toContain("Default instance set to 'prod'");
@@ -176,7 +176,7 @@ describe("instances default/remove with no ID", () => {
 
       expect(selectFn).not.toHaveBeenCalled();
       expect(errors()).toContain(
-        `Error: No instances configured. Add one first: ixora instances add (or ${CLI_NAME} stack install)`,
+        `Error: No instances configured. Add one first: ${CLI_NAME} instances add`,
       );
       expect(exitSpy).toHaveBeenCalledWith(1);
     });
@@ -243,7 +243,7 @@ describe("instances default/remove with no ID", () => {
       await run(["remove", "-o", "table"]);
 
       expect(selectFn).not.toHaveBeenCalled();
-      expect(errors()).toContain("Error: No instances configured. Add one first: ixora instances add");
+      expect(errors()).toContain(`Error: No instances configured. Add one first: ${CLI_NAME} instances add`);
       expect(exitSpy).toHaveBeenCalledWith(1);
     });
 
