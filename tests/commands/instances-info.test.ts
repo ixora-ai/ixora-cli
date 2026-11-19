@@ -300,7 +300,7 @@ describe("instances info", () => {
     expect(info.instance).toEqual({
       id: "dev",
       name: "Dev",
-      kind: "external",
+      location: "remote",
       url: "https://dev.acme.example.com",
       mcp_url: "https://dev.acme.example.com/mcp",
       ui_url: null,
@@ -400,18 +400,4 @@ describe("instances info", () => {
     expect(info.users).toEqual({ error: "skipped: instance unreachable" });
   });
 
-  it("a stopped stack instance says how to start it and exits 2", async () => {
-    writeFileSync(SYSTEMS_CONFIG, `systems:\n  - id: local\n    name: 'Local'\n    kind: stack\n`);
-
-    await run("instances", "info", "local", "-o", "json");
-
-    const info = json();
-    expect(info.instance).toMatchObject({ id: "local", kind: "stack", url: expect.stringMatching(/^http:\/\/localhost:\d+$/) });
-    expect(info.health).toMatchObject({
-      reachable: false,
-      error: `Instance 'local' is not running. Start it with: ${CLI_NAME} stack start local`,
-    });
-    expect(fetchFn).not.toHaveBeenCalled();
-    expect(exitSpy).toHaveBeenCalledWith(2);
-  });
 });

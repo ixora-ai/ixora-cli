@@ -8,7 +8,6 @@ import {
   parseRef,
   refBackend,
   resolveRef,
-  resolveEnvSecrets,
   keyringAvailable,
   keyringSet,
   keyringDelete,
@@ -74,23 +73,6 @@ describe("secrets", () => {
       expect(() => resolveRef("ref+vault://path")).toThrow(
         /unknown secret backend 'vault'/,
       );
-    });
-  });
-
-  describe("resolveEnvSecrets", () => {
-    it("collects all failures instead of throwing on the first", () => {
-      const { resolved, failures } = resolveEnvSecrets({
-        GOOD: "ref+cmd://echo ok",
-        BAD_ONE: "ref+cmd://exit 1",
-        BAD_TWO: "ref+nope://x",
-      });
-      expect(resolved).toEqual({ GOOD: "ok" });
-      expect(failures.map((f) => f.key).sort()).toEqual(["BAD_ONE", "BAD_TWO"]);
-      expect(failures.every((f) => f.message.length > 0)).toBe(true);
-    });
-
-    it("returns empty results for empty input", () => {
-      expect(resolveEnvSecrets({})).toEqual({ resolved: {}, failures: [] });
     });
   });
 

@@ -13,7 +13,7 @@ Manage the model catalog of the targeted instance, its default model, and the mo
   - The instance tests the key before it stores it, and keeps it encrypted in its vault. Agents use a new or changed provider on their next model call.
 - **Who.** `models list` and `models default` with no model are open to every signed-in user. `models add`, `models remove`, setting or clearing the default, and every `models providers` command need the admin role (`config:write`); a member gets `403`.
 
-`ixora stack install` sets up the first provider, model and default through these same endpoints once the stack is healthy.
+A new instance has no provider: an admin stores one with `models providers add`, then sets the default with `models default`.
 
 ```bash
 ixora models list [--limit <n>] [--page <n>]
@@ -175,7 +175,7 @@ A refusal is `400 provider_url_refused`, with the reason.
 
 ### Environment providers
 
-An operator can set a provider in the instance environment instead: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_BASE_URL` for `anthropic`; `OPENAI_API_KEY` or `OPENAI_BASE_URL` for `openai`; `GOOGLE_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_GENAI_USE_VERTEXAI` or `GOOGLE_GEMINI_BASE_URL` for `google`; a custom API provider's key variable, such as `DEEPSEEK_API_KEY` for `deepseek`; and each named endpoint in `IXORA_ENDPOINTS`. On a local stack these are `~/.ixora/.env` keys, set with [`ixora stack config set`](../stack/config.md) and applied at restart.
+An operator can set a provider in the instance environment instead: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_BASE_URL` for `anthropic`; `OPENAI_API_KEY` or `OPENAI_BASE_URL` for `openai`; `GOOGLE_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_GENAI_USE_VERTEXAI` or `GOOGLE_GEMINI_BASE_URL` for `google`; a custom API provider's key variable, such as `DEEPSEEK_API_KEY` for `deepseek`; and each named endpoint in `IXORA_ENDPOINTS`. On a local instance these go in the `.env` next to its `compose.yaml` and apply when the API container is recreated (`docker compose up -d api`, or `podman compose up -d api`).
 
 - The environment wins. `providers list` shows such a provider with `SOURCE` `environment`.
 - `add`, `update` and `check` of its name are refused (`409 provider_from_environment`): change the variable and restart the instance.
@@ -375,7 +375,7 @@ Refusals print the instance's message and exit `1`.
 
 ## See also
 
-- [`../stack/install.md`](../stack/install.md#model-provider): the provider, model and default install sets up
+- [`../getting-started.md`](../getting-started.md#3-choose-a-model): store a provider and set the default on a new instance
 - [`secrets.md`](secrets.md): instance secrets; provider settings are refused there
 - [`agents.md`](agents.md): `run --model` and `set-model`
 - [`teams.md`](teams.md): `teams set-model`

@@ -70,10 +70,9 @@ describe("handleError — RemoteServerUnavailableError (503)", () => {
   });
 });
 
-// Connection-error hints must match what the user is targeting: `ixora stack
-// status` only diagnoses stack instances, so external/workspace targets get
-// their own hint instead of a misleading stack-diagnostics suggestion.
-describe("handleError — connection errors branch the hint on instanceKind", () => {
+// Connection-error hints match what the user is targeting: a local instance
+// (run from the release compose file) or a remote one, by the URL host.
+describe("handleError — connection errors branch the hint on the instance location", () => {
   let stderrSpy: ReturnType<typeof vi.spyOn>;
   const savedExitCode = process.exitCode;
 
@@ -100,47 +99,28 @@ describe("handleError — connection errors branch the hint on instanceKind", ()
     return err;
   };
 
-  it("suggests `ixora stack status` for a stack instance", () => {
+  it("asks whether a local instance is running, for Docker and Podman alike", () => {
     expect(() =>
-      handleError(connRefused(), {
-        url: "http://localhost:18000",
-        instanceKind: "stack",
-      }),
+      handleError(connRefused(), { url: "http://localhost:8000" }),
     ).toThrow("__exit__");
     const out = stderr();
-    expect(out).toContain("is the instance running?");
-    expect(out).toContain(`${CLI_NAME} stack status`);
+    expect(out).toContain("is the local instance running?");
+    expect(out).toContain("docker compose ps");
+    expect(out).toContain("podman compose ps");
     expect(process.exitCode).toBe(2);
   });
 
-  it("does not suggest `ixora stack status` for an external instance", () => {
+  it("points a remote instance at a reachability check", () => {
     expect(() =>
-      handleError(connRefused(), {
-        url: "http://localhost:8001",
-        instanceKind: "external",
-      }),
+      handleError(connRefused(), { url: "https://ixora.example.com" }),
     ).toThrow("__exit__");
     const out = stderr();
-    expect(out).not.toContain(`${CLI_NAME} stack status`);
-    expect(out).toContain("external");
-    expect(out).toContain("curl http://localhost:8001/health");
+    expect(out).not.toContain("compose ps");
+    expect(out).toContain("curl https://ixora.example.com/health");
     expect(process.exitCode).toBe(2);
   });
 
-  it("points workspace instances at `ixora workspace up`", () => {
-    expect(() =>
-      handleError(connRefused(), {
-        url: "http://localhost:8000",
-        instanceKind: "workspace",
-      }),
-    ).toThrow("__exit__");
-    const out = stderr();
-    expect(out).not.toContain(`${CLI_NAME} stack status`);
-    expect(out).toContain("ixora workspace up");
-    expect(process.exitCode).toBe(2);
-  });
-
-  it("keeps the curl hint for a --url override regardless of kind", () => {
+  it("keeps the curl hint for a --url override", () => {
     expect(() =>
       handleError(connRefused(), {
         url: "http://example.com:9999",
@@ -148,7 +128,6 @@ describe("handleError — connection errors branch the hint on instanceKind", ()
       }),
     ).toThrow("__exit__");
     const out = stderr();
-    expect(out).not.toContain(`${CLI_NAME} stack status`);
     expect(out).toContain("curl http://example.com:9999/health");
     expect(process.exitCode).toBe(2);
   });
@@ -160,7 +139,7 @@ describe("handleError — connection errors branch the hint on instanceKind", ()
 // whose body carries error_id "migration_required_error" when it escapes the
 // route and the server's handlers emit agno's error identity (ixora:
 // ibmi-agi/ixora#244; older images answer a plain-text `Internal Server Error`
-// instead). Classifying it as a generic "Server error ... ixora stack status"
+// instead). Classifying it as a generic "Server error ... ixora status"
 // neither explains nor fixes anything; the CLI must point at
 // `ixora databases migrate --all` instead. Its non-migratable sibling
 // schema_mismatch_error must stay generic.
@@ -211,7 +190,7 @@ describe("handleError — migration_required_error (agno 3.0 stale schema)", () 
     expect(out).toContain("Database schema is behind this AgentOS version");
     expect(out).toContain("agno_metrics");
     expect(out).toContain("ixora databases migrate --all");
-    expect(out).not.toContain(`${CLI_NAME} stack status`);
+    expect(out).not.toContain(`${CLI_NAME} status`);
     expect(out).not.toContain("MigrationManager"); // no Python advice leaks
     expect(process.exitCode).toBe(2);
   });
@@ -229,7 +208,7 @@ describe("handleError — migration_required_error (agno 3.0 stale schema)", () 
     const out = stderr();
     expect(out).toContain("Database schema is behind this AgentOS version");
     expect(out).toContain("ixora databases migrate --all");
-    expect(out).not.toContain(`${CLI_NAME} stack status`);
+    expect(out).not.toContain(`${CLI_NAME} status`);
     expect(process.exitCode).toBe(2);
   });
 
@@ -243,7 +222,7 @@ describe("handleError — migration_required_error (agno 3.0 stale schema)", () 
 
     const out = stderr();
     expect(out).toContain("Server error: Internal Server Error");
-    expect(out).toContain(`${CLI_NAME} stack status`);
+    expect(out).toContain(`${CLI_NAME} status`);
     expect(out).not.toContain("ixora databases migrate");
     expect(process.exitCode).toBe(2);
   });
@@ -258,7 +237,7 @@ describe("handleError — migration_required_error (agno 3.0 stale schema)", () 
 
     const out = stderr();
     expect(out).toContain("Server error:");
-    expect(out).toContain(`${CLI_NAME} stack status`);
+    expect(out).toContain(`${CLI_NAME} status`);
     expect(out).not.toContain("ixora databases migrate");
     expect(process.exitCode).toBe(2);
   });

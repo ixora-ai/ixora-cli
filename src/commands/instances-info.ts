@@ -25,12 +25,10 @@ import {
 import { canPick, needArgument } from "../lib/agentos-pick.js";
 import { ResolverError, resolveAgentOSTarget } from "../lib/agentos-resolver.js";
 import type { CatalogModel } from "../lib/agentos-set-model.js";
-import { CLI_NAME, DEFAULT_UI_PORT, SCRIPT_VERSION } from "../lib/constants.js";
-import { resolveStackProfile } from "../lib/profile.js";
-import { readSystems, type SystemConfig } from "../lib/systems.js";
+import { CLI_NAME, LOCAL_UI_URL, SCRIPT_VERSION } from "../lib/constants.js";
+import { instanceLocation, readSystems, type InstanceLocation } from "../lib/systems.js";
 import { die } from "../lib/ui.js";
 import { chooseInstance } from "./instances.js";
-import { urlForSystem } from "./system.js";
 
 // `ixora instances info [id]`: one instance at a glance. The instance and its
 // health come first; when it answers, every other section is read in parallel,
@@ -83,8 +81,8 @@ export interface InstanceInfo {
   instance: {
     id: string;
     name: string;
-    kind: SystemConfig["kind"];
-    url: string | null;
+    location: InstanceLocation;
+    url: string;
     mcp_url: string | null;
     ui_url: string | null;
   };
@@ -132,8 +130,7 @@ export async function cmdInstancesInfo(idArg: string | undefined, cmd: Command):
   }
 
   const timeout = typeof globals.timeout === "number" ? globals.timeout : INFO_TIMEOUT_SECONDS;
-  let ctx: ResolvedAgentOSContext | null = null;
-  let notRunning: string | null = null;
+  let ctx: ResolvedAgentOSContext;
   try {
     ctx = await resolveAgentOSTarget({
       instance: sys.id,
@@ -142,33 +139,30 @@ export async function cmdInstancesInfo(idArg: string | undefined, cmd: Command):
     });
   } catch (err) {
     if (!(err instanceof ResolverError)) throw err;
-    if (err.reason !== "not-running" && err.reason !== "workspace-not-running") die(err.message);
-    notRunning = err.message;
+    die(err.message);
   }
 
-  const baseUrl = ctx?.baseUrl ?? (sys.kind === "workspace" ? null : urlForSystem(sys, systems));
-  const health: Health = ctx
-    ? await probeHealth(ctx.baseUrl, timeout)
-    : { ok: false, reachable: false, status: null, latency_ms: null, uptime_seconds: null, error: notRunning ?? "not running" };
+  const baseUrl = ctx.baseUrl;
+  const location = instanceLocation(baseUrl);
+  const health: Health = await probeHealth(baseUrl, timeout);
 
   const remote: RemoteSections | null =
-    ctx && health.reachable ? await readSections(ctx, timeout) : null;
+    health.reachable ? await readSections(ctx, timeout) : null;
   const server = remote?.server;
   const mcp = server && !failed(server) ? server.mcp : null;
-  const root = baseUrl?.replace(/\/$/, "") ?? null;
+  const root = baseUrl.replace(/\/$/, "");
 
   const info: InstanceInfo = {
     instance: {
       id: sys.id,
       name: sys.name,
-      kind: sys.kind,
+      location,
       url: baseUrl,
       // An older server does not say; /mcp is AgentOS's default path.
-      mcp_url: root && mcp?.enabled !== false ? `${root}${mcp?.path ?? "/mcp"}` : null,
-      ui_url:
-        sys.kind === "stack" && resolveStackProfile({}) === "full"
-          ? `http://localhost:${DEFAULT_UI_PORT}`
-          : null,
+      mcp_url: mcp?.enabled !== false ? `${root}${mcp?.path ?? "/mcp"}` : null,
+      // A local instance from the release compose file serves its UI here
+      // unless IXORA_UI_PORT moved it; a remote one does not say.
+      ui_url: location === "local" ? LOCAL_UI_URL : null,
     },
     health,
     cli_version: SCRIPT_VERSION,
@@ -258,7 +252,7 @@ export async function readServerInfo(ctx: ResolvedAgentOSContext, timeoutSeconds
 /** Every section after health, read in parallel; each settles on its own. */
 async function readSections(ctx: ResolvedAgentOSContext, timeoutSeconds: number): Promise<RemoteSections> {
   const client: AgentOSClient = clientForContext(ctx);
-  const errorCtx: ErrorContext = { url: ctx.baseUrl, instanceKind: ctx.kind, instanceId: ctx.instanceId };
+  const errorCtx: ErrorContext = { url: ctx.baseUrl, instanceId: ctx.instanceId };
   const note = (err: unknown, forbidden = "not permitted"): Failed => ({
     error: sectionNote(err, forbidden, timeoutSeconds, errorCtx),
   });
@@ -474,8 +468,8 @@ async function renderInfo(info: InstanceInfo, wide: boolean, mcpDisabled: boolea
   const instanceRows: Array<[string, string]> = [
     ["ID", instance.id],
     ["Name", instance.name],
-    ["Kind", instance.kind],
-    ["API", instance.url ?? chalk.dim("(not running)")],
+    ["Location", instance.location],
+    ["API", instance.url],
     [
       "MCP",
       instance.mcp_url

@@ -51,34 +51,8 @@ import {
   type ResolverFlags,
   resolveAgentOSTargetOrExit,
 } from "./lib/agentos-resolver.js";
-import { CLI_NAME, IXORA_DIR_DISPLAY, SCRIPT_VERSION } from "./lib/constants.js";
+import { CLI_NAME, SCRIPT_VERSION } from "./lib/constants.js";
 import { startServerVersionCheck } from "./lib/version-gate.js";
-import { cmdVersion } from "./commands/version.js";
-import { cmdStatus } from "./commands/status.js";
-import { cmdStart } from "./commands/start.js";
-import { cmdStop } from "./commands/stop.js";
-import { cmdRestart } from "./commands/restart.js";
-import { cmdLogs } from "./commands/logs.js";
-import { cmdUpgrade } from "./commands/upgrade.js";
-import { cmdUninstall } from "./commands/uninstall.js";
-import { cmdInstall } from "./commands/install.js";
-import { cmdRegister } from "./commands/register.js";
-import {
-  cmdConfigShow,
-  cmdConfigSet,
-  cmdConfigEdit,
-} from "./commands/config.js";
-import { cmdSecretsStatus } from "./commands/secrets.js";
-import { cmdPacksList, cmdPacksSelect } from "./commands/packs.js";
-import {
-  cmdSystemAdd,
-  cmdSystemRemove,
-  cmdSystemList,
-  cmdSystemStart,
-  cmdSystemStop,
-  cmdSystemRestart,
-} from "./commands/system.js";
-import { readSystems, systemIdExists } from "./lib/systems.js";
 import {
   cmdInstancesAdd,
   cmdInstancesList,
@@ -86,14 +60,12 @@ import {
   cmdInstancesRemove,
 } from "./commands/instances.js";
 import { cmdInstancesInfo } from "./commands/instances-info.js";
-import { buildWorkspaceCommand } from "./commands/workspace/index.js";
 import { skillsCommand } from "./commands/skills.js";
 import {
   cmdFeaturesList,
   cmdFeaturesEnable,
   cmdFeaturesDisable,
 } from "./commands/features.js";
-import { isStackHintName, registerStackHints } from "./lib/stack-hints.js";
 import { type FeatureName, isFeatureEnabled } from "./lib/features.js";
 import { die } from "./lib/ui.js";
 import { ALLOW_INSECURE_HTTP_ENV } from "./lib/transport.js";
@@ -112,19 +84,6 @@ const commandsFirstHelp: HelpConfiguration = {
   // NO_COLOR, `--no-color`), so JSON and piped output stay plain.
   styleTitle(str) {
     return chalk.bold(str);
-  },
-  // Hide the deprecated `infra` alias from the `workspace` entry in help
-  // listings and from its own `Usage:` line (it still works as an alias).
-  // Other aliases (e.g. `show-sys`) render normally.
-  subcommandTerm(cmd) {
-    const term = Help.prototype.subcommandTerm.call(this as Help, cmd);
-    return cmd.name() === "workspace" ? term.replace("|infra", "") : term;
-  },
-  commandUsage(cmd) {
-    const usage = Help.prototype.commandUsage.call(this as Help, cmd);
-    return cmd.name() === "workspace"
-      ? usage.replace("workspace|infra", "workspace")
-      : usage;
   },
   formatHelp(cmd, helper) {
     const termWidth = helper.padWidth(cmd, helper);
@@ -295,7 +254,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     // ── AgentOS-targeting flags (consumed by ported agno commands) ──
     .option(
       "-i, --instance <name>",
-      "Target a specific configured instance (omit to use the only running one)",
+      "Target a specific configured instance (omit to use the only one, or the default)",
     )
     .option(
       "--url <url>",
@@ -345,12 +304,11 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     process.env[ALLOW_INSECURE_HTTP_ENV] = "1";
   });
 
-  // Gated commands (workflows/evals/approvals/schedules/workspace) are hidden
+  // Gated commands (workflows/evals/approvals/schedules) are hidden
   // + disabled by default; each turns on via `ixora features enable <name>` or
   // an IXORA_FEATURE_* env override. `mountGated` mounts the real command when
   // enabled, else a hidden stub that prints an actionable "enable it" error.
-  // The stub inherits the real command's aliases so deprecated spellings
-  // (e.g. `ixora infra`) also land on the enable hint. `disabledFeatureNames`
+  // The stub inherits the real command's aliases. `disabledFeatureNames`
   // is read by the preAction hook (skip AgentOS resolution so the disabled
   // error wins) and by the help action (actionable error / disabledFeatures
   // JSON instead of leaking a stub help screen).
@@ -368,38 +326,22 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   // The preAction hook fires before any subcommand's action. For commands
   // mounted directly under the root (the ported agno tree), we resolve the
   // AgentOS target from --instance / .env / running-container state and stash
-  // it on the process-level context. Stack commands skip this — they have
-  // their own targeting (positional system IDs, etc).
+  // it on the process-level context.
   let finishVersionCheck: (() => Promise<void>) | undefined;
   program.hook("preAction", async (thisCmd, actionCmd) => {
-    if (isUnderStack(actionCmd)) return;
-    // `ixora workspace` manages workspaces via Docker directly; it has no AgentOS
-    // target, so skip resolution (like stack).
-    if (isUnderWorkspace(actionCmd)) return;
     // `ixora instances` manages the instance registry (list/add/remove/default);
-    // it talks to no running AgentOS, so skip resolution (like stack/workspace).
+    // it talks to no running AgentOS, so skip resolution.
     if (isUnderInstances(actionCmd)) return;
     // `ixora features` toggles client-side command-gating flags; no AgentOS target.
     if (isUnderFeatures(actionCmd)) return;
     // `ixora skills` installs the skill bundle by shelling out to `npx skills`;
-    // it talks to no running AgentOS, so skip resolution (like stack/workspace).
+    // it talks to no running AgentOS, so skip resolution.
     if (isUnderSkills(actionCmd)) return;
     // Disabled-feature stubs (hidden, top-level) emit their own "enable it"
     // error; skip resolution so it isn't pre-empted by a "no system" error.
     if (
       actionCmd.parent === program &&
       disabledFeatureNames.has(actionCmd.name())
-    ) {
-      return;
-    }
-    // The hint shims (e.g. `ixora restart` → "use ixora stack restart") are
-    // mounted as direct children of the root program. Only short-circuit
-    // when the action command IS one of those top-level hints; matching by
-    // leaf name alone would also catch e.g. `ixora knowledge config` whose
-    // leaf name happens to be `config`.
-    if (
-      actionCmd.parent === program &&
-      isStackHintName(actionCmd.name())
     ) {
       return;
     }
@@ -432,11 +374,8 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     const ctx = await resolveAgentOSTargetOrExit(flags, { cmd: actionCmd });
     setAgentOSContext(ctx);
     // One `GET /info` for the target, alongside the command: a server of
-    // another major gets a one-line warning. A workspace runs its own
-    // AgentOS, not Ixora.
-    if (ctx.kind !== "workspace") {
-      finishVersionCheck = startServerVersionCheck(ctx, ctx.instanceId ?? ctx.baseUrl);
-    }
+    // another major gets a one-line warning.
+    finishVersionCheck = startServerVersionCheck(ctx, ctx.instanceId ?? ctx.baseUrl);
 
     // One dim stderr line naming the instance and who you are on it, for a
     // person at a terminal, under the command's output. Written on exit, so a
@@ -467,10 +406,8 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   });
 
   // ── `ixora instances` — the unified AgentOS directory ─────────────────────
-  // Listed first: it's the cross-kind view (stack / external / workspace) plus
-  // external registration and default-target selection. Provisioning stays in
-  // `stack` (stack instances) and `workspace` (workspace instances); this
-  // command never lifecycles anything.
+  // Listed first: register, list and target instances. The CLI never starts
+  // or stops an instance; a local one runs from the release compose file.
   const instancesCmd = program
     .command("instances")
     .description(
@@ -480,7 +417,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
 
   instancesCmd
     .command("list", { isDefault: true })
-    .description("List every configured instance (stopped workspaces are marked)")
+    .description("List every configured instance, labeled local or remote")
     .action(async (_opts: unknown, command: Command) => {
       await cmdInstancesList(command);
     });
@@ -497,7 +434,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
 
   instancesCmd
     .command("add")
-    .description("Register an external AgentOS URL")
+    .description("Register an AgentOS URL")
     .option("--id <id>", "Pre-fill the instance ID")
     .option("--name <name>", "Pre-fill the display name")
     // `--url`/`--key` are program-level globals (Commander parses them from
@@ -543,8 +480,8 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
 
   instancesCmd
     .command("remove")
-    .argument("[id]", "Instance ID to remove (any kind); omit it to choose in a terminal")
-    .description("Remove an instance from the directory (stack, external, or workspace)")
+    .argument("[id]", "Instance ID to remove; omit it to choose in a terminal")
+    .description("Remove an instance from the directory")
     .action(async (id: string | undefined, _opts: unknown, command: Command) => {
       await cmdInstancesRemove(id, command);
     });
@@ -557,244 +494,10 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     )
     .option("--clear", "Unset the default instance")
     .description(
-      "Set, show, or clear the default instance used when 2+ are available and --instance is omitted",
+      "Set, show, or clear the default instance used when 2+ are configured and --instance is omitted",
     )
     .action(async (id: string | undefined, opts: { clear?: boolean }, command: Command) => {
       await cmdInstancesDefault(id, opts, command);
-    });
-
-  // All stack-management commands live under `ixora stack <cmd>`.
-  // The top-level command surface is reserved for AgentOS runtime commands
-  // (agents, teams, traces, sessions, ...) ported from agno-cli.
-  const stackCmd = program
-    .command("stack")
-    .description(
-      "Manage the local Ixora stack",
-    )
-    .configureHelp(commandsFirstHelp)
-    .option(
-      "--profile <name>",
-      "Stack shape: full (DB + API + UI) or headless (DB + API, no UI) [default: full]",
-    )
-    .option("--runtime <name>", "Force container runtime (docker or podman)");
-
-  stackCmd
-    .command("install")
-    .option(
-      "--packs <ids>",
-      "Non-interactive pack selection: comma-separated pack ids, or 'all'. Omit for the picker.",
-    )
-    .option("--image-version <tag>", "Pin image version (e.g., v1.2.0)")
-    .option("--no-pull", "Skip pulling images")
-    .description("First-time setup (interactive)")
-    .action(
-      async (opts: { packs?: string; imageVersion?: string; pull?: boolean }) => {
-        await cmdInstall({ ...stackCmd.opts(), ...opts });
-      },
-    );
-
-  stackCmd
-    .command("register")
-    .option("--with-token", "Read the token from stdin instead of prompting")
-    .description(
-      "Register the registry token for the private images and log in to ghcr.io",
-    )
-    .action(async (opts: { withToken?: boolean }) => {
-      await cmdRegister({ ...stackCmd.opts(), ...opts });
-    });
-
-  // start/stop/restart accept a target that is EITHER a configured instance id
-  // (start just that instance's api- service) OR a raw compose service
-  // name (legacy) OR omitted (all services). A configured id wins the dispatch;
-  // cmdSystem* validates the id is a lifecycle-manageable stack instance.
-  stackCmd
-    .command("start")
-    .argument("[target]", "Instance id or service name (omit for all services)")
-    .description("Start an instance by id, a specific service, or all services")
-    .action(async (target?: string) => {
-      if (target && systemIdExists(target)) await cmdSystemStart(target);
-      else await cmdStart(stackCmd.opts(), target);
-    });
-
-  stackCmd
-    .command("stop")
-    .argument("[target]", "Instance id or service name (omit for all services)")
-    .description("Stop an instance by id, a specific service, or all services")
-    .action(async (target?: string) => {
-      if (target && systemIdExists(target)) await cmdSystemStop(target);
-      else await cmdStop(stackCmd.opts(), target);
-    });
-
-  stackCmd
-    .command("restart")
-    .argument("[target]", "Instance id or service name (omit for all services)")
-    .description("Restart an instance by id, a specific service, or all services")
-    .action(async (target?: string) => {
-      if (target && systemIdExists(target)) await cmdSystemRestart(target);
-      else await cmdRestart(stackCmd.opts(), target);
-    });
-
-  stackCmd
-    .command("status")
-    .description("Show service status and deployed profile")
-    .action(async () => {
-      await cmdStatus(stackCmd.opts());
-    });
-
-  stackCmd
-    .command("upgrade")
-    .description("Pull latest images and restart")
-    .argument("[version]", "Target version (e.g., 1.2.0 or v1.2.0)")
-    .option("--image-version <tag>", "Target version (same as the argument)")
-    .option("--no-pull", "Skip pulling images")
-    .action(
-      async (
-        version: string | undefined,
-        opts: { imageVersion?: string; pull?: boolean },
-      ) => {
-        await cmdUpgrade({ ...stackCmd.opts(), ...opts, version });
-      },
-    );
-
-  stackCmd
-    .command("uninstall")
-    .description("Stop services and remove images")
-    .option("--purge", `Also remove volumes, ${IXORA_DIR_DISPLAY} and its keyring entries`)
-    .action(async (opts: { purge?: boolean }) => {
-      await cmdUninstall({ ...stackCmd.opts(), ...opts });
-    });
-
-  stackCmd
-    .command("logs")
-    .argument("[service]", "Service to show logs for (omit for all)")
-    .description("Tail service logs")
-    .action(async (service?: string) => {
-      await cmdLogs(stackCmd.opts(), service);
-    });
-
-  stackCmd
-    .command("version")
-    .description("Show CLI and image versions")
-    .action(async () => {
-      await cmdVersion(stackCmd.opts());
-    });
-
-  // Config subcommands
-  const configCmd = stackCmd
-    .command("config")
-    .description("View and edit deployment configuration");
-
-  configCmd
-    .command("show", { isDefault: true })
-    .description("Show current configuration")
-    .action(() => {
-      cmdConfigShow();
-    });
-
-  configCmd
-    .command("set")
-    .argument("<key>", "Configuration key")
-    .argument("[value]", "Configuration value; omit it to type it at a masked prompt (a secret stays off the command line)")
-    .option(
-      "--secret",
-      "Store the value in the OS keyring; .env holds only a reference",
-    )
-    .option("--value-stdin", "Read the value from stdin")
-    .description("Set a configuration value")
-    .action(
-      async (key: string, value: string | undefined, opts: { secret?: boolean; valueStdin?: boolean }) => {
-        await cmdConfigSet(key, value, opts);
-      },
-    );
-
-  configCmd
-    .command("edit")
-    .description("Open the .env configuration in your editor")
-    .action(async () => {
-      await cmdConfigEdit();
-    });
-
-  // `ixora stack secrets` — OS-keyring secret storage.
-  const secretsCmd = stackCmd
-    .command("secrets")
-    .description("Manage secret storage (OS keyring)");
-
-  secretsCmd
-    .command("status", { isDefault: true })
-    .description("Show keyring availability and which keys are references")
-    .action(() => {
-      cmdSecretsStatus();
-    });
-
-  // `ixora stack packs` — view and select which packs an instance deploys.
-  const packsCmd = stackCmd
-    .command("packs")
-    .description("View and select which packs are enabled");
-
-  packsCmd
-    .command("list", { isDefault: true })
-    .argument("[instance]", "Instance ID — mark which packs are enabled on it")
-    .option("--refresh", "Re-fetch the manifest from the image (ignore cache)")
-    .option("--image <ref>", "Override the image reference used to fetch the manifest")
-    .description("List available packs and which are enabled")
-    .action(
-      async (
-        instance: string | undefined,
-        opts: { refresh?: boolean; image?: string },
-      ) => {
-        await cmdPacksList(instance, opts);
-      },
-    );
-
-  packsCmd
-    .command("select")
-    .argument("[instance]", "Instance ID — omit to pick interactively")
-    .option(
-      "--packs <ids>",
-      "Non-interactive: comma-separated pack ids, or 'all'. Omit for the picker.",
-    )
-    .option("--image <ref>", "Override the image reference used to fetch the manifest")
-    .description("Choose which packs are enabled on an instance")
-    .action(
-      async (
-        instance: string | undefined,
-        opts: { packs?: string; image?: string },
-      ) => {
-        await cmdPacksSelect(instance, opts);
-      },
-    );
-
-  // Instance provisioning lives directly under `stack` (a `stack` instance is
-  // one ixora-provisioned local compose stack). External/workspace instances
-  // are registered via `ixora instances add` / `ixora workspace create`.
-  stackCmd
-    .command("add")
-    .description("Provision a new local stack instance")
-    .option("--id <id>", "Pre-fill the instance ID")
-    .option("--name <name>", "Pre-fill the display name")
-    .action(async (opts: { id?: string; name?: string }) => {
-      await cmdSystemAdd({ id: opts.id, name: opts.name });
-    });
-
-  stackCmd
-    .command("remove")
-    .argument("<id>", "Instance ID to remove")
-    .description("Remove a local stack instance by ID")
-    .action((id: string) => {
-      const sys = readSystems().find((s) => s.id === id);
-      if (sys && sys.kind !== "stack") {
-        die(
-          `'${id}' is ${sys.kind === "external" ? "an external" : "a workspace"} instance, not a stack instance. Remove it with: ixora instances remove ${id}`,
-        );
-      }
-      cmdSystemRemove(id);
-    });
-
-  stackCmd
-    .command("list")
-    .description("List local stack instances (see `ixora instances` for all kinds)")
-    .action(() => {
-      cmdSystemList();
     });
 
   // Instance access, listed under Management: who you are on the target
@@ -816,17 +519,17 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   program.addCommand(secretsCommand);
   program.addCommand(auditCommand);
 
-  // `ixora workspace <cmd>` — create/manage AgentOS workspaces (alias:
-  // `infra`). Gated off by default. Mounted here (before the agno tree) so
-  // the Development help section renders between Management and Runtime —
-  // the hidden stub anchors the section position even when disabled.
-  mountGated("workspace", buildWorkspaceCommand());
+  // Development commands, mounted here (before the agno tree) so the
+  // Development help section renders between Management and Runtime.
+  // ── `ixora skills` — install the skill bundle via `npx skills` ────────────
+  // A setup/utility surface (like features): no AgentOS target (the
+  // preAction hook skips it via isUnderSkills). Mounted directly, never gated.
+  program.addCommand(skillsCommand);
 
-  // Friendly hints for users who type `ixora restart` / `start` / etc. without
-  // the `stack` prefix (those commands moved under `ixora stack` in v0.2.0).
-  // Registered before the agno tree so shim names don't shadow real commands —
-  // none of the hint names collide with top-level agno commands.
-  registerStackHints(program);
+  // `ixora explore` — read the IBM i as a stored connection while building an
+  // agent. Development, not Runtime: it is an authoring tool (it still resolves
+  // an instance through the preAction hook, like every AgentOS command).
+  program.addCommand(exploreCommand);
 
   // ── Mount the ported agno tree at top level ────────────────────────────
   // `ixora chat` — the interactive front door. Mounted first so it leads the
@@ -853,16 +556,6 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   program.addCommand(agnoStatusCommand);
   program.addCommand(healthCommand);
   program.addCommand(docsCommand);
-
-  // ── `ixora skills` — install the skill bundle via `npx skills` ────────────
-  // A setup/utility surface (like features/workspace): no AgentOS target (the
-  // preAction hook skips it via isUnderSkills). Mounted directly, never gated.
-  program.addCommand(skillsCommand);
-
-  // `ixora explore` — read the IBM i as a stored connection while building an
-  // agent. Development, not Runtime: it is an authoring tool (it still resolves
-  // an instance through the preAction hook, like every AgentOS command).
-  program.addCommand(exploreCommand);
 
   // ── `ixora features` — toggle gated command groups (client-side flags) ────
   // Listed last (right above `help`): it's a meta/management surface, not a
@@ -935,11 +628,10 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     });
 
   // Split the top-level `--help` listing into three sections by job:
-  // "Management:" (set up and administer — the local stack, the instance
-  // registry, feature flags, and access to the target instance: whoami,
+  // "Management:" (set up and administer — the instance registry, feature flags, and access to the target instance: whoami,
   // sign-in, users, roles, service accounts, MCP client setup, IBM i connections,
   // toolkits, secrets, audit),
-  // "Development:" (build agents — workspaces, skills bundle, explore), and
+  // "Development:" (build agents — skills bundle, explore), and
   // "Runtime:" (run and watch agents — chat plus
   // the resource commands ported from agno-cli). The grouping is cosmetic:
   // whether a command resolves an AgentOS target is the preAction hook's call. `help` sits in Management rather than ungrouped:
@@ -951,7 +643,6 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   // to "Runtime:" unless added to a set below.
   const MANAGEMENT_COMMANDS = new Set([
     "instances",
-    "stack",
     "whoami",
     "login",
     "logout",
@@ -967,7 +658,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     "features",
     "help",
   ]);
-  const DEVELOPMENT_COMMANDS = new Set(["workspace", "skills", "explore"]);
+  const DEVELOPMENT_COMMANDS = new Set(["skills", "explore"]);
   for (const cmd of program.commands) {
     cmd.helpGroup(
       MANAGEMENT_COMMANDS.has(cmd.name())
@@ -999,34 +690,6 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   applyOutputConfig(program);
 
   return program;
-}
-
-/**
- * Walk a command's parent chain looking for the `stack` group. Used by the
- * preAction hook to skip AgentOS resolution for stack-management commands.
- */
-function isUnderStack(cmd: Command): boolean {
-  let c: Command | null = cmd;
-  while (c) {
-    if (c.name() === "stack") return true;
-    c = c.parent;
-  }
-  return false;
-}
-
-/**
- * Walk a command's parent chain looking for the `workspace` group. Used by the
- * preAction hook to skip AgentOS resolution for workspace commands. Commander
- * reports the canonical `.name()` ("workspace") even when invoked via the
- * `infra` alias, so this matches both invocation paths.
- */
-function isUnderWorkspace(cmd: Command): boolean {
-  let c: Command | null = cmd;
-  while (c) {
-    if (c.name() === "workspace") return true;
-    c = c.parent;
-  }
-  return false;
 }
 
 /**
@@ -1069,7 +732,7 @@ function isUnderFeatures(cmd: Command): boolean {
  * Walk a command's parent chain looking for the TOP-LEVEL `skills` group.
  * Used by the preAction hook to skip AgentOS resolution for `ixora skills`
  * (it shells out to `npx skills` and has no AgentOS target). The nested
- * `ixora agents skills …` group (platform skills on a running stack) shares
+ * `ixora agents skills …` group (platform skills on a running instance) shares
  * the name and must keep resolving an instance, so only a `skills` command
  * whose parent is the root program counts.
  */
@@ -1086,7 +749,7 @@ function isUnderSkills(cmd: Command): boolean {
 
 /**
  * Actionable error for a disabled gated command — capitalized "Error:" to
- * stderr + the exact enable command, exit 1. Mirrors `printStackHint`.
+ * stderr + the exact enable command, exit 1..
  */
 function printFeatureDisabled(name: string): never {
   console.error(`${chalk.red("Error:")} The '${name}' command is disabled.`);

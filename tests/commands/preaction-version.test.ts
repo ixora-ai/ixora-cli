@@ -47,8 +47,8 @@ describe("preAction server version check", () => {
     vi.unstubAllGlobals();
   });
 
-  it("checks a stack instance once, finished when the command returns", async () => {
-    target = { baseUrl: "http://localhost:18000", timeout: 60, instanceId: "default", kind: "stack" };
+  it("checks a configured instance once, finished when the command returns", async () => {
+    target = { baseUrl: "http://localhost:18000", timeout: 60, instanceId: "default" };
     await createProgram().parseAsync(["node", "ixora", "health", "-o", "json"]);
     expect(startCheck).toHaveBeenCalledTimes(1);
     expect(finish).toHaveBeenCalledTimes(1);
@@ -67,10 +67,4 @@ describe("preAction server version check", () => {
     );
   });
 
-  it("skips a workspace instance, which runs its own AgentOS", async () => {
-    target = { baseUrl: "http://localhost:8000", timeout: 60, instanceId: "ws", kind: "workspace" };
-    await createProgram().parseAsync(["node", "ixora", "health", "-o", "json"]);
-    expect(startCheck).not.toHaveBeenCalled();
-    expect(finish).not.toHaveBeenCalled();
-  });
 });

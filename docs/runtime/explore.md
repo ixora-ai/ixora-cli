@@ -4,7 +4,7 @@ Reads the IBM i through the instance as one of your own [connections](connection
 
 - Exploration is read-only, whatever the connection's `access` allows.
 - The password stays in the instance's vault. The CLI never sees it.
-- It works the same on a local stack and on a remote instance.
+- It works the same on a local instance and on a remote one.
 - It does not use the host `ibmi` CLI, which keeps its own sign-ons.
 
 ```bash

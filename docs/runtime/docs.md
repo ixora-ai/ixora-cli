@@ -69,7 +69,7 @@ The `curl` command uses the instance's base URL and `<name>` placeholders. A mul
 
 ```text
 Curl Example:   curl -X POST \
-  "http://localhost:18000/agents/<agent_id>/runs" \
+  "http://localhost:8000/agents/<agent_id>/runs" \
   -H "Authorization: Bearer $AGENTOS_KEY" \
   -F "message=<message>" \
   -F "stream=<stream>" \
@@ -90,7 +90,7 @@ The CLI never fills in `$AGENTOS_KEY`. The API takes one of two bearers:
 - **An access token**, valid 15 minutes. Exchange a sign-in key (`ixp_…`) for one:
 
   ```bash
-  curl -X POST http://localhost:18000/auth/token -H "Authorization: Bearer <sign-in key>"
+  curl -X POST http://localhost:8000/auth/token -H "Authorization: Bearer <sign-in key>"
   ```
 
   The response carries `access_token`.

@@ -4,12 +4,10 @@ import { authHeaders } from "./agentos-client.js";
 import type { ResolvedAgentOSContext } from "./agentos-context.js";
 
 /**
- * An Ixora CLI pairs with images and servers of its own major only: a 1.x CLI
- * writes a compose file a 0.x image cannot run, and speaks an auth protocol a
- * 0.x server does not have. The gate is inert while the CLI itself is 0.x (the
- * preview never enforced it), and a tag that is not semver (a `dev-<sha7>` or
- * scratch build) is let through. `latest` is refused: it stays at the last
- * preview image (v0.0.42), and a 1.x CLI always pins a concrete tag.
+ * An Ixora CLI pairs with servers of its own major only: a 1.x CLI speaks an
+ * auth protocol a 0.x server does not have. The check is inert while the CLI
+ * itself is 0.x, and a version that is not semver (a `dev-<sha7>` or scratch
+ * build) is let through.
  */
 
 const INFO_TIMEOUT_MS = 2_000;
@@ -33,23 +31,6 @@ export function inCliMajor(
   const other = semverMajor(version);
   if (!cli || other === null) return true;
   return other === cli;
-}
-
-/** The registry tags a picker may offer: those in the CLI's major. */
-export function tagsForCli(
-  tags: string[],
-  cliVersion: string = SCRIPT_VERSION,
-): string[] {
-  return tags.filter((t) => inCliMajor(t, cliVersion));
-}
-
-/** The refusal for an image tag outside the CLI's major; null when it may run. */
-export function imageVersionRefusal(
-  tag: string,
-  cliVersion: string = SCRIPT_VERSION,
-): string | null {
-  if (inCliMajor(tag, cliVersion)) return null;
-  return `Image version ${tag} cannot run under CLI ${cliVersion}, which runs ${semverMajor(cliVersion)}.x images only. See ${UPGRADE_GUIDE_URL}`;
 }
 
 /** How long an unanswered version check may hold up exit once the command is done. */

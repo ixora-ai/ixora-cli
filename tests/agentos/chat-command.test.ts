@@ -69,12 +69,11 @@ const CTX = {
 const SYS_ALPHA: SystemConfig = {
   id: "alpha",
   name: "alpha",
-  kind: "stack",
+  url: "http://localhost:18000",
 };
 const SYS_BETA: SystemConfig = {
   id: "beta",
   name: "beta",
-  kind: "external",
   url: "http://beta:8000",
 };
 
@@ -303,12 +302,12 @@ describe("ixora chat command surface", () => {
     expect(selectSpy).toHaveBeenCalledOnce();
 
     // Default-first ordering: the configured default ('beta') leads even
-    // though config order is alpha, beta. External systems show their URL.
+    // though config order is alpha, beta. Each shows its location and URL.
     const promptArg = selectSpy.mock.calls[0]?.[0] as {
       choices: Array<{ name: string; value: string }>;
     };
     expect(promptArg.choices.map((c) => c.value)).toEqual(["beta", "alpha"]);
-    expect(promptArg.choices[0]?.name).toContain("external");
+    expect(promptArg.choices[0]?.name).toContain("remote");
     expect(promptArg.choices[0]?.name).toContain("http://beta:8000");
 
     // Re-resolved with the picked system
@@ -353,8 +352,8 @@ describe("ixora chat command surface", () => {
     const { chatCommand, ResolverError } = await loadChat();
     resolveSpy.mockReset().mockImplementationOnce(() => {
       throw new ResolverError(
-        "none-available",
-        "No instances are available. Start a stack instance with `ixora stack start <id>`.",
+        "no-systems",
+        "No instances configured. Register one with `ixora instances add`.",
       );
     });
 
@@ -363,7 +362,7 @@ describe("ixora chat command surface", () => {
     expect(process.exitCode).toBe(1);
     const err = stderr.join("");
     expect(err).toContain("Error:");
-    expect(err).toContain("No instances are available");
+    expect(err).toContain("No instances configured");
     expect(selectSpy).not.toHaveBeenCalled();
     expect(controllerCtorSpy).not.toHaveBeenCalled();
   });

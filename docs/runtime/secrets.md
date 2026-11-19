@@ -6,13 +6,12 @@ Model provider keys are not secrets. Store them with [`ixora models providers ad
 
 - All `secrets` commands need the admin role.
 - Values are write-only. `list` shows names and dates; no command or API returns a value.
-- **Changes apply when the instance restarts**: `ixora stack restart` for a local stack, or the operator's restart for a remote one.
+- **Changes apply when the instance restarts**: `docker compose up -d api` (or `podman compose up -d api`) for a local instance, or the operator's restart for a remote one.
 - At startup, the instance exports each secret as an environment variable unless that variable is already set and non-empty. An explicit variable always wins.
-- On a local stack, a key in `~/.ixora/.env` (set by `ixora stack install` or `ixora stack config set`) is already in the container's environment, so it wins over a secret with the same name.
+- On a local instance, a key in the `.env` next to `compose.yaml` is already in the container's environment, so it wins over a secret with the same name.
 
-Related commands:
+Related:
 
-- [`ixora stack secrets`](../stack/secrets.md) manages the OS keyring on the machine that runs the CLI.
 - IBM i passwords belong to [connections](connections.md), not to secrets.
 
 ```bash
@@ -93,6 +92,6 @@ Success: Removed SLACK_TOKEN on prod. Restart the instance to apply it.
 
 ## The vault key
 
-The instance encrypts secrets, connection passwords and model provider keys with the key in its vault key file (`IXORA_VAULT_KEY_FILE`). A local stack keeps it at `~/.ixora/secrets/<id>.vault.key`, or `~/.ixora/secrets/shared.vault.key` when its instances share one database.
+The instance encrypts secrets, connection passwords and model provider keys with the key in its vault key file (`IXORA_VAULT_KEY_FILE`). A local instance keeps it at `/data/ixora-vault.key` in its `ixora-data` volume.
 
 Back the file up. If it is missing while the vault holds secrets, the instance refuses to start. Ixora never generates a new key while secrets exist.

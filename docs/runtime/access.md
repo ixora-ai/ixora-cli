@@ -50,7 +50,7 @@ The CLI sends the `--key` value when you pass one. Otherwise it uses the instanc
 - **Access token.** An admin's access token carries the `agent_os:admin` scope. Every other access token carries no scopes: the instance reads the holder's role on each request, so a change to a role applies on the holder's next request, with no new sign-in. Each access token has an ID (`jti`) that [`ixora audit decisions`](audit.md#decisions) shows.
 - **Any other value**, such as a service-account token, is sent as the bearer token unchanged. The instance reads the scopes stored on the account: its role's scopes, narrowed to what its owner's role grants.
 
-On a local stack, `ixora stack install` generates a bootstrap sign-in key for the `admin` user, so the laptop needs no sign-in. The API receives only the key's SHA-256.
+The first admin of a new instance signs in with an invite code from the API container: `python -m auth invite admin --role admin`, then `ixora instances add … --invite` ([local-instance.md](../local-instance.md#4-create-the-first-admin)).
 
 An instance started with `IXORA_AUTH=none` (local development only) runs every request as the built-in admin `local`. On such an instance, `login`, `logout`, `users`, `sa`, `mcp add`, and `roles` (except a plain `roles scopes`) fail with `409 auth_disabled`, `audit` reports that the trail is not available, and `ixora ui` opens the UI without a sign-in code.
 
@@ -128,7 +128,7 @@ printf '%s\n%s\n' "$CODE" "$PASSWORD" | ixora instances add --id prod --name Pro
 - `--invite` or `--invite-stdin` signs in without asking. `--password-stdin` works only with one of them.
 - `--agentos-key` (or `--agentos-key-stdin`) stores a credential instead, such as a service-account token.
 
-See [`instances add`](../stack/systems.md#ixora-instances-add--register-an-external-agentos).
+See [`instances add`](../instances.md#ixora-instances-add--register-an-instance).
 
 ---
 
@@ -146,7 +146,7 @@ Success: Signed out of prod: sign-in key revoked and removed.
 
 - A service-account token is refused. Revoke it with `ixora sa revoke`.
 - `logout` removes the `.env` line and its OS keyring entry. A key passed with `--key`, `--key-stdin` or `IXORA_KEY` is revoked but not removed.
-- On a stack instance, the `admin` user has no password, so `ixora login` cannot sign it in again. Run `ixora stack restart` to generate a new bootstrap sign-in key. `logout` prints this hint on a stack instance.
+- To sign in again, run `ixora login -i <instance>`. An admin who lost their password gets a reset code with `python -m auth invite <name> --role admin` in the API container.
 
 ---
 
@@ -180,7 +180,7 @@ Signed in with:      agno_pat_… (ci-nightly), expires 2026-10-23
 - `Role` is the role you hold. A service account shows two: its own `Role`, and the `Owner role` its scopes may never exceed. An account minted before roles shows `Role: (none: minted before roles)`.
 - `Scopes` are what you may do now: the scopes of your role. A role with more than five scopes shows its count and the first and last few. An admin's scopes show as `agent_os:admin`. A service account shows the scopes stored on the account, which are its role's scopes within its owner's role.
 - A service account shows its owner's default connection, because its IBM i tools run on its owner's connections.
-- A stack's bootstrap key shows as `bootstrap key (ixp_…), never expires`.
+- A bootstrap key (set with `IXORA_ADMIN_TOKEN_SHA256`) shows as `bootstrap key (ixp_…), never expires`.
 - A service-account token shows as its `agno_pat_` prefix and the service account's name, never any part of the secret.
 - `-o json` prints the `/auth/me` payload with every scope.
 
@@ -191,17 +191,17 @@ Signed in with:      agno_pat_… (ci-nightly), expires 2026-10-23
 Opens the web UI signed in as you.
 
 ```bash
-ixora ui                                   # a stack instance
+ixora ui                                   # a local instance
 ixora ui -i prod --ui-url https://ixora.example.com
 ```
 
 ```text
-Success: Opened http://localhost:13000/login#code=ixc_…&endpoint=http%3A%2F%2Flocalhost%3A18000 (single use, expires in 60 s)
+Success: Opened http://localhost:3000/login#code=ixc_…&endpoint=http%3A%2F%2F127.0.0.1%3A8000 (single use, expires in 60 s)
 ```
 
 - The CLI asks the instance for a single-use sign-in code, valid for 60 seconds, and opens the UI with it.
 - The browser gets a 7-day browser sign-in key. After 7 days, run `ixora ui` again.
-- A stack instance's UI is `http://localhost:13000`. Any other instance needs `--ui-url`, over `https://` unless it is on this machine ([Transport security](../global-options.md#transport-security)).
+- A local instance's UI is taken to be `http://localhost:3000`, the release compose file's default; pass `--ui-url` if you changed `IXORA_UI_PORT`. A remote instance needs `--ui-url`, over `https://` unless it is on this machine ([Transport security](../global-options.md#transport-security)).
 - If no browser opens, the command prints the URL.
 - `--print-url` prints the URL, code included, instead of opening a browser. Without it, `-o json` shows the URL with the code replaced by `ixc_…`: `{url, expires_at, opened}`.
 - Only people get codes. A service-account token is refused with `403 people_only`.
@@ -354,7 +354,7 @@ Success: Removed devuser. The name is free for a new invite.
 - Refusals:
   - yourself: `409 cannot_remove_self`;
   - the last active admin: `409 last_admin`;
-  - `admin` while the stack's bootstrap key is configured (`IXORA_ADMIN_TOKEN_SHA256`): `409 bootstrap_admin`, because the next start would re-create it. Unset the variable and restart first.
+  - `admin` while a bootstrap key is configured (`IXORA_ADMIN_TOKEN_SHA256`): `409 bootstrap_admin`, because the next start would re-create it. Unset the variable and restart first.
 
 ---
 

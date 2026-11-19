@@ -32,7 +32,8 @@ import {
   writeSuccess,
   writeWarning,
 } from "../lib/agentos-output.js";
-import { CLI_NAME, DEFAULT_UI_PORT } from "../lib/constants.js";
+import { LOCAL_UI_URL } from "../lib/constants.js";
+import { instanceLocation } from "../lib/systems.js";
 import { envGet, envGetResolved } from "../lib/env.js";
 import { isRef } from "../lib/secrets.js";
 import {
@@ -40,7 +41,7 @@ import {
   keyStorageText,
   removeInstanceKey,
   storeInstanceKey,
-} from "../lib/stack-keys.js";
+} from "../lib/instance-keys.js";
 import { assertSecureTransport } from "../lib/transport.js";
 
 // Signing in and out of an instance, and who you are on it: `ixora login`,
@@ -278,17 +279,14 @@ export const logoutCommand = new Command("logout")
       await postAuth(getBaseUrl(cmd), "/auth/logout", { bearer: credential });
       dropCachedJwt(credential);
       // The key came from .env unless --key, --key-stdin or IXORA_KEY named another.
-      const { instanceId, kind } = getAgentOSContext();
+      const { instanceId } = getAgentOSContext();
       const fromEnv = instanceId !== undefined && credential === storedCredential(instanceId);
       if (fromEnv) removeInstanceKey(instanceId);
-      // A stack's admin has no password; a restart generates a new bootstrap key.
-      const recovery =
-        fromEnv && kind === "stack" ? ` \`${CLI_NAME} stack restart\` issues a new admin sign-in key.` : "";
       reportMutation(
         cmd,
         { instance: label, action: "signed_out", env_key_removed: fromEnv },
         fromEnv
-          ? `Signed out of ${label}: sign-in key revoked and removed.${recovery}`
+          ? `Signed out of ${label}: sign-in key revoked and removed.`
           : `Signed out of ${label}: sign-in key revoked.`,
       );
     } catch (err) {
@@ -380,17 +378,17 @@ export const uiCommand = new Command("ui")
   .description("Open the web UI signed in as you (a single-use link, valid 60 s)")
   .option(
     "--ui-url <url>",
-    `The UI's address (default for a stack instance: http://localhost:${DEFAULT_UI_PORT})`,
+    `The UI's address (default for a local instance: ${LOCAL_UI_URL})`,
   )
   .option("--print-url", "Print the sign-in link, one-time code included, instead of opening a browser")
   .action(async (_options, cmd: Command) => {
     try {
       const uiUrl =
         (cmd.opts().uiUrl as string | undefined) ??
-        (getAgentOSContext().kind === "stack" ? `http://localhost:${DEFAULT_UI_PORT}` : undefined);
+        (instanceLocation(getBaseUrl(cmd)) === "local" ? LOCAL_UI_URL : undefined);
       if (!uiUrl) {
         throw new ConfigError(
-          "Pass --ui-url <url>: the CLI knows the UI address of a stack instance only.",
+          "Pass --ui-url <url>: the CLI assumes a UI address for a local instance only.",
         );
       }
       // The link carries a one-time sign-in code: never to a page served over plain http.

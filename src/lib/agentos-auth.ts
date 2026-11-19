@@ -2,7 +2,7 @@ import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { IXORA_DIR, UPGRADE_GUIDE_URL } from "./constants.js";
 import { ConfigError, sanitizeServerMessage } from "./agentos-errors.js";
-import { sha256Hex } from "./stack-keys.js";
+import { sha256Hex } from "./instance-keys.js";
 import { assertSecureTransport } from "./transport.js";
 import { ensurePrivateDir, writePrivateFile } from "./private-file.js";
 

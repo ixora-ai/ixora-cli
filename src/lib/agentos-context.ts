@@ -15,12 +15,6 @@ export interface ResolvedAgentOSContext {
   timeout: number;
   /** Instance ID this context resolves to. undefined when --url override is in use */
   instanceId?: string;
-  /**
-   * Kind of the resolved instance. undefined when --url override is in use.
-   * Connection-error hints branch on this: `ixora stack status` only
-   * diagnoses stack instances.
-   */
-  kind?: "stack" | "external" | "workspace";
 }
 
 let _ctx: ResolvedAgentOSContext | null = null;

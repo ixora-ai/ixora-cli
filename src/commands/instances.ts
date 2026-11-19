@@ -1,5 +1,3 @@
-import { existsSync } from "node:fs";
-import { basename } from "node:path";
 import { confirm, input, password } from "../lib/lazy-deps.js";
 import chalk from "chalk";
 import type { Command } from "commander";
@@ -8,11 +6,12 @@ import {
   systemCount,
   systemIdExists,
   addSystem,
-  DEFAULT_WORKSPACE_PORT,
+  removeSystem,
+  instanceLocation,
+  invalidSystemIds,
 } from "../lib/systems.js";
-import { discoverWorkspaceEndpoint } from "../lib/compose.js";
 import { envGet, envGetResolved, updateEnvKey } from "../lib/env.js";
-import { adminTokenKey, keyStorageText } from "../lib/stack-keys.js";
+import { adminTokenKey, keyStorageText } from "../lib/instance-keys.js";
 import { isRef } from "../lib/secrets.js";
 import { identityCell, signedInAs, type SignedInAs } from "../lib/identity.js";
 import {
@@ -24,9 +23,6 @@ import {
   writeTable,
 } from "../lib/agentos-output.js";
 import { info, success, die, error, bold, dim, cyan, warn } from "../lib/ui.js";
-import { readUserProfile } from "../lib/profiles.js";
-import { isFeatureEnabled } from "../lib/features.js";
-import { cmdSystemRemove, packCount, urlForSystem } from "./system.js";
 import { signIn, signedInMessage } from "../agentos/access.js";
 import { isPromptCancellation, readStdinSecret } from "../lib/agentos-admin.js";
 import { ConfigError, describeError } from "../lib/agentos-errors.js";
@@ -37,7 +33,7 @@ import {
   pickOne,
   type PickChoice,
 } from "../lib/agentos-pick.js";
-import { CLI_NAME } from "../lib/constants.js";
+import { CLI_NAME, SYSTEMS_CONFIG } from "../lib/constants.js";
 import { isInsecureRemoteUrl } from "../lib/transport.js";
 import { dropCachedJwt, isSignInKey, postAuth } from "../lib/agentos-auth.js";
 
@@ -176,13 +172,12 @@ export async function cmdInstancesAdd(
   addSystem({
     id: cleanId,
     name,
-    kind: "external",
     url: url.trim(),
     key: credential || undefined,
   });
 
   console.log();
-  success(`Added instance ${cleanId} (external) → ${url.trim()}`);
+  success(`Added instance ${cleanId} (${instanceLocation(url.trim())}) → ${url.trim()}`);
   if (credential) {
     const key = adminTokenKey(cleanId);
     console.log(`  Credential ${key} stored ${keyStorageText(isRef(envGet(key)))}`);
@@ -214,7 +209,6 @@ export async function cmdInstancesAdd(
       }
       const described = describeError(err, {
         url: target.baseUrl,
-        instanceKind: "external",
         instanceId: cleanId,
       });
       error(`${described.message}\n  The instance is added. Sign in with: ${finish}`);
@@ -260,146 +254,87 @@ function validateUrlStrict(value: string): boolean {
 }
 
 /**
- * The unified AgentOS directory: every configured instance across all three
- * kinds (stack / external / workspace) with a live running indicator and the
- * resolved URL. This is the canonical cross-kind view; `ixora stack list`
- * shows only the local stacks.
+ * The AgentOS directory: every configured instance with its URL, whether it
+ * runs on this machine (local) or elsewhere (remote), and who you are on it.
  */
 export async function cmdInstancesList(cmd?: Command): Promise<void> {
   const systems = readSystems();
   const defaultId = (
     envGet("IXORA_DEFAULT_INSTANCE") || envGet("IXORA_DEFAULT_SYSTEM")
   ).trim();
-
-  // Probe each workspace once (live URL + running-state). Stays empty
-  // when no workspace systems are registered. A null URL means "stopped".
-  const templateUrls = new Map<string, string | null>();
-  for (const sys of systems) {
-    if (sys.kind !== "workspace") continue;
-    const ep = existsSync(sys.workspace)
-      ? await discoverWorkspaceEndpoint(
-          sys.workspace,
-          sys.port ?? DEFAULT_WORKSPACE_PORT,
-        )
-      : null;
-    templateUrls.set(sys.id, ep?.baseUrl ?? null);
-  }
   const users = new Map(systems.map((sys) => [sys.id, instanceUser(sys.id)]));
 
-  // JSON output: a flat array of the directory (scriptable). A stopped
-  // workspace has `url: null`. `--json id,url` projects fields.
+  // JSON output: a flat array of the directory (scriptable). `--json id,url`
+  // projects fields.
   if (cmd && getOutputFormat(cmd) === "json") {
-    const rows: Record<string, unknown>[] = systems.map((sys) => {
-      if (sys.kind === "workspace") {
-        return {
-          id: sys.id,
-          name: sys.name,
-          kind: "workspace",
-          url: templateUrls.get(sys.id) ?? null,
-          workspace: sys.workspace,
-          user: users.get(sys.id),
-        };
-      }
-      if (sys.kind === "external") {
-        return { id: sys.id, name: sys.name, kind: "external", url: sys.url, user: users.get(sys.id) };
-      }
-      return {
-        id: sys.id,
-        name: sys.name,
-        kind: "stack",
-        url: urlForSystem(sys, systems),
-        packs: readUserProfile(sys.id)?.packs ?? "all",
-        user: users.get(sys.id),
-      };
-    });
+    const rows: Record<string, unknown>[] = systems.map((sys) => ({
+      id: sys.id,
+      name: sys.name,
+      location: instanceLocation(sys.url),
+      url: sys.url,
+      user: users.get(sys.id),
+    }));
     const fields = getJsonFields(cmd);
     printJson(fields ? selectFields(rows, fields) : rows);
     return;
   }
 
-  // Workspace commands are a gated feature; when it's off they're hidden
-  // "enable it" stubs, so don't advertise them in the instances help.
-  const workspaceEnabled = isFeatureEnabled("workspace");
-
   console.log();
   console.log(`  ${chalk.bold("AgentOS instances")}`);
   console.log();
 
+  // 0.x `kind: stack` / `kind: workspace` entries have no URL: name them so
+  // they don't silently disappear.
+  const invalid = invalidSystemIds();
+  if (invalid.length > 0) {
+    warn(
+      `Skipped ${invalid.join(", ")} in ${SYSTEMS_CONFIG}: no URL. Remove ${invalid.length === 1 ? "it" : "them"} with ${CLI_NAME} instances remove <id>, then add the instance again by URL.`,
+    );
+    console.log();
+  }
+
   if (systems.length === 0) {
     console.log(`  ${dim("No AgentOS configured.")}`);
-    const provision = workspaceEnabled
-      ? `Provision a stack: ${bold(`${CLI_NAME} stack install`)}  |  New workspace: ${bold("ixora workspace create")}`
-      : `Provision a stack: ${bold(`${CLI_NAME} stack install`)}`;
-    console.log(`  ${dim(provision)}`);
-    console.log(
-      `  ${dim(`Register external: ${bold("ixora instances add")}`)}`,
-    );
+    console.log(`  ${dim(`Register one: ${bold(`${CLI_NAME} instances add`)}`)}`);
     console.log();
     return;
   }
 
   // The same fitted table as every list command: ids and URLs are never cut,
-  // NOTE hides first on a narrow terminal, and -o wide shows everything.
-  let hasStoppedTemplate = false;
+  // and -o wide shows everything.
   const rows = systems.map((sys) => {
-    let url: string;
-    let kind: string;
-    let note: string;
-    if (sys.kind === "workspace") {
-      const live = templateUrls.get(sys.id) ?? null;
-      if (live === null) hasStoppedTemplate = true;
-      url = live ?? dim("(stopped)");
-      kind = chalk.yellow("workspace");
-      note = dim(basename(sys.workspace));
-    } else {
-      url = urlForSystem(sys, systems);
-      kind = sys.kind === "external" ? chalk.magenta("external") : chalk.cyan("stack");
-      const packProfile = sys.kind === "stack" ? readUserProfile(sys.id) : null;
-      note =
-        sys.kind === "external"
-          ? dim("-")
-          : dim(packProfile ? packCount(packProfile.packs.length) : "all packs");
-    }
+    const location = instanceLocation(sys.url);
     const isDefault = defaultId.length > 0 && sys.id === defaultId;
-    const user = identityCell(users.get(sys.id) ?? null);
-    return { id: sys.id, url, kind, user, note, default: isDefault ? cyan("*") : "" };
+    return {
+      id: sys.id,
+      url: sys.url,
+      location: location === "local" ? chalk.cyan(location) : chalk.magenta(location),
+      user: identityCell(users.get(sys.id) ?? null),
+      default: isDefault ? cyan("*") : "",
+    };
   });
   await writeTable(
     rows,
     {
-      columns: ["ID", "URL", "KIND", "USER", "NOTE", "DEFAULT"],
-      keys: ["id", "url", "kind", "user", "note", "default"],
-      hints: { id: { protected: true }, url: { protected: true }, note: { priority: 1 } },
+      columns: ["ID", "URL", "LOCATION", "USER", "DEFAULT"],
+      keys: ["id", "url", "location", "user", "default"],
+      hints: { id: { protected: true }, url: { protected: true } },
     },
     cmd ? isWideOutput(cmd) : false,
   );
 
   console.log();
 
-  // Mechanics, grouped by action — one command per line with an aligned
-  // annotation column. Pad plain text before colorizing (same ANSI-width
-  // caveat as the table columns above); the kind annotations reuse the KIND
-  // column colors so each add-command maps back to the table.
-  // The command column fits the longest command plus a two-space gap.
-  const row = (label: string, command: string, note = "") =>
-    console.log(`  ${dim(label.padEnd(9))}${dim(command.padEnd(33))}${note}`);
-  row("Add", "ixora instances add", chalk.magenta("external"));
-  row("", `${CLI_NAME} stack add`, chalk.cyan("stack"));
-  if (workspaceEnabled) {
-    row("", "ixora workspace create", chalk.yellow("workspace"));
-  }
-  row(
-    "Use",
-    "ixora --instance <id> <command>",
-    dim("omit --instance to use the only one up (or the * default)"),
-  );
-  row("Remove", "ixora instances remove <id>");
-  if (hasStoppedTemplate && workspaceEnabled) {
-    row(
-      "Note",
-      "ixora workspace up",
-      dim("starts a stopped workspace (run in its workspace)"),
-    );
+  // Mechanics, one command per line with an aligned annotation column: the
+  // command column fits the longest command plus a two-space gap.
+  const hints: Array<[string, string, string]> = [
+    ["Add", `${CLI_NAME} instances add`, ""],
+    ["Use", `${CLI_NAME} --instance <id> <command>`, dim("omit --instance to use the only one (or the * default)")],
+    ["Remove", `${CLI_NAME} instances remove <id>`, ""],
+  ];
+  const width = Math.max(...hints.map(([, command]) => command.length)) + 2;
+  for (const [label, command, note] of hints) {
+    console.log(`  ${dim(label.padEnd(9))}${dim(note ? command.padEnd(width) : command)}${note}`);
   }
   console.log();
 }
@@ -418,12 +353,12 @@ export async function chooseInstance<T extends string | null = string>(
 ): Promise<string | T> {
   const current = currentDefault();
   const choices: Array<PickChoice<string | T>> = readSystems().map((sys) => ({
-    name: `${sys.id}  ${dim(sys.kind)}${sys.id === current ? cyan("  (default)") : ""}`,
+    name: `${sys.id}  ${dim(instanceLocation(sys.url))}${sys.id === current ? cyan("  (default)") : ""}`,
     value: sys.id,
   }));
   try {
     return await pickOne(message, choices.length > 0 ? [...choices, ...extra] : [], {
-      empty: `No instances configured. Add one first: ixora instances add (or ${CLI_NAME} stack install)`,
+      empty: `No instances configured. Add one first: ${CLI_NAME} instances add`,
     });
   } catch (err) {
     if (err instanceof ConfigError) die(err.message);
@@ -445,9 +380,8 @@ async function forgetSignIn(id: string, cmd: Command): Promise<void> {
   }
   if (!isSignInKey(credential)) return;
   dropCachedJwt(credential);
-  const systems = readSystems();
-  const sys = systems.find((s) => s.id === id);
-  if (!sys || sys.kind === "workspace") return;
+  const sys = readSystems().find((s) => s.id === id);
+  if (!sys) return;
   if (!canPick(cmd)) {
     process.stderr.write(
       `The sign-in key for ${id} stays valid until it expires. To revoke it, run \`ixora logout -i ${id}\` before removing the instance.\n`,
@@ -459,12 +393,12 @@ async function forgetSignIn(id: string, cmd: Command): Promise<void> {
     { output: process.stderr },
   );
   if (!revoke) return;
-  const url = urlForSystem(sys, systems);
+  const url = sys.url;
   try {
     await postAuth(url, "/auth/logout", { bearer: credential });
     process.stderr.write(`Signed out of ${id}: sign-in key revoked.\n`);
   } catch (err) {
-    const { message } = describeError(err, { url, instanceKind: sys.kind, instanceId: id });
+    const { message } = describeError(err, { url, instanceId: id });
     process.stderr.write(
       `Could not sign out of ${id}: ${message}\nThe instance is removed anyway; its sign-in key stays valid until it expires.\n`,
     );
@@ -472,7 +406,7 @@ async function forgetSignIn(id: string, cmd: Command): Promise<void> {
 }
 
 /**
- * Remove an instance of any kind. With no ID, a terminal chooses one and
+ * Remove an instance. With no ID, a terminal chooses one and
  * confirms; otherwise the ID is required. A sign-in key is signed out of
  * first (`forgetSignIn`).
  */
@@ -487,7 +421,13 @@ export async function cmdInstancesRemove(id: string | undefined, cmd: Command): 
     id = picked;
   }
   if (systemIdExists(id)) await forgetSignIn(id, cmd);
-  cmdSystemRemove(id);
+  try {
+    removeSystem(id);
+  } catch (err) {
+    die((err as Error).message);
+  }
+  success(`Removed instance '${id}'`);
+  console.log(`  Instances: ${systemCount()}`);
 }
 
 /**
@@ -495,8 +435,7 @@ export async function cmdInstancesRemove(id: string | undefined, cmd: Command): 
  * terminal, choose the instance (or clear the default); without one, show it.
  *
  * Used by the AgentOS resolver in the multi-instance case: when 2+ instances
- * are available and no `--instance` is provided, the default is selected if and
- * only if its name appears in the available set. The `--instance` flag always
+ * are configured and no `--instance` is provided, the default is selected. The `--instance` flag always
  * wins. Written as IXORA_DEFAULT_INSTANCE; the legacy IXORA_DEFAULT_SYSTEM is
  * still read as a fallback (and cleared here so it can't shadow the new value).
  */
@@ -526,7 +465,7 @@ export async function cmdInstancesDefault(
     updateEnvKey("IXORA_DEFAULT_SYSTEM", "");
     success("Default instance cleared");
     console.log(
-      `  ${dim("With 2+ instances available, you must now pass --instance <name>.")}`,
+      `  ${dim("With 2+ instances configured, you must now pass --instance <name>.")}`,
     );
     return;
   }
@@ -544,7 +483,7 @@ export async function cmdInstancesDefault(
     } else {
       console.log(`  Default instance: ${bold(current)}`);
       console.log(
-        `  ${dim("Used when 2+ instances are available and --instance is omitted.")}`,
+        `  ${dim("Used when 2+ instances are configured and --instance is omitted.")}`,
       );
     }
     console.log();
@@ -562,6 +501,6 @@ export async function cmdInstancesDefault(
   updateEnvKey("IXORA_DEFAULT_SYSTEM", "");
   success(`Default instance set to '${id}'`);
   console.log(
-    `  ${dim("With 2+ instances available and no --instance flag, this instance will be used.")}`,
+    `  ${dim("With 2+ instances configured and no --instance flag, this instance will be used.")}`,
   );
 }

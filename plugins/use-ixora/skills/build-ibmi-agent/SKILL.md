@@ -23,7 +23,7 @@ This skill does not edit Ixora's built-in agents (they are Python source in the 
 
 ## Terms
 
-- **Instance**: the Ixora deployment you apply to, picked with `--instance`. A **stack** is a local instance run with `ixora stack`. A **system** is an IBM i.
+- **Instance**: the Ixora deployment you apply to, picked with `--instance`. A **local** instance runs on this machine with Docker or Podman. A **system** is an IBM i.
 - **Connection**: what the instance signs on to a system with, stored there: host, **user profile** (the IBM i user), password (in the instance's vault), and JDBC options. Its **SQL access level** is the `access` option: `read only`, `read call` (the default), or `all`.
 - **Agent profile**: an entry under the manifest's `profiles:` key. Every tool runs under one. Most agents have one, `default`, and never mention it. JSON output calls it `slot`; `<profile>` in a command is its name.
 
@@ -47,7 +47,7 @@ ixora whoami           # who you are signed in as, and your default connection
 ixora connections list --json name,user,system_name,special_authorities,options,is_default
 ```
 
-With one instance available (a running stack or a registered external one), commands find it. With several, pass `--instance <id>` to every command unless a default is set (`ixora instances default <id>`). With none, the user needs one first: a local stack (`ixora stack install`) or `ixora instances add`; the use-ixora skill covers both.
+With one instance configured, commands find it. With several, pass `--instance <id>` to every command unless a default is set (`ixora instances default <id>`). With none, the user needs one first: a local instance (Docker or Podman, then `ixora instances add`) or a remote one (`ixora instances add`); the use-ixora skill covers both.
 
 Choose the connection you will explore and test with, `<conn>` below. What its user profile can read is what the agent can read, so a user profile with only the authority the agent needs gives the most honest test.
 

@@ -68,7 +68,7 @@ ixora evals run --team-id ibmi-team--default --eval-type performance \
 `accuracy` and `agent_as_judge` score the run with a second model call.
 
 - The instance uses a judge you name only when both `--model-id` and `--model-provider` are given. One without the other fails before any request.
-- With neither, the CLI reads the target agent's or team's model and sends it, so the judge runs on the stack's own provider. `Model ID` in the result shows the judge used. Without a judge model in the request, the instance falls back to an OpenAI judge, which fails on a stack with no OpenAI credentials.
+- With neither, the CLI reads the target agent's or team's model and sends it, so the judge runs on the instance's own provider. `Model ID` in the result shows the judge used. Without a judge model in the request, the instance falls back to an OpenAI judge, which fails on an instance with no OpenAI credentials.
 - If the judge call fails, the instance logs the error and stores the run without a score. The CLI then prints `Warning: The judge model returned no score …`. Find the judge's run with `ixora traces list --limit 2`.
 
 The result has the same fields as [`get`](#get-eval_run_id).

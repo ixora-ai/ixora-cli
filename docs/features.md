@@ -21,7 +21,6 @@ The feature name is the command name.
 | `evals` | `ixora evals`: list, get, run, and delete eval runs |
 | `approvals` | `ixora approvals`: list, get, and resolve approval requests |
 | `schedules` | `ixora schedules`: cron schedules for agent, team, and workflow runs. A scheduled run uses the agent's bindings, never a default connection. |
-| `workspace` | `ixora workspace`: create and run AgentOS codebases from starter templates |
 
 Running a group that is off prints:
 
@@ -47,7 +46,6 @@ $ ixora features list
   evals       true      config
   approvals   false     default
   schedules   false     default
-  workspace   true      config
 ```
 
 Piped output, or `--json`, prints `{"data": [{"feature", "enabled", "source"}]}` with `enabled` as a boolean.
@@ -59,7 +57,7 @@ Both take one or more names. The change applies to the next command; nothing res
 ```bash
 ixora features enable workflows
 ixora features enable evals approvals
-ixora features disable workspace
+ixora features disable evals
 ```
 
 `enable` warns when an `IXORA_FEATURE_<NAME>` variable in your shell keeps the feature off. An unknown name fails and lists the valid ones.
@@ -80,7 +78,7 @@ The environment variable affects only the commands that see it, which suits CI:
 IXORA_FEATURE_EVALS=1 ixora evals list
 ```
 
-`~/.ixora/config.yaml` is the CLI's own configuration. It is separate from `~/.ixora/.env`, which configures the stack.
+`~/.ixora/config.yaml` is the CLI's own configuration. It is separate from `~/.ixora/.env`, which holds instance credentials.
 
 ```yaml
 # Ixora CLI configuration (client-side; managed by `ixora features`)

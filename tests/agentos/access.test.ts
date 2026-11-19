@@ -435,19 +435,6 @@ describe("access commands", () => {
       expect(readFileSync(ENV_FILE, "utf-8")).not.toContain("SYSTEM_PROD_AGENTOS_KEY");
     });
 
-    it("on a stack instance, says that a restart issues a new admin sign-in key", async () => {
-      stackTarget = { baseUrl: "https://prod.test", securityKey: KEY, timeout: 60, instanceId: "default", kind: "stack" };
-      writeFileSync(ENV_FILE, `SYSTEM_DEFAULT_AGENTOS_KEY='${KEY}'\n`);
-      stubFetch({ "POST /auth/logout": () => reply(204) });
-
-      await run("logout", "-o", "table");
-
-      expect(readFileSync(ENV_FILE, "utf-8")).not.toContain("SYSTEM_DEFAULT_AGENTOS_KEY");
-      expect(stderr()).toBe(
-        `Success: Signed out of default: sign-in key revoked and removed. \`${CLI_NAME} stack restart\` issues a new admin sign-in key.\n`,
-      );
-    });
-
     it("refuses a service-account token", async () => {
       writeFileSync(ENV_FILE, `SYSTEM_PROD_AGENTOS_KEY='${PAT}'\n`);
 

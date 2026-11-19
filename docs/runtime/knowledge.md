@@ -21,7 +21,7 @@ Every subcommand except `bases` takes two targeting flags:
 | `--knowledge-id <id>` | Knowledge base ID, from [`bases`](#bases) |
 | `--db-id <id>` | Database ID of the base's contents table (`agentos-db:<table>`), an alternative to `--knowledge-id` |
 
-A stack has three knowledge bases, so name one with either flag. Without it, the server refuses the request:
+An instance has three knowledge bases, so name one with either flag. Without it, the server refuses the request:
 
 ```text
 Error: Invalid request: db_id or knowledge_id query parameter is required when using multiple knowledge bases. Available IDs: [...]

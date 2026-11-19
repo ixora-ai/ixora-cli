@@ -1,12 +1,12 @@
 # Runtime commands
 
-Runtime commands talk to the AgentOS server of one instance. Each is a top-level group: `ixora agents list`, not `ixora stack agents list`.
+Runtime commands talk to the AgentOS server of one instance. Each is a top-level group, such as `ixora agents list`.
 
 ---
 
 ## Targeting an instance
 
-- When one instance is available (a running stack or workspace, or any external instance), commands use it.
+- When one instance is configured, commands use it.
 - When several are, commands use the default set with `ixora instances default <id>`. With no default among them, a command run in a terminal asks which instance to use. Without a terminal, or with `-o json` or `-o compact`, pass `-i, --instance <id>`.
 - `--url <url>` targets an endpoint directly. `--key-stdin` (or the `IXORA_KEY` variable, or `--key <key>`) sends a credential for one command: a service-account token (`agno_pat_…`) or a sign-in key (`ixp_…`).
 

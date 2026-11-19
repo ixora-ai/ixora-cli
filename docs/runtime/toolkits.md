@@ -55,7 +55,7 @@ Each toolkit lives in a [scope](agents.md#scopes): `personal`, `instance`, or `b
 - A service account adds personal toolkits for the person who owns it.
 - No command and no API route returns a header value.
 
-An admin can stop members from adding personal toolkits. Set `IXORA_MEMBER_TOOLKITS=false` in the instance's environment and restart the instance. On a local stack, run `ixora stack config set IXORA_MEMBER_TOOLKITS false`, then `ixora stack restart`. On a remote instance, the operator sets the variable. From then on members get `403 member_toolkits_disabled` from `add`. Instance toolkits stay usable, and toolkits that members already added keep working. The default is `true`.
+An admin can stop members from adding personal toolkits. Set `IXORA_MEMBER_TOOLKITS=false` in the instance's environment and restart the instance. On a local instance, set it in the `.env` next to its `compose.yaml`, then run `docker compose up -d api` (or `podman compose up -d api`). On a remote instance, the operator sets the variable. From then on members get `403 member_toolkits_disabled` from `add`. Instance toolkits stay usable, and toolkits that members already added keep working. The default is `true`.
 
 ## Whose credentials a run uses
 
@@ -93,7 +93,7 @@ The instance checks the URL when you add a toolkit, when you change its URL, whe
   - loopback, private networks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`), link-local (`169.254.0.0/16`, including the cloud metadata address `169.254.169.254`, and `fe80::/10`), carrier-grade NAT (`100.64.0.0/10`), and unspecified, multicast, and reserved addresses;
   - an IPv6 address that carries one of those IPv4 addresses (IPv4-mapped, IPv4-compatible, NAT64, 6to4, or Teredo);
   - a host that does not resolve;
-  - the stack's own service names, such as `localhost` and `agentos-db`.
+  - the instance's own service names, such as `localhost` and `db`.
 - **An admin's personal toolkit, or an instance toolkit:** any `http` or `https` URL, private addresses included.
 
 For a personal toolkit the rule depends on the owner's role, not the caller's. An admin cannot point a member's toolkit at a private address. If the admin who owns a personal toolkit on a private address is demoted, the toolkit stops connecting.
@@ -104,7 +104,7 @@ Limits of the check: DNS can return a different address between the check and th
 
 ## Stdio MCP servers
 
-The instance does not run stdio MCP servers, because that would mean starting a process on the API server. Instead, run the stdio server as a sidecar that serves MCP over HTTP, for example behind a stdio-to-HTTP MCP proxy in its own container, and add the sidecar's URL. Only an admin can add a sidecar on a private address, such as one on the stack's own network.
+The instance does not run stdio MCP servers, because that would mean starting a process on the API server. Instead, run the stdio server as a sidecar that serves MCP over HTTP, for example behind a stdio-to-HTTP MCP proxy in its own container, and add the sidecar's URL. Only an admin can add a sidecar on a private address, such as one on the instance's own network.
 
 ## The built-in `web` toolkit
 
@@ -112,7 +112,7 @@ The instance does not run stdio MCP servers, because that would mean starting a 
 
 ## The built-in `slack` toolkit
 
-`slack` is built in when the instance has a Slack bot token. An admin stores the token, then restarts the instance (`ixora stack restart` on a local stack):
+`slack` is built in when the instance has a Slack bot token. An admin stores the token, then restarts the instance (`docker compose up -d api` on a local instance):
 
 ```bash
 ixora secrets set SLACK_TOKEN     # prompts for the xoxb-… token

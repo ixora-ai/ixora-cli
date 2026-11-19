@@ -15,7 +15,7 @@ import {
 } from "../lib/agentos-resolver.js";
 import { setAgentOSContext } from "../lib/agentos-context.js";
 import { credentialOverride } from "../lib/agentos-client.js";
-import type { SystemConfig } from "../lib/systems.js";
+import { instanceLocation, type SystemConfig } from "../lib/systems.js";
 import type { EntityKind } from "../lib/chat/components/pickers.js";
 
 function isPromptCancellation(err: unknown): boolean {
@@ -45,12 +45,7 @@ async function promptSystemPick(
     return await select<string>({
       message: "Multiple systems are available — pick one to chat against",
       choices: ordered.map((s) => ({
-        name:
-          s.kind === "external"
-            ? `${s.id} (external · ${s.url})`
-            : s.kind === "workspace"
-              ? `${s.id} (workspace)`
-              : s.id,
+        name: `${s.id} (${instanceLocation(s.url)} · ${s.url})`,
         value: s.id,
       })),
     });

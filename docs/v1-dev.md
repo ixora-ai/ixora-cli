@@ -7,11 +7,9 @@ The `v1-dev` branch builds `ixora-v1`, a development build of the Ixora 1.0 CLI 
 | Command | `ixora` | `ixora-v1` |
 | npm package | `@ibm/ixora` | `@ibm/ixora-v1` (private, never published) |
 | Config dir | `~/.ixora` | `~/.ixora-v1` |
-| Compose project (containers, network, volumes) | `ixora` | `ixora-v1` |
-| Host ports: API / DB / UI | 18000 / 15432 / 13000 | 38000 / 35432 / 33000 |
 | OS keyring service | `ixora` | `ixora-v1` |
 
-The build's version is `1.0.0-dev.0`. It runs 1.x images and `dev-<sha7>` images, and refuses 0.x images and `latest` (which stays at the last preview image).
+The build's version is `1.0.0-dev.0`. It warns when the instance it talks to runs a 0.x image.
 
 The 1.x images run agno 3.1; `ixora-v1 instances info <id>` shows the instance's agno version on its `Build` line. This build's `roles`, `audit`, and `mcp add` commands, and its role-based `users` and `sa` commands, need an instance on an agno 3.1 image. An earlier `dev-<sha7>` image lacks the routes behind them.
 
@@ -23,7 +21,7 @@ Every push to `v1-dev` publishes the built CLI to `ghcr.io/ibmi-agi/ixora-v1-cli
 
 ### Developers: build from source
 
-Requirements: Node.js 22.15 or later, read access to `ibmi-agi/ixora-cli`. A local stack also needs Docker or Podman with Compose.
+Requirements: Node.js 22.15 or later, read access to `ibmi-agi/ixora-cli`. A local instance also needs Docker or Podman with Compose.
 
 ```sh
 git clone https://github.com/ibmi-agi/ixora-cli.git
@@ -114,58 +112,54 @@ The shared v1 instance runs at `https://ixora-v1.up.railway.app`.
 
 With more than one instance configured, add `-i railway` to a command or set a default: `ixora-v1 instances default railway`.
 
-## Local v1 stack
+## Local v1 instance
 
-The images are private on `ghcr.io`. v1 images are development builds tagged `dev-<sha7>`: the ixora repo's `docker-images.yml` workflow, run on its `v1-dev` branch, builds them. A push does not start the workflow; someone with write access to `ibmi-agi/ixora` dispatches it:
+The CLI does not start a local instance: you run the release compose file with Docker or Podman ([local-instance.md](local-instance.md)). Until a `v1.x.y` release exists, take the compose file from the ixora `v1-dev` branch and pin a development image. The images are private on `ghcr.io`, tagged `dev-<sha7>`, and built when someone with write access dispatches the ixora `docker-images.yml` workflow on `v1-dev`:
 
 ```sh
 gh workflow run docker-images.yml --repo ibmi-agi/ixora --ref v1-dev
 ```
 
-No `v1.x.y` release tag exists yet, so the version picker has nothing to offer; pass the tag.
-
-1. Register a registry token, once. `stack register` also logs your container engine in to `ghcr.io`; the released CLI uses the same login.
+1. Log your container engine in to `ghcr.io` with a token that can read packages:
 
    ```sh
-   ixora-v1 stack register
+   gh auth token | docker login ghcr.io -u "$(gh api user -q .login)" --password-stdin   # or: podman login
    ```
 
-2. Find the newest dev tag (the newest successful dispatched build, which can be older than the branch head):
+2. Download the compose file and the example settings:
+
+   ```sh
+   mkdir -p ~/ixora-v1 && cd ~/ixora-v1
+   for f in compose.yaml example.env; do
+     gh api "repos/ibmi-agi/ixora/contents/deploy/$f?ref=v1-dev" -H 'Accept: application/vnd.github.raw' > "$f"
+   done
+   cp example.env .env
+   ```
+
+3. Find the newest dev tag (the newest successful dispatched build, which can be older than the branch head):
 
    ```sh
    gh run list --repo ibmi-agi/ixora --workflow docker-images.yml --branch v1-dev \
      --status success --limit 1 --json headSha --jq '"dev-" + .[0].headSha[:7]'
    ```
 
-3. Install:
+4. In `.env`, set `DB_PASS` and `IXORA_VERSION=dev-<sha7>`. If another process holds port 8000, 3000 or 5432, also set `IXORA_API_PORT`, `IXORA_UI_PORT` and `IXORA_DB_PORT`.
+
+5. Start it, create the first admin, and register it, as in [local-instance.md](local-instance.md#3-start-it):
 
    ```sh
-   ixora-v1 stack install --image-version dev-<sha7>
+   docker compose up -d                                              # or: podman compose up -d
+   docker compose exec api python -m auth invite admin --role admin
+   ixora-v1 instances add --id local --agentos-url http://127.0.0.1:8000 --invite
    ```
 
-The API listens on `http://localhost:38000`, the UI on `http://localhost:33000`, and Postgres on `127.0.0.1:35432`.
-
-Move to a newer dev build:
-
-```sh
-ixora-v1 stack upgrade --image-version dev-<sha7>
-```
-
-Remove the v1 stack:
-
-```sh
-ixora-v1 stack uninstall --purge
-```
-
-This removes the `ixora-v1` containers, volumes and images, `~/.ixora-v1`, and the `ixora-v1` keyring entries. It leaves the released stack and the `ghcr.io` login in place. An image the released stack also uses (the Postgres image) is removed unless a released-stack container still exists (`ixora stack stop` removes them); the released stack's next start pulls it again.
+Move to a newer dev build by changing `IXORA_VERSION`, then `docker compose pull && docker compose up -d`. Remove it with `docker compose down -v`, which deletes its data.
 
 ## Differences from the release
 
-- Usage lines, `--help`, and the `stack` commands the CLI's messages name say `ixora-v1`. Other commands its messages name are still `ixora …` (for example the `ixora instances add … --invite` line `users invite` prints); run them as `ixora-v1 …`.
+- Usage lines, `--help`, and most commands the CLI's messages name say `ixora-v1`. Other commands its messages name are still `ixora …` (for example the `ixora instances add … --invite` line `users invite` prints); run them as `ixora-v1 …`.
 - `ixora-v1 skills install` installs the same skills as the released CLI (`use-ixora`, `build-ibmi-agent`, under the same names), and their text says `ixora`.
-- Workspace resource files import `@ibm/ixora/infra`, which resolves to the released package; this build's library is `@ibm/ixora-v1/infra`.
-- `IXORA_V1_COMPOSE_PROJECT` overrides the compose project name. The released CLI's `IXORA_COMPOSE_PROJECT` is ignored.
 
 ## Cutover
 
-At the 1.0 release, the values in `src/lib/flavor.ts` are renamed back to the released ones (`ixora`, `@ibm/ixora`, `~/.ixora`, compose project `ixora`, `IXORA_COMPOSE_PROJECT`, keyring `ixora`, ports 18000 / 15432 / 13000; its header lists the other files the cutover edits), the release replaces 0.7.9 as `@ibm/ixora`, and this page is removed. The released CLI reads `~/.ixora`, not `~/.ixora-v1`.
+At the 1.0 release, the values in `src/lib/flavor.ts` are renamed back to the released ones (`ixora`, `@ibm/ixora`, `~/.ixora`, keyring `ixora`; its header lists the other files the cutover edits), the release replaces 0.7.9 as `@ibm/ixora`, and this page is removed. The released CLI reads `~/.ixora`, not `~/.ixora-v1`.

@@ -107,8 +107,7 @@ async function runSkillsInstall(opts: SkillsInstallOptions): Promise<void> {
     await execa("npx", buildSkillsArgv(opts), { stdio: "inherit" });
   } catch (err: unknown) {
     // execa throws with the child's exit code on a non-zero exit; recover it
-    // defensively and propagate so callers/CI see the real failure code
-    // (same idiom as runCompose in src/lib/compose.ts).
+    // defensively and propagate so callers/CI see the real failure code.
     const exitCode =
       err && typeof err === "object" && "exitCode" in err
         ? (err as { exitCode: number }).exitCode

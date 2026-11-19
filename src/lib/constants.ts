@@ -1,20 +1,12 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  COMPOSE_PROJECT_ENV,
-  DEFAULT_COMPOSE_PROJECT,
-  IXORA_DIR,
-  PACKAGE_NAME,
-} from "./flavor.js";
+import { IXORA_DIR, PACKAGE_NAME } from "./flavor.js";
 
-// The names this build shares with the released CLI (command, config dir,
-// ports) come from the flavor block; see flavor.ts.
+// The names this build shares with the released CLI (command, config dir)
+// come from the flavor block; see flavor.ts.
 export {
   CLI_NAME,
-  DEFAULT_API_PORT,
-  DEFAULT_DB_PORT,
-  DEFAULT_UI_PORT,
   IXORA_DIR,
   IXORA_DIR_DISPLAY,
   PACKAGE_NAME,
@@ -68,37 +60,11 @@ export const SCRIPT_VERSION = readCliVersion();
 // the preview-to-v1 cutover guide.
 export const UPGRADE_GUIDE_URL =
   "https://github.com/ibmi-agi/ixora/blob/main/docs/release-notes/v1.md";
-export const HEALTH_TIMEOUT = 30;
-// The last ixora image built on agno 2.x; every release after it runs agno
-// 3.0, whose first boot rewrites a 2.x database schema in place. `stack
-// upgrade` uses it to tell a 2.x -> 3.0 upgrade (the schema can be reverted
-// with `--target-version 2.5.6`) from one between two 3.0 images (nothing to
-// revert). Revisit when a later agno release ships its own migration.
-export const LAST_AGNO2_IMAGE_VERSION = "v0.0.42";
-// `stack upgrade` waits longer than start/restart: the API migrates the
-// database schema in place the first time it boots on a new image, and the
-// container reports nothing (not even /health) until that finishes. agno 3.0's
-// migration copies every run out of agno_sessions into its own table, which
-// takes minutes on a large volume — tearing the container down mid-migration
-// is far worse than waiting. Sized from a measured first boot, see
-// docs/stack/lifecycle.md#database-migration.
-export const UPGRADE_HEALTH_TIMEOUT = 600;
-// Compose project name: prefixes every container (`ixora-api-default-1`),
-// network and volume (`ixora_pgdata`) the stack creates. COMPOSE_PROJECT_ENV
-// overrides it so a second, isolated stack (verification, CI) can run on the
-// same engine without touching the real `ixora-*` containers — pair it with a
-// separate HOME so the two stacks also keep separate ~/.ixora config. Read
-// from the process environment, not .env: it has to be known before the
-// stack's own config is, and it must never flow into the containers.
-export const COMPOSE_PROJECT =
-  process.env[COMPOSE_PROJECT_ENV]?.trim() || DEFAULT_COMPOSE_PROJECT;
-
-export const COMPOSE_FILE = join(IXORA_DIR, "docker-compose.yml");
 export const SYSTEMS_CONFIG = join(IXORA_DIR, "ixora-systems.yaml");
 export const ENV_FILE = join(IXORA_DIR, ".env");
-// App-level env passthrough for api-<id> containers: .env minus SYSTEM_*
-// credentials and CLI-internal keys. Regenerated alongside the compose file.
-export const API_ENV_FILE = join(IXORA_DIR, "api.env");
+// The web UI of a local instance run from the release compose file, unless
+// its IXORA_UI_PORT changes it. `ixora ui --ui-url` names any other.
+export const LOCAL_UI_URL = "http://localhost:3000";
 
 // Pin the third-party `skills` CLI (vercel-labs/skills) so upstream changes
 // can't break `ixora skills`. Bump deliberately.
@@ -130,103 +96,13 @@ export const IXORA_SKILLS = [
   },
 ] as const;
 
-// Stack profiles control which containers boot (deployment shape).
-// `full`     boots DB + API + UI (the historical default).
-// `headless` boots DB + API — the Carbon UI is excluded.
-export const STACK_PROFILES = {
-  full: {
-    name: "full",
-    label: "Full",
-    description: "DB + API + Carbon UI (default)",
-  },
-  headless: {
-    name: "headless",
-    label: "Headless",
-    description: "DB + API (no Carbon UI) — backend-only deployment",
-  },
-} as const;
-
-export type StackProfile = keyof typeof STACK_PROFILES;
-export const VALID_STACK_PROFILES = Object.keys(
-  STACK_PROFILES,
-) as StackProfile[];
-
-// Database isolation controls how the per-system api containers share the
-// `agentos-db` instance. `per-system` (the default) — each system gets its
-// own `ai_<id>` database, so sessions, memory, knowledge, and learning are
-// isolated per IBM i system; with 2+ systems a one-shot `db-init` service
-// provisions the extra databases. `shared` — every system reads/writes the
-// one `ai` database. Set via the `IXORA_DB_ISOLATION` env var in
-// ~/.ixora/.env (only the literal `shared` opts out).
-export const DB_ISOLATION_MODES = ["per-system", "shared"] as const;
-export type DbIsolationMode = (typeof DB_ISOLATION_MODES)[number];
-export const DEFAULT_DB_ISOLATION: DbIsolationMode = "per-system";
-
-// Pack selection per system lives in ~/.ixora/profiles/<system-id>.yaml as
-// `packs: [...]`. A system with no profile deploys every pack (the in-image
-// full.yaml, `packs: all`); a profile selects a subset. The bind-mounted YAML
-// is what the API container reads as IAASSIST_DEPLOYMENT_CONFIG.
-//
-// `manifest.json` (baked into the image at build time) is the source of truth
-// for what packs exist — the CLI fetches it via `docker run --rm --entrypoint
-// cat`, so a new pack on the API side needs no CLI change beyond `ixora stack
-// upgrade`.
-
-/** A model provider `ixora stack install` offers, and the model it suggests. */
-export interface ProviderDef {
-  name: string;
-  label: string;
-  /** The suggested default model; empty when install asks for it. */
-  agentModel: string;
-  description: string;
-}
-
-export const PROVIDERS: Record<string, ProviderDef> = {
-  anthropic: {
-    name: "anthropic",
-    label: "Anthropic",
-    agentModel: "anthropic:claude-sonnet-4-6",
-    description: "Claude Sonnet 4.6 (recommended)",
-  },
-  openai: {
-    name: "openai",
-    label: "OpenAI",
-    agentModel: "openai:gpt-4o",
-    description: "GPT-4o",
-  },
-  "openai-compatible": {
-    name: "openai-compatible",
-    label: "OpenAI-compatible",
-    agentModel: "",
-    description: "OpenAI-protocol server (vLLM, LiteLLM, LocalAI, ...)",
-  },
-  google: {
-    name: "google",
-    label: "Google",
-    agentModel: "google:gemini-2.5-pro",
-    description: "Gemini 2.5 Pro",
-  },
-  custom: {
-    name: "custom",
-    label: "Custom",
-    agentModel: "",
-    description: "Another API provider with one key (DeepSeek, xAI, Together, ...)",
-  },
-  ollama: {
-    name: "ollama",
-    label: "Ollama",
-    agentModel: "ollama:llama3.1",
-    description: "Local models via Ollama (no API key needed)",
-  },
-};
-
 /** The built-in model providers an instance stores with `ixora models providers add`. */
 export const BUILT_IN_MODEL_PROVIDERS = ["anthropic", "openai", "google"];
 
 /** The custom API providers (agno's providers that take one API key) and the
  * variable each reads its key from, as the platform's image lists them at
- * `GET /model-providers/supported`. `stack install` asks before the stack is
- * up, so it offers this copy; the runtime commands ask the instance. Sync it
+ * `GET /model-providers/supported`. `ixora secrets set` refuses their key
+ * variables from this copy. Sync it
  * with the platform's `tests/unit/test_provider_kinds.py` (CUSTOM) when agno
  * or the image's SDKs change. */
 export const CUSTOM_MODEL_PROVIDERS: Record<string, string> = {
@@ -281,68 +157,3 @@ export const PROVIDER_SETTING_NAMES: Record<string, string> = {
   ),
 };
 
-/** agno's model-factory prefixes (vendored from agno.models.utils). The
- * platform refuses them as model provider names (`provider_name_reserved`);
- * install checks a server's name against them first. Sync when agno adds
- * providers. */
-export const AGNO_PROVIDER_PREFIXES = [
-  "aimlapi",
-  "anthropic",
-  "aws-bedrock",
-  "aws-claude",
-  "awsbedrock",
-  "azure",
-  "azure-ai-foundry",
-  "azure-foundry-claude",
-  "azure-openai",
-  "cerebras",
-  "cerebras-openai",
-  "cloudflare",
-  "cohere",
-  "cometapi",
-  "dashscope",
-  "deepinfra",
-  "deepseek",
-  "fireworks",
-  "google",
-  "google-interactions",
-  "groq",
-  "huggingface",
-  "ibm",
-  "inception",
-  "internlm",
-  "langdb",
-  "litellm",
-  "litellm-openai",
-  "llama-cpp",
-  "llama-openai",
-  "lmstudio",
-  "meta",
-  "minimax",
-  "mistral",
-  "moonshot",
-  "nebius",
-  "neosantara",
-  "nexus",
-  "nvidia",
-  "ollama",
-  "ollama-responses",
-  "open-responses",
-  "openai",
-  "openai-chat",
-  "openai-responses",
-  "openrouter",
-  "openrouter-responses",
-  "perplexity",
-  "portkey",
-  "requesty",
-  "sambanova",
-  "siliconflow",
-  "together",
-  "tuning-engines",
-  "vercel",
-  "vertexai-claude",
-  "vllm",
-  "xai",
-  "xiaomi",
-];

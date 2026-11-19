@@ -9,6 +9,7 @@ import {
 } from "@worksofadam/agentos-sdk";
 import chalk from "chalk";
 import { CLI_NAME } from "./constants.js";
+import { instanceLocation } from "./systems.js";
 
 // Error handling ported from agno-cli/src/lib/errors.ts.
 // Diagnostic messages adjusted to point at ixora's CLI surface.
@@ -31,17 +32,10 @@ export interface ErrorContext {
    */
   listCommand?: string;
   /**
-   * True when --url was overridden at the command line. Used to switch the
-   * connection-error hint away from `ixora stack status` (which only checks
-   * configured systems, not arbitrary URLs).
+   * True when --url was overridden at the command line. Switches the
+   * connection-error hint to a plain reachability check.
    */
   viaOverrideUrl?: boolean;
-  /**
-   * Kind of the resolved instance (from `urlContext`). Connection-error
-   * hints branch on it: `ixora stack status` only diagnoses stack
-   * instances, so external/workspace targets get their own hint.
-   */
-  instanceKind?: "stack" | "external" | "workspace";
   /** The resolved instance id (from `urlContext`); undefined for a `--url` target. */
   instanceId?: string;
   /** Text appended to a NotFoundError message, after the id. */
@@ -302,23 +296,19 @@ function formatNotFound(ctx?: ErrorContext): string {
 }
 
 /**
- * Switch the connection-error hint based on what the user is targeting.
- * `ixora stack status` only diagnoses stack instances, so it's misleading
- * for an arbitrary --url, an external instance, or a workspace.
+ * The connection-error hint, by what the user is targeting: an arbitrary
+ * --url, a local instance (runs from the release compose file) or a remote one.
  */
 function formatConnectionError(ctx?: ErrorContext): string {
   const target = ctx?.url ? ` to ${ctx.url}` : "";
+  const probe = ctx?.url ? ` (e.g. \`curl ${ctx.url}/health\`)` : "";
   if (ctx?.viaOverrideUrl && ctx?.url) {
-    return `Cannot connect${target} -- verify the URL is reachable (e.g. \`curl ${ctx.url}/health\`).`;
+    return `Cannot connect${target} -- verify the URL is reachable${probe}.`;
   }
-  if (ctx?.instanceKind === "external") {
-    const probe = ctx?.url ? ` (e.g. \`curl ${ctx.url}/health\`)` : "";
-    return `Cannot connect${target} -- the instance is external; verify its AgentOS is up${probe}.`;
+  if (ctx?.url && instanceLocation(ctx.url) === "local") {
+    return `Cannot connect${target} -- is the local instance running? Check with \`docker compose ps\` or \`podman compose ps\` in its folder.`;
   }
-  if (ctx?.instanceKind === "workspace") {
-    return `Cannot connect${target} -- is the workspace up? Run \`ixora workspace up\` from its directory, or check \`ixora instances list\`.`;
-  }
-  return `Cannot connect${target} -- is the instance running? Try \`${CLI_NAME} stack status\`.`;
+  return `Cannot connect${target} -- verify the instance's AgentOS is up${probe}.`;
 }
 
 /**
@@ -361,8 +351,7 @@ function reclassifyInternalServerError(
  * `error_id: "migration_required_error"` — but only when the server's
  * exception handlers emit agno's error identity (ixora: ibmi-agi/ixora#244;
  * before that an escaped error is a plain-text `Internal Server Error` with
- * nothing to key on). Either signal means the fix is a migration, not
- * `ixora stack status`.
+ * nothing to key on). Either signal means the fix is a migration.
  */
 function formatMigrationRequired(err: InternalServerError): string | null {
   const isMigrationRequired =
@@ -417,7 +406,7 @@ export function describeError(err: unknown, ctx?: ErrorContext): DescribedError 
       return { message: reclassified.message, exitCode: reclassified.exitCode };
     }
     return {
-      message: `Server error: ${sanitizeServerMessage(err.message)}\nRun \`${CLI_NAME} stack status\` for diagnostics.`,
+      message: `Server error: ${sanitizeServerMessage(err.message)}\nRun \`${CLI_NAME} status\` for diagnostics.`,
       exitCode: 2,
     };
   }
@@ -430,7 +419,7 @@ export function describeError(err: unknown, ctx?: ErrorContext): DescribedError 
     return {
       message: detail
         ? `Server unavailable: ${detail}`
-        : `Server unavailable. Is the instance running? \`${CLI_NAME} stack status\``,
+        : `Server unavailable. Is the instance running? \`${CLI_NAME} status\``,
       exitCode: 2,
     };
   }

@@ -21,17 +21,6 @@ export function die(message: string): never {
   process.exit(1);
 }
 
-export function maskValue(value: string | undefined): string {
-  if (!value) return chalk.dim("(not set)");
-  if (value.length <= 4) return "****";
-  return `${value.slice(0, 4)}****`;
-}
-
-export function isSensitiveKey(key: string): boolean {
-  const upper = key.toUpperCase();
-  return /KEY|TOKEN|PASS|SECRET|ENCRYPT/.test(upper);
-}
-
 export function dim(message: string): string {
   return chalk.dim(message);
 }
