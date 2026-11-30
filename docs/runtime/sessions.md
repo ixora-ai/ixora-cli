@@ -31,7 +31,7 @@ A session's owner is the user ID of whoever ran it: the person's user name, or `
 
 ```bash
 ixora sessions list
-ixora sessions list --type agent --component-id ibmi-agent--default
+ixora sessions list --type agent --component-id ibmi-agent
 ixora sessions list --user-id devuser --sort-by updated_at --sort-order desc
 ixora sessions list --json session_id,session_name,session_type
 ```
@@ -56,7 +56,7 @@ Opens a full-screen, interactive list of sessions. Select a session to see its d
 
 ```bash
 ixora sessions browse
-ixora sessions browse --component-id ibmi-agent--default
+ixora sessions browse --component-id ibmi-agent
 ```
 
 Flags: `--type`, `--component-id`, `--user-id`, `--sort-by`, `--sort-order`, and `--db-id`, as for `list`. `--limit <n>` (default `20`) sets how many rows each page fetch loads. The next page loads when you reach the last row.
@@ -124,7 +124,7 @@ ixora sessions compactions 9539952f-3adb-4046-8dbc-4f1c9bc0bc88
 ## `create`
 
 ```bash
-ixora sessions create --type agent --component-id ibmi-agent--default --name 'Indexing review'
+ixora sessions create --type agent --component-id ibmi-agent --name 'Indexing review'
 ```
 
 | Flag | Required | Purpose |

@@ -5,10 +5,11 @@ import {
   readSystems,
   systemCount,
   systemIdExists,
+  invalidSystemIds,
   addSystem,
   removeSystem,
   instanceLocation,
-  invalidSystemIds,
+  legacyEntriesMessage,
 } from "../lib/systems.js";
 import { envGet, envGetResolved, updateEnvKey } from "../lib/env.js";
 import { adminTokenKey, keyStorageText } from "../lib/instance-keys.js";
@@ -33,7 +34,7 @@ import {
   pickOne,
   type PickChoice,
 } from "../lib/agentos-pick.js";
-import { CLI_NAME, SYSTEMS_CONFIG } from "../lib/constants.js";
+import { CLI_NAME } from "../lib/constants.js";
 import { isInsecureRemoteUrl } from "../lib/transport.js";
 import { dropCachedJwt, isSignInKey, postAuth } from "../lib/agentos-auth.js";
 
@@ -57,11 +58,10 @@ export interface AgentosAddOptions {
 }
 
 /**
- * Register an external AgentOS endpoint in the systems registry. External
- * entries are AgentOS URLs ixora targets but does not lifecycle-manage
- * (a teammate's lab, a cloud endpoint, another locally-running AgentOS).
- * With `invite`, or at the "Sign in now?" prompt, it then signs in
- * (`ixora login`) and stores the sign-in key.
+ * Add an AgentOS instance by URL to the instance list. The CLI never starts
+ * or stops it; it is labeled local or remote from its URL. With `invite`, or
+ * at the "Sign in now?" prompt, it then signs in (`ixora login`) and stores
+ * the sign-in key.
  */
 export async function cmdInstancesAdd(
   opts: AgentosAddOptions = {},
@@ -79,10 +79,8 @@ export async function cmdInstancesAdd(
       "--password-stdin sets the new password for --invite. To sign in with an existing password, add the instance, then run `ixora login -i <id> --user <name> --password-stdin`.",
     );
   }
-  info("Register an external AgentOS endpoint");
-  console.log(
-    `  ${dim("ixora targets this URL but does not lifecycle-manage it.")}`,
-  );
+  info("Add an AgentOS instance");
+  console.log(`  ${dim("Labeled local or remote from its URL; the CLI never starts or stops it.")}`);
   console.log();
 
   // Prompts need an interactive stdin. In a non-TTY context (CI, scripts,
@@ -102,6 +100,8 @@ export async function cmdInstancesAdd(
               return "Instance ID must contain alphanumeric characters";
             if (systemIdExists(cleaned))
               return `Instance '${cleaned}' already exists`;
+            if (invalidSystemIds().includes(cleaned))
+              return `Instance '${cleaned}' is a 0.x entry: remove it first with \`${CLI_NAME} instances remove ${cleaned}\``;
             return true;
           },
           transformer: (value) =>
@@ -117,6 +117,11 @@ export async function cmdInstancesAdd(
   // and falsely report success).
   if (!cleanId) {
     die("Instance ID must contain alphanumeric characters");
+  }
+  if (invalidSystemIds().includes(cleanId)) {
+    die(
+      `Instance '${cleanId}' is a 0.x entry this CLI cannot use. Remove it first with \`${CLI_NAME} instances remove ${cleanId}\`, then add the instance again.`,
+    );
   }
   if (systemIdExists(cleanId)) {
     die(
@@ -263,10 +268,14 @@ export async function cmdInstancesList(cmd?: Command): Promise<void> {
     envGet("IXORA_DEFAULT_INSTANCE") || envGet("IXORA_DEFAULT_SYSTEM")
   ).trim();
   const users = new Map(systems.map((sys) => [sys.id, instanceUser(sys.id)]));
+  // 0.x `kind: stack` / `kind: workspace` entries have no URL: name them so
+  // they don't silently disappear.
+  const legacy = legacyEntriesMessage();
 
   // JSON output: a flat array of the directory (scriptable). `--json id,url`
-  // projects fields.
+  // projects fields. A note about 0.x entries goes to stderr.
   if (cmd && getOutputFormat(cmd) === "json") {
+    if (legacy) process.stderr.write(`Warning: ${legacy}\n`);
     const rows: Record<string, unknown>[] = systems.map((sys) => ({
       id: sys.id,
       name: sys.name,
@@ -283,13 +292,8 @@ export async function cmdInstancesList(cmd?: Command): Promise<void> {
   console.log(`  ${chalk.bold("AgentOS instances")}`);
   console.log();
 
-  // 0.x `kind: stack` / `kind: workspace` entries have no URL: name them so
-  // they don't silently disappear.
-  const invalid = invalidSystemIds();
-  if (invalid.length > 0) {
-    warn(
-      `Skipped ${invalid.join(", ")} in ${SYSTEMS_CONFIG}: no URL. Remove ${invalid.length === 1 ? "it" : "them"} with ${CLI_NAME} instances remove <id>, then add the instance again by URL.`,
-    );
+  if (legacy) {
+    warn(legacy);
     console.log();
   }
 
@@ -345,7 +349,7 @@ function currentDefault(): string {
 
 /**
  * Choose one of the configured instances (local config, no instance needed);
- * `extra` choices follow them. No instances: a stack error naming what to add.
+ * `extra` choices follow them. No instances: an error naming what to add.
  */
 export async function chooseInstance<T extends string | null = string>(
   message: string,
@@ -358,7 +362,9 @@ export async function chooseInstance<T extends string | null = string>(
   }));
   try {
     return await pickOne(message, choices.length > 0 ? [...choices, ...extra] : [], {
-      empty: `No instances configured. Add one first: ${CLI_NAME} instances add`,
+      empty: [`No instances configured. Add one first: ${CLI_NAME} instances add`, legacyEntriesMessage()]
+        .filter(Boolean)
+        .join("\n"),
     });
   } catch (err) {
     if (err instanceof ConfigError) die(err.message);

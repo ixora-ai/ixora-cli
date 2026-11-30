@@ -66,7 +66,7 @@ agno stops a database's migration at the first failing table and records the tab
 ## When to run it
 
 - **After a failed boot migration.** Duplicate schedule names, for example, stop the agno 3.0 migration. Remove the duplicates (`ixora schedules list`, after `ixora features enable schedules`), then run `ixora databases migrate --all`.
-- **Before going back to an older image.** Run `ixora databases migrate --all --target-version 2.5.6` against the new image, then re-pin the old one. The metrics table is not reverted once it holds per-user rows (the API logs a warning and skips it); restore a volume backup in that case. See [Back up and remove](../local-instance.md#back-up-and-remove).
+- **Before going back to an older image.** Run `ixora databases migrate --all --target-version 2.5.6` against the new image, then re-pin the old one. The metrics table is not reverted once it holds per-user rows (the API logs a warning and skips it); restore a volume backup in that case. See [Back up and restore](../local-instance.md#back-up-and-restore).
 - **When a command says so.** agno checks a table's schema the first time it reads it, so `ixora health` stays green while a command fails with:
 
   ```text

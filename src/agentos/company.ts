@@ -33,6 +33,7 @@ import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import { pollBackgroundRun } from "../lib/agentos-background.js";
 import { trackBackgroundRun } from "../lib/agentos-background-runs.js";
 import { EXIT_CODE_PAUSED, surfacePausedRun } from "../lib/agentos-stream.js";
+import { CLI_NAME } from "../lib/constants.js";
 import { confirmed } from "./roles.js";
 
 // `ixora company`: agno's Company OS routes under `/company/*` — the company
@@ -632,9 +633,26 @@ sourcesCommand
       }
       if (!(await confirmed(cmd.opts().yes, `Remove Source ${id}?`, "remove it"))) return;
       await getClient(cmd).request("DELETE", idPath("sources", id));
-      reportMutation(cmd, { source_id: id, action: "removed" }, `Removed Source ${id}.`);
+      reportMutation(
+        cmd,
+        { source_id: id, action: "removed" },
+        `Removed Source ${id}. Bring it back with \`${CLI_NAME} company sources restore ${id}\`.`,
+      );
     } catch (err) {
       fail(cmd, err, SOURCES_LIST);
+    }
+  });
+
+sourcesCommand
+  .command("restore")
+  .argument("<id>", "Source ID")
+  .description("Restore a removed Source")
+  .action(async (id: string, _options, cmd: Command) => {
+    try {
+      const source = await getClient(cmd).request<JsonObject>("POST", idPath("sources", id, "/restore"));
+      reportMutation(cmd, source, `Restored Source ${id}.`);
+    } catch (err) {
+      fail(cmd, err, `${SOURCES_LIST} --include-deleted`);
     }
   });
 
@@ -1027,9 +1045,26 @@ routinesCommand
       }
       if (!(await confirmed(cmd.opts().yes, `Archive Routine ${id}?`, "archive it"))) return;
       const routine = await client.request<JsonObject>("POST", idPath("routines", id, "/archive"));
-      reportMutation(cmd, routine, `Archived Routine ${routineName(routine)} (${id}).`);
+      reportMutation(
+        cmd,
+        routine,
+        `Archived Routine ${routineName(routine)} (${id}). Bring it back with \`${CLI_NAME} company routines restore ${id}\`.`,
+      );
     } catch (err) {
       fail(cmd, err, ROUTINES_LIST);
+    }
+  });
+
+routinesCommand
+  .command("restore")
+  .argument("<id>", "Routine ID")
+  .description("Restore an archived Routine; a scheduled one stays paused until resumed")
+  .action(async (id: string, _options, cmd: Command) => {
+    try {
+      const routine = await getClient(cmd).request<JsonObject>("POST", idPath("routines", id, "/restore"));
+      reportMutation(cmd, routine, `Restored Routine ${routineName(routine)} (${id}).`);
+    } catch (err) {
+      fail(cmd, err, `${ROUTINES_LIST} --include-deleted`);
     }
   });
 

@@ -65,7 +65,7 @@ Instance and care cases need an instance that holds known state. Use a fresh ins
 Before seeding:
 
 1. **An instance** with Company OS, the scheduler and the durable queue on (the defaults of `app.main`) and a working default model. A local instance works: run the release compose file with Docker or Podman (`docs/local-instance.md`).
-2. **An admin identity.** On a local stack the CLI is signed in as `admin` at install.
+2. **An admin identity.** On a local instance, create the first admin with `docker compose exec api python -m auth invite admin --role admin` (or `podman compose exec …`), then redeem the code with `ixora instances add --id <id> --agentos-url <url> --invite`.
 3. **A member identity under a second instance id** pointing at the same URL, so the two sign-ins do not share a keyring entry. The admin runs `ixora users invite evalmember`; the person running the eval redeems the code with `ixora instances add --id <id>-member --agentos-url <url> --invite` (it prompts for the code).
 4. **One IBM i connection for the admin**, added by the person, who types the password: `ixora connections add --host <host> --user <USER>`. It becomes the admin's default connection.
 

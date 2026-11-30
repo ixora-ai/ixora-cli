@@ -571,6 +571,27 @@ describe("ixora company", () => {
       expect(requestFn).not.toHaveBeenCalled();
       expect(JSON.parse(stdout())).toEqual({ dry_run: true, action: "company.sources.remove", target: "s-1" });
     });
+
+    it("remove says how to bring the Source back", async () => {
+      serve({ "DELETE /company/sources/s-1": undefined });
+      await run("sources", "remove", "s-1", "--yes", "-o", "table");
+      expect(stderr()).toContain("company sources restore s-1");
+    });
+
+    it("restore posts /restore", async () => {
+      serve({ "POST /company/sources/s-1/restore": { id: "s-1", product_id: PID, deleted_at: null } });
+      await run("sources", "restore", "s-1", "-o", "table");
+      expect(calls()).toEqual([["POST", "/company/sources/s-1/restore"]]);
+      expect(stderr()).toContain("Restored Source s-1.");
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("restore of a Source that is not removed says so", async () => {
+      serve({ "POST /company/sources/s-1/restore": new APIError(409, '{"detail":"Source is not archived"}') });
+      await run("sources", "restore", "s-1");
+      expect(stderr()).toContain("Source is not archived");
+      expect(process.exitCode).toBe(1);
+    });
   });
 
   // ── routines ──────────────────────────────────────────────────────────────
@@ -844,7 +865,12 @@ describe("ixora company", () => {
         "POST /company/routines/r-1/trigger": { id: "run-1", status: "success" },
       });
       await run("routines", "trigger", "r-1", "-o", "json", "--timeout", "5");
-      expect(ctorFn.mock.calls.map((c) => (c[0] as { timeout: number }).timeout)).toEqual([5_000]);
+      // Each client also builds a non-retrying twin (maxRetries 0) for
+      // requests other than GET; count the clients the command asked for.
+      const clients = ctorFn.mock.calls
+        .map((c) => c[0] as { timeout: number; maxRetries?: number })
+        .filter((options) => options.maxRetries !== 0);
+      expect(clients.map((options) => options.timeout)).toEqual([5_000]);
     });
 
     it("trigger says the run continues when the wait times out", async () => {
@@ -906,6 +932,15 @@ describe("ixora company", () => {
       await run("routines", "archive", "r-1", "--yes", "-o", "table");
       expect(calls()).toEqual([["POST", "/company/routines/r-1/archive"]]);
       expect(stderr()).toContain("Archived Routine nightly");
+      expect(stderr()).toContain("company routines restore r-1");
+    });
+
+    it("restore posts /restore and reports the restored Routine", async () => {
+      serve({ "POST /company/routines/r-1/restore": ROUTINE });
+      await run("routines", "restore", "r-1", "-o", "table");
+      expect(calls()).toEqual([["POST", "/company/routines/r-1/restore"]]);
+      expect(stderr()).toContain("Restored Routine nightly (r-1).");
+      expect(process.exitCode).toBe(0);
     });
 
     it("archive without --yes and no terminal refuses", async () => {

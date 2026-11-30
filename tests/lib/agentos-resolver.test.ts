@@ -74,6 +74,16 @@ describe("resolveAgentOSTarget", () => {
     expect(err.message).not.toContain("stack");
   });
 
+  it("names 0.x entries when they are all the file holds", async () => {
+    writeFileSync(configFile, `systems:\n  - id: default\n    name: 'Default'\n    kind: stack\n`);
+    const err = await resolveAgentOSTarget({}).catch((e: unknown) => e);
+    if (!(err instanceof ResolverError)) throw new Error("expected a ResolverError");
+    expect(err.reason).toBe("no-systems");
+    expect(err.message).toContain("default in");
+    expect(err.message).toContain(`${CLI_NAME} instances remove <id>`);
+    expect(err.message).toContain("release-notes/v1.md");
+  });
+
   it("picks the only configured instance and uses its URL as given", async () => {
     writeFileSync(
       configFile,

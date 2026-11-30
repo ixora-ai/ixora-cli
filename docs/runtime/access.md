@@ -515,7 +515,7 @@ The product's runs use your connections: the agent's bindings, or your default c
 |---|---|---|
 | ``Your sign-in on <instance> was revoked. Sign in again with `ixora login -i <instance>`.`` | `401 session_revoked` | You signed out, an admin disabled you, or your key expired. Sign in again |
 | `Your sign-in on <instance> is no longer valid. Sign in again: ixora login -i <instance>` | 401 from the key exchange | Same as above |
-| `<instance> runs a pre-v1 image, which this CLI cannot sign in to. See <guide>` | 404 from the key exchange | Move the instance to v1 with the linked cutover guide |
+| `<instance> runs a pre-v1 image, which this CLI cannot sign in to. See <guide>` | 404 from the key exchange | Move the instance to v1 with the [preview-to-v1 cutover guide](https://github.com/ibmi-agi/ixora/blob/main/docs/release-notes/v1.md) |
 | ``Authorization header missing. Sign in with `ixora login -i <instance>`, or pass a service-account token with --key-stdin or IXORA_KEY.`` | `401` | The CLI has no credential for the instance. Sign in, or pass a token |
 | `Insufficient permissions. Required scope(s): …` | `403` | Your role or the token's scopes lack that scope |
 | `Invalid or expired service account token` | `401` | The token was revoked or expired, or its owner was disabled |

@@ -390,10 +390,24 @@ export class ChatController {
    */
   private reportUnsupportedPause(pause: CapturedPause): void {
     const kind = this.entity?.kind ?? "agent";
+    const id = this.entity?.id ?? pause.entityId;
+    // Each kind's `continue` takes the resolved requirements in its own form.
+    const resolved =
+      kind === "agent"
+        ? "'<tool_results JSON>'"
+        : kind === "team"
+          ? "--requirements '<requirements JSON>'"
+          : "'<step_requirements JSON>'";
+    const sessionId = pause.sessionId ?? this.sessionId;
+    const session = sessionId ? ` --session-id ${sessionId}` : "";
+    const gated =
+      kind === "workflow"
+        ? ` (turn the command on first with \`${CLI_NAME} features enable workflows\`)`
+        : "";
     this.addError(
       "the run paused with requirements chat cannot answer (no confirmation-gated tools — " +
         "likely user-input or external approval). It remains paused; resolve it with " +
-        `\`ixora ${kind}s continue ${pause.runId}\` or \`ixora approvals list\`.`,
+        `\`${CLI_NAME} ${kind}s continue ${id} ${pause.runId} ${resolved}${session}\`${gated}.`,
     );
   }
 

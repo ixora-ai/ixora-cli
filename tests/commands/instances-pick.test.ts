@@ -18,16 +18,8 @@ vi.mock("../../src/lib/constants.js", async () => {
     ...actual,
     IXORA_DIR: tmpDir,
     ENV_FILE: join(tmpDir, ".env"),
-    COMPOSE_FILE: join(tmpDir, "docker-compose.yml"),
     SYSTEMS_CONFIG: join(tmpDir, "ixora-systems.yaml"),
   };
-});
-
-vi.mock("../../src/lib/compose.js", async () => {
-  const actual = await vi.importActual<typeof import("../../src/lib/compose.js")>(
-    "../../src/lib/compose.js",
-  );
-  return { ...actual, writeComposeFile: vi.fn() };
 });
 
 const selectFn = vi.fn();

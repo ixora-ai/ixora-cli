@@ -63,7 +63,10 @@ export async function serverVersionSkew(
     return null;
   }
   if (typeof osVersion === "string" && !inCliMajor(osVersion, cliVersion)) {
-    return `${label} runs Ixora ${osVersion}; CLI ${cliVersion} is built for ${semverMajor(cliVersion)}.x. See ${UPGRADE_GUIDE_URL}`;
+    const line = `${label} runs Ixora ${osVersion}; CLI ${cliVersion} is built for ${semverMajor(cliVersion)}.x.`;
+    // The cutover guide covers a 0.x preview server (`latest` is the preview's tag) only.
+    const preview = osVersion.trim() === "latest" || semverMajor(osVersion) === 0;
+    return preview ? `${line} See ${UPGRADE_GUIDE_URL}` : line;
   }
   return null;
 }

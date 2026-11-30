@@ -1,8 +1,8 @@
 import { parseNonNegativeInt, parsePositiveInt } from "../lib/agentos-options.js";
 import type { AgentOSClient } from "@worksofadam/agentos-sdk";
 import { Command } from "commander";
-import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
-import { continueErrorContext, handleError } from "../lib/agentos-errors.js";
+import { getClient, getRunClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
+import { continueErrorContext, handleError, isTimeoutError } from "../lib/agentos-errors.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
   getOutputFormat,
@@ -24,6 +24,7 @@ import {
   emitBackgroundStart,
   emitQueuedContinue,
   pausedSummary,
+  reportRunTimeout,
   runsAction,
   watchRun,
 } from "../lib/agentos-runs-command.js";
@@ -140,6 +141,9 @@ workflowsCommand
     "Verify the workflow exists and emit the request payload as JSON without running",
   )
   .action(async (workflowId: string, message: string, options, cmd) => {
+    // Set once a run request that waits for the run to finish is sent, so a
+    // timeout on it is reported as a run that may still be going.
+    let runSent = false;
     try {
       if (options.background && options.stream) {
         writeError(
@@ -203,11 +207,13 @@ workflowsCommand
           resourceId: workflowId,
         });
       } else if (options.bypassConfirmations) {
-        const runResult = await client.workflows.run(workflowId, {
+        runSent = true;
+        const runResult = await getRunClient(cmd).workflows.run(workflowId, {
           message,
           sessionId: options.sessionId,
           userId: options.userId,
         });
+        runSent = false;
         await handleNonStreamRun(
           cmd,
           { result: runResult },
@@ -215,21 +221,25 @@ workflowsCommand
         );
         result = pausedSummary(runResult as Record<string, unknown>);
       } else {
+        runSent = true;
+        const runClient = getRunClient(cmd);
         await handleNonStreamRun(
           cmd,
           () =>
-            client.workflows.run(workflowId, {
+            runClient.workflows.run(workflowId, {
               message,
               sessionId: options.sessionId,
               userId: options.userId,
             }),
           { resourceType: "workflow", resourceId: workflowId },
         );
+        runSent = false;
       }
 
       if (result?.paused && result.runId && options.bypassConfirmations) {
+        // Its continue waits for the run, like the run request itself.
         await watchRun(
-          client,
+          getRunClient(cmd),
           cmd,
           "workflow",
           {
@@ -241,6 +251,10 @@ workflowsCommand
         );
       }
     } catch (err) {
+      if (runSent && isTimeoutError(err)) {
+        reportRunTimeout("workflow", workflowId, options.sessionId);
+        return;
+      }
       handleError(err, {
         resource: "Workflow",
         identifier: workflowId,
@@ -294,6 +308,8 @@ workflowsCommand
       options,
       cmd,
     ) => {
+      // Set while the continue request waits for the run.
+      let continueSent = false;
       try {
         if (!isJsonArray(stepRequirements)) {
           writeError(
@@ -302,13 +318,14 @@ workflowsCommand
           process.exitCode = 1;
           return;
         }
-        const client = getClient(cmd);
         const payload = { kind: "workflow", stepRequirements } as const;
-        const result = await sendContinue(client, workflowId, runId, payload, {
+        continueSent = true;
+        const result = await sendContinue(getRunClient(cmd), workflowId, runId, payload, {
           sessionId: options.sessionId,
           userId: options.userId,
           stream: Boolean(options.stream),
         });
+        continueSent = false;
         if (isRunStream(result)) {
           await handleStreamRun(cmd, result, "workflow", {
             resourceId: workflowId,
@@ -325,6 +342,10 @@ workflowsCommand
           );
         }
       } catch (err) {
+        if (continueSent && isTimeoutError(err)) {
+          reportRunTimeout("workflow", workflowId, options.sessionId);
+          return;
+        }
         handleError(err, {
           ...continueErrorContext(err, "Workflow", workflowId, "ixora workflows list", runId),
           ...urlContext(cmd),

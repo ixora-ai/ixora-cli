@@ -42,7 +42,20 @@ export function keyStorageText(inKeyring: boolean): string {
 
 /** Remove instance `id`'s credential from .env, and its keyring entry when it is a keyring reference. */
 export function removeInstanceKey(id: string, envFile: string = ENV_FILE): void {
-  const key = adminTokenKey(id);
+  removeStoredKey(adminTokenKey(id), envFile);
+}
+
+/**
+ * The .env keys a 0.x stack entry kept for its IBM i sign-on. The v1 CLI
+ * never writes them; removing the entry removes them.
+ */
+export function legacyStackKeys(id: string): string[] {
+  const prefix = `SYSTEM_${id.toUpperCase().replace(/-/g, "_")}_`;
+  return ["HOST", "PORT", "USER", "PASS", "JDBC_OPTIONS"].map((name) => prefix + name);
+}
+
+/** Remove `key` from .env, and its keyring entry when it is a keyring reference. */
+export function removeStoredKey(key: string, envFile: string = ENV_FILE): void {
   const raw = envGet(key, envFile);
   if (refBackend(raw) === "keyring") keyringDelete(parseRef(raw).path);
   removeEnvKey(key, envFile);

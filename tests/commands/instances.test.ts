@@ -93,7 +93,8 @@ describe("instances commands", () => {
       expect(line("cloud")).toContain("remote");
       // A 0.x entry with no URL is not listed, but named.
       expect(line("old")).toBe("");
-      expect(warned).toContain("Skipped old");
+      expect(warned).toContain("old in");
+      expect(warned).toContain("0.x stack entry");
     });
 
     it("marks only a configured default", async () => {
@@ -253,6 +254,24 @@ describe("instances commands", () => {
 
       const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
       expect(output).toContain("No AgentOS configured");
+    });
+
+    it("with only 0.x entries, --json keeps stdout clean JSON and names them on stderr", async () => {
+      writeFileSync(ENV_FILE, "");
+      writeFileSync(SYSTEMS_CONFIG, `systems:\n  - id: default\n    name: 'Default'\n    kind: stack\n`);
+      const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+      const stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+      const { createProgram } = await import("../../src/cli.js");
+      const { CLI_NAME, UPGRADE_GUIDE_URL } = await import("../../src/lib/constants.js");
+      await createProgram().parseAsync(["node", "ixora", "instances", "list", "--json"]);
+      const out = stdoutSpy.mock.calls.map((c) => String(c[0])).join("");
+      const err = stderrSpy.mock.calls.map((c) => String(c[0])).join("");
+      stdoutSpy.mockRestore();
+      stderrSpy.mockRestore();
+      expect(JSON.parse(out)).toEqual([]);
+      expect(err).toContain("default in");
+      expect(err).toContain(`${CLI_NAME} instances remove <id>`);
+      expect(err).toContain(UPGRADE_GUIDE_URL);
     });
   });
 

@@ -244,13 +244,13 @@ single quotes, where the shell changes nothing. Write an apostrophe inside the
 message as `'\''`, or rephrase.
 
 ```bash
-ixora agents run ibmi-agent--default 'List the 10 largest tables in QSYS2'
-ixora agents run ibmi-agent--default '...' --stream
-ixora agents run ibmi-agent--default '...' --session-id <session_id>
-ixora agents run ibmi-agent--default '...' -o compact
-ixora agents run ibmi-agent--default '...' --background
-ixora agents run ibmi-agent--default '...' --background --bypass-confirmations
-ixora agents run ibmi-agent--default '...' --model anthropic:claude-opus-4-6
+ixora agents run ibmi-agent 'List the 10 largest tables in QSYS2'
+ixora agents run ibmi-agent '...' --stream
+ixora agents run ibmi-agent '...' --session-id <session_id>
+ixora agents run ibmi-agent '...' -o compact
+ixora agents run ibmi-agent '...' --background
+ixora agents run ibmi-agent '...' --background --bypass-confirmations
+ixora agents run ibmi-agent '...' --model anthropic:claude-opus-4-6
 ```
 
 | Flag | Effect |
@@ -275,6 +275,10 @@ An agent with a slot that runs on nothing for you is refused with
   ([output formats](../output-formats.md)). `-o compact` prints a JSON
   projection: `status`, `run_id`, `session_id`, `agent_id`, `content`,
   `pending_tool`, `metrics`.
+  The command waits up to 600 seconds for the run to finish; `--timeout`
+  changes that. When the wait times out, the run may still be going on the
+  server: the CLI says so, names the `sessions` command that finds the run,
+  and exits `1`.
 - With `--stream`: prints events as they arrive. The final summary follows `-o`.
 
 ### Exit codes
@@ -305,7 +309,7 @@ for 24 hours and prints the next steps on stderr, so `-o json` and
 
 To confirm: ixora agents continue 5046ca44-... --confirm --stream
 To reject:  ixora agents continue 5046ca44-... --reject --stream
-(agent_id ibmi-security-agent--default will be looked up from the cache)
+(agent_id ibmi-security-agent will be looked up from the cache)
 ```
 
 Resolve it one of two ways:
@@ -491,7 +495,7 @@ ixora agents pending 5046ca44-ffc0-4468-8d92-db215001cbfe --json   # the cache e
 ```text
   RUN ID                                 AGENT                          AGE   TOOLS   TOOL NAMES
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  5046ca44-ffc0-4468-8d92-db215001cbfe   ibmi-security-agent--default   2m    2       validate_and_run_sql, validate_and_run_sql
+  5046ca44-ffc0-4468-8d92-db215001cbfe   ibmi-security-agent            2m    2       validate_and_run_sql, validate_and_run_sql
 
 Approve: ixora agents continue <RUN ID> --confirm --stream
 Reject:  ixora agents continue <RUN ID> --reject --stream
@@ -511,9 +515,9 @@ Reconnect to a running agent's SSE stream after the connection dropped. The
 server replays the events you missed.
 
 ```bash
-ixora agents resume ibmi-agent--default <run_id>
-ixora agents resume ibmi-agent--default <run_id> --last-event-index 42
-ixora agents resume ibmi-agent--default <run_id> --session-id <session_id>
+ixora agents resume ibmi-agent <run_id>
+ixora agents resume ibmi-agent <run_id> --last-event-index 42
+ixora agents resume ibmi-agent <run_id> --session-id <session_id>
 ```
 
 | Flag | Effect |
@@ -528,12 +532,12 @@ ixora agents resume ibmi-agent--default <run_id> --session-id <session_id>
 Cancel a run in progress.
 
 ```bash
-ixora agents cancel ibmi-agent--default <run_id>
-ixora agents cancel ibmi-agent--default <run_id> --session-id <session_id>
+ixora agents cancel ibmi-agent <run_id>
+ixora agents cancel ibmi-agent <run_id> --session-id <session_id>
 ```
 
 ```text
-Success: Cancelled run <run_id> for agent ibmi-agent--default
+Success: Cancelled run <run_id> for agent ibmi-agent
 ```
 
 | Flag | Effect |
@@ -1121,10 +1125,10 @@ else who runs the agent gets the instance default. A `bypass` set by an admin,
 and any `confirm`, cover every run.
 
 ```bash
-ixora agents set-approval ibmi-agent--default bypass
-ixora agents set-approval ibmi-agent--default            # in a terminal: choose the mode
+ixora agents set-approval ibmi-agent bypass
+ixora agents set-approval ibmi-agent                     # in a terminal: choose the mode
 ixora agents set-approval                                # in a terminal: choose the agent, then the mode
-ixora agents set-approval ibmi-agent--default --clear    # back to the instance default
+ixora agents set-approval ibmi-agent --clear             # back to the instance default
 ixora agents set-approval --default bypass               # the instance default (admin)
 ixora agents set-approval --default --clear              # remove it: confirm applies again (admin)
 ixora agents set-approval --default -o json             # show the instance default
@@ -1141,7 +1145,7 @@ ixora agents set-approval --default -o json             # show the instance defa
   (`403 not_agent_owner`). A built-in agent's mode is admin-only.
 - The output names the mode in force, the setting that chose it, and the
   instance:
-  `Success: Agent 'ibmi-agent--default' approval mode set to bypass (agent setting) on prod.`
+  `Success: Agent 'ibmi-agent' approval mode set to bypass (agent setting) on prod.`
   With `--default`: `Success: Default approval mode on prod is now bypass (was
   confirm). …`. Setting `bypass` adds a warning line on stderr.
 - `-o json` prints `{agent_id, mode, rule}`. `rule` is `override` (the agent's
@@ -1312,7 +1316,7 @@ An unknown name exits `1` with `Error: Toolset '<name>' not found.` and the
 ### Run in the background, then collect the result
 
 ```bash
-ixora agents run ibmi-agent--default 'Audit Db2 table permissions' --background
+ixora agents run ibmi-agent 'Audit Db2 table permissions' --background
 # → { "run_id": "run-7f3a", "session_id": "sess-91", "status": "PENDING" }
 
 ixora agents runs                       # list background runs
@@ -1324,7 +1328,7 @@ ixora agents runs run-7f3a --watch      # wait until it finishes, then print the
 
 ```bash
 # --bypass-confirmations is set once, when the run starts
-ixora agents run ibmi-agent--default 'Drop the TEMP_* tables' --background --bypass-confirmations
+ixora agents run ibmi-agent 'Drop the TEMP_* tables' --background --bypass-confirmations
 # → { "run_id": "run-c2d8", ... }
 
 nohup ixora agents runs run-c2d8 --watch > run-c2d8.log 2>&1 &
@@ -1334,7 +1338,7 @@ tail -f run-c2d8.log
 ### Capture ids for follow-up calls
 
 ```bash
-OUT=$(ixora agents run ibmi-agent--default 'Summarize QSYSOPR messages' -o json)
+OUT=$(ixora agents run ibmi-agent 'Summarize QSYSOPR messages' -o json)
 RUN_ID=$(echo "$OUT" | jq -r '.run_id')
 SESSION_ID=$(echo "$OUT" | jq -r '.session_id')
 TRACE_ID=$(ixora traces list --run-id "$RUN_ID" -o json | jq -r '.data[0].trace_id')   # a run id is not a trace id
@@ -1355,7 +1359,7 @@ ixora agents pending --json \
 ### Branch a script on pause or completion
 
 ```bash
-ixora agents run ibmi-agent--default 'Audit job logs' --stream
+ixora agents run ibmi-agent 'Audit job logs' --stream
 case $? in
   0) echo "Run completed";;
   4) echo "Run paused. Review with: ixora agents pending"; exit 0;;

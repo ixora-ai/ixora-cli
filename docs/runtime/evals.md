@@ -31,21 +31,21 @@ Creates and runs an eval, and waits for the result. Evals with a judge model can
 
 ```bash
 # Accuracy
-ixora evals run --agent-id ibmi-agent--default --eval-type accuracy \
+ixora evals run --agent-id ibmi-agent --eval-type accuracy \
   --input 'What is 2+2?' --expected-output '4'
 
 # Agent as judge
-ixora evals run --agent-id ibmi-agent--default --eval-type agent_as_judge \
+ixora evals run --agent-id ibmi-agent --eval-type agent_as_judge \
   --input 'Which jobs are waiting on a message?' \
   --criteria 'Names each job in MSGW status and says what to do next'
 
 # Reliability
-ixora evals run --agent-id ibmi-agent--default --eval-type reliability \
+ixora evals run --agent-id ibmi-agent --eval-type reliability \
   --input 'List the tables in library ACMEDEV' \
   --expected-tool-calls list_tables
 
 # Performance, with two warm-up runs
-ixora evals run --team-id ibmi-team--default --eval-type performance \
+ixora evals run --team-id ibmi-team --eval-type performance \
   --input 'Give me a one-line system health summary' --warmup-runs 2
 ```
 
@@ -79,7 +79,7 @@ The result has the same fields as [`get`](#get-eval_run_id).
 
 ```bash
 ixora evals list
-ixora evals list --agent-id ibmi-agent--default --type accuracy
+ixora evals list --agent-id ibmi-agent --type accuracy
 ixora evals list --json id,name,eval_type
 ```
 

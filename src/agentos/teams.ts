@@ -5,10 +5,11 @@ import { Command } from "commander";
 import { isPromptCancellation } from "../lib/agentos-admin.js";
 import {
   getClient,
+  getRunClient,
   instanceLabel,
   urlContext,
 } from "../lib/agentos-client.js";
-import { continueErrorContext, handleError } from "../lib/agentos-errors.js";
+import { continueErrorContext, handleError, isTimeoutError } from "../lib/agentos-errors.js";
 import { canPick, needArgument, pickOne } from "../lib/agentos-pick.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
@@ -42,6 +43,7 @@ import {
   emitBackgroundStart,
   emitQueuedContinue,
   pausedSummary,
+  reportRunTimeout,
   runsAction,
   watchRun,
 } from "../lib/agentos-runs-command.js";
@@ -251,6 +253,9 @@ teamsCommand
     "Verify the team exists and emit the request payload as JSON without running",
   )
   .action(async (teamId: string, message: string, options, cmd) => {
+    // Set once a run request that waits for the run to finish is sent, so a
+    // timeout on it is reported as a run that may still be going.
+    let runSent = false;
     try {
       if (options.background && options.stream) {
         writeError(
@@ -312,11 +317,13 @@ teamsCommand
           resourceId: teamId,
         });
       } else if (options.bypassConfirmations) {
-        const runResult = await client.teams.run(teamId, {
+        runSent = true;
+        const runResult = await getRunClient(cmd).teams.run(teamId, {
           message,
           sessionId: options.sessionId,
           userId: options.userId,
         });
+        runSent = false;
         await handleNonStreamRun(
           cmd,
           { result: runResult },
@@ -324,21 +331,25 @@ teamsCommand
         );
         result = pausedSummary(runResult as Record<string, unknown>);
       } else {
+        runSent = true;
+        const runClient = getRunClient(cmd);
         await handleNonStreamRun(
           cmd,
           () =>
-            client.teams.run(teamId, {
+            runClient.teams.run(teamId, {
               message,
               sessionId: options.sessionId,
               userId: options.userId,
             }),
           { resourceType: "team", resourceId: teamId },
         );
+        runSent = false;
       }
 
       if (result?.paused && result.runId && options.bypassConfirmations) {
+        // Its continue waits for the run, like the run request itself.
         await watchRun(
-          client,
+          getRunClient(cmd),
           cmd,
           "team",
           {
@@ -350,6 +361,10 @@ teamsCommand
         );
       }
     } catch (err) {
+      if (runSent && isTimeoutError(err)) {
+        reportRunTimeout("team", teamId, options.sessionId);
+        return;
+      }
       handleError(err, {
         resource: "Team",
         identifier: teamId,
@@ -409,6 +424,8 @@ teamsCommand
       options,
       cmd,
     ) => {
+      // Set while the continue request waits for the run.
+      let continueSent = false;
       try {
         const requirements = options.requirements as string | undefined;
         if (message === undefined && requirements === undefined) {
@@ -425,17 +442,18 @@ teamsCommand
           process.exitCode = 1;
           return;
         }
-        const client = getClient(cmd);
         const payload: ContinuePayload = {
           kind: "team",
           ...(requirements !== undefined ? { requirements } : {}),
           ...(message !== undefined ? { input: message } : {}),
         };
-        const result = await sendContinue(client, teamId, runId, payload, {
+        continueSent = true;
+        const result = await sendContinue(getRunClient(cmd), teamId, runId, payload, {
           sessionId: options.sessionId,
           userId: options.userId,
           stream: Boolean(options.stream),
         });
+        continueSent = false;
         if (isRunStream(result)) {
           await handleStreamRun(cmd, result, "team", {
             resourceId: teamId,
@@ -453,6 +471,10 @@ teamsCommand
           );
         }
       } catch (err) {
+        if (continueSent && isTimeoutError(err)) {
+          reportRunTimeout("team", teamId, options.sessionId);
+          return;
+        }
         handleError(err, {
           ...continueErrorContext(err, "Team", teamId, "ixora teams list", runId),
           ...urlContext(cmd),

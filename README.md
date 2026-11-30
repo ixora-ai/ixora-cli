@@ -70,8 +70,8 @@ The CLI never asks for IBM i credentials up front. `ixora connections add` shows
 |---|---|
 | `chat` | Interactive chat TUI for agents, teams, and workflows, with inline approvals; opens Ixora Assistant (the team `superagent`) when the instance serves it (terminal only) |
 | `agents list\|get\|run\|runs\|continue\|pending\|resume\|cancel` | Run agents, continue paused runs, and manage background runs |
-| `agents init\|apply\|diff\|bind\|versions\|rollback\|set-model\|set-approval\|delete` | Create, apply, and version manifest agents; bind profile slots to connections; set an agent's default model and approval mode, and the instance's default approval mode; archive an agent |
-| `agents skills push\|list\|get\|delete` / `agents toolsets` | Platform skills that manifests reference, in personal or instance scope; the curated IBM i toolset catalog |
+| `agents init\|apply\|diff\|inspect\|bind\|versions\|rollback\|set-model\|set-approval\|delete` | Create, apply, and version manifest agents; inspect an agent's effective settings; bind profile slots to connections; set an agent's default model and approval mode, and the instance's default approval mode; archive an agent |
+| `agents skills push\|list\|get\|delete` / `agents toolsets list\|get` | Platform skills that manifests reference, in personal or instance scope; the curated IBM i toolset catalog |
 | `teams list\|get\|run\|runs\|continue\|resume\|cancel\|set-model` | Run and manage teams |
 | `workflows list\|get\|run\|runs\|continue\|resume\|cancel` | Run and manage workflows (**gated**) |
 | `sessions list\|get\|create\|update\|delete\|delete-all\|runs\|compactions\|browse` | Manage sessions; `browse` is interactive |
@@ -86,13 +86,13 @@ The CLI never asks for IBM i credentials up front. `ixora connections add` shows
 | `metrics get\|refresh\|refresh-status` | View and refresh metrics |
 | `databases migrate` | Re-run schema migrations on every database (`--all`) or one |
 | `registries list` | List registry items |
-| `components list\|get\|create\|update\|delete\|restore\|config` | Manage components (`delete` archives; `restore` undoes it) |
+| `components list\|get\|create\|update\|delete\|restore` / `components config list\|create\|update\|delete` | Manage components (`delete` archives; `restore` undoes it) |
 | `models list\|add\|remove` | List the instance's model catalog; add and remove models with no restart (`add`, `remove`: admin) |
 | `models default [model]` | Show or set the instance's default model; `--clear` goes back to the environment default (setting: admin) |
 | `models providers list\|add\|update\|check\|remove` | Manage the model providers (API keys, custom API providers, OpenAI-compatible servers) models run on, with no restart (admin) |
 | `status` | Show where you stand: who you are, each agent and the IBM i user it runs as, and what needs attention |
 | `health` | Ping `/health` and report status, uptime, and latency |
-| `docs` | Inspect the raw HTTP API through `/openapi.json` |
+| `docs list\|show\|spec` | Inspect the raw HTTP API through `/openapi.json` |
 
 ### Gated command groups
 
@@ -116,7 +116,7 @@ ixora instances default prod        # every command from now on
 ixora instances default --clear     # back to requiring --instance
 ```
 
-`--instance` always wins over the default. Register an AgentOS running elsewhere with `ixora instances add`; it offers to sign in. See [docs/runtime/access.md](docs/runtime/access.md) and [docs/instances.md](docs/instances.md).
+`--instance` always wins over the default. Register an instance, local or remote, with `ixora instances add`; it offers to sign in. See [docs/runtime/access.md](docs/runtime/access.md) and [docs/instances.md](docs/instances.md).
 
 ## Global options
 

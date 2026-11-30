@@ -1,13 +1,13 @@
 // Process-level context for AgentOS commands.
 //
 // The preAction hook on the root program runs the resolver, computes which
-// local AgentOS endpoint to talk to, and stashes the result here. Ported
+// AgentOS endpoint to talk to, and stashes the result here. Ported
 // agno-cli commands read it through `getClient()` / `getBaseUrl()` instead
 // of agno-cli's per-command Commander-walk pattern. This keeps the ported
 // commands close to upstream while replacing the source of truth.
 
 export interface ResolvedAgentOSContext {
-  /** Fully qualified AgentOS base URL, e.g. http://localhost:18001 */
+  /** Fully qualified AgentOS base URL, e.g. http://127.0.0.1:8000 */
   baseUrl: string;
   /** Optional API key (SYSTEM_<ID>_AGENTOS_KEY). Empty/undefined for local unauth */
   securityKey?: string;
