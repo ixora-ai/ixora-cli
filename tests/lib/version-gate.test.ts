@@ -61,6 +61,15 @@ describe("version gate", () => {
       expect(line).toContain(UPGRADE_GUIDE_URL);
     });
 
+    it("links the cutover guide only for a 0.x server", async () => {
+      stubInfo({ os_version: "2.0.0" });
+      const line = await serverVersionSkew(ctx("http://localhost:8000"), "default", "1.0.0");
+      expect(line).toContain("default runs Ixora 2.0.0");
+      expect(line).not.toContain(UPGRADE_GUIDE_URL);
+      stubInfo({ os_version: "latest" });
+      expect(await serverVersionSkew(ctx("http://localhost:8000"), "default", "1.0.0")).toContain(UPGRADE_GUIDE_URL);
+    });
+
     it("is null when the majors match", async () => {
       stubInfo({ os_version: "1.2.0" });
       expect(await serverVersionSkew(ctx("http://localhost:18000"), "default", "1.0.0")).toBeNull();
