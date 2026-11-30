@@ -353,11 +353,11 @@ describe("handleError — auth and the instance's guards", () => {
     );
   });
 
-  it("invalid_code says to ask an admin for a new code", () => {
+  it("invalid_code passes the server's message through", () => {
     const err = new AuthRequestError(400, "invalid_code", "Invalid code", {});
     expect(() => handleError(err)).toThrow("__exit__");
     expect(stderr()).toBe(
-      "Error: The code is invalid, used, or expired. Ask an admin for a new one. (400 invalid_code)\n",
+      "Error: Invalid code (400 invalid_code)\n",
     );
   });
 

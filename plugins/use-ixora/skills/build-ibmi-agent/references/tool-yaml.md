@@ -49,6 +49,7 @@ A tool names no host or credentials: there is no `sources:` block and no `source
 - `parameters` is a list of objects, each with at least `name` and `type`.
 - `type` is lowercase: `string`, `boolean`, `integer`, `float`, or `array`. `number` is invalid.
 - Numeric bounds are `min` and `max`, not `minimum` and `maximum`. String and array bounds are `minLength` and `maxLength`.
+- `sensitive: true` on a parameter marks its value as a secret, such as a password or a key: once the tool runs, the value is masked as `********` in stored sessions, traces and logs. Use it for every secret a tool takes.
 - Qualify every object (`QSYS2.ACTIVE_JOB_INFO`, `ORDLIB.ORDHDR`). Diff warns about unqualified names, and on an agent profile with `requires`, objects it does not declare.
 
 An error names its source: `tools.ibmi_files[tools/jobs.yaml]: …` for a file, `tools.ibmi.<name>…` for an inline tool.

@@ -12,7 +12,7 @@
       "description": "Operate the Ixora platform from the command line with the ixora CLI — local instances with Docker or Podman, instances (local and remote), agents, teams, workflows, traces, sessions, memories, knowledge.",
       "version": "0.1.2",
       "author": { "name": "ibmi-agi" },
-      "license": "MIT",
+      "license": "Apache-2.0",
       "keywords": ["ixora", "ibm-i", "agentos", "cli", "agent", "trace", "session", "knowledge"],
       "category": "development"
     }

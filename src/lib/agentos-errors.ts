@@ -134,8 +134,6 @@ function describeAuthRefusal(err: unknown, ctx?: ErrorContext): DescribedError |
     text = `Your sign-in on ${where} was revoked. Sign in again with \`${signInCommand(ctx)}\`.`;
   } else if (errorId === "authentication_required") {
     text = `${message.replace(/\.$/, "")}. ${signInHint(ctx)}`;
-  } else if (errorId === "invalid_code") {
-    text = "The code is invalid, used, or expired. Ask an admin for a new one.";
   }
   // agno and ixora word a missing scope the same way; only the status shows.
   const suffix = errorId === "insufficient_scope" ? `(${status})` : `(${status} ${errorId})`;
@@ -369,7 +367,7 @@ function formatMigrationRequired(err: InternalServerError): string | null {
  */
 export interface DescribedError {
   message: string;
-  /** 1 = user/input error, 2 = system/stack fault. */
+  /** 1 = user/input error, 2 = system fault. */
   exitCode: number;
 }
 

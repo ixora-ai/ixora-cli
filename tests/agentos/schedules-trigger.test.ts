@@ -78,9 +78,12 @@ async function run(args: string[]): Promise<void> {
 }
 
 function timeoutsPassedToClients(): number[] {
-  return ctorFn.mock.calls.map(
-    (c) => (c[0] as { timeout: number }).timeout,
-  );
+  // Each client also builds a non-retrying twin (maxRetries 0) for requests
+  // other than GET; count the clients the command asked for.
+  return ctorFn.mock.calls
+    .map((c) => c[0] as { timeout: number; maxRetries?: number })
+    .filter((options) => options.maxRetries !== 0)
+    .map((options) => options.timeout);
 }
 
 describe("schedules trigger", () => {

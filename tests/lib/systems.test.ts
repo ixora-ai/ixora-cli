@@ -10,7 +10,9 @@ import {
   instanceLocation,
   addSystem,
   removeSystem,
+  legacyEntriesMessage,
 } from "../../src/lib/systems.js";
+import { CLI_NAME, UPGRADE_GUIDE_URL } from "../../src/lib/constants.js";
 import { SAMPLE_SYSTEMS_YAML } from "../helpers/fixtures.js";
 
 describe("systems", () => {
@@ -78,11 +80,70 @@ describe("systems", () => {
       expect(readSystems(configFile).map((s) => s.id)).toEqual(["cloud"]);
     });
 
+    it.each([
+      [
+        "double-quoted values",
+        `systems:\n  - id: "lab"\n    name: "Lab box"\n    url: "https://lab.example.com"\n`,
+      ],
+      [
+        "plain values and comments",
+        `# instances\nsystems:\n  # the lab\n  - id: lab # inline\n    name: Lab box\n    url: https://lab.example.com # inline\n`,
+      ],
+      [
+        "entries at column 0",
+        `systems:\n- id: lab\n  name: 'Lab box'\n  url: 'https://lab.example.com'\n`,
+      ],
+      [
+        "a different indentation and field order",
+        `systems:\n    -   url: 'https://lab.example.com'\n        id: lab\n        name: Lab box\n`,
+      ],
+      ["flow style", `systems: [{id: lab, name: Lab box, url: "https://lab.example.com"}]\n`],
+    ])("reads %s", (_label, yaml) => {
+      writeFileSync(configFile, yaml);
+      expect(readSystems(configFile)).toEqual([
+        { id: "lab", name: "Lab box", url: "https://lab.example.com" },
+      ]);
+    });
+
+    it("reads a numeric id as text", () => {
+      writeFileSync(configFile, `systems:\n  - id: 123\n    url: 'https://lab.example.com'\n`);
+      expect(readSystems(configFile)).toEqual([
+        { id: "123", name: "123", url: "https://lab.example.com" },
+      ]);
+    });
+
+    it("throws for a file that is not valid YAML, naming the file", () => {
+      writeFileSync(configFile, "systems:\n  - id: lab\n    url: [unclosed\n");
+      expect(() => readSystems(configFile)).toThrow(configFile);
+    });
+
+    it("is empty for an empty file or one without systems", () => {
+      writeFileSync(configFile, "");
+      expect(readSystems(configFile)).toEqual([]);
+      writeFileSync(configFile, "# nothing yet\nsystems:\n");
+      expect(readSystems(configFile)).toEqual([]);
+    });
+
     it("defaults the name to the id", () => {
       writeFileSync(configFile, `systems:\n  - id: lab\n    url: 'https://lab.example.com'\n`);
       expect(readSystems(configFile)).toEqual([
         { id: "lab", name: "lab", url: "https://lab.example.com" },
       ]);
+    });
+  });
+
+  describe("legacyEntriesMessage", () => {
+    it("is null when the file has no 0.x entries", () => {
+      writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
+      expect(legacyEntriesMessage(configFile)).toBeNull();
+    });
+
+    it("names the 0.x entries, how to remove them, and the upgrade guide", () => {
+      writeFileSync(configFile, `systems:\n  - id: default\n    name: 'Default'\n    kind: stack\n`);
+      const message = legacyEntriesMessage(configFile)!;
+      expect(message).toContain("default in");
+      expect(message).toContain(`${CLI_NAME} instances remove <id>`);
+      expect(message).toContain(UPGRADE_GUIDE_URL);
     });
   });
 
@@ -170,11 +231,54 @@ describe("systems", () => {
       expect(readFileSync(envFile, "utf-8")).toContain("SYSTEM_CLOUD_AGENTOS_KEY='sk-secret-123'");
     });
 
-    it("escapes single quotes in the name and URL", () => {
+    it("quotes single quotes in the name and URL as YAML does", () => {
       writeFileSync(envFile, "");
-      addSystem({ id: "q", name: "Adam's", url: "https://x.example.com/a'b" }, envFile, configFile);
+      addSystem({ id: "q", name: "Devuser's lab", url: "https://x.example.com/a'b" }, envFile, configFile);
       const yaml = readFileSync(configFile, "utf-8");
-      expect(yaml).toContain("name: 'Adam'\\''s'");
+      expect(yaml).toContain("name: 'Devuser''s lab'");
+      expect(readSystems(configFile)).toEqual([
+        { id: "q", name: "Devuser's lab", url: "https://x.example.com/a'b" },
+      ]);
+    });
+
+    it("keeps 0.x entries, comments and hand-written entries when adding", () => {
+      writeFileSync(envFile, "");
+      writeFileSync(
+        configFile,
+        `# my instances
+systems:
+- id: old
+  name: Old
+  kind: stack
+- id: lab   # the lab box
+  url: "https://lab.example.com"
+`,
+      );
+      addSystem({ id: "new", name: "New", url: "http://localhost:8000" }, envFile, configFile);
+      const yaml = readFileSync(configFile, "utf-8");
+      expect(yaml).toContain("# my instances");
+      expect(yaml).toContain("# the lab box");
+      expect(invalidSystemIds(configFile)).toEqual(["old"]);
+      expect(readSystems(configFile).map((s) => s.id)).toEqual(["lab", "new"]);
+    });
+
+    it("adds in block style to a list a remove emptied", () => {
+      writeFileSync(envFile, "");
+      addSystem({ id: "a", name: "A", url: "http://localhost:8001" }, envFile, configFile);
+      removeSystem("a", envFile, configFile);
+      addSystem({ id: "b", name: "B", url: "http://localhost:8002" }, envFile, configFile);
+      const yaml = readFileSync(configFile, "utf-8");
+      expect(yaml).toContain("  - id: b\n    name: 'B'\n    url: 'http://localhost:8002'\n");
+      expect(readSystems(configFile).map((s) => s.id)).toEqual(["b"]);
+    });
+
+    it("refuses to change a file that is not valid YAML", () => {
+      writeFileSync(envFile, "");
+      writeFileSync(configFile, "systems:\n  - id: a\n    url: [unclosed\n");
+      expect(() =>
+        addSystem({ id: "b", name: "B", url: "http://localhost:8002" }, envFile, configFile),
+      ).toThrow(/is not valid YAML/);
+      expect(readFileSync(configFile, "utf-8")).toContain("[unclosed");
     });
   });
 
@@ -228,6 +332,45 @@ describe("systems", () => {
       writeFileSync(configFile, `systems:\n  - id: old\n    name: 'Old'\n    kind: stack\n`);
       removeSystem("old", envFile, configFile);
       expect(invalidSystemIds(configFile)).toEqual([]);
+    });
+
+    it("removes a 0.x entry's IBM i sign-on keys by exact name", () => {
+      writeFileSync(
+        envFile,
+        [
+          "SYSTEM_OLD_HOST='ibmi.acmedev.example.com'",
+          "SYSTEM_OLD_PORT='8076'",
+          "SYSTEM_OLD_USER='DEVUSER'",
+          "SYSTEM_OLD_PASS='secret'",
+          "SYSTEM_OLD_JDBC_OPTIONS='naming=system'",
+          "SYSTEM_OLD_X_HOST='other.example.com'",
+          "IXORA_DEFAULT_SYSTEM='old'",
+          "OTHER='keep'",
+          "",
+        ].join("\n"),
+      );
+      writeFileSync(configFile, `systems:\n  - id: old\n    name: 'Old'\n    kind: stack\n`);
+      removeSystem("old", envFile, configFile);
+      const env = readFileSync(envFile, "utf-8");
+      expect(env).not.toMatch(/SYSTEM_OLD_(HOST|PORT|USER|PASS|JDBC_OPTIONS)=/);
+      expect(env).not.toContain("IXORA_DEFAULT_SYSTEM");
+      // Instance `old-x` shares the SYSTEM_OLD_ prefix; its key stays.
+      expect(env).toContain("SYSTEM_OLD_X_HOST='other.example.com'");
+      expect(env).toContain("OTHER='keep'");
+    });
+
+    it("clears the default instance when it names the removed instance", () => {
+      writeFileSync(envFile, "SYSTEM_DEV_AGENTOS_KEY='ixp_x'\nIXORA_DEFAULT_INSTANCE='dev'\n");
+      writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
+      removeSystem("dev", envFile, configFile);
+      expect(readFileSync(envFile, "utf-8")).not.toContain("IXORA_DEFAULT_INSTANCE");
+    });
+
+    it("keeps a default that names another instance", () => {
+      writeFileSync(envFile, "IXORA_DEFAULT_INSTANCE='prod'\n");
+      writeFileSync(configFile, SAMPLE_SYSTEMS_YAML);
+      removeSystem("dev", envFile, configFile);
+      expect(readFileSync(envFile, "utf-8")).toContain("IXORA_DEFAULT_INSTANCE='prod'");
     });
 
     it("removes only the instance's own AGENTOS_KEY from env", () => {

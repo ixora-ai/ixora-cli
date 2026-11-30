@@ -16,7 +16,6 @@ vi.mock("../../src/lib/constants.js", async () => {
     ...actual,
     IXORA_DIR: dir,
     ENV_FILE: join(dir, ".env"),
-    COMPOSE_FILE: join(dir, "docker-compose.yml"),
     SYSTEMS_CONFIG: join(dir, "ixora-systems.yaml"),
   };
 });
@@ -49,18 +48,6 @@ vi.mock("../../src/lib/agentos-admin.js", async () => {
 
 const execaFn = vi.fn();
 vi.mock("execa", () => ({ execa: execaFn }));
-
-// A stack instance resolves from running containers; a test that needs one sets this.
-let stackTarget: import("../../src/lib/agentos-context.js").ResolvedAgentOSContext | undefined;
-vi.mock("../../src/lib/agentos-resolver.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/lib/agentos-resolver.js")>();
-  return {
-    ...actual,
-    resolveAgentOSTargetOrExit: async (
-      ...args: Parameters<typeof actual.resolveAgentOSTargetOrExit>
-    ) => stackTarget ?? actual.resolveAgentOSTargetOrExit(...args),
-  };
-});
 
 const { ENV_FILE, IXORA_DIR, SYSTEMS_CONFIG } = await import("../../src/lib/constants.js");
 const { createProgram } = await import("../../src/cli.js");
@@ -163,7 +150,6 @@ describe("access commands", () => {
     calls = [];
     out = [];
     err = [];
-    stackTarget = undefined;
     resetClient();
     clearAgentOSContext();
     process.exitCode = 0;
@@ -358,7 +344,7 @@ describe("access commands", () => {
       await run("login", "-i", "prod", "--invite", "ixc_used");
 
       expect(stderr()).toBe(
-        "Error: The code is invalid, used, or expired. Ask an admin for a new one. (400 invalid_code)\n",
+        "Error: Invalid code (400 invalid_code)\n",
       );
       expect(process.exitCode).toBe(1);
       expect(readFileSync(ENV_FILE, "utf-8")).toContain(KEY);
@@ -634,7 +620,7 @@ describe("access commands", () => {
       expect(process.exitCode).toBe(1);
     });
 
-    it("needs --ui-url for an instance that is not a stack", async () => {
+    it("needs --ui-url for a remote instance", async () => {
       await run("ui", "-i", "prod");
 
       expect(stderr()).toContain("Pass --ui-url <url>");

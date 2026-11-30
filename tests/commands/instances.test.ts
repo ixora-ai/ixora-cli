@@ -93,7 +93,8 @@ describe("instances commands", () => {
       expect(line("cloud")).toContain("remote");
       // A 0.x entry with no URL is not listed, but named.
       expect(line("old")).toBe("");
-      expect(warned).toContain("Skipped old");
+      expect(warned).toContain("old in");
+      expect(warned).toContain("0.x stack entry");
     });
 
     it("marks only a configured default", async () => {
@@ -254,6 +255,24 @@ describe("instances commands", () => {
       const output = consoleSpy.mock.calls.map((c) => c[0]).join("\n");
       expect(output).toContain("No AgentOS configured");
     });
+
+    it("with only 0.x entries, --json keeps stdout clean JSON and names them on stderr", async () => {
+      writeFileSync(ENV_FILE, "");
+      writeFileSync(SYSTEMS_CONFIG, `systems:\n  - id: default\n    name: 'Default'\n    kind: stack\n`);
+      const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+      const stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+      const { createProgram } = await import("../../src/cli.js");
+      const { CLI_NAME, UPGRADE_GUIDE_URL } = await import("../../src/lib/constants.js");
+      await createProgram().parseAsync(["node", "ixora", "instances", "list", "--json"]);
+      const out = stdoutSpy.mock.calls.map((c) => String(c[0])).join("");
+      const err = stderrSpy.mock.calls.map((c) => String(c[0])).join("");
+      stdoutSpy.mockRestore();
+      stderrSpy.mockRestore();
+      expect(JSON.parse(out)).toEqual([]);
+      expect(err).toContain("default in");
+      expect(err).toContain(`${CLI_NAME} instances remove <id>`);
+      expect(err).toContain(UPGRADE_GUIDE_URL);
+    });
   });
 
   describe("cmdInstancesAdd", () => {
@@ -380,6 +399,29 @@ describe("instances commands", () => {
       } finally {
         if (ttyDesc) Object.defineProperty(process.stdin, "isTTY", ttyDesc);
         else delete (process.stdin as { isTTY?: boolean }).isTTY;
+        exitSpy.mockRestore();
+        errSpy.mockRestore();
+      }
+    });
+
+    it("refuses an id a 0.x entry still holds", async () => {
+      writeFileSync(SYSTEMS_CONFIG, `systems:\n  - id: default\n    name: 'Default'\n    kind: stack\n`);
+      const exitSpy = vi.spyOn(process, "exit").mockImplementation(() => {
+        throw new Error("process.exit called");
+      });
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const { cmdInstancesAdd } = await import("../../src/commands/instances.js");
+        await expect(
+          cmdInstancesAdd({ id: "default", name: "Local", url: "http://127.0.0.1:8000", key: "agno_pat_x" }),
+        ).rejects.toThrow("process.exit called");
+
+        const errOut = errSpy.mock.calls.map((c) => String(c[0])).join("\n");
+        expect(errOut).toContain("is a 0.x entry");
+        expect(errOut).toContain("instances remove default");
+        // The 0.x entry is untouched and no second entry was written.
+        expect(readFileSync(SYSTEMS_CONFIG, "utf8").match(/id: default/g)).toHaveLength(1);
+      } finally {
         exitSpy.mockRestore();
         errSpy.mockRestore();
       }

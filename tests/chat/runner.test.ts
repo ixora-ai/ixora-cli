@@ -367,6 +367,12 @@ describe("ChatController", () => {
     const rendered = shell.rendered();
     expect(rendered).toContain("remains paused");
     expect(rendered).toContain("run-U1");
+    // The hint is a command that exists: the agent, the run, the resolved
+    // requirements and the session.
+    expect(rendered.replace(/\s+/g, " ")).toContain(
+      "agents continue demo-agent run-U1 '<tool_results JSON>' --session-id sess-U1",
+    );
+    expect(rendered).not.toContain("approvals list");
   });
 
   it("onBeforeExit aborts and REST-cancels a live run", async () => {

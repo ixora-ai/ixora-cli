@@ -12,7 +12,7 @@ These entries cover an instance run from a release's `compose.yaml` ([`local-ins
 
 ### `unknown command: compose` or `podman compose` finds no provider
 
-Docker needs the Compose plugin: install Docker Desktop, or the `docker-compose-plugin` package on Linux. Podman runs an external provider: install `podman-compose` (`pip install podman-compose`) or the `docker-compose` binary.
+Docker needs the Compose plugin: install Docker Desktop, or the `docker-compose-plugin` package on Linux. Podman runs an external provider: install the `docker-compose` binary (`brew install docker-compose` on macOS; on Linux, the release binary and the Podman socket, as in [`local-instance.md`](local-instance.md#what-you-need)).
 
 ### `Cannot connect to the Docker daemon` or `Cannot connect to Podman`
 
@@ -30,8 +30,8 @@ Read the API log:
 docker compose logs api
 ```
 
-- **`could not connect to server`**: Postgres is still starting. Wait, then check `docker compose ps` again.
-- **`VaultUnavailable`**: the `ixora-data` volume lost its vault key while the database still holds secrets. Restore both volumes from the same backup.
+- **`database not ready (…)`** or **`Timed out after 300s waiting for database`**: Postgres is not answering. Read its log: `docker compose logs db`.
+- **`VaultUnavailable`**: the `ixora-data` volume lost its vault key while the database still holds secrets. Restore both volumes from the same backup ([Back up and restore](local-instance.md#back-up-and-restore)).
 - **`password authentication failed`**: `DB_PASS` changed after the database volume was created. Put the old value back in `.env`, then run `docker compose up -d`.
 
 ### `port is already allocated` or `address already in use`
@@ -81,7 +81,11 @@ ixora health                    # ping /health: status, uptime, latency
 
 ### `API error (0): Request timed out after 60000ms`
 
-The server did not answer within the timeout (60 seconds by default). A first agent run can take longer. Raise it for that command: `ixora --timeout 200 agents run …`.
+The server did not answer within the timeout (60 seconds by default). Raise it for that command: `ixora --timeout 120 …`.
+
+### `Timed out waiting for the run to finish; it may still be running on the server.`
+
+A `run` or `continue` without `--stream` waits up to 600 seconds for the run to finish. The server does not stop the run when the CLI stops waiting. Find it with the `sessions` command the message names. To wait longer, pass a larger `--timeout`, or use `--stream` or `--background`.
 
 ---
 
@@ -105,7 +109,7 @@ You signed out, an admin disabled your user, or your sign-in key expired (CLI si
 
 ### `<instance> runs a pre-v1 image, which this CLI cannot sign in to.`
 
-The instance has no `POST /auth/token`: it runs a preview image. Move it to v1 with the cutover guide the message links to, or use a CLI of the instance's major.
+The instance has no `POST /auth/token`: it runs a preview image. Move it to v1 with the [preview-to-v1 cutover guide](https://github.com/ibmi-agi/ixora/blob/main/docs/release-notes/v1.md), or use a CLI of the instance's major.
 
 A runtime command that reaches an instance of another major but can still run prints one line first: `Warning: <instance> runs Ixora <version>; CLI <version> is built for <N>.x.`
 

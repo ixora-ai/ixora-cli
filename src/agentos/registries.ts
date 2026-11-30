@@ -1,8 +1,15 @@
 import { parsePositiveInt } from "../lib/agentos-options.js";
-import { Command } from "commander";
+import { Command, InvalidArgumentError } from "commander";
 import { getClient, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
 import { outputList } from "../lib/agentos-output.js";
+
+/** `--limit`: the registry route accepts 1 to 100 items per page. */
+function parseLimit(value: string): number {
+  const n = parsePositiveInt(value);
+  if (n > 100) throw new InvalidArgumentError("Must be at most 100.");
+  return n;
+}
 
 export const registriesCommand = new Command("registries").description(
   "Manage registry",
@@ -15,8 +22,8 @@ registriesCommand
   .option("--name <name>", "Filter by name")
   .option(
     "--limit <n>",
-    "Results per page",
-    parsePositiveInt,
+    "Results per page (1-100)",
+    parseLimit,
     20,
   )
   .option(
@@ -54,12 +61,12 @@ registriesCommand
         (data as Record<string, unknown>[]).map((item) => ({
           id: item.id ?? "",
           name: item.name ?? "",
-          type: item.resource_type ?? item.type ?? "",
-          version: item.version ?? "",
+          type: item.type ?? "",
+          description: item.description ?? "",
         })),
         {
-          columns: ["ID", "NAME", "TYPE", "VERSION"],
-          keys: ["id", "name", "type", "version"],
+          columns: ["ID", "NAME", "TYPE", "DESCRIPTION"],
+          keys: ["id", "name", "type", "description"],
           meta,
         },
       );

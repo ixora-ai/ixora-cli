@@ -21,7 +21,7 @@ ixora help --json            # the whole command tree as JSON, for coding agents
 | `--key <key>` | the instance's stored credential | Credential for this call: a service-account token (`agno_pat_…`) or a sign-in key (`ixp_…`). On the command line it shows in the process list and shell history: prefer `--key-stdin` or `IXORA_KEY`. |
 | `--key-stdin` | off | Read the credential for this call from stdin. |
 | `--allow-insecure-http` | off | Allow credentials over plain `http://` to a host other than this machine. See [Transport security](#transport-security). |
-| `--timeout <seconds>` | `60` | Request timeout. Accepts decimals. |
+| `--timeout <seconds>` | `60`; `600` for a run | Request timeout. Accepts decimals. A `run` or `continue` of an agent, team or workflow without `--stream` waits for the run to finish, so it waits up to 600 seconds unless you pass `--timeout`. |
 
 Every command that talks to an instance uses these flags: the Runtime groups, `explore`, and the management commands that call the instance (`whoami`, `login`, `logout`, `ui`, `users`, `roles`, `service-accounts`, `mcp`, `connections`, `toolkits`, `secrets`, `audit`). `instances`, `features`, `skills` and `help` ignore them, except that `instances info` reads `--instance`, `--key` and `--timeout`.
 
@@ -29,7 +29,7 @@ Every command that talks to an instance uses these flags: the Runtime groups, `e
 ixora --instance prod agents list
 ixora --url http://localhost:8081 agents list                                       # ad-hoc target
 printf '%s' "$IXORA_SA_TOKEN" | ixora --url https://acmedev.example.com --key-stdin agents list   # a service account's token
-ixora --timeout 200 agents run ibmi-agent 'Which jobs are waiting on a message reply?'
+ixora --timeout 900 agents run ibmi-agent 'Which jobs are waiting on a message reply?'
 ```
 
 ### How the CLI picks the instance

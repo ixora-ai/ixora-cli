@@ -325,8 +325,8 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
 
   // The preAction hook fires before any subcommand's action. For commands
   // mounted directly under the root (the ported agno tree), we resolve the
-  // AgentOS target from --instance / .env / running-container state and stash
-  // it on the process-level context.
+  // AgentOS target from --instance / --url / the configured instances and
+  // stash it on the process-level context.
   let finishVersionCheck: (() => Promise<void>) | undefined;
   program.hook("preAction", async (thisCmd, actionCmd) => {
     // `ixora instances` manages the instance registry (list/add/remove/default);

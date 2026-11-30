@@ -42,7 +42,7 @@ Read [references/manifest.md](references/manifest.md#versions-and-bindings) when
 ## Before you start
 
 ```bash
-ixora instances list   # the instances (ID column) and which are running
+ixora instances list   # the instances (ID column), each labeled local or remote
 ixora whoami           # who you are signed in as, and your default connection
 ixora connections list --json name,user,system_name,special_authorities,options,is_default
 ```
@@ -166,7 +166,7 @@ Then give the user a couple of example questions to try, each exercising a diffe
 
 ## Update and improve
 
-Edit the manifest or its tool files, then diff and apply again. Apply reports `unchanged` when the definition did not change. `ixora agents versions <agent-id>` lists the history with each version's git source; `ixora agents rollback <agent-id> <n>` makes an earlier version current; `--expect-version <n>` on apply stops if someone else applied first. An admin can archive an agent with `ixora agents delete <agent-id>`: it keeps the id reserved and drops the bindings, and `ixora components restore <agent-id>` (also admin-only) brings it back, unbound. The definition changes only through apply: `ixora components` and the web UI refuse to edit an applied agent.
+Edit the manifest or its tool files, then diff and apply again. Apply reports `unchanged` when the definition did not change. `ixora agents versions <agent-id>` lists the history with each version's git source; `ixora agents rollback <agent-id> <n>` makes an earlier version current; `--expect-version <n>` on apply stops if someone else applied first. The agent's owner or an admin can archive it with `ixora agents delete <agent-id>`: it keeps the id reserved, drops the bindings and disables the schedules that run it. `ixora components restore <agent-id>` (owner or admin) brings it back unbound, with its schedules still disabled: bind it again, then `ixora schedules resume <schedule_id>`. The definition changes only through apply: `ixora components` and the web UI refuse to edit an applied agent.
 
 To put a finished agent on another instance, apply the same folder there with `--instance <id>`. That instance has its own connections and bindings: add and bind them there, and verify there.
 

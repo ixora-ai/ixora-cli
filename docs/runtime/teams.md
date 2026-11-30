@@ -13,7 +13,7 @@ ixora teams resume <team_id> <run_id>
 ixora teams cancel <team_id> <run_id>
 ```
 
-Team runs work like [agent runs](agents.md). This page covers what differs. Examples use `ibmi-team--default`, the team an instance with `IXORA_SYSTEM_ID=default` ships (without that variable the id is `ibmi-team`). List yours with `ixora teams list`.
+Team runs work like [agent runs](agents.md). This page covers what differs. Examples use `ibmi-team`, the built-in team. On an instance that sets `IXORA_SYSTEM_ID`, its id carries that suffix, such as `ibmi-team--prod`. List yours with `ixora teams list`.
 
 ---
 
@@ -24,7 +24,7 @@ Each IBM i tool call runs on a connection chosen for the agent that makes the ca
 1. The connection bound to that agent with `ixora agents bind`.
 2. Otherwise, your default connection (`ixora connections default`). It covers built-in agents and agents you applied.
 
-A team leader with IBM i tools has its own slot. An admin binds it like a built-in agent: `ixora agents bind ibmi-team--default <connection>`. A member is bound under its member id (the `Members` row of `teams get`), not the id `ixora agents list` shows. When neither rule gives a connection, the tool call is refused and the error names the command that fixes it.
+A team leader with IBM i tools has its own slot. An admin binds it like a built-in agent: `ixora agents bind ibmi-team <connection>`. A member is bound under its member id (the `Members` row of `teams get`), not the id `ixora agents list` shows. When neither rule gives a connection, the tool call is refused and the error names the command that fixes it.
 
 Scheduled team runs use bindings only. See [`schedules`](schedules.md). For connections and bindings, see [`connections`](connections.md).
 
@@ -45,8 +45,8 @@ ixora teams list --json id,name,mode
 ## `get <team_id>`
 
 ```bash
-ixora teams get ibmi-team--default
-ixora teams get ibmi-team--default --json members
+ixora teams get ibmi-team
+ixora teams get ibmi-team --json members
 ```
 
 The table shows `ID`, `Name`, `Mode`, `Description`, `Model`, and `Members`: the member IDs, nested teams' members included. JSON output returns the whole team, including `members[]` and `tools[]`.
@@ -58,9 +58,9 @@ The table shows `ID`, `Name`, `Mode`, `Description`, `Model`, and `Members`: the
 Switch a running team's leader model, or one member's model with `--member`. The change applies from the next run and lasts until the instance restarts. Admin only: it needs the `teams:write` scope, which members do not hold.
 
 ```bash
-ixora teams set-model ibmi-team--default anthropic:claude-opus-4-6
-ixora teams get ibmi-team--default     # the Members row lists member IDs
-ixora teams set-model ibmi-team--default anthropic:claude-opus-4-6 --member <member_id>
+ixora teams set-model ibmi-team anthropic:claude-opus-4-6
+ixora teams get ibmi-team              # the Members row lists member IDs
+ixora teams set-model ibmi-team anthropic:claude-opus-4-6 --member <member_id>
 ixora teams set-model                  # in a terminal: choose the team, then the model
 ```
 
@@ -78,9 +78,9 @@ ixora teams set-model                  # in a terminal: choose the team, then th
 ## `run <team_id> '<message>'`
 
 ```bash
-ixora teams run ibmi-team--default 'audit job log volumes on QSYS'
-ixora teams run ibmi-team--default 'audit job log volumes on QSYS' --stream
-ixora teams run ibmi-team--default 'audit job log volumes on QSYS' --background --bypass-confirmations
+ixora teams run ibmi-team 'audit job log volumes on QSYS'
+ixora teams run ibmi-team 'audit job log volumes on QSYS' --stream
+ixora teams run ibmi-team 'audit job log volumes on QSYS' --background --bypass-confirmations
 ```
 
 | Flag | Effect |
@@ -137,11 +137,11 @@ Resume a paused team run. Pass `--requirements`, a message, or both, with `--ses
 - `'<message>'` is appended to the run before it resumes.
 
 ```bash
-ixora teams run ibmi-team--default 'audit job log volumes on QSYS' -o json > paused.json   # exits 4 when paused
+ixora teams run ibmi-team 'audit job log volumes on QSYS' -o json > paused.json   # exits 4 when paused
 run=$(jq -r .run_id paused.json)
 session=$(jq -r .session_id paused.json)
 reqs=$(jq -c '.requirements | map(if .tool_execution.confirmed == null then .tool_execution.confirmed = true else . end)' paused.json)
-ixora teams continue ibmi-team--default "$run" --session-id "$session" --requirements "$reqs"
+ixora teams continue ibmi-team "$run" --session-id "$session" --requirements "$reqs"
 ```
 
 Approve a tool confirmation with `--requirements` alone:
@@ -184,8 +184,8 @@ ixora teams continue superagent "$run" --session-id "$sid" --requirements "$reqs
 Reconnect to a dropped SSE stream. Missed events are replayed.
 
 ```bash
-ixora teams resume ibmi-team--default <run_id>
-ixora teams resume ibmi-team--default <run_id> --last-event-index 12
+ixora teams resume ibmi-team <run_id>
+ixora teams resume ibmi-team <run_id> --last-event-index 12
 ```
 
 - `--last-event-index <n>`: the last event you received (0-based). Omit it to replay from the start.
@@ -196,7 +196,7 @@ ixora teams resume ibmi-team--default <run_id> --last-event-index 12
 ## `cancel <team_id> <run_id>`
 
 ```bash
-ixora teams cancel ibmi-team--default <run_id>
+ixora teams cancel ibmi-team <run_id>
 ```
 
 The CLI checks that the run exists and is still running before it cancels. It reads the run's session from the background-run cache. For any other run, pass `--session-id <id>`. `--dry-run` prints the plan as JSON without cancelling.

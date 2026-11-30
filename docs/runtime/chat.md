@@ -7,11 +7,11 @@ need confirmation.
 ```bash
 ixora chat                                       # Ixora Assistant, or a picker when the instance has none
 ixora chat --agent                               # pick an agent
-ixora chat --agent ibmi-agent--default
-ixora chat --team ibmi-team--default
+ixora chat --agent ibmi-agent
+ixora chat --team ibmi-team
 ixora chat --workflow <workflow_id>
-ixora chat --agent ibmi-agent--default --session <session_id>   # resume a session
-ixora chat --agent ibmi-agent--default --bypass-confirmations
+ixora chat --agent ibmi-agent --session <session_id>   # resume a session
+ixora chat --agent ibmi-agent --bypass-confirmations
 ```
 
 `agents run` sends one message per command. `chat` keeps the conversation
@@ -26,7 +26,7 @@ session, and the transcript stays on screen.
 side exits `1`:
 
 ```text
-$ echo "hi" | ixora chat --agent ibmi-agent--default
+$ echo "hi" | ixora chat --agent ibmi-agent
 Error: 'ixora chat' requires an interactive terminal. For scripted runs use `ixora agents run`.
 ```
 
@@ -146,7 +146,7 @@ approved and no prompt appears.
 
 A pause that needs something other than a confirmation (user input, or an
 external approval) cannot be answered in chat. The run stays paused, and chat
-names the `continue` command and `ixora approvals list` to resolve it with.
+prints the full `continue` command to resolve it with.
 
 ### When Ixora Assistant hands off work
 

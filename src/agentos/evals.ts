@@ -327,7 +327,7 @@ evalsCommand
       // server logs and swallows (the run is stored with `results: []`).
       // Default both from the evaluated component's own model: sent back
       // verbatim, the router keeps the configured model instance instead of
-      // constructing a new one, so the judge runs on the stack's provider.
+      // constructing a new one, so the judge runs on the instance's provider.
       let modelId = opts.modelId as string | undefined;
       let modelProvider = opts.modelProvider as string | undefined;
       if (!modelId) {

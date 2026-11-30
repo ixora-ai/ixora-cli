@@ -18,7 +18,7 @@ A run result carries `run_id` and `session_id`. Without them, start from the new
 
 ```bash
 ixora traces list --limit 10 -o table
-ixora traces list --status ERROR --agent-id ibmi-agent--default -o table
+ixora traces list --status ERROR --agent-id ibmi-agent -o table
 ixora sessions runs <session_id> -o table                 # every run in one conversation
 ixora traces list --run-id <run_id> --json trace_id,status,duration
 ```
@@ -56,11 +56,11 @@ jq -r '[.tree[] | recurse(.spans[]?)] | .[] | select(.type == "TOOL" and ((.outp
 | `SQL_ERROR` with `sql_state` `42501` | `meta.ran_as` | The user profile lacks authority to the object |
 | `RUNTIME_MAPEPIRE_UNREACHABLE`, `_TIMEOUT`, `_AUTH_FAILED` | `ixora connections check <name>` | The IBM i, its Mapepire daemon, or the stored password |
 | `RUNTIME_PROFILE_UNBOUND`, `RUNTIME_CONNECTION_UNAVAILABLE` | `ixora agents get <id>` | An agent profile with no connection for the caller (never bound, or the binding lapsed: see [team-setup.md](team-setup.md#connections-and-bindings)), or a connection removed or unreadable |
-| The agent never calls a toolkit's tools, or says it has none | `ixora toolkits test <name>`, then `ixora stack logs api-<id>` | The toolkit was left out of the run, and only the API log says why: its server was unreachable, its URL was refused, a name in its or the manifest's `include_tools`/`exclude_tools` is not a tool the server offers, it is a personal toolkit and the agent's current version was applied by someone else, or its owner is disabled (`toolkits test` then fails with `toolkit_owner_disabled`). The agent runs without it |
+| The agent never calls a toolkit's tools, or says it has none | `ixora toolkits test <name>`, then the API log (`docker compose logs api` or `podman compose logs api` on a local instance) | The toolkit was left out of the run, and only the API log says why: its server was unreachable, its URL was refused, a name in its or the manifest's `include_tools`/`exclude_tools` is not a tool the server offers, it is a personal toolkit and the agent's current version was applied by someone else, or its owner is disabled (`toolkits test` then fails with `toolkit_owner_disabled`). The agent runs without it |
 | Slow run | span durations | See below |
 | Answer is wrong or thin, no errors | TOOL outputs | See below |
 | Run never finishes | `status` in `ixora sessions runs <session_id>` | `PAUSED`: waiting for approval (see [run-agents.md](run-agents.md)). `PENDING`: waiting in the queue, behind another run in its session or for a worker. A dropped stream: `ixora agents resume`. Stuck: `ixora agents cancel` |
-| Exit `2`, a 5xx, no trace | `ixora stack logs api-<id>` | The API itself: boot, migration, model provider key, container |
+| Exit `2`, a 5xx, no trace | The API log: `docker compose logs api` or `podman compose logs api` on a local instance | The API itself: boot, migration, model provider key, container |
 | `Model provider '<name>' is not configured on this instance` | `ixora models list -o table` (`PROVIDER` `missing`), `ixora models providers list` | The model's provider was never added or was removed. An admin adds it with `ixora models providers add <name>`, or run another model |
 
 **Slow runs.** Add up where the time went. Many LLM spans means the agent looped: often a tool kept failing and the model retried, so read those outputs first. One slow LLM span points at the model or provider; compare once with `ixora agents run <id> '<same message>' --model <provider:model-id>`. A slow TOOL span points at the statement: reproduce it with `ixora explore` (below), whose JSON result carries the time in `ixora.elapsed_ms`. Find slow runs across the instance with `ixora traces search --filter '{"op":"GT","key":"duration_ms","value":30000}' -o table`.
