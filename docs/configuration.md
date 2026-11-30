@@ -8,6 +8,8 @@ The CLI keeps its state in `~/.ixora/`, a directory only you can read (mode `070
   ixora-systems.yaml       # the instances the CLI knows (mode 0600)
   config.yaml              # CLI feature flags, written by `ixora features`
   cache/jwt/               # cached access tokens (mode 0600)
+  agentos-background-runs/ # background runs this CLI started (kept 7 days)
+  agentos-paused-runs/     # runs paused for approval (kept 24 hours)
 ```
 
 The CLI holds no settings for an instance itself. A local instance's settings are in the `.env` next to its `compose.yaml` ([`local-instance.md`](local-instance.md)). IBM i connections, users, model providers and instance secrets live in each instance's database: see [`runtime/connections.md`](runtime/connections.md), [`runtime/access.md`](runtime/access.md), [`runtime/models.md`](runtime/models.md) and [`runtime/secrets.md`](runtime/secrets.md).

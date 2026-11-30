@@ -4,7 +4,7 @@
 
 | File | Upstream source | Last synced |
 |------|-----------------|-------------|
-| `sql-tools-config.schema.json` | `ixora/tools/sql-tools-config.schema.json` | ixora @ `023a82f` |
+| `sql-tools-config.schema.json` | `ixora/tools/sql-tools-config.schema.json` | ixora @ `a5b3be4` |
 
 The agent-config contract (the IBM i toolkit, agent profiles, the compiled component config, the server-managed keys `tools`/`dependencies`/`db`) lives **entirely server-side** in the manifest compiler behind `POST /manifests:apply` and `POST /manifests:diff` (`ixora`, `app/manifest/`); the CLI only ships the manifest, the files it references, and the git source. The manifest's own JSON Schema (`ixora/docs/schemas/agent-manifest.v2.schema.json`) is vendored into the CLI by `scripts/sync-manifest-schema.mjs`, so the only snapshots to re-sync are that schema and the one above.
 

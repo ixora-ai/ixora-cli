@@ -9,14 +9,14 @@ A schedule calls an instance endpoint on a cron expression, usually an agent's, 
 Each step depends on the one before it:
 
 - [ ] **Enable the command group.** `schedules` is gated. Prefix each command with `IXORA_FEATURE_SCHEDULES=1`, or ask the user before running `ixora features enable schedules`.
-- [ ] **Check the instance's scheduler is on.** `IXORA_SCHEDULER` defaults to `true` in the API and on a local stack; an operator can turn it off (`ixora stack config set IXORA_SCHEDULER false` on a stack). Without it, schedules are stored but never fire, and `trigger` fails with `Scheduler is not running`.
+- [ ] **Check the instance's scheduler is on.** `IXORA_SCHEDULER` defaults to `true`; an operator can turn it off (`IXORA_SCHEDULER=false` in the `.env` next to a local instance's `compose.yaml`, then `docker compose up -d api`). Without it, schedules are stored but never fire, and `trigger` fails with `Scheduler is not running`.
 - [ ] **Bind every agent profile of the target.** Scheduled runs use bindings only, never a default connection, so `create` is refused until `ixora agents get <agent_id>` shows `Schedulable: yes`. Only the agent's owner, or an admin for a built-in agent, can bind. Bind to a connection whose user profile has only the authority the task needs.
 - [ ] **Create it.** `--endpoint` is the run path, not a URL; the payload's `message` is the prompt. Leave `model` out of the payload: the scheduler submits background runs, which cannot take a per-run model, so a schedule whose payload names one for an agent run is refused.
 
   ```bash
   ixora schedules create --name 'Nightly QSYSOPR summary' --cron '0 6 * * *' \
     --timezone America/Chicago --method POST \
-    --endpoint /agents/ibmi-sysadmin-agent--default/runs \
+    --endpoint /agents/ibmi-sysadmin-agent/runs \
     --payload '{"message":"Summarize QSYSOPR messages from the last 24 hours"}' -o json
   ```
 

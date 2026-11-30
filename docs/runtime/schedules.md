@@ -46,7 +46,7 @@ ixora schedules trigger <id>
 A schedule that runs an agent (`/agents/<id>/runs`) needs a binding for every profile slot of the agent. `create`, and an `update` that changes `--endpoint` or `--method`, is refused otherwise. The CLI exits 1 with the instance's message, which ends with the `ixora agents bind` line that fixes it:
 
 ```text
-Error: Cannot schedule: ibmi-agent--default has 1 profile unbound (default), and scheduled and Company runs use bindings only, never a default connection. Run: ixora agents bind ibmi-agent--default <connection>
+Error: Cannot schedule: ibmi-agent has 1 profile unbound (default), and scheduled and Company runs use bindings only, never a default connection. Run: ixora agents bind ibmi-agent <connection>
 ```
 
 `ixora agents get <id>` shows `Schedulable: yes` once every slot is bound.
@@ -96,7 +96,7 @@ ixora schedules create \
   --name 'Nightly storage check' \
   --cron '0 2 * * *' \
   --timezone America/Chicago \
-  --endpoint /agents/ibmi-agent--default/runs \
+  --endpoint /agents/ibmi-agent/runs \
   --method POST \
   --payload '{"message":"Report the 10 largest tables in QSYS2"}'
 ```
@@ -225,10 +225,10 @@ ixora schedules trigger <id> --timeout 120
 ### Schedule an agent and test it
 
 ```bash
-ixora agents bind ibmi-agent--default <connection>
+ixora agents bind ibmi-agent <connection>
 SID=$(ixora schedules create \
   --name 'Nightly storage check' --cron '0 2 * * *' \
-  --endpoint /agents/ibmi-agent--default/runs --method POST \
+  --endpoint /agents/ibmi-agent/runs --method POST \
   --payload '{"message":"Report the 10 largest tables in QSYS2"}' --json | jq -r '.id')
 ixora schedules trigger "$SID"
 ixora schedules runs "$SID"

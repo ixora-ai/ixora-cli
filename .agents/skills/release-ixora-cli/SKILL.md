@@ -19,7 +19,7 @@ Run from the repo root. Stop and report on the first failure.
 
 - [ ] `node -p "require('./package.json').name"` prints `@ibm/ixora`.
 - [ ] `git status --short` is empty and `git branch --show-current` is `main`.
-- [ ] The version is valid semver, greater than `package.json`'s, and unused: `git tag -l v<version>` and `git ls-remote --tags origin v<version>` both print nothing.
+- [ ] The version is valid semver, greater than or equal to `package.json`'s (equal only when the bump is already on `main`), and unused: `git tag -l v<version>` and `git ls-remote --tags origin v<version>` both print nothing.
 - [ ] `npm run lint`, `npx vitest run --dir tests` and `npm run build` pass.
 - [ ] `git log --oneline origin/main..main` lists only commits meant to ship: `git push origin main` sends all of them.
 
@@ -33,6 +33,14 @@ git add package.json package-lock.json
 git commit -m "chore: bump version to <version>"
 git tag v<version>
 git push origin main
+git push origin v<version>                    # runs publish.yml
+```
+
+When `package.json` on `main` already holds the version (the v1 cutover merge sets 1.0.0), skip the bump: `npm version` refuses an unchanged version. Tag the merged `main` commit instead:
+
+```bash
+git fetch origin
+git tag v<version> origin/main
 git push origin v<version>                    # runs publish.yml
 ```
 

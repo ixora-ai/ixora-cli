@@ -18,7 +18,7 @@
 ## Management
 
 - [Instances](instances.md): `instances` (`list`, `info`, `add`, `remove`, `default`), the local/remote label, and which instance a command targets.
-- [Access](runtime/access.md): `login`, `logout`, `whoami`, `ui`, `users` (admin), `service-accounts` (alias `sa`).
+- [Access](runtime/access.md): `login`, `logout`, `whoami`, `ui`; `users` (`list`, `invite`, `role`, `disable`, `enable`, `reset`, `remove`; admin); `service-accounts`, alias `sa` (`create`, `role`, `list`, `revoke`, `rotate`).
 - [Roles](runtime/roles.md): `roles` (`list`, `show`, `create`, `edit`, `delete`, `reset`, `scopes`), the named scope sets that users and service accounts hold.
 - [MCP clients](runtime/mcp.md): `mcp add`, which mints a role-bound service account and prints the configuration for an MCP client (`claude-code`, `bob`, `langflow`, or `generic`).
 - [Audit trail](runtime/audit.md): `audit` (`changes`, `decisions`, admin), who changed which role and what each request was allowed or denied.
@@ -38,7 +38,7 @@ Custom agents are built with `agents init`, `diff`, `apply` and `bind`; see [`ag
 
 - [Runtime overview](runtime/README.md): instance targeting and shared conventions for these groups.
 - [`chat`](runtime/chat.md): a chat screen for agents, teams and workflows, with inline tool approval; opens Ixora Assistant (the team `superagent`) by default. Needs a terminal.
-- [`agents`](runtime/agents.md): `list`, `get`, `run`, `runs`, `continue`, `pending`, `resume`, `cancel`; `init`, `apply`, `diff`, `bind`, `versions`, `rollback`, `set-model`, `set-approval`, `delete`; `skills` (platform skills) and `toolsets`.
+- [`agents`](runtime/agents.md): `list`, `get`, `run`, `runs`, `continue`, `pending`, `resume`, `cancel`; `init`, `apply`, `diff`, `inspect`, `bind`, `versions`, `rollback`, `set-model`, `set-approval`, `delete`; `skills` (`push`, `list`, `get`, `delete`: platform skills) and `toolsets` (`list`, `get`).
 - [`teams`](runtime/teams.md): `list`, `get`, `set-model`, `run`, `runs`, `continue`, `resume`, `cancel`.
 - [`workflows`](runtime/workflows.md): `list`, `get`, `run`, `runs`, `continue`, `resume`, `cancel`. Gated.
 - [`traces`](runtime/traces.md): `list`, `get`, `stats`, `search`, `browse`.
@@ -53,17 +53,13 @@ Custom agents are built with `agents init`, `diff`, `apply` and `bind`; see [`ag
 - [`metrics`](runtime/metrics.md): `get`, `refresh`, `refresh-status`.
 - [`databases`](runtime/databases.md): `migrate`.
 - [`registries`](runtime/registries.md): `list`.
-- [`components`](runtime/components.md): `list`, `get`, `create`, `update`, `delete`, `restore`, `config`.
+- [`components`](runtime/components.md): `list`, `get`, `create`, `update`, `delete`, `restore`; `config` (`list`, `create`, `update`, `delete`).
 - [`models`](runtime/models.md): `list`, `add`, `remove`, the model catalog; `default`, the instance's default model; `providers` (`list`, `add`, `update`, `check`, `remove`), the model providers (admin).
 - [`status`](runtime/status.md): who you are, what you can run and as whom, and what needs attention.
 - [`health`](runtime/health.md): ping `/health` and report status, uptime and latency.
-- [`docs`](runtime/docs.md): read the instance's HTTP API from `/openapi.json`.
+- [`docs`](runtime/docs.md): `list`, `show`, `spec`, the instance's HTTP API from `/openapi.json`.
 
 Gated groups (`workflows`, `evals`, `approvals`, `schedules`) are off by default and hidden from `--help`. Turn one on with `ixora features enable <group>`.
-
-## Maintainer notes
-
-- [Error-message triage](error-message-triage.md): an internal audit of CLI error messages from May 2026. Not user documentation.
 
 ## Conventions in these pages
 

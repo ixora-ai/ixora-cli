@@ -6,7 +6,7 @@ Model provider keys are not secrets. Store them with [`ixora models providers ad
 
 - All `secrets` commands need the admin role.
 - Values are write-only. `list` shows names and dates; no command or API returns a value.
-- **Changes apply when the instance restarts**: `docker compose up -d api` (or `podman compose up -d api`) for a local instance, or the operator's restart for a remote one.
+- **Changes apply when the instance restarts**: `docker compose restart api` (or `podman compose restart api`) for a local instance, or the operator's restart for a remote one. `restart` is enough because the secret is in the vault, not in `.env`.
 - At startup, the instance exports each secret as an environment variable unless that variable is already set and non-empty. An explicit variable always wins.
 - On a local instance, a key in the `.env` next to `compose.yaml` is already in the container's environment, so it wins over a secret with the same name.
 

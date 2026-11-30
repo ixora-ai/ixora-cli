@@ -30,7 +30,7 @@ See [`access.md`](access.md) for roles and service accounts.
 ```bash
 ixora traces list
 ixora traces list --status ERROR
-ixora traces list --agent-id ibmi-agent--default --limit 50
+ixora traces list --agent-id ibmi-agent --limit 50
 ixora traces list --run-id 5b3321d3-229f-4901-883a-0303e32c5445 --json trace_id,status,duration
 ```
 
@@ -85,7 +85,7 @@ Trace counts per session.
 
 ```bash
 ixora traces stats
-ixora traces stats --agent-id ibmi-agent--default
+ixora traces stats --agent-id ibmi-agent
 ixora traces stats --start-time 2026-09-01T00:00:00Z --end-time 2026-09-08T00:00:00Z
 ```
 
@@ -112,7 +112,7 @@ Searches traces with a filter expression.
 ixora traces search --filter '{"op":"EQ","key":"status","value":"ERROR"}'
 ixora traces search --filter '{"op":"GT","key":"duration_ms","value":30000}' --json trace_id,duration
 ixora traces search --group-by session \
-  --filter '{"op":"AND","conditions":[{"op":"EQ","key":"agent_id","value":"ibmi-agent--default"},{"op":"EQ","key":"status","value":"ERROR"}]}'
+  --filter '{"op":"AND","conditions":[{"op":"EQ","key":"agent_id","value":"ibmi-agent"},{"op":"EQ","key":"status","value":"ERROR"}]}'
 ```
 
 | Flag | Default | Purpose |

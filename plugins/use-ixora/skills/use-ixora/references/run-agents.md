@@ -11,15 +11,15 @@ ixora agents list --json
 ixora teams list --json
 ```
 
-An instance with the built-in pack has these (ids end with the instance id when the instance sets `IXORA_SYSTEM_ID`):
+An instance with the built-in pack has these. When the instance sets `IXORA_SYSTEM_ID`, each id ends with `--<that value>`, such as `ibmi-agent--prod`:
 
 | Id | Use for |
 |---|---|
-| `ibmi-agent--<id>` | General Db2 for i SQL, CL, IBM documentation and web questions. The default choice. |
-| `ibmi-sysadmin-agent--<id>` | Jobs, job logs, performance, PTFs, CVEs, system configuration |
-| `ibmi-security-agent--<id>` | Security posture: user profiles, authorities, exposure |
-| `ibmi-knowledge-agent--<id>` | Answers from uploaded documents and the web. No IBM i tools, so nothing to bind. |
-| `ibmi-team--<id>` | A request that spans several specialists. Slower: a leader delegates and summarizes. |
+| `ibmi-agent` | General Db2 for i SQL, CL, IBM documentation and web questions. The default choice. |
+| `ibmi-sysadmin-agent` | Jobs, job logs, performance, PTFs, CVEs, system configuration |
+| `ibmi-security-agent` | Security posture: user profiles, authorities, exposure |
+| `ibmi-knowledge-agent` | Answers from uploaded documents and the web. No IBM i tools, so nothing to bind. |
+| `ibmi-team` | A request that spans several specialists. Slower: a leader delegates and summarizes. |
 | `superagent` | Ixora Assistant. Picks and runs other agents, teams and workflows itself, and uses the Company tools and Platform Builder. Its answer is prose, and an agent it runs that pauses brings the approval back to its own conversation. |
 
 Prefer a custom agent built for the user's application when one fits: its named tools were written for that task, and the read-only ones do not pause for approval. Use the team only when one question needs more than one specialist. Running an agent directly gives you its run id, status and output as JSON; going through Ixora Assistant adds a model's choice of agent and a summary on top.
@@ -38,7 +38,7 @@ ixora agents get <agent_id> --json | jq '.runtime | {runnable, schedulable, unbo
 From your shell or a script, run in the foreground with `-o compact`. It prints one JSON summary: `status`, `run_id`, `session_id`, `agent_id`, `content`, `pending_tool`, `metrics`.
 
 ```bash
-ixora agents run ibmi-agent--default 'Which jobs are waiting on a message reply?' -o compact
+ixora agents run ibmi-agent 'Which jobs are waiting on a message reply?' -o compact
 ```
 
 - The message is one argument. Single-quote it; write an apostrophe as `'\''`.
@@ -47,7 +47,7 @@ ixora agents run ibmi-agent--default 'Which jobs are waiting on a message reply?
 - Compare a model once with `--model <provider:model-id>` from `ixora models list`, on a foreground run. The agent's default does not change. `teams run` has no `--model`.
 - `--stream` is for a person watching a terminal. From your shell it only changes the output shape.
 
-Teams take the same form: `ixora teams run ibmi-team--default '<message>' -o compact`, and so does Ixora Assistant: `ixora teams run superagent '<message>' -o compact`. The assistant may run other agents before it answers, so give it a larger `--timeout <seconds>` or run it with `--background`.
+Teams take the same form: `ixora teams run ibmi-team '<message>' -o compact`, and so does Ixora Assistant: `ixora teams run superagent '<message>' -o compact`. The assistant may run other agents before it answers, so a foreground run waits up to 600 seconds: pass `--timeout` above 600 for a longer wait, or run it with `--background`.
 
 ## Approval pauses
 
@@ -77,7 +77,7 @@ ixora agents continue <agent_id> <run_id> --session-id <session_id> --reject 'Us
 ## Background runs
 
 ```bash
-ixora agents run ibmi-sysadmin-agent--default 'Summarize QSYSOPR messages from the last 24 hours' --background
+ixora agents run ibmi-sysadmin-agent 'Summarize QSYSOPR messages from the last 24 hours' --background
 ixora agents runs <run_id>            # poll: status and result
 ixora agents runs <run_id> --watch    # wait until it finishes or pauses
 ```

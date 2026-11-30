@@ -112,7 +112,7 @@ The instance does not run stdio MCP servers, because that would mean starting a 
 
 ## The built-in `slack` toolkit
 
-`slack` is built in when the instance has a Slack bot token. An admin stores the token, then restarts the instance (`docker compose up -d api` on a local instance):
+`slack` is built in when the instance has a Slack bot token. An admin stores the token, then restarts the instance (`docker compose restart api`, or `podman compose restart api`, on a local instance):
 
 ```bash
 ixora secrets set SLACK_TOKEN     # prompts for the xoxb-… token

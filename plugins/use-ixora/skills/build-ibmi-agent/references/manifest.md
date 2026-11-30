@@ -204,6 +204,6 @@ Read this when a run is refused although you applied or bound the agent, a verif
 | `toolkits: Toolkit 'slack' is not configured on this instance: …` | The instance has no Slack token. An admin stores one with `ixora secrets set SLACK_TOKEN` and restarts the instance; until then, leave `slack` out. |
 | `toolkits: 'slack' does not offer '<tool>'; it offers …` | Use tool names from that list. |
 | `knowledge: unknown knowledge base …` | Use a display name from `ixora knowledge bases`. |
-| An id held by an archived, built-in, or Studio-built agent | Pick another id, or ask an admin to restore it with `ixora components restore <id>`. |
+| An id held by an archived, built-in, or Studio-built agent | Pick another id. An archived agent's owner or an admin can restore it with `ixora components restore <id>`. |
 | `not_agent_owner` | Only the agent's owner or an admin can apply to it. |
 | A `model` missing from the instance catalog | A warning only: the instance default runs unless `ixora agents set-model` overrides it, or an admin adds it with `ixora models add`. |

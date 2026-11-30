@@ -6,8 +6,8 @@ Company OS organizes an instance's work around **Products**. Each Product has **
 ixora company show
 ixora company set [--name <name>] [--description <text>]
 ixora company products list | get [id] | create | update <id> | delete <id> | restore <id>
-ixora company sources list | add | remove <id>
-ixora company routines list | get [id] | create | update <id> | trigger <id> | pause <id> | resume <id> | runs <id> | archive <id>
+ixora company sources list | add | remove <id> | restore <id>
+ixora company routines list | get [id] | create | update <id> | trigger <id> | pause <id> | resume <id> | runs <id> | archive <id> | restore <id>
 ixora company projects list | get [id] | create | update <id> | approve <id> | complete <id> | cancel <id> | delete <id> | restore <id>
 ixora company tasks list | get [id] | create | update <id> | accept <id> | start <id> | revise <id> | review <id> | complete <id> | cancel <id> | backlog <id> | cancel-run <id> | runs <id> | files [id] | file [id] [path] | delete <id> | restore <id>
 ixora company notes list | get [path]
@@ -138,6 +138,7 @@ ixora company sources list [--product <id>] [--include-deleted]
 ixora company sources add --product <id> --type git --ref https://github.com/acme/payroll \
   [--credential-ref GITHUB_TOKEN] [--config '{"branch": "main", "paths": ["docs"]}']
 ixora company sources remove <id> [--yes] [--dry-run]
+ixora company sources restore <id>
 ```
 
 | `--type` | `--ref` |
@@ -209,7 +210,7 @@ Takes `--name`, `--instructions`, `--executor-type`/`--executor-id`, `--cron` or
 
 ### `archive`
 
-`archive` pauses the Routine, hides it from `list`, and unlinks it from its Product. It asks first; `--yes` skips the prompt and `--dry-run` prints the plan. It refuses the same way while a run is live.
+`archive` pauses the Routine, hides it from `list`, and unlinks it from its Product. It asks first; `--yes` skips the prompt and `--dry-run` prints the plan. It refuses the same way while a run is live. `ixora company routines restore <id>` brings back an archived Routine, and `ixora company sources restore <id>` a removed Source.
 
 ---
 

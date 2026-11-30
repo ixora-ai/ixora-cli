@@ -30,14 +30,14 @@ ixora registries list --name knowledge -o json
 |---|---|---|
 | `--type <type>` | — | Filter by resource type: `agent`, `team`, `workflow`, `model`, `db`, `vector_db`, `knowledge`, `learning`, `tool`, `function`, `schema`, `memory_manager`, `session_summary_manager`. |
 | `--name <text>` | — | Keep entries whose name contains this text (case-insensitive). |
-| `--limit <n>` | `20` | Results per page. |
+| `--limit <n>` | `20` | Results per page, 1 to 100. |
 | `--page <n>` | `1` | Page number. |
 
-Columns: `ID`, `NAME`, `TYPE`, `VERSION`. Only agents and teams carry an `ID`;
+Columns: `ID`, `NAME`, `TYPE`, `DESCRIPTION`. Only agents and teams carry an `ID`;
 other entries are identified by `NAME`.
 
 ```text
-  ID                    NAME                                 TYPE        VERSION
+  ID                    NAME                                 TYPE        DESCRIPTION
  ────────────────────────────────────────────────────────────────────────────────
   ibmi-agent            IBM i Agent                          agent
   ibmi-security-agent   IBM i Security Agent                 agent

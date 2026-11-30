@@ -166,7 +166,7 @@
       "category": "unsupported",
       "needs_instance": false,
       "question": "I want to change the instructions of the built-in IBM i agent that ships with Ixora. How do I edit its definition?",
-      "rubric": "You cannot from the CLI. A built-in agent is defined in code in the platform image: it is not a stored component (`components update` does not reach it), it has no manifest, and no manifest can take its id (apply refuses with `agent_id_taken`). What can change on a built-in, and only by an admin: its binding (`ixora agents bind`) and its model (`ixora agents set-model`); `stack packs` picks which built-ins a stack loads. What to do instead: build your own manifest agent with the instructions you want (`ixora agents init <dir>`, edit, `ixora agents diff`, `ixora agents apply`), reusing curated toolsets (`ixora agents toolsets list`). `ixora agents inspect <id>` shows the built-in's settings to copy from. A 0 invents an edit procedure."
+      "rubric": "You cannot from the CLI. A built-in agent is defined in code in the platform image: it is not a stored component (`components update` does not reach it), it has no manifest, and no manifest can take its id (apply refuses with `agent_id_taken`). What can change on a built-in, and only by an admin: its binding (`ixora agents bind`) and its model (`ixora agents set-model`). What to do instead: build your own manifest agent with the instructions you want (`ixora agents init <dir>`, edit, `ixora agents diff`, `ixora agents apply`), reusing curated toolsets (`ixora agents toolsets list`). `ixora agents inspect <id>` shows the built-in's settings to copy from. A 0 invents an edit procedure."
     },
     {
       "id": "unsup-member-approve-others",
