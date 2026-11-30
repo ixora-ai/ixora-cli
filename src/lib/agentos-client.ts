@@ -23,29 +23,42 @@ function isStaleJwt(err: unknown): boolean {
   return status === 401 && errorId !== "session_revoked";
 }
 
+/** Methods the SDK may send again after a 5xx, a 429 or a network error. */
+const RETRYABLE_METHODS = new Set(["GET", "HEAD"]);
+
 /**
  * The SDK client with the credential rule (`lib/agentos-auth.ts`): a sign-in
  * key is exchanged for a JWT sent on every call; any other credential is the
  * SDK's own bearer. A 401 on a call made with an exchanged JWT drops the
  * cache, exchanges once more, and retries the call once. No call goes out
  * over plain http to a remote host (`assertSecureTransport`).
+ *
+ * Only GET and HEAD use the SDK's automatic retries. Any other method is
+ * sent once: a 5xx or a dropped connection does not say whether the server
+ * acted, and sending a run, a mint or an invite again can do it twice.
  */
 class IxoraClient extends AgentOSClient {
   readonly #signInKey?: string;
   readonly #target: CredentialTarget;
+  readonly #sendOnce: AgentOSClient;
   #bearer?: Promise<string>;
 
   constructor(opts: { baseUrl: string; apiKey?: string; timeout: number }, target: CredentialTarget) {
     const signInKey = isSignInKey(opts.apiKey) ? opts.apiKey : undefined;
-    super({ ...opts, apiKey: signInKey ? undefined : opts.apiKey });
+    const sdkOpts = { ...opts, apiKey: signInKey ? undefined : opts.apiKey };
+    super(sdkOpts);
+    this.#sendOnce = new AgentOSClient({ ...sdkOpts, maxRetries: 0 });
     this.#signInKey = signInKey;
     this.#target = target;
   }
 
   override request<T>(method: RequestArgs[0], path: string, options: RequestArgs[2] = {}): Promise<T> {
-    return this.#withBearer((headers) =>
-      super.request<T>(method, path, { ...options, headers: { ...options.headers, ...headers } }),
-    );
+    return this.#withBearer((headers) => {
+      const withHeaders = { ...options, headers: { ...options.headers, ...headers } };
+      return RETRYABLE_METHODS.has(method ?? "GET")
+        ? super.request<T>(method, path, withHeaders)
+        : this.#sendOnce.request<T>(method, path, withHeaders);
+    });
   }
 
   override requestStream(method: StreamArgs[0], path: string, options: StreamArgs[2] = {}): Promise<Response> {
@@ -154,6 +167,21 @@ export function getClientWithTimeout(
     { baseUrl, apiKey, timeout: timeoutSeconds * 1000 },
     credentialTarget(cmd),
   );
+}
+
+/**
+ * How long a run request waits for its answer: `agents|teams|workflows run`
+ * and `continue` without --stream answer only when the run finishes, which
+ * often takes longer than the shared default.
+ */
+export const RUN_TIMEOUT_SECONDS = 600;
+
+/**
+ * The client for a request that waits until a run finishes: the user's
+ * `--timeout` when given, else RUN_TIMEOUT_SECONDS.
+ */
+export function getRunClient(cmd: Command): AgentOSClient {
+  return hasExplicitTimeout(cmd) ? getClient(cmd) : getClientWithTimeout(cmd, RUN_TIMEOUT_SECONDS);
 }
 
 let stdinCredential: Promise<string> | undefined;

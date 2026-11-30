@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import {
   getClient,
+  getRunClient,
   instanceLabel,
   urlContext,
 } from "../lib/agentos-client.js";
@@ -20,6 +21,7 @@ import {
   continueErrorContext,
   handleError,
   isNotFoundError,
+  isTimeoutError,
   sanitizeServerMessage,
 } from "../lib/agentos-errors.js";
 import { IXORA_DIR_DISPLAY } from "../lib/constants.js";
@@ -135,6 +137,7 @@ import {
   emitBackgroundStart,
   emitQueuedContinue,
   pausedSummary,
+  reportRunTimeout,
   runsAction,
   watchRun,
 } from "../lib/agentos-runs-command.js";
@@ -407,6 +410,9 @@ agentsCommand
     parseRunModel,
   )
   .action(async (agentId: string, message: string, options, cmd) => {
+    // Set once a run request that waits for the run to finish is sent, so a
+    // timeout on it is reported as a run that may still be going.
+    let runSent = false;
     try {
       if (options.background && options.stream) {
         writeError(
@@ -469,7 +475,9 @@ agentsCommand
         });
       } else if (options.bypassConfirmations) {
         // Capture the result so a paused non-stream run can be auto-driven.
-        const runResult = await runAgent(client, agentId, input);
+        runSent = true;
+        const runResult = await runAgent(getRunClient(cmd), agentId, input);
+        runSent = false;
         await handleNonStreamRun(
           cmd,
           { result: runResult },
@@ -477,16 +485,20 @@ agentsCommand
         );
         result = pausedSummary(runResult as Record<string, unknown>);
       } else {
+        runSent = true;
+        const runClient = getRunClient(cmd);
         await handleNonStreamRun(
           cmd,
-          () => runAgent(client, agentId, input),
+          () => runAgent(runClient, agentId, input),
           { resourceType: "agent", resourceId: agentId, prompt: message },
         );
+        runSent = false;
       }
 
       if (result?.paused && result.runId && options.bypassConfirmations) {
+        // Its continue waits for the run, like the run request itself.
         await watchRun(
-          client,
+          getRunClient(cmd),
           cmd,
           "agent",
           {
@@ -507,6 +519,10 @@ agentsCommand
         });
       }
     } catch (err) {
+      if (runSent && isTimeoutError(err)) {
+        reportRunTimeout("agent", agentId, options.sessionId);
+        return;
+      }
       handleError(err, {
         resource: "Agent",
         identifier: agentId,
@@ -586,6 +602,9 @@ agentsCommand
       // The actual destructure below keeps the original narrowed types.
       let capturedAgentId: string | undefined;
       let capturedRunId: string | undefined;
+      // Set while the continue request waits for the run, so a timeout on it
+      // is reported as a run that may still be going.
+      let inFlight: { agentId: string; sessionId?: string } | undefined;
       try {
         const client = getClient(cmd);
 
@@ -660,13 +679,15 @@ agentsCommand
 
         let rePaused = false;
         let streamResult: StreamRunResult | undefined;
+        inFlight = { agentId, sessionId };
         const result = await sendContinue(
-          client,
+          getRunClient(cmd),
           agentId,
           runId,
           { kind: "agent", tools },
           { sessionId, userId: options.userId, stream: Boolean(options.stream) },
         );
+        inFlight = undefined;
         if (isRunStream(result)) {
           streamResult = await handleStreamRun(cmd, result, "agent", {
             resourceId: agentId,
@@ -713,6 +734,10 @@ agentsCommand
           });
         }
       } catch (err) {
+        if (inFlight && isTimeoutError(err)) {
+          reportRunTimeout("agent", inFlight.agentId, inFlight.sessionId);
+          return;
+        }
         handleError(err, {
           ...continueErrorContext(err, "Agent", capturedAgentId, "ixora agents list", capturedRunId),
           ...urlContext(cmd),
@@ -1358,7 +1383,7 @@ agentsCommand
   });
 
 // `agents skills ...` — platform skills: SKILL.md bundles uploaded to the
-// stack's /skills store and referenced from a manifest's `skills:` list.
+// instance's /skills store and referenced from a manifest's `skills:` list.
 // (Top-level `ixora skills` is the coding-agent skill-bundle installer.)
 const skillsSubCommand = new Command("skills").description(
   "Manage platform skills (SKILL.md bundles) agents can reference from a manifest",

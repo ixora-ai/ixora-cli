@@ -30,7 +30,8 @@ import {
   recordArray,
   sendContinue,
 } from "./agentos-continue.js";
-import { handleError, isNotFoundError } from "./agentos-errors.js";
+import { CLI_NAME } from "./constants.js";
+import { handleError, isNotFoundError, isTimeoutError } from "./agentos-errors.js";
 import {
   getOutputFormat,
   outputList,
@@ -53,6 +54,22 @@ import {
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * A run request that timed out on the client: the server does not cancel the
+ * run when the client goes away, so say where to find it instead of the
+ * generic `API error (0)`. Exit 1.
+ */
+export function reportRunTimeout(kind: ResourceType, id: string, sessionId?: string): void {
+  const find = sessionId
+    ? `\`${CLI_NAME} sessions runs ${sessionId}\``
+    : `\`${CLI_NAME} sessions list --type ${kind} --component-id ${id}\`, then \`${CLI_NAME} sessions runs <session_id>\``;
+  writeError(
+    `Timed out waiting for the run to finish; it may still be running on the server. Check it with ${find}. ` +
+      `To wait longer, pass a larger --timeout <seconds>, or re-run with --stream or --background.`,
+  );
+  process.exitCode = 1;
+}
 
 function resourceLabel(kind: ResourceType): string {
   return kind.charAt(0).toUpperCase() + kind.slice(1);
@@ -307,6 +324,12 @@ export async function watchRun(
             stream: false,
           });
         } catch (err) {
+          // An inline continue waits for the run; when that wait runs out,
+          // the run may still be going on the server.
+          if (isTimeoutError(err)) {
+            reportRunTimeout(kind, resourceId, sessionId);
+            return;
+          }
           // The queue is still settling the previous leg: the row reads
           // PAUSED while its ticket runs. Poll again and approve then.
           if (!isContinueInFlight(err)) throw err;
