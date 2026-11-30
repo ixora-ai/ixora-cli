@@ -403,6 +403,29 @@ describe("instances commands", () => {
         errSpy.mockRestore();
       }
     });
+
+    it("refuses an id a 0.x entry still holds", async () => {
+      writeFileSync(SYSTEMS_CONFIG, `systems:\n  - id: default\n    name: 'Default'\n    kind: stack\n`);
+      const exitSpy = vi.spyOn(process, "exit").mockImplementation(() => {
+        throw new Error("process.exit called");
+      });
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const { cmdInstancesAdd } = await import("../../src/commands/instances.js");
+        await expect(
+          cmdInstancesAdd({ id: "default", name: "Local", url: "http://127.0.0.1:8000", key: "agno_pat_x" }),
+        ).rejects.toThrow("process.exit called");
+
+        const errOut = errSpy.mock.calls.map((c) => String(c[0])).join("\n");
+        expect(errOut).toContain("is a 0.x entry");
+        expect(errOut).toContain("instances remove default");
+        // The 0.x entry is untouched and no second entry was written.
+        expect(readFileSync(SYSTEMS_CONFIG, "utf8").match(/id: default/g)).toHaveLength(1);
+      } finally {
+        exitSpy.mockRestore();
+        errSpy.mockRestore();
+      }
+    });
   });
 
   describe("cmdInstancesDefault", () => {
