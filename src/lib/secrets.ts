@@ -217,7 +217,7 @@ export function sealSecret(account: string, value: string): string {
 /**
  * Store in the keyring when available, else return the value unchanged
  * (plaintext fallback). Write paths use this so a missing keyring never
- * blocks them (the preview registry token).
+ * blocks them.
  */
 export function sealIfAvailable(account: string, value: string): string {
   if (!value || isRef(value) || !keyringAvailable()) return value;

@@ -16,7 +16,6 @@ vi.mock("../../src/lib/constants.js", async () => {
     ...actual,
     IXORA_DIR: dir,
     ENV_FILE: join(dir, ".env"),
-    COMPOSE_FILE: join(dir, "docker-compose.yml"),
     SYSTEMS_CONFIG: join(dir, "ixora-systems.yaml"),
   };
 });
@@ -232,7 +231,7 @@ describe("instances add: sign in", () => {
     await expect(add({ invite: "ixc_used", passwordStdin: true })).rejects.toThrow("exit 1");
 
     expect(errors.join("\n")).toContain(
-      "Error: The code is invalid, used, or expired. Ask an admin for a new one. (400 invalid_code)\n  The instance is added. Sign in with: ixora login -i prod",
+      "Error: Invalid code (400 invalid_code)\n  The instance is added. Sign in with: ixora login -i prod",
     );
     expect(readSystems().find((s) => s.id === "prod")).toBeDefined();
   });

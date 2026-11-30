@@ -1,5 +1,5 @@
 /**
- * Platform skills — upload a local skill folder to the stack's `/skills`
+ * Platform skills — upload a local skill folder to the instance's `/skills`
  * store and resolve `skills: [{path}]` manifest entries by pushing them first.
  *
  * A skill folder is `SKILL.md` (YAML frontmatter + body) plus optional

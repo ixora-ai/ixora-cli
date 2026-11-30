@@ -73,8 +73,8 @@ export function buildSkillsUpdateArgv(
 }
 
 /**
- * Verify `npx` is on PATH before shelling out, mirroring the runtime probe in
- * src/lib/platform.ts (detectComposeCmd). Throws an actionable error otherwise.
+ * Verify `npx` is on PATH before shelling out. Throws an actionable error
+ * otherwise.
  */
 async function ensureNpx(): Promise<void> {
   try {

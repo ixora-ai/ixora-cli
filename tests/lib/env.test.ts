@@ -25,13 +25,13 @@ describe("env", () => {
 
     it("reads a simple key=value", () => {
       writeFileSync(envFile, SAMPLE_ENV);
-      expect(envGet("IXORA_PROFILE", envFile)).toBe("full");
+      expect(envGet("IXORA_DEFAULT_INSTANCE", envFile)).toBe("local");
     });
 
     it("reads single-quoted values", () => {
       writeFileSync(envFile, SAMPLE_ENV);
-      expect(envGet("IXORA_AGENT_MODEL", envFile)).toBe(
-        "anthropic:claude-sonnet-4-6",
+      expect(envGet("SYSTEM_LOCAL_AGENTOS_KEY", envFile)).toBe(
+        "ixp_localsigninkeyexample0123456789",
       );
     });
 
@@ -70,11 +70,11 @@ describe("env", () => {
 
     it("updates existing key in place", () => {
       writeFileSync(envFile, SAMPLE_ENV);
-      updateEnvKey("IXORA_PROFILE", "security", envFile);
+      updateEnvKey("IXORA_DEFAULT_INSTANCE", "prod", envFile);
 
       const content = readFileSync(envFile, "utf-8");
-      expect(content).toContain("IXORA_PROFILE='security'");
-      expect(content).not.toContain("IXORA_PROFILE='full'");
+      expect(content).toContain("IXORA_DEFAULT_INSTANCE='prod'");
+      expect(content).not.toContain("IXORA_DEFAULT_INSTANCE='local'");
     });
 
     it("appends new key", () => {
@@ -95,12 +95,12 @@ describe("env", () => {
 
     it("preserves other keys when updating", () => {
       writeFileSync(envFile, SAMPLE_ENV);
-      updateEnvKey("IXORA_PROFILE", "knowledge", envFile);
+      updateEnvKey("IXORA_DEFAULT_INSTANCE", "prod", envFile);
 
-      expect(envGet("IXORA_AGENT_MODEL", envFile)).toBe(
-        "anthropic:claude-sonnet-4-6",
+      expect(envGet("SYSTEM_LOCAL_AGENTOS_KEY", envFile)).toBe(
+        "ixp_localsigninkeyexample0123456789",
       );
-      expect(envGet("IXORA_VERSION", envFile)).toBe("latest");
+      expect(envGet("SYSTEM_PROD_AGENTOS_KEY", envFile)).toBe("agno_pat_prodtokenexample0123456789");
     });
 
     it("escapes single quotes in values", () => {
@@ -136,8 +136,8 @@ describe("env", () => {
 
       const content = readFileSync(envFile, "utf-8");
       expect(content).not.toContain("OLLAMA_HOST");
-      expect(content).toContain("IXORA_AGENT_MODEL");
-      expect(content).toContain("IXORA_PROFILE");
+      expect(content).toContain("SYSTEM_LOCAL_AGENTOS_KEY");
+      expect(content).toContain("IXORA_DEFAULT_INSTANCE");
     });
 
     it("does nothing when key does not exist", async () => {
@@ -146,7 +146,7 @@ describe("env", () => {
       removeEnvKey("NONEXISTENT_KEY", envFile);
 
       const content = readFileSync(envFile, "utf-8");
-      expect(content).toContain("IXORA_AGENT_MODEL");
+      expect(content).toContain("SYSTEM_LOCAL_AGENTOS_KEY");
     });
 
     it("does nothing when file does not exist", async () => {
@@ -158,7 +158,7 @@ describe("env", () => {
   describe("envGetResolved", () => {
     it("returns plaintext values unchanged", () => {
       writeFileSync(envFile, SAMPLE_ENV);
-      expect(envGetResolved("IXORA_PROFILE", envFile)).toBe("full");
+      expect(envGetResolved("IXORA_DEFAULT_INSTANCE", envFile)).toBe("local");
       expect(envGetResolved("MISSING", envFile)).toBe("");
     });
 

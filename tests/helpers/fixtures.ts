@@ -1,12 +1,10 @@
-export const SAMPLE_ENV = `# Model provider
-IXORA_AGENT_MODEL='anthropic:claude-sonnet-4-6'
-IXORA_TEAM_MODEL='anthropic:claude-haiku-4-5'
-ANTHROPIC_API_KEY='sk-ant-api03-test1234567890'
+// The CLI's own .env: each instance's credential and the default instance.
+export const SAMPLE_ENV = `# Instance credentials
+SYSTEM_LOCAL_AGENTOS_KEY='ixp_localsigninkeyexample0123456789'
+SYSTEM_PROD_AGENTOS_KEY='agno_pat_prodtokenexample0123456789'
 
-# Deployment
-IXORA_PROFILE='full'
-IXORA_VERSION='latest'
-DB_PASS='3f9c0d7e5b1a4c2d8e6f0a9b'
+# Default instance
+IXORA_DEFAULT_INSTANCE='local'
 `;
 
 export const SAMPLE_SYSTEMS_YAML = `# yaml-language-server: $schema=

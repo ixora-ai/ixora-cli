@@ -29,8 +29,8 @@ export function isValidFeatureName(name: string): name is FeatureName {
 }
 
 /**
- * Client-side CLI config — separate from ~/.ixora/.env (which is stack
- * deployment config mounted into containers). Holds only `features:` today.
+ * Client-side CLI config — separate from ~/.ixora/.env (which holds instance
+ * credentials and the default instance). Holds only `features:` today.
  */
 export function defaultFeatureConfigPath(): string {
   return join(IXORA_DIR, "config.yaml");
