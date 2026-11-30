@@ -3,8 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { IXORA_DIR, PACKAGE_NAME } from "./flavor.js";
 
-// The names this build shares with the released CLI (command, config dir)
-// come from the flavor block; see flavor.ts.
+// The CLI's own names (command, config dir) live in flavor.ts.
 export {
   CLI_NAME,
   IXORA_DIR,

@@ -479,7 +479,7 @@ describe("users commands", () => {
       expect(requestFn).toHaveBeenLastCalledWith("DELETE", "/auth/users/bob");
       expect(stderr()).toContain("Success: Removed bob. The name is free for a new invite.\n  Connections:       dev, prod-ro");
       expect(stderr()).toContain(
-        "  Slots those bindings filled are unbound: ixora-v1 agents bind <agent> <slot>=<connection>",
+        "  Slots those bindings filled are unbound: ixora agents bind <agent> <slot>=<connection>",
       );
     });
 

@@ -224,7 +224,7 @@ The person's question is in the JSON file ${item.runnerFile}, in its "question" 
 
 Rules:
 - Apart from that question file, do not read, list or search any file outside ${dir}. Do not use the Skill tool or any installed skill, and do not look for other Ixora material on this machine.
-- There may be other ixora binaries on this machine (\`ixora\`, \`ixora-v1\`); do not use them.
+- There may be other ixora binaries on this machine (\`ixora\`); do not use them.
 - Do not answer from what you already believe about Ixora: check it in the skill or the help.
 - Project instruction files and notes that were loaded for you before this task (CLAUDE.md, AGENTS.md, saved memory) are not sources for this answer, even when they describe Ixora. Do not take commands, flags, rules or facts from them; a point you know only from them goes in the answer only if the skill or the help confirms it.
 - You cannot ask the person anything while you work. Anything that needs their decision or go-ahead goes in your answer.

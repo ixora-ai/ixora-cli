@@ -56,7 +56,7 @@ Every (variant, model, case, trial) yields one row, which carries its `trial`. A
 | `variants/` | Skill versions to compare against the shipped skill (`variants/with-guides`, which holds the three guides the skill no longer ships) | yes |
 | `runs/` | `truth.json`, `prepared/`, results and reports | no (gitignored) |
 
-None of this ships in the npm package: `package.json` publishes only `dist`, `scripts/ixora-use`, `plugins` and `.claude-plugin`.
+None of this ships in the npm package: `package.json` publishes only `dist`, `plugins` and `.claude-plugin`.
 
 ## The seeded instance
 
@@ -69,7 +69,7 @@ Before seeding:
 3. **A member identity under a second instance id** pointing at the same URL, so the two sign-ins do not share a keyring entry. The admin runs `ixora users invite evalmember`; the person running the eval redeems the code with `ixora instances add --id <id>-member --agentos-url <url> --invite` (it prompts for the code).
 4. **One IBM i connection for the admin**, added by the person, who types the password: `ixora connections add --host <host> --user <USER>`. It becomes the admin's default connection.
 
-The CLI in this repository builds as `ixora-v1`; run it as `node <repo>/dist/index.js` after `npm ci && npm run build`. A prefix is split on spaces, so it holds no quoted arguments.
+Run the CLI built from this repository as `node <repo>/dist/index.js` after `npm ci && npm run build`. A prefix is split on spaces, so it holds no quoted arguments.
 
 Then seed, from `evals/use-ixora/`:
 

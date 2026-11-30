@@ -1,16 +1,13 @@
 {
-  "name": "@ibm/ixora-v1",
-  "version": "1.0.0-dev.0",
-  "private": true,
+  "name": "@ibm/ixora",
+  "version": "1.0.0",
   "description": "CLI for managing ixora AI agent deployments on IBM i",
   "type": "module",
   "bin": {
-    "ixora-v1": "./dist/index.js",
-    "ixora-use": "./scripts/ixora-use"
+    "ixora": "./dist/index.js"
   },
   "files": [
     "dist",
-    "scripts/ixora-use",
     "plugins",
     ".claude-plugin"
   ],

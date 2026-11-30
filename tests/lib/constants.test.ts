@@ -27,25 +27,23 @@ describe("constants", () => {
     expect(SCRIPT_VERSION).toBe(pkg.version);
   });
 
-  it("sets correct paths under ~/.ixora-v1", () => {
-    const expected = join(homedir(), ".ixora-v1");
+  it("sets correct paths under ~/.ixora", () => {
+    const expected = join(homedir(), ".ixora");
     expect(IXORA_DIR).toBe(expected);
-    expect(IXORA_DIR_DISPLAY).toBe("~/.ixora-v1");
+    expect(IXORA_DIR_DISPLAY).toBe("~/.ixora");
     expect(SYSTEMS_CONFIG).toBe(join(expected, "ixora-systems.yaml"));
     expect(ENV_FILE).toBe(join(expected, ".env"));
   });
 
-  // The v1-dev flavor runs beside the released @ibm/ixora 0.7.x, whose values
-  // are ixora / ~/.ixora; neither may collide.
-  it("names the v1-dev command and package, apart from the released ixora", () => {
-    expect(CLI_NAME).toBe("ixora-v1");
-    expect(PACKAGE_NAME).toBe("@ibm/ixora-v1");
+  it("names the command and package", () => {
+    expect(CLI_NAME).toBe("ixora");
+    expect(PACKAGE_NAME).toBe("@ibm/ixora");
     expect(PACKAGE_NAME).toBe(pkg.name);
-    expect(Object.keys(pkg.bin)).toEqual([CLI_NAME, "ixora-use"]);
+    expect(Object.keys(pkg.bin)).toEqual([CLI_NAME]);
   });
 
-  it("uses its own keyring service", () => {
-    expect(KEYRING_SERVICE).toBe("ixora-v1");
+  it("names the keyring service", () => {
+    expect(KEYRING_SERVICE).toBe("ixora");
   });
 
   it("points a local instance's UI at the release compose file's default port", () => {
