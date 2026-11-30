@@ -168,3 +168,7 @@ npm link                    # puts `ixora` on your PATH
 npx vitest run --dir tests  # tests
 npm run dev -- <command>    # run without building
 ```
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).
