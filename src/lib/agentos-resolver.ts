@@ -18,7 +18,12 @@ import { canPick, pickOne } from "./agentos-pick.js";
 import { CLI_NAME } from "./constants.js";
 import { envGet, envGetResolved } from "./env.js";
 import { adminTokenKey } from "./instance-keys.js";
-import { instanceLocation, readSystems, type SystemConfig } from "./systems.js";
+import {
+  instanceLocation,
+  legacyEntriesMessage,
+  readSystems,
+  type SystemConfig,
+} from "./systems.js";
 import type { ResolvedAgentOSContext } from "./agentos-context.js";
 
 export interface ResolverFlags {
@@ -61,7 +66,8 @@ export class ResolverError extends Error {
   /** For "ambiguous": the systems the user could pick between. */
   readonly available?: SystemConfig[];
   /**
-   * For "ambiguous": the configured IXORA_DEFAULT_SYSTEM, when set. It was
+   * For "ambiguous": the configured IXORA_DEFAULT_INSTANCE (legacy
+   * IXORA_DEFAULT_SYSTEM), when set. It was
    * not available (otherwise resolution would have picked it), but pickers
    * should honor the same default-first ordering the resolver does.
    */
@@ -109,9 +115,10 @@ export async function resolveAgentOSTarget(
   // 2. Configured instances
   const systems = readSystems();
   if (systems.length === 0) {
+    const legacy = legacyEntriesMessage();
     fail(
       "no-systems",
-      `No instances configured. Register one with \`${CLI_NAME} instances add\`.`,
+      `No instances configured. Register one with \`${CLI_NAME} instances add\`.${legacy ? `\n${legacy}` : ""}`,
     );
   }
 
