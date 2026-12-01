@@ -87,7 +87,7 @@ What `add` does:
 4. The instance signs on as the user profile and reads the system name, release, special authorities, and group profile. It then stores the connection with the certificate pinned. Every later sign-on checks the pin.
 5. If you had no default connection, this one becomes your default, and the output ends with `Default connection: <name>`.
 
-A failed sign-on (wrong password, disabled profile, unreachable host) prints the reason and stores nothing.
+A failed sign-on stores nothing. Its message says only whether the IBM i rejected the sign-on, the sign-on query failed, or the host could not be reached ([Errors](#errors)). The IBM i's own reason goes to the instance's log.
 
 | Flag | Default | Purpose |
 |---|---|---|
@@ -137,7 +137,7 @@ Options apply to every IBM i job opened through the connection. The instance pas
 | `naming` | `system` or `sql` |
 | `date format` | For example `iso`. Quote keys with spaces: `--option 'date format=iso'` |
 
-`access` sets the connection's read-only floor, and the agent toolkit's statement check follows it. `access=all` opens writes, limited only by the user profile's authority, and the CLI warns when you set it. For writes, prefer SQL procedures called under `read call`.
+`access` sets the connection's read-only floor, and the agent toolkit's statement check follows it for `validate_and_run_sql` and `run_write_tool`. `run_tool` runs only one SELECT, WITH, or VALUES statement, whatever the access. `access=all` opens writes, limited only by the user profile's authority, and the CLI warns when you set it. For writes, prefer SQL procedures called under `read call`.
 
 ---
 
@@ -292,16 +292,29 @@ Default connection on default: devuser@acmedev (DEVUSER on ACMEDEV)
 
 ---
 
+## Sign-on limits
+
+The IBM i disables a user profile after a few rejected sign-ons in a row (`QMAXSIGN`, 3 as shipped), whoever signs on. So `add`, `check`, and `update` refuse a sign-on with `429 rate_limited`, without signing on, when:
+
+- 2 sign-ons in a row as that user profile on that IBM i were rejected. This hold applies to everyone. It ends when a sign-on as that profile succeeds through Ixora, 24 hours after the last rejection, or when the instance restarts.
+- Another of your sign-ons is still in progress.
+- The IBM i rejected 5 of your sign-ons in the last 15 minutes.
+
+A mistyped password costs one rejection and holds nothing. Agents keep running on stored connections during a hold. After the password changes on the IBM i, run `update` with the new password: two rejected `check`s first hold `update` too.
+
+---
+
 ## Errors
 
 | Error id | Status | Meaning |
 |---|---|---|
-| `signon_failed` | 400 | The sign-on failed: wrong password, disabled profile, or unreachable daemon. The message is the IBM i's reason |
+| `signon_failed` | 400 | The sign-on failed. The message says which of three: the IBM i rejected it (a wrong or expired password, or an unknown or disabled user profile; it does not say which), the sign-on query failed, or the host could not be reached as a Mapepire daemon within 30 seconds. The IBM i's own reason goes to the instance's log |
+| `rate_limited` | 429 | `add`, `check`, or `update` did not sign on: see [Sign-on limits](#sign-on-limits) |
 | `certificate_mismatch` | 400 | The daemon presents a certificate other than the pinned one. If the change is expected, run `update <name> --trust-new-certificate` |
 | `invalid_connection` | 422 | A host, user, name, fingerprint, or JDBC option is not acceptable |
 | `connection_not_found` | 404 | No connection you can reach has that name or ID. A member reaches only their own connections |
 | `connection_not_owned` | 403 | An admin named another user's connection where only your own counts: `default` or `explore` |
 | `connection_name_taken` | 409 | You already have a connection with that name. Pass `--name` |
 | `connection_in_use` | 409 | Agents are bound to the connection. Rebind them first |
-| `credential_unreadable` | 409 | The stored password no longer decrypts (the row was edited outside Ixora, or its vault key is gone). Remove the connection and add it again |
+| `credential_unreadable` | 409 | The stored password no longer decrypts (the row was edited outside Ixora, or its vault key is gone). Remove the connection and add it again. On `add`, the message can instead say that you already keep 256 stored secrets (connection passwords and toolkit header values), the most one person may: remove a connection or a toolkit first |
 | `vault_unavailable` | 503 | The instance has no usable vault key file |

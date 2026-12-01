@@ -159,9 +159,13 @@ The instance runs with authentication off (`IXORA_AUTH=none`, for local developm
 
 The instance signs on to the IBM i, not your workstation. The Mapepire daemon port (`8076` by default) must be reachable from the API container. See [`ixora connections`](runtime/connections.md).
 
-### `Sign-on failed: …`
+### `<host>:<port> rejected the sign-on as <USER>` or `Could not sign on at <host>:<port>`
 
-`connections add`, `check` or `update` could not sign on. The rest of the message gives the reason: a refused password, a disabled user profile, or a daemon that did not answer. `connections check` exits `1` on failure.
+`connections add`, `check` or `update` could not sign on. The message says which case it is, not why: the IBM i rejected the user profile and password (a wrong or expired password, or an unknown or disabled user profile), the sign-on query failed, or the host could not be reached as a Mapepire daemon. The IBM i's own reason goes to the instance's log. `connections check` exits `1` on failure.
+
+### `Sign-ons as <USER> to this IBM i are on hold`
+
+Two sign-ons in a row as that user profile were rejected, so `add`, `check` and `update` stop signing on as it, for everyone, before the IBM i disables the profile. If the password is right, confirm it by signing on another way (5250 or ACS): that resets the IBM i's count, but not the hold. The hold ends when a sign-on as that profile succeeds through Ixora, or within 24 hours. See [Sign-on limits](runtime/connections.md#sign-on-limits).
 
 ### `Could not read a TLS certificate from <host>:<port>`
 

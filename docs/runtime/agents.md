@@ -158,9 +158,11 @@ How to read it:
   connection sees their default there, marked `(your default)`; anyone
   without one sees the binding. When the version uses a personal toolkit, the
   output adds `Override ignored: …`: everyone runs on the binding.
-- **`(owner: <name>)`.** The slot is bound to another person's connection. You
-  see only its name and owner: `USER` and `SPECIAL AUTHORITIES` stay empty.
-  Admins see every connection in full.
+- **`(owner: <name>)`.** You see only the connection's name and owner:
+  `USER` and `SPECIAL AUTHORITIES` stay empty. A connection shows in full only
+  to an admin, or to its owner holding `connections:read`. An owner without
+  that scope, such as a service account that holds only `agents:<id>:read`,
+  sees their own connection with the marker too.
 - **`Schedules`.** One per line; `(paused)` marks a paused one.
 - **`Schedulable`.** `yes` only when every slot is bound. A scheduled run never
   uses a default connection.
@@ -173,8 +175,9 @@ the owner or an admin), `override_ignored`, `model`, `approval`
 (`{mode, rule}`, `rule` is `override` or `default`), `schedules`. Each
 `profiles` row carries `connection` (the binding), `allow_override`, and
 `effective`: the connection the slot runs on for you and `via` (`binding`, or
-`default` for your default connection, override included), or `null`. Another
-person's connection is `{owner, name}` only, unless you are an admin.
+`default` for your default connection, override included), or `null`. A
+connection is `{owner, name}` only, unless you are an admin or its owner
+holding `connections:read`.
 
 On an instance without `GET /agents/{id}/runtime`, such as a plain AgentOS, `get` shows the plain agent: `ID`, `Name`, `Description`, and
 `Model`. Its JSON is the agent payload with no `runtime` key.
@@ -658,7 +661,8 @@ the instance.
 
 Tools are SQL and CL templates: inline under `tools.ibmi`, or in the files
 listed in `tools.ibmi_files` (each a `tools:` mapping). Tool files carry no
-host or credentials: no `sources:` block and no `source:` key.
+host or credentials: no `sources:` block and no `source:` key. They use no
+YAML anchors or aliases (`&name`, `*name`), and each is listed once.
 
 ### Toolkits in a manifest
 
@@ -758,7 +762,8 @@ ixora agents apply agents/order-holds --expect-version 4
 manifest plus the files it references (`instructions: {file}` and
 `tools.ibmi_files`), keyed by path relative to the manifest. No other file in
 the folder is sent. A reference must stay inside the manifest's folder: no
-`..`, no absolute path.
+`..`, no absolute path. Each file may hold 256 KiB, and the bundle's files
+1 MiB in all.
 
 **The git source.** The bundle carries where it came from: the tag at `HEAD`
 (else the branch), the short commit, and whether any bundle file differs from
@@ -1232,7 +1237,7 @@ coding-agent skill bundle into your editor.
 
 | Command | Behavior |
 |---|---|
-| `push <dir>` | Upload the folder as the next version of the skill. `--scope personal` (the default) or `instance` (admin only). Versions count per scope and name. The CLI sends `SKILL.md`, `references/**`, and `scripts/**`; other files in the folder are not sent. At most 64 files and 1 MiB. Reports `Pushed skill '<name>' version N (<scope>)`; an unchanged folder reports `Unchanged … version N`. The server validates the frontmatter and refuses content that looks like a secret such as a private key or an API token (naming each file, line, and kind of secret, never the value); each exits `1`. `--dry-run` lists the files without contacting the server. |
+| `push <dir>` | Upload the folder as the next version of the skill. `--scope personal` (the default) or `instance` (admin only). Versions count per scope and name. The CLI sends `SKILL.md`, `references/**`, and `scripts/**`; other files in the folder are not sent. At most 64 files and 1 MiB. Reports `Pushed skill '<name>' version N (<scope>)`; an unchanged folder reports `Unchanged … version N`. The server validates the frontmatter (no YAML anchors or aliases) and refuses content that looks like a secret such as a private key or an API token (naming each file, line, and kind of secret, never the value); each exits `1`. `--dry-run` lists the files without contacting the server. |
 | `list` | The latest version of every skill: builtin, instance, and everyone's personal ones. Columns: `NAME`, `VERSION`, `SCOPE`, `OWNER` (the person, for a personal skill), `DESCRIPTION`, `SCRIPTS`, `REFERENCES`. `--scope <scope>` shows one scope; `--owner <user>` one person's personal skills. `-o json` prints the records as served. |
 | `get <name>` | One skill, the name resolved for you: `Name`, `Version`, `Versions`, `Scope`, `Owner` (personal only), `Description`, `References`, `Scripts`, `Hash`. `--scope` picks a scope, and `--owner <user>` a person's personal skill. `--version <n>` picks a version. `--files` prints the record with every file's contents, as JSON. |
 | `delete <name>` | Delete every version of the skill the name resolves to. `--scope` and `--owner` as for `get`. Refused for another person's personal skill unless you are an admin (`403 not_skill_owner`), while any agent's current version references the skill (the error names the agents), and for built-in skills (`409 skill_builtin`). `--dry-run` prints the scope and owner of the skill it would delete. `-o json` prints `{"skill": "<name>", "action": "deleted"}`. |

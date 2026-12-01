@@ -26,12 +26,15 @@ ixora secrets remove [NAME]
 Error: Give a secret name, or run in a terminal to be asked (ixora secrets list)
 ```
 
-`NAME` is an environment variable name: 2 to 64 upper-case letters, digits, and underscores, starting with a letter. The instance refuses names that configure Ixora itself, authentication, model providers or the network (`422 invalid_secret_name`):
+`NAME` is an environment variable name: 2 to 64 upper-case letters, digits, and underscores, starting with a letter. The instance refuses names that configure Ixora itself, authentication, model providers or the network, and names not shaped like a credential (`422 invalid_secret_name`):
 
 - names starting with `IXORA_`, `DB_`, or `DATABASE_`;
-- `JWT_VERIFICATION_KEY`, `JWT_JWKS_FILE`, and `OS_SECURITY_KEY`;
+- `JWT_VERIFICATION_KEY`, `JWT_JWKS_FILE`, `OS_SECURITY_KEY`, `AGENTOS_MCP_SIGNING_KEY`, and `MCP_CONNECT_SECRET`;
 - model provider settings: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`, `GOOGLE_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_GENAI_USE_VERTEXAI` and `GOOGLE_GEMINI_BASE_URL`, and each [custom API provider](models.md#custom-api-providers)'s key variable, such as `DEEPSEEK_API_KEY`. The CLI refuses these before it prompts, with the `ixora models providers add` command to run instead;
-- network settings, which change where the instance sends requests: `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR` and `REQUESTS_CA_BUNDLE`. Set them in the instance environment.
+- network settings, which change where the instance sends requests: `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `REQUESTS_CA_BUNDLE`, and `OLLAMA_API_KEY` (with a key, agno's `ollama:` models call ollama.com instead of `OLLAMA_HOST`). Set them in the instance environment;
+- every other name that does not end in `_KEY`, `_TOKEN`, `_SECRET`, or `_PASSWORD`, such as `OLLAMA_HOST` or `AZURE_OPENAI_ENDPOINT`. An instance secret is a credential: set other settings in the instance environment.
+
+A value that contains a NUL character is refused (`422 invalid_secret_value`). A secret stored under a name that is now refused stays in the vault, but the instance does not export it at startup: remove it, and set the variable in the instance environment.
 
 ---
 

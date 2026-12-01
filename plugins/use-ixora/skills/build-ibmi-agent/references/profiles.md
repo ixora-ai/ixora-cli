@@ -65,7 +65,7 @@ SQL
 ixora explore -c <conn> sql -- "$(cat adopt.sql)"   # USER_PROFILE *OWNER: static SQL adopts; SQL_DYNAMIC_USER_PROFILE *OWNER: dynamic SQL too
 ```
 
-A write that is not a `CALL` (`INSERT`, `UPDATE`, `DELETE`) runs only on a connection with SQL access level `all` (`ixora connections add … --option access=all`), which also lifts the read-only gate from every tool on that connection, the built-in free-form SQL included. A procedure that adopts its owner's authority needs neither `access=all` nor `*CHANGE` on the file.
+A write that is not a `CALL` (`INSERT`, `UPDATE`, `DELETE`) runs only on a connection with SQL access level `all` (`ixora connections add … --option access=all`), which also lifts the read-only gate from `run_write_tool` and the built-in free-form SQL on that connection. `run_tool` still runs only queries. A procedure that adopts its owner's authority needs neither `access=all` nor `*CHANGE` on the file.
 
 `GRANT EXECUTE ON PROCEDURE ORDLIB.RELEASE_HOLD` fails with `SQL0476` when more than one routine has that name. Then grant the one the tool calls by its specific name: `GRANT EXECUTE ON SPECIFIC PROCEDURE ORDLIB.<specific name> TO <USRPRF>`. `QSYS2.SYSROUTINES` lists each overload's `SPECIFIC_NAME` and parameters.
 

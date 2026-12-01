@@ -33,7 +33,7 @@ Each route checks a scope; `ixora roles show <role>` lists what a role holds.
 | `products list`, `get` | `products:read` |
 | `products create`, `update` | `products:write` |
 | `products delete`, `restore` | `products:delete` |
-| `sources list` / `add` / `remove` | `sources:read` / `sources:write` / `sources:delete` |
+| `sources list` / `add` / `remove` | `sources:read` / `sources:write` / `sources:delete`. Adding a Source read from the server's disk also needs the admin role |
 | `routines list`, `get` | `routines:read` (`runs` also needs `schedules:read`) |
 | `routines create`, `update`, `trigger`, `pause`, `resume` | `routines:write` and `schedules:write`, plus permission to run the Routine's executor |
 | `routines archive` | `routines:delete` and `schedules:delete` |
@@ -50,7 +50,7 @@ Each route checks a scope; `ixora roles show <role>` lists what a role holds.
 | `tasks start` | `tasks:read`, `tasks:write` and `wiki:read`, plus permission to run the Task's executor |
 | `tasks delete` | `tasks:read` and `tasks:delete` |
 | `tasks restore` | `tasks:delete` |
-| `apply` | `products:write`; `sources:write` when the file has Sources; `routines:write` and `schedules:write` when it has Routines. In a table, `apply` also reads `company-setup` first to report what it added; without `products:read` it still applies and prints a shorter summary. |
+| `apply` | `products:write`; `sources:write` when the file has Sources, and the admin role when one is read from the server's disk; `routines:write` and `schedules:write` when it has Routines. In a table, `apply` also reads `company-setup` first to report what it added; without `products:read` it still applies and prints a shorter summary. |
 
 Company records are shared to read: every user with the read scope sees every Product, Source, Routine, Project, and Task.
 
@@ -66,6 +66,7 @@ A record belongs to the user who created it (`Created by`, `Owner`). The member 
 | Edit, approve, complete, cancel, archive, or restore a Project | They own the Project |
 | Edit, accept, start, review, cancel, archive, or restore a Task | They own the Task |
 | Write the company wiki; delete a Routine for good | Never (admin) |
+| Add or restore a Source read from the server's disk (`markdown`, or `git` that is not an `https://` URL), also through `apply` | Never (admin) |
 
 - A change to someone else's record exits `1` with the server's message, for example `Error: Only this Task's owner or an admin may change it.` (the API answers `403` with `error_id: not_owner`).
 - A record your service account created is yours too, whichever credential you use.
@@ -143,10 +144,12 @@ ixora company sources restore <id>
 
 | `--type` | `--ref` |
 |---|---|
-| `git` | A GitHub HTTPS repository URL, or an absolute path on the server (read only) |
-| `markdown` | A markdown file |
+| `git` | A GitHub HTTPS repository URL, or an absolute path on the server (read only; admin only) |
+| `markdown` | A markdown file on the server (admin only) |
 | `website` | A public `http` or `https` URL |
 
+- Only an admin adds or restores a Source read from the server's disk: a `markdown` Source, or a `git` Source that is not an `https://` URL. A member gets `403 not_owner`.
+- Every user with `sources:read`, which members hold, can read the whole file or folder behind such a Source through the agents' Company tools. Add only paths every member may read.
 - A reference cannot carry credentials, a query string, or a fragment.
 - `--credential-ref` names an environment variable on the server that holds the credential. It is never the secret itself.
 - `--config` accepts `paths` (a list of file paths) and, for `git`, `branch`.
@@ -412,6 +415,8 @@ JSON files work too. The file holds:
 | `routines` | A list of `{name, template?, instructions?, executor_type?, executor_id?, cron_expr?, timezone?, enabled?}`, as for `routines create`. `auto_accept` is not accepted here: set it with `routines update` after applying. |
 
 The CLI checks the file before sending it: unknown keys, a missing name, a bad Source type, a Routine without a template or instructions, a lone executor field, and duplicate Routine names each exit `1`.
+
+A file with a Source read from the server's disk (`markdown`, or a `git` path) needs an admin. A member's `apply` of it gets `403 not_owner` and creates nothing, even when that Source already exists.
 
 ### Applying again
 

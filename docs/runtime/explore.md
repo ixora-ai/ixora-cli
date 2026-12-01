@@ -124,6 +124,8 @@ Exit codes:
 - `describe` and `related` upper-case each name unless you double-quote it (`ORDLIB."MixedCase"` sends `ORDLIB.MixedCase`). `tables` and `columns` fold case on the server.
 - `sql` and `tool` return 100 rows unless `--limit` says otherwise, and at most the instance's `IBMI_MAX_ROWS` (default 1000).
 - Each connection has two explore jobs. A request waits at most 10 seconds for a free one, then fails with `RUNTIME_MAPEPIRE_TIMEOUT`.
+- You have at most 4 explore requests open at once, your service accounts' included, each until its response has been read. Another fails with `429 rate_limited` and exits `1`.
+- A result too large for the instance to hold (about 64 MiB once parsed) fails with `RUNTIME_RESULT_TOO_LARGE`. Ask for fewer columns or rows. When `details.retry_later` is `true`, the instance's result memory is in use: run the statement again later.
 - A statement times out after the instance's tool timeout, `MCP_TOOL_TIMEOUT_SECONDS` (default 30).
 - A result over 1000 rows or DDL lines can take longer than the CLI's 60-second request timeout. Raise it with `--timeout <seconds>`.
 

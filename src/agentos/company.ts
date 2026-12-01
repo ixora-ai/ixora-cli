@@ -600,7 +600,7 @@ sourcesCommand
   .addOption(new Option("--type <type>", "Source type (required)").choices(SOURCE_TYPES).makeOptionMandatory(true))
   .requiredOption(
     "--ref <reference>",
-    "What to read: a GitHub HTTPS URL or absolute path (git), a file path (markdown), an http(s) URL (website) (required)",
+    "What to read: a GitHub HTTPS URL or absolute path (git), a file path (markdown), an http(s) URL (website). A path on the server needs an admin (required)",
   )
   .option("--credential-ref <env>", "Name of the environment variable on the server that holds the credential")
   .option("--config <json>", 'Source config as a JSON object: {"paths": [...]}, plus "branch" for git')

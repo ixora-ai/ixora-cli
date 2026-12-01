@@ -111,6 +111,8 @@ Success: Signed in to prod as devuser (member). Sign-in key SYSTEM_PROD_AGENTOS_
 
 - With `--invite`, the CLI first sends only the code. The instance answers that a new password is needed, and the CLI prompts for one. The code stays unused until the password is set.
 - Without `--invite`, the CLI signs in with a user name and password.
+- A user name that no user can have, such as one with a capital letter, is refused with `422 invalid_request` before any password check. User names are lower case.
+- The instance checks at most 4 passwords at once. A password sign-in waits up to 15 seconds for a turn, then fails with `429 rate_limited`. Try again.
 - Passwords are 12 to 1024 characters.
 - `--url` is refused: the key must be stored under a configured instance. Register one with `ixora instances add`, which can also sign you in (below).
 - A used, expired, or unknown code fails with `The code is invalid, used, or expired. Ask an admin for a new one. (400 invalid_code)`.
@@ -531,6 +533,6 @@ The product's runs use your connections: the agent's bindings, or your default c
 | `… (403 filesystem_disabled)` | `403` | The instance refuses agno's `/filesystem` routes for every caller, admins and service accounts included, because no agent has a filesystem. Nothing to fix. A request without a valid credential gets `401` first |
 | `… (403 people_only)` | `403` | A service account tried something only a person may do, such as minting an account or changing a role |
 | `… (409 last_admin)` | `409` | Promote another user first |
-| `… (429 rate_limited)` | `429` | Too many sign-in attempts. Wait, then try again |
+| `… (429 rate_limited)` | `429` | Signing in: too many attempts, or no password check was free for 15 seconds. `connections add`, `check`, or `update`: a [sign-on limit](connections.md#sign-on-limits). `explore`: you have 4 requests open. Wait, then try again |
 
 Role refusals (`role_not_found`, `role_in_use`, and the rest) are in [`roles`](roles.md#errors). The audit trail's are in [`audit`](audit.md#errors).
