@@ -91,11 +91,14 @@ const ADAM = {
 };
 const OHINSPECT = { ...ADAM, name: "ohinspect@acmedev", user: "OHINSPECT", special_authorities: [] };
 const BOB = { ...ADAM, name: "bob@acmedev", user: "BOB", special_authorities: [] };
+/** Another person's connection, as the server shows it to a caller who may not read it. */
+const ADMINS = { owner: "admin", name: "ohinspect@acmedev" };
+type Conn = typeof ADAM | typeof ADMINS;
 
 /** A slot bound to `connection`; unbound, it runs on `fallback` (the caller's default) if given. */
 function slot(
   name: string,
-  connection: typeof ADAM | null,
+  connection: Conn | null,
   description: string | null = null,
   fallback?: typeof ADAM,
 ) {
@@ -108,7 +111,7 @@ function slot(
 }
 
 /** A slot bound to `connection` allowing override; the caller runs on `mine` (their default) if given. */
-function overridable(name: string, connection: typeof ADAM, mine?: typeof ADAM) {
+function overridable(name: string, connection: Conn, mine?: typeof ADAM) {
   const effective = mine ? { connection: mine, via: "default" } : { connection, via: "binding" };
   return { ...slot(name, connection), allow_override: true, effective };
 }
@@ -254,6 +257,24 @@ describe("agents bind/get/versions/rollback", () => {
       "",
       "PROFILE  CONNECTION  USER  SPECIAL AUTHORITIES",
       "default  ohinspect@acmedev (override allowed)  OHINSPECT  (none)",
+      "",
+    ]);
+  });
+
+  it("bind shows another person's connection in another slot by owner and name only", async () => {
+    requestFn.mockResolvedValueOnce({
+      bindings: [overridable("inspect", ADMINS), slot("release", ADAM)],
+      findings: [],
+      notes: [],
+    });
+    await run("bind", "order-holds", "release=adam@acmedev");
+    expect(process.exitCode).toBe(0);
+    expect(screen()).toEqual([
+      "Bound order-holds on test",
+      "",
+      "PROFILE  CONNECTION  USER  SPECIAL AUTHORITIES",
+      "inspect  ohinspect@acmedev (owner: admin, override allowed)",
+      "release  adam@acmedev  ADAM  *ALLOBJ *JOBCTL",
       "",
     ]);
   });
@@ -572,6 +593,19 @@ describe("agents bind/get/versions/rollback", () => {
     });
     await run("get", "order-holds");
     expect(table()).toEqual(["inspect  ohinspect@acmedev (override allowed)  OHINSPECT  (none)"]);
+  });
+
+  it("get shows another person's connection by owner and name, with no user or special authorities", async () => {
+    agentsGetFn.mockResolvedValue({ id: "order-holds", name: "Order Holds" });
+    requestFn.mockResolvedValue({ ...RUNTIME, profiles: [slot("inspect", ADMINS)] });
+    await run("get", "order-holds");
+    expect(process.exitCode).toBe(0);
+    expect(stderr()).toBe("");
+    expect(screen().slice(-3)).toEqual([
+      "PROFILE  CONNECTION  USER  SPECIAL AUTHORITIES",
+      "inspect  ohinspect@acmedev (owner: admin)",
+      "",
+    ]);
   });
 
   it("get says when a personal toolkit keeps everyone on the binding", async () => {

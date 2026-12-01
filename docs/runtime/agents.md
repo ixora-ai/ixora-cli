@@ -158,6 +158,9 @@ How to read it:
   connection sees their default there, marked `(your default)`; anyone
   without one sees the binding. When the version uses a personal toolkit, the
   output adds `Override ignored: …`: everyone runs on the binding.
+- **`(owner: <name>)`.** The slot is bound to another person's connection. You
+  see only its name and owner: `USER` and `SPECIAL AUTHORITIES` stay empty.
+  Admins see every connection in full.
 - **`Schedules`.** One per line; `(paused)` marks a paused one.
 - **`Schedulable`.** `yes` only when every slot is bound. A scheduled run never
   uses a default connection.
@@ -170,7 +173,8 @@ the owner or an admin), `override_ignored`, `model`, `approval`
 (`{mode, rule}`, `rule` is `override` or `default`), `schedules`. Each
 `profiles` row carries `connection` (the binding), `allow_override`, and
 `effective`: the connection the slot runs on for you and `via` (`binding`, or
-`default` for your default connection, override included), or `null`.
+`default` for your default connection, override included), or `null`. Another
+person's connection is `{owner, name}` only, unless you are an admin.
 
 On an instance without `GET /agents/{id}/runtime`, such as a plain AgentOS, `get` shows the plain agent: `ID`, `Name`, `Description`, and
 `Model`. Its JSON is the agent payload with no `runtime` key.
