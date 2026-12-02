@@ -6,6 +6,16 @@ import { instanceLabel } from "./agentos-client.js";
 import { writeError } from "./agentos-output.js";
 import { canPick, needArgument, pickOne, type PickChoice } from "./agentos-pick.js";
 
+/**
+ * `PUT /agents/{id}/model` and `PATCH /teams/{id}/model` 400 refusals
+ * (`error_id`) whose message says what to fix: a model outside the catalog
+ * (the message names `ixora models add`), or one that cannot be built.
+ */
+export const MODEL_REFUSALS: ReadonlySet<string> = new Set([
+  "model_not_in_catalog",
+  "model_unavailable",
+]);
+
 /** Response shape of PATCH /teams/{id}/model (a live, in-memory switch). */
 export interface SetModelResponse {
   component_id: string;

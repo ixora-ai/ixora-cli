@@ -107,9 +107,9 @@ Success: Signed in to prod as devuser (member). Sign-in key SYSTEM_PROD_AGENTOS_
 | `--invite-stdin` | Read the code from stdin. With `--password-stdin`, stdin carries the code, a newline, then the new password |
 | `--user <name>` | User to sign in as; prompted in a terminal |
 | `--password-stdin` | Read the password from stdin (all of it, minus one trailing newline). With `--invite` or `--invite-stdin`, it is the new password |
-| `--label <label>` | Name of the sign-in key, 1 to 64 characters; default: the host name |
+| `--label <label>` | Name of the sign-in key, 1 to 64 characters with no control characters; default: the host name |
 
-- With `--invite`, the CLI first sends only the code. The instance answers that a new password is needed, and the CLI prompts for one. The code stays unused until the password is set.
+- With `--invite`, the CLI first sends only the code. The instance answers that a new password is needed, and the CLI prompts for one. The code stays unused until the password is set. Setting the password takes a password check slot, so a busy instance can answer `429 rate_limited`; the code stays unused, so try again.
 - Without `--invite`, the CLI signs in with a user name and password.
 - A user name that no user can have, such as one with a capital letter, is refused with `422 invalid_request` before any password check. User names are lower case.
 - The instance checks at most 4 passwords at once. A password sign-in waits up to 15 seconds for a turn, then fails with `429 rate_limited`. Try again.

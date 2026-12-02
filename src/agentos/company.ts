@@ -535,7 +535,7 @@ productsCommand
 productsCommand
   .command("restore")
   .argument("<id>", "Product ID")
-  .description("Restore an archived Product with the Projects and Tasks its archive took")
+  .description("Restore an archived Product with the Projects and Tasks its archive took (an admin, when that took other users' records)")
   .action(async (id: string, _options, cmd: Command) => {
     try {
       const product = await getClient(cmd).request<JsonObject>("POST", idPath("products", id, "/restore"));
@@ -1315,7 +1315,7 @@ projectsCommand
 projectsCommand
   .command("restore")
   .argument("<id>", "Project ID")
-  .description("Restore an archived Project with the Tasks its archive took")
+  .description("Restore an archived Project with the Tasks its archive took (an admin, when that took other users' records)")
   .action(async (id: string, _options, cmd: Command) => {
     try {
       const project = await getClient(cmd).request<JsonObject>("POST", idPath("projects", id, "/restore"));

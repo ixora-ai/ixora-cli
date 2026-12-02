@@ -449,6 +449,12 @@ A person continues only runs they started. Another person's run is refused as
 not found, for an admin too: the server loads the run under the caller's own
 user id.
 
+One person (with their service accounts) has at most 8 continues in flight at
+once, of agents, teams, and workflows (an Ixora Assistant approval counts as
+two). Another is refused with `429 run_continue_limit` before any
+of it runs: the CLI prints the server's message and exits `2`. Retry when one
+finishes.
+
 | Flag | Effect |
 |---|---|
 | `--confirm` | Build the approval from the paused-run cache, or with `agent_id` and no cache entry, from the run on the server. |
@@ -1114,6 +1120,11 @@ ixora agents set-model order-holds --clear     # back to the manifest preference
 - A model outside the catalog is refused with `model_not_in_catalog` (an admin
   adds one with `ixora models add`), and one that cannot be built with
   `model_unavailable`. Both exit `1`.
+- An agent built in Studio must keep a model from the catalog too. Saving one
+  with another model is refused (`400 model_not_in_catalog`). One saved
+  earlier with a model the catalog no longer has stops loading: its runs and
+  `inspect` fail with `422`, and `list` leaves it out, until its model changes
+  or an admin adds the model back.
 - The output names the model, the rule, and the instance:
   `Success: Agent 'order-holds' model set to anthropic:claude-opus-4-6 (override) on prod.`
 - `-o json` prints `{agent_id, model, rule}`. `rule` is `override`,
@@ -1230,7 +1241,10 @@ CLI approves each pause for that one run.
 ## `delete <agent_id>`
 
 Archive an agent. Only its owner or an admin can archive it. Anyone else gets
-`403 not_agent_owner`.
+`403 not_agent_owner`. `delete` archives agents only: a team or workflow id is
+not found, and the CLI points to
+[`ixora components delete <id>`](components.md#delete-component_id), which
+archives those.
 
 ```bash
 ixora agents delete order-holds
@@ -1256,7 +1270,8 @@ To undo:
 3. `ixora schedules resume <schedule_id>` re-enables each schedule.
 
 A delete blocked by a live team that still includes the agent exits `1` with
-the server's `409`. `--dry-run` checks the agent exists and prints the plan.
+the server's `409`. For a member, only their own teams count, and the `409`
+names only teams they can see; another member's private draft never blocks it. `--dry-run` checks the agent exists and prints the plan.
 `-o json` prints `{"agent_id": "<id>", "action": "archived"}`.
 
 ---

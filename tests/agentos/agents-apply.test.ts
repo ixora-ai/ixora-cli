@@ -486,6 +486,25 @@ describe("agents apply/diff (manifest v2)", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it("delete of a team or workflow id points at components delete", async () => {
+    agentsGetFn.mockRejectedValue(new APIError(404, "Agent not found"));
+    await run("delete", "ops-team");
+    expect(requestFn).not.toHaveBeenCalled();
+    expect(stderr()).toContain("`agents delete` archives agents only");
+    expect(stderr()).toContain("ixora components delete ops-team");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("delete maps the route's own 404 (agent_not_found) the same way", async () => {
+    agentsGetFn.mockResolvedValue({ id: "ops-team" });
+    requestFn.mockRejectedValue(
+      new APIError(404, "Agent ops-team not found", undefined, undefined, { errorId: "agent_not_found" }),
+    );
+    await run("delete", "ops-team");
+    expect(stderr()).toContain("ixora components delete ops-team");
+    expect(process.exitCode).toBe(1);
+  });
+
   it("delete issues DELETE /agents/{id} when the agent exists", async () => {
     agentsGetFn.mockResolvedValue({ id: "order-holds" });
     routeRequests();

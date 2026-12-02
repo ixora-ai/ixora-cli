@@ -389,6 +389,14 @@ export function describeError(err: unknown, ctx?: ErrorContext): DescribedError 
     return { message: formatValidationError(err.message), exitCode: 1 };
   }
   if (err instanceof RateLimitError) {
+    // A 429 with an `error_id` (e.g. `run_continue_limit`: too many continues
+    // in flight) says when to retry; keep its message.
+    if (err.errorId) {
+      return {
+        message: `${sanitizeServerMessage(err.message)} (429 ${err.errorId})`,
+        exitCode: 2,
+      };
+    }
     return { message: "Rate limited. Wait and retry.", exitCode: 2 };
   }
   if (err instanceof InternalServerError) {

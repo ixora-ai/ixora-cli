@@ -59,11 +59,11 @@ A record belongs to the user who created it (`Created by`, `Owner`). The member 
 | Action | A member can when |
 |---|---|
 | Create a Product; create a Project or Task in any Product | Always |
-| Edit, archive, or restore a Product; write its wiki; add or archive its Sources; create a Routine in it | They own the Product |
+| Edit, archive, or restore a Product (restore: also every Project and Task its archive took); write its wiki; add or archive its Sources; create a Routine in it | They own the Product |
 | Archive a Product or Project | They own it and every live Project and Task in it (archiving takes those too) |
 | `apply` | No Product exists yet, or they own the `company-setup` Product |
 | Edit, pause, resume, trigger, or archive a Routine | They own the Routine |
-| Edit, approve, complete, cancel, archive, or restore a Project | They own the Project |
+| Edit, approve, complete, cancel, archive, or restore a Project (restore: also every Task its archive took) | They own the Project |
 | Edit, accept, start, review, cancel, archive, or restore a Task | They own the Task |
 | Write the company wiki; delete a Routine for good | Never (admin) |
 | Add or restore a Source read from the server's disk (`markdown`, or `git` that is not an `https://` URL), also through `apply` | Never (admin) |
@@ -119,7 +119,7 @@ ixora company products restore <id>
 
 `delete` archives the Product with its Projects and Tasks. It asks first; pass `--yes` to skip the prompt, which is required without a terminal. `--dry-run` checks the Product exists and prints the plan as JSON.
 
-The server refuses while any Task is ready, in progress, or in review. The CLI lists those Tasks:
+The server refuses while any Task is ready, in progress, or in review, whoever owns it: that check comes before the owner check. The CLI lists those Tasks:
 
 ```text
 Error: Cannot archive with active Tasks. Finish or cancel them first:
@@ -128,7 +128,7 @@ Error: Cannot archive with active Tasks. Finish or cancel them first:
 
 Archiving does not touch the Product's Routines: pause or archive them yourself. Its Sources stop appearing in `sources list`. Routine commands on its Routines (`trigger`, `update`, `resume`, …) exit `1` with `The Routine's Product is archived.`
 
-`restore` brings back an archived Product with the Projects and Tasks its archive took. It exits `1` with `Product is not archived.` for an active Product. Archiving `company-setup` stops `apply` until you restore it.
+`restore` brings back an archived Product with the Projects and Tasks its archive took. When that archive took another user's Project or Task, only an admin may restore it: a member gets `409 not_owner`. It exits `1` with `Product is not archived.` for an active Product. Archiving `company-setup` stops `apply` until you restore it.
 
 ---
 
@@ -247,7 +247,7 @@ ixora company projects restore <id>
 - `approve`, `complete`, and `cancel` record a reason on the Project. Without `--reason` the reason is `Approved`, `Completed`, or `Cancelled`.
 - `complete` is refused while a Task is open: `Error: Project has open Tasks: <title> (<id>). Complete or cancel them first.`
 - `cancel` cannot be undone, so it asks first; `--yes` skips the prompt, which is required without a terminal. `--dry-run` checks the Project exists and prints the plan.
-- `delete` archives the Project with its Tasks, and asks first like `cancel`. The server refuses while a Task is ready, in progress, or in review, and the CLI lists those Tasks, as for `products delete`. `restore` brings back the Project with the Tasks its archive took.
+- `delete` archives the Project with its Tasks, and asks first like `cancel`. The server refuses while a Task is ready, in progress, or in review, and the CLI lists those Tasks, as for `products delete`. `restore` brings back the Project with the Tasks its archive took; when that took another user's Task, only an admin may restore it (`409 not_owner`).
 
 ---
 

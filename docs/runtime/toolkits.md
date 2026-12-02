@@ -98,7 +98,7 @@ The instance checks the URL when you add a toolkit, when you change its URL, whe
   - the instance's own service names, such as `localhost` and `db`.
 - **An admin's personal toolkit, or an instance toolkit:** any `http` or `https` URL, private addresses included.
 
-For a personal toolkit the rule depends on the owner's role, not the caller's. An admin cannot point a member's toolkit at a private address. If the admin who owns a personal toolkit on a private address is demoted, the toolkit stops connecting.
+For a personal toolkit the rule depends on the owner's role. On `add`, `update`, and `test` it depends on the caller's credential too: an admin's service account with the member role gets a member's rule, even on its owner's toolkit. An admin cannot point a member's toolkit at a private address. If the admin who owns a personal toolkit on a private address is demoted, the toolkit stops connecting.
 
 A refused URL fails with `400 toolkit_url_refused` and the reason, for example `https is required` or `mcp.acmedev.example.com resolves to a private address`.
 
@@ -206,7 +206,7 @@ Agents:     triage-bot
 ```
 
 - `Owner` shows for a personal toolkit. An instance toolkit shows `Added by` instead.
-- `Include` is `(all)` when the toolkit offers every tool. `Agents` lists the agents whose current version uses the toolkit.
+- `Include` is `(all)` when the toolkit offers every tool. `Agents` lists the agents applied from a manifest whose current version uses the toolkit. An agent built in Studio never attaches a toolkit, so it is not listed and does not block `remove`.
 - `--scope` picks a scope, and `--owner <user>` another person's personal toolkit (admin only). `update`, `remove`, and `test` take the same two flags.
 - `-o json` prints the toolkit as served: `scope`, `owner` (the person, for a personal toolkit), `added_by` (for an instance toolkit), and `agents`.
 
@@ -315,7 +315,7 @@ Adding or removing a toolkit, switching which toolkit a name resolves to (anothe
 ## At run time
 
 - The toolkit connects when a run starts and closes when the run ends. Listing or getting agents never connects.
-- Before connecting, the instance checks the URL again and reads the toolkit's header values once for the run.
+- Before connecting, the instance checks the URL again and reads the toolkit's header values once for the run. A toolkit held to public addresses connects only to an address that check found, unless the instance sends toolkit traffic through a proxy (`HTTPS_PROXY`). Each connect looks the host up again, so under slow DNS a toolkit can fail to open mid-run.
 - The run goes on without the toolkit, and the instance logs a warning, when the URL check fails, the header values cannot be read, the server cannot be reached, or the include or exclude list names a tool the server does not offer.
 - A removed toolkit is left out of the agent. A personal toolkit attaches only while the agent's current version was applied by its owner and the owner is enabled; otherwise it is left out. `slack` is left out when the instance restarted without its token. The agent still runs.
 
@@ -336,7 +336,7 @@ Adding or removing a toolkit, switching which toolkit a name resolves to (anothe
 | `toolkit_name_reserved` | 409 | `web` and `slack` are the built-in toolkits' names |
 | `toolkit_builtin` | 409 | `web` and `slack` cannot be changed or removed |
 | `toolkit_not_configured` | 409 | `get` or `test` of `slack` on an instance without a Slack token. The message names the fix |
-| `toolkit_in_use` | 409 | An agent's current version uses the toolkit. The message names the agents |
+| `toolkit_in_use` | 409 | An agent applied from a manifest uses the toolkit in its current version. The message names the agents |
 | `credential_unreadable` | 409 | A stored header value no longer decrypts. Set it again with `update --header`. When the message names the limit of 256 stored secrets, remove a connection or a toolkit first |
 | `toolkit_owner_disabled` | 409 | `test`: the toolkit's owner is disabled, so the toolkit does not run |
 | `toolkit_unreachable` | 400 | `test` could not connect to the server or list its tools |
