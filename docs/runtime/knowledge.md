@@ -341,5 +341,5 @@ done
 - [`learnings.md`](learnings.md): the records behind IBM i Learned Knowledge
 - [`memories.md`](memories.md): short facts about a user, not documents
 - [`agents.md`](agents.md): give an agent a knowledge base with the manifest's `knowledge` key
-- [`status.md`](status.md): the `KNOWLEDGE` section lists the same bases
+- [`status.md`](status.md): the embedding model of the built-in bases
 - [`access.md`](access.md): roles and service-account scopes
