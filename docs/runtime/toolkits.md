@@ -92,8 +92,8 @@ The instance checks the URL when you add a toolkit, when you change its URL, whe
 
 - **Every toolkit:** `http` or `https`, with a host, and no user name, password, or `#fragment` in the URL.
 - **A member's personal toolkit:** `https` only. Every address the host resolves to must be public. The instance refuses:
-  - loopback, private networks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`), link-local (`169.254.0.0/16`, including the cloud metadata address `169.254.169.254`, and `fe80::/10`), carrier-grade NAT (`100.64.0.0/10`), and unspecified, multicast, and reserved addresses;
-  - an IPv6 address that carries one of those IPv4 addresses (IPv4-mapped, IPv4-compatible, NAT64, 6to4, or Teredo);
+  - loopback, private networks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`, site-local `fec0::/10`), link-local (`169.254.0.0/16`, including the cloud metadata address `169.254.169.254`, and `fe80::/10`), carrier-grade NAT (`100.64.0.0/10`), and unspecified, multicast, and reserved addresses;
+  - an IPv6 address that carries one of those IPv4 addresses (IPv4-mapped, IPv4-translated, IPv4-compatible, NAT64, 6to4, or Teredo), and every local-use NAT64 address (`64:ff9b:1::/48`);
   - a host that does not resolve;
   - the instance's own service names, such as `localhost` and `db`.
 - **An admin's personal toolkit, or an instance toolkit:** any `http` or `https` URL, private addresses included.
