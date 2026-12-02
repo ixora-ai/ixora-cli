@@ -147,7 +147,7 @@ ixora models default --clear -i prod    # back to the environment default
 - Any other name is an OpenAI-compatible provider: a lower-case letter, then up to 31 lower-case letters, digits, `_` or `-`. It needs `--base-url`, including the `/v1` path.
 - Reserved names are refused (`409 provider_name_reserved`): `custom`, `openai-compatible`, and every other agno provider name, such as `ollama`, `vllm`, `lmstudio`, `litellm`, `azure` and `ibm`. Models with those prefixes use agno's own class and environment variables. To reach such a server through the API, add it under another name at its `/v1` URL, for example `vllm-lab`.
 - A provider cannot be renamed.
-- Knowledge search and learned knowledge need the `openai` provider for embeddings.
+- Knowledge search and learned knowledge embed with the instance's embedding model (`IXORA_EMBEDDING_MODEL`, default `openai:text-embedding-3-small`). When it is on `openai`, `google`, `openrouter` or an OpenAI-compatible provider, add that provider. `ixora status` shows the embedding model. See [Embedding model](knowledge.md#embedding-model).
 
 ### Custom API providers
 

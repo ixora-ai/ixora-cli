@@ -26,7 +26,8 @@ import { CLI_NAME } from "../lib/constants.js";
 import type { DefaultApproval } from "../lib/approval-mode.js";
 
 // `ixora status`: where you stand on one instance. The server and who you are
-// on it, the instance's default approval mode, each agent with the IBM i user
+// on it, the instance's default approval mode, the knowledge bases' embedding
+// model, each agent with the IBM i user
 // it runs as for you, its model, its approval mode and whether it can run, and what needs your attention with the command that
 // fixes it. `ixora instances info` lists everything on the instance.
 
@@ -39,6 +40,12 @@ interface Me {
   kind: string;
   role: string;
   default_connection: string | null;
+}
+
+/** `GET /models/embedder`: the knowledge bases' embedding model. */
+interface Embedder {
+  model: string;
+  dimensions: number | null;
 }
 
 /** A section the caller may not read (403) or the server lacks (404): null, not a failure. */
@@ -73,6 +80,7 @@ export const statusCommand = new Command("status")
         optional(client.request<Connection[]>("GET", "/connections")),
         optional(client.request<ProviderKey[]>("GET", "/model-providers")),
         optional(client.request<DefaultApproval>("GET", "/approval-mode")),
+        optional(client.request<Embedder>("GET", "/models/embedder")),
       ]);
       reads.catch(() => {});
       const health = await healthRead;
@@ -80,7 +88,7 @@ export const statusCommand = new Command("status")
         writeError(`${instanceLabel(cmd)} (${baseUrl}) is not answering: ${health.error ?? "unknown error"}`);
         process.exit(2);
       }
-      const [server, me, agents, teams, workflows, connections, providers, approval] = await reads;
+      const [server, me, agents, teams, workflows, connections, providers, approval, embedder] = await reads;
       const rows = agents.map(({ agent, runtime }) => overviewRow(agent, runtime));
       const known = agents.map((a) => a.runtime).filter((rt): rt is AgentRuntime => rt !== null);
       const attention = findAttention({ runtimes: known, me, connections, providers });
@@ -95,6 +103,7 @@ export const statusCommand = new Command("status")
         },
         you: me && { name: me.name, kind: me.kind, role: me.role, default_connection: me.default_connection },
         approval_default: approval,
+        embedder,
         agents: rows,
         teams: teams?.map((t) => t.id ?? "") ?? null,
         workflows: workflows?.map((w) => w.id ?? "") ?? null,
@@ -119,6 +128,7 @@ export const statusCommand = new Command("status")
       );
       out(`${label("You")}${youText(me)}`);
       if (approval) out(`${label("Approval")}${approvalDefaultText(approval)}`);
+      if (embedder) out(`${label("Embedder")}${embedderText(embedder)}`);
 
       heading("AGENTS", rows.length);
       if (rows.length === 0) {
@@ -176,6 +186,12 @@ function approvalDefaultText(approval: DefaultApproval): string {
   const mode = approval.mode === "bypass" ? chalk.yellow(approval.mode) : approval.mode;
   const note = approval.source === "builtin" ? "nothing set" : "set by an admin";
   return `instance default ${mode} ${chalk.dim(`(${note}; an agent's own setting wins)`)}`;
+}
+
+/** `ollama:nomic-embed-text (768 dimensions) · knowledge bases`. */
+function embedderText(embedder: Embedder): string {
+  const dims = embedder.dimensions === null ? "" : ` (${embedder.dimensions} dimensions)`;
+  return `${embedder.model}${dims} ${chalk.dim("· knowledge bases")}`;
 }
 
 function renderAttention(items: Attention[]): void {
