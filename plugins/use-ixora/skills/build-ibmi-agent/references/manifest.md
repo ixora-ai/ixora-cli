@@ -14,6 +14,8 @@ id: order-holds                      # required: the stable id every apply finds
 name: Order Holds                    # required
 description: Reports orders stuck on hold and releases credit holds that qualify
 model: anthropic:claude-sonnet-4-6   # a preference: used only if the instance catalog has it
+# reasoning_model: openai:o3         # optional: plans before answering; off unless the catalog has it
+# followup_model: anthropic:claude-haiku-4-5   # optional: suggests follow-up prompts; off unless the catalog has it
 instructions: { file: instructions.md }   # or an inline string; paths are relative to the manifest
 profiles:                            # agent profiles, optional; none means one, `default`
   inspect:
@@ -51,7 +53,9 @@ options:                             # optional: raw agno Agent fields, under ag
 metadata: { owner: ops-team }        # optional, free-form except the reserved key `ixora`
 ```
 
-The valid top-level keys are `apiVersion, kind, id, name, description, instructions, model, profiles, tools, skills, knowledge, learning, company, options, metadata`. Keys are snake_case. `tools` groups `profile`, `toolsets`, `ibmi`, `ibmi_files`, and `toolkits`. Any other key is rejected with the list of valid ones.
+The valid top-level keys are `apiVersion, kind, id, name, description, instructions, model, reasoning_model, followup_model, profiles, tools, skills, knowledge, learning, company, options, metadata`. Keys are snake_case. `tools` groups `profile`, `toolsets`, `ibmi`, `ibmi_files`, and `toolkits`. Any other key is rejected with the list of valid ones.
+
+`reasoning_model` and `followup_model` name a model for one job each, in the same `provider:model-id` form as `model`. A role runs only while the instance catalog (`ixora models list`) has its model. Otherwise the role is off, and `agents diff` and `agents apply` print a warning; it never runs on another model.
 
 Any instance serves the manifest's JSON Schema at `GET /manifests/schema`, and the `$schema` line gives editors completion. Read it with a YAML 1.2 parser: YAML 1.1 reads the `on:` key of `sql_privileges` as boolean `true`.
 
