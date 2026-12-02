@@ -13,7 +13,7 @@ const agentContinueFn = vi.fn();
 const teamContinueFn = vi.fn();
 const workflowContinueFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", async (importOriginal) => {
+vi.mock("@ibm/agentos-sdk", async (importOriginal) => {
   class AgentOSClient {
     request = requestFn;
     agents = { continue: agentContinueFn };
@@ -21,7 +21,7 @@ vi.mock("@worksofadam/agentos-sdk", async (importOriginal) => {
     workflows = { continue: workflowContinueFn };
   }
   return {
-    ...(await importOriginal<typeof import("@worksofadam/agentos-sdk")>()),
+    ...(await importOriginal<typeof import("@ibm/agentos-sdk")>()),
     AgentOSClient,
   };
 });
@@ -47,7 +47,7 @@ const { mergePausedRun, readPausedRun, listPausedRuns, deletePausedRun } = await
   "../../src/lib/agentos-paused-runs.js"
 );
 const { ConflictError, RateLimitError } = await import(
-  "@worksofadam/agentos-sdk"
+  "@ibm/agentos-sdk"
 );
 
 // agno 3.2's details (os/job_queue.py, routers/*/router.py).

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import type { AgentOSClient } from "@ibm/agentos-sdk";
 import {
   firstLine,
   relativeTime,

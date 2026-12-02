@@ -60,7 +60,7 @@ const FIXTURE_SPEC = {
 
 const requestFn = vi.fn().mockResolvedValue(FIXTURE_SPEC);
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
   }

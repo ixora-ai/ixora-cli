@@ -37,7 +37,7 @@ vi.mock("@inquirer/prompts", async () => {
   };
 });
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
   }
@@ -77,7 +77,7 @@ vi.mock("@worksofadam/agentos-sdk", () => {
   };
 });
 
-const { APIError, NotFoundError } = await import("@worksofadam/agentos-sdk");
+const { APIError, NotFoundError } = await import("@ibm/agentos-sdk");
 const refusal = (status: number, message: string, errorId: string) =>
   new APIError(status, message, undefined, undefined, { errorId });
 const { createProgram } = await import("../../src/cli.js");

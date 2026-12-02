@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentOSClient, ConflictError } from "@worksofadam/agentos-sdk";
+import { AgentOSClient, ConflictError } from "@ibm/agentos-sdk";
 import {
   buildBackgroundContinueForm,
   isContinueInFlight,

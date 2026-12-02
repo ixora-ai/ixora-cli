@@ -20,7 +20,7 @@ import {
   writeSuccess,
 } from "../lib/agentos-output.js";
 import { isPromptCancellation } from "../lib/agentos-admin.js";
-import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import type { AgentOSClient } from "@ibm/agentos-sdk";
 import { ago, PICK_LIMIT, pageChoices, pickArgument } from "../lib/agentos-pick.js";
 
 export const schedulesCommand = new Command("schedules").description(

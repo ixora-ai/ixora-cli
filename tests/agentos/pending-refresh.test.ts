@@ -20,7 +20,7 @@ vi.mock("../../src/lib/constants.js", async () => {
 
 const requestFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
   }

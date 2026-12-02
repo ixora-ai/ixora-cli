@@ -6,7 +6,7 @@
 
 import { readFile } from "node:fs/promises";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentStream, type StreamEvent } from "@worksofadam/agentos-sdk";
+import { AgentStream, type StreamEvent } from "@ibm/agentos-sdk";
 import type { Component, TUI } from "@earendil-works/pi-tui";
 
 const fakeClient = {

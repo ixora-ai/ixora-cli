@@ -1,4 +1,4 @@
-import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import type { AgentOSClient } from "@ibm/agentos-sdk";
 import { EXIT_CODE_PAUSED } from "./agentos-stream.js";
 import type { ResourceType } from "./agentos-stream.js";
 

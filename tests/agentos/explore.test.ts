@@ -17,7 +17,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 const requestFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
   }
@@ -57,7 +57,7 @@ vi.mock("@worksofadam/agentos-sdk", () => {
   };
 });
 
-const { APIError, NotFoundError } = await import("@worksofadam/agentos-sdk");
+const { APIError, NotFoundError } = await import("@ibm/agentos-sdk");
 /** A server refusal: `{"detail": message, "error_id": errorId}`. */
 const refusal = (status: number, message: string, errorId: string) =>
   new APIError(status, message, undefined, undefined, { errorId });

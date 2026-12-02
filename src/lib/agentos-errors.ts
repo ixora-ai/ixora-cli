@@ -6,7 +6,7 @@ import {
   RateLimitError,
   RemoteServerUnavailableError,
   UnprocessableEntityError,
-} from "@worksofadam/agentos-sdk";
+} from "@ibm/agentos-sdk";
 import chalk from "chalk";
 import { CLI_NAME } from "./constants.js";
 import { instanceLocation } from "./systems.js";

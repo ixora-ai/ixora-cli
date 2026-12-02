@@ -27,7 +27,7 @@ vi.mock("@inquirer/prompts", async () => {
   return { ...actual, select: selectFn, confirm: confirmFn };
 });
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
     agents = { get: agentsGetFn, list: agentsListFn };
@@ -65,7 +65,7 @@ vi.mock("@worksofadam/agentos-sdk", () => {
 const { createProgram } = await import("../../src/cli.js");
 const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js");
-const { APIError } = await import("@worksofadam/agentos-sdk");
+const { APIError } = await import("@ibm/agentos-sdk");
 /** A server refusal: `{"detail": message, "error_id": errorId}`. */
 const refusal = (status: number, message: string, errorId: string) =>
   new APIError(status, message, undefined, undefined, { errorId });

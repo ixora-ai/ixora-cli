@@ -22,7 +22,7 @@ const BARE_ARRAY = [
   { id: "b", extra: "y" },
 ];
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     agents = {
       list: vi.fn().mockResolvedValue(BARE_ARRAY),

@@ -17,7 +17,7 @@ const restoreFn = vi.fn();
 const updateFn = vi.fn();
 const listConfigsFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     components = {
       list: listFn,
@@ -55,7 +55,7 @@ const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import(
   "../../src/lib/agentos-context.js"
 );
-const { APIError } = await import("@worksofadam/agentos-sdk");
+const { APIError } = await import("@ibm/agentos-sdk");
 
 const BASE = ["--url", "http://test"];
 const LIVE = {

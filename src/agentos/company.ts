@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { type AgentOSClient, APIError } from "@worksofadam/agentos-sdk";
+import { type AgentOSClient, APIError } from "@ibm/agentos-sdk";
 import chalk from "chalk";
 import { Command, Option } from "commander";
 import { parse as parseYaml } from "yaml";

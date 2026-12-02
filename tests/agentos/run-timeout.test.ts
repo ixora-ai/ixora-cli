@@ -18,8 +18,8 @@ const agentContinue = vi.fn();
 const teamContinue = vi.fn();
 const workflowContinue = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@worksofadam/agentos-sdk")>();
+vi.mock("@ibm/agentos-sdk", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@ibm/agentos-sdk")>();
   class AgentOSClient {
     request = requestFn;
     agents = { get: agentGet, run: agentRun, continue: agentContinue };
@@ -38,7 +38,7 @@ vi.mock("../../src/lib/constants.js", async (importOriginal) => {
   return { ...actual, IXORA_DIR: dir, ENV_FILE: join(dir, ".env") };
 });
 
-const { APIError } = await import("@worksofadam/agentos-sdk");
+const { APIError } = await import("@ibm/agentos-sdk");
 const { createProgram } = await import("../../src/cli.js");
 const { RUN_TIMEOUT_SECONDS, resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js");

@@ -32,7 +32,7 @@ vi.mock("@inquirer/prompts", async () => {
   return { ...actual, password: passwordFn, select: selectFn, input: inputFn, confirm: confirmFn };
 });
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
   }
@@ -72,7 +72,7 @@ vi.mock("@worksofadam/agentos-sdk", () => {
   };
 });
 
-const { APIError, NotFoundError } = await import("@worksofadam/agentos-sdk");
+const { APIError, NotFoundError } = await import("@ibm/agentos-sdk");
 /** A server refusal: `{"detail": message, "error_id": errorId}`. */
 const refusal = (status: number, message: string, errorId: string) =>
   new APIError(status, message, undefined, undefined, { errorId });

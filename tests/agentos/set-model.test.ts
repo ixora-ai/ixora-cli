@@ -24,7 +24,7 @@ vi.mock("@inquirer/prompts", async () => {
   return { ...actual, select: selectFn };
 });
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
     agents = { list: agentsListFn };
@@ -65,7 +65,7 @@ const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import(
   "../../src/lib/agentos-context.js"
 );
-const { APIError } = await import("@worksofadam/agentos-sdk");
+const { APIError } = await import("@ibm/agentos-sdk");
 
 const BASE = ["--url", "http://test"];
 const RESULT = { model: "anthropic:claude-opus-4-6", rule: "override" };

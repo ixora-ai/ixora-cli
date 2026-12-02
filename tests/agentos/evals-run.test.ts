@@ -19,7 +19,7 @@ const evalsGetFn = vi.fn();
 const agentsGetFn = vi.fn();
 const teamsGetFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
     evals = { get: evalsGetFn };

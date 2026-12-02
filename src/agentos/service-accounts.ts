@@ -1,4 +1,4 @@
-import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import type { AgentOSClient } from "@ibm/agentos-sdk";
 import chalk from "chalk";
 import { Command, InvalidArgumentError, Option } from "commander";
 import { confirmPrompt, formatMinute, isPromptCancellation, jsonBody } from "../lib/agentos-admin.js";

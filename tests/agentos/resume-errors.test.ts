@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NotFoundError } from "@worksofadam/agentos-sdk";
+import { NotFoundError } from "@ibm/agentos-sdk";
 import { describeError } from "../../src/lib/agentos-errors.js";
 import { resumeErrorContext } from "../../src/lib/agentos-resume.js";
 

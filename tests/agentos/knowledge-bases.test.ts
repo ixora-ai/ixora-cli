@@ -14,7 +14,7 @@ const getFn = vi.fn();
 const listFn = vi.fn();
 const confirmFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
     knowledge = { get: getFn, list: listFn };
@@ -58,7 +58,7 @@ vi.mock("@inquirer/prompts", () => ({
   select: vi.fn(),
 }));
 
-const { APIError } = await import("@worksofadam/agentos-sdk");
+const { APIError } = await import("@ibm/agentos-sdk");
 const { createProgram } = await import("../../src/cli.js");
 const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js");

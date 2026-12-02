@@ -9,7 +9,7 @@
 // capture (requirements preferred, tools fallback), and the stream-end
 // invariant (finalizeTranscript closes every open block exactly once).
 
-import type { StreamEvent, ToolCallData } from "@worksofadam/agentos-sdk";
+import type { StreamEvent, ToolCallData } from "@ibm/agentos-sdk";
 import type {
   AgentOSRequirement,
   AgentOSToolExecution,

@@ -5,7 +5,7 @@ import {
   APIError,
   type LearningResponse,
   type LearningUserStats,
-} from "@worksofadam/agentos-sdk";
+} from "@ibm/agentos-sdk";
 import { parsePositiveInt } from "../lib/agentos-options.js";
 import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";

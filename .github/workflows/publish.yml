@@ -14,8 +14,12 @@ on:
     tags:
       - "v*"
 
+# Publishes with npm trusted publishing (OIDC): npmjs.com trusts this
+# workflow file (publish.yml) in ixora-ai/ixora-cli, so no npm token is
+# stored. That needs id-token: write and npm >= 11.5.1.
 permissions:
-  contents: write
+  contents: write # gh release create
+  id-token: write # npm trusted publishing
 
 jobs:
   release:
@@ -40,6 +44,10 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           registry-url: "https://registry.npmjs.org"
+
+      # Node 22 ships npm 10; trusted publishing needs npm >= 11.5.1.
+      - name: Use npm 11
+        run: npm install -g npm@^11.5.1
 
       - name: Set version from tag
         run: |
@@ -85,8 +93,6 @@ jobs:
 
       - name: Publish to NPM
         run: npm publish --access public --tag "$DIST_TAG"
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       # Only runs after `Publish to NPM` succeeds. If a release already
       # exists for this tag (e.g. someone created it manually), `gh
