@@ -21,7 +21,7 @@ The CLI does not start, stop or configure a local instance. Each Ixora release s
   - On macOS, Podman runs in a VM. Create it once with `podman machine init`, then start it with `podman machine start`.
 - **The GitHub CLI, signed in**, to download the release. Check with `gh auth status`; sign in with `gh auth login`.
 - **The `ixora` CLI.** Check with `ixora --cli-version`. See [getting-started.md](getting-started.md#1-install-the-cli).
-- **Free ports 8000, 3000 and 5432** on `127.0.0.1`, or other ports you choose in step 2.
+- **Free ports 18000, 13000 and 15432** on `127.0.0.1`, or other ports you choose in step 2.
 
 ## Part 1: start the instance
 
@@ -84,7 +84,7 @@ ixora-db-1       db        Up 50 seconds (healthy)
 ixora-ui-1       ui        Up 10 seconds
 ```
 
-The API now answers at `http://127.0.0.1:8000` and the web UI at `http://127.0.0.1:3000`.
+The API now answers at `http://127.0.0.1:18000` and the web UI at `http://127.0.0.1:13000`.
 
 ## Part 2: connect the CLI
 
@@ -103,7 +103,7 @@ With Podman, run `podman compose exec api python -m auth invite admin --role adm
 Register the instance and redeem the code in one step:
 
 ```bash
-ixora instances add --id local --agentos-url http://127.0.0.1:8000 --invite
+ixora instances add --id local --agentos-url http://127.0.0.1:18000 --invite
 ```
 
 Paste the code, then choose a password of at least 12 characters. The CLI stores your sign-in key, in the OS keyring when one is available.
