@@ -44,7 +44,7 @@ Everything on the instance: ixora instances info prod
 | `Server` | The server version (`GET /info`), its health, and the round trip of `GET /health` |
 | `You` | Your name and role, or a service account and its owner, and your default connection |
 | `Approval` | The instance's default approval mode (`GET /approval-mode`): `nothing set` (so `confirm`) or `set by an admin`. Left out when your role may not read it (`config:read`) |
-| `Embedder` | The embedding model of the knowledge bases (`GET /models/embedder`, the instance's `IXORA_EMBEDDING_MODEL`) and its dimensions. Left out when your role may not read it (`config:read`) or the instance does not report it |
+| `Embedder` | The embedding model of the built-in knowledge bases (`GET /models/embedder`, the instance's `IXORA_EMBEDDING_MODEL`) and its dimensions. Left out when your role may not read it (`config:read`) or the instance does not report it |
 | `RUNS AS` | The connection the agent runs on for you: a bound connection, `(your default)`, `no connection`, or `no IBM i` for an agent without a profile slot. An agent with several slots names each one |
 | `MODEL` | The model the agent resolves to: its override, its manifest preference, or the instance default |
 | `APPROVALS` | The agent's approval mode: `confirm` (confirmation-required tools pause the run) or `bypass` (they run without asking). [`agents get`](agents.md#get-agent_id) says whether the agent's setting or the instance default chose it. Set it with [`agents set-approval`](agents.md#set-approval-agent_id-mode----clear----default) (`--default` for the instance default) |
