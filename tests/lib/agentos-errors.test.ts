@@ -6,6 +6,7 @@ import {
   ConflictError,
   InternalServerError,
   NotFoundError,
+  RateLimitError,
   RemoteServerUnavailableError,
   UnprocessableEntityError,
 } from "@worksofadam/agentos-sdk";
@@ -493,5 +494,19 @@ describe("continueErrorContext", () => {
     expect(message).toBe(
       "Agent 'ibmi-agent' not found. Run `ixora agents list` to see available IDs.",
     );
+  });
+});
+
+describe("describeError — 429", () => {
+  it("keeps the message of a 429 that carries an error_id (run_continue_limit)", () => {
+    const detail =
+      "You are continuing 8 runs at once, the most one person can. Retry when one of them finishes: nothing of this run was continued.";
+    const err = new RateLimitError(detail, undefined, undefined, { errorId: "run_continue_limit" });
+    expect(describeError(err)).toEqual({ message: `${detail} (429 run_continue_limit)`, exitCode: 2 });
+  });
+
+  it("keeps the generic text for a 429 without an error_id", () => {
+    const err = new RateLimitError("Too Many Requests");
+    expect(describeError(err)).toEqual({ message: "Rate limited. Wait and retry.", exitCode: 2 });
   });
 });

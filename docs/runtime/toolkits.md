@@ -79,6 +79,8 @@ Header values:
 - Come from a masked prompt (`--header <Name>`) or from stdin (`--header-stdin`), never from the command line. The instance stores them encrypted in its vault.
 - Are tied to the toolkit and its URL. A new URL needs every value again.
 - Are deleted with the toolkit.
+- Are limited: at most 20 headers per toolkit, and each value at most 8,192 characters with no control character other than a tab. A person also keeps at most 50 personal toolkits. Each limit is a `422 invalid_toolkit` that names it.
+- Count toward the 256 stored secrets one person may keep, with their connection passwords. Past that, a new value is refused with `409 credential_unreadable`, and the message names the limit.
 
 Put credentials in headers, never in the URL. Everyone on the instance can read an instance toolkit's URL; a personal toolkit's owner and the admins can read its URL.
 
@@ -90,13 +92,13 @@ The instance checks the URL when you add a toolkit, when you change its URL, whe
 
 - **Every toolkit:** `http` or `https`, with a host, and no user name, password, or `#fragment` in the URL.
 - **A member's personal toolkit:** `https` only. Every address the host resolves to must be public. The instance refuses:
-  - loopback, private networks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`), link-local (`169.254.0.0/16`, including the cloud metadata address `169.254.169.254`, and `fe80::/10`), carrier-grade NAT (`100.64.0.0/10`), and unspecified, multicast, and reserved addresses;
-  - an IPv6 address that carries one of those IPv4 addresses (IPv4-mapped, IPv4-compatible, NAT64, 6to4, or Teredo);
+  - loopback, private networks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`, site-local `fec0::/10`), link-local (`169.254.0.0/16`, including the cloud metadata address `169.254.169.254`, and `fe80::/10`), carrier-grade NAT (`100.64.0.0/10`), and unspecified, multicast, and reserved addresses;
+  - an IPv6 address that carries one of those IPv4 addresses (IPv4-mapped, IPv4-translated, IPv4-compatible, NAT64, 6to4, or Teredo), and every local-use NAT64 address (`64:ff9b:1::/48`);
   - a host that does not resolve;
   - the instance's own service names, such as `localhost` and `db`.
 - **An admin's personal toolkit, or an instance toolkit:** any `http` or `https` URL, private addresses included.
 
-For a personal toolkit the rule depends on the owner's role, not the caller's. An admin cannot point a member's toolkit at a private address. If the admin who owns a personal toolkit on a private address is demoted, the toolkit stops connecting.
+For a personal toolkit the rule depends on the owner's role. On `add`, `update`, and `test` it depends on the caller's credential too: an admin's service account with the member role gets a member's rule, even on its owner's toolkit. An admin cannot point a member's toolkit at a private address. If the admin who owns a personal toolkit on a private address is demoted, the toolkit stops connecting.
 
 A refused URL fails with `400 toolkit_url_refused` and the reason, for example `https is required` or `mcp.acmedev.example.com resolves to a private address`.
 
@@ -204,7 +206,7 @@ Agents:     triage-bot
 ```
 
 - `Owner` shows for a personal toolkit. An instance toolkit shows `Added by` instead.
-- `Include` is `(all)` when the toolkit offers every tool. `Agents` lists the agents whose current version uses the toolkit.
+- `Include` is `(all)` when the toolkit offers every tool. `Agents` lists the agents applied from a manifest whose current version uses the toolkit. An agent built in Studio never attaches a toolkit, so it is not listed and does not block `remove`.
 - `--scope` picks a scope, and `--owner <user>` another person's personal toolkit (admin only). `update`, `remove`, and `test` take the same two flags.
 - `-o json` prints the toolkit as served: `scope`, `owner` (the person, for a personal toolkit), `added_by` (for an instance toolkit), and `agents`.
 
@@ -313,7 +315,7 @@ Adding or removing a toolkit, switching which toolkit a name resolves to (anothe
 ## At run time
 
 - The toolkit connects when a run starts and closes when the run ends. Listing or getting agents never connects.
-- Before connecting, the instance checks the URL again and reads the toolkit's header values once for the run.
+- Before connecting, the instance checks the URL again and reads the toolkit's header values once for the run. A toolkit held to public addresses connects only to an address that check found, unless the instance sends toolkit traffic through a proxy (`HTTPS_PROXY`). Each connect looks the host up again, so under slow DNS a toolkit can fail to open mid-run.
 - The run goes on without the toolkit, and the instance logs a warning, when the URL check fails, the header values cannot be read, the server cannot be reached, or the include or exclude list names a tool the server does not offer.
 - A removed toolkit is left out of the agent. A personal toolkit attaches only while the agent's current version was applied by its owner and the owner is enabled; otherwise it is left out. `slack` is left out when the instance restarted without its token. The agent still runs.
 
@@ -323,7 +325,7 @@ Adding or removing a toolkit, switching which toolkit a name resolves to (anothe
 
 | Error id | Status | Meaning |
 |---|---|---|
-| `invalid_toolkit` | 422 | A name, transport, tool list, prefix, timeout, or header is not acceptable |
+| `invalid_toolkit` | 422 | A name, transport, tool list, prefix, timeout, or header is not acceptable, or a limit is reached (20 headers, 8,192 characters per value, 50 personal toolkits). The message names it |
 | `toolkit_url_refused` | 400 | The URL breaks the [URL rule](#which-urls-a-toolkit-can-use). The message gives the reason |
 | `toolkit_headers_required` | 400 | A new URL needs every header value again. The message names the missing headers |
 | `toolkit_not_found` | 404 | No toolkit of that name in the scopes you can read. Another person's personal toolkit is `404` to a member |
@@ -334,8 +336,8 @@ Adding or removing a toolkit, switching which toolkit a name resolves to (anothe
 | `toolkit_name_reserved` | 409 | `web` and `slack` are the built-in toolkits' names |
 | `toolkit_builtin` | 409 | `web` and `slack` cannot be changed or removed |
 | `toolkit_not_configured` | 409 | `get` or `test` of `slack` on an instance without a Slack token. The message names the fix |
-| `toolkit_in_use` | 409 | An agent's current version uses the toolkit. The message names the agents |
-| `credential_unreadable` | 409 | A stored header value no longer decrypts. Set it again with `update --header` |
+| `toolkit_in_use` | 409 | An agent applied from a manifest uses the toolkit in its current version. The message names the agents |
+| `credential_unreadable` | 409 | A stored header value no longer decrypts. Set it again with `update --header`. When the message names the limit of 256 stored secrets, remove a connection or a toolkit first |
 | `toolkit_owner_disabled` | 409 | `test`: the toolkit's owner is disabled, so the toolkit does not run |
 | `toolkit_unreachable` | 400 | `test` could not connect to the server or list its tools |
 | `vault_unavailable` | 503 | The instance has no usable vault key file |

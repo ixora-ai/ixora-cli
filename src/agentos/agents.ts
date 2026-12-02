@@ -100,6 +100,7 @@ import type { PausedRunState } from "../lib/agentos-paused-runs.js";
 import { requestResumeStream, resumeErrorContext } from "../lib/agentos-resume.js";
 import {
   componentChoices,
+  MODEL_REFUSALS,
   modelRuleLabel,
   resolveModelChoice,
   type ModelWiring,
@@ -1337,7 +1338,7 @@ agentsCommand
   .command("delete")
   .argument("<agent_id>", "Agent ID to archive")
   .description(
-    "Archive an agent (the id stays reserved; undo with `components restore`)",
+    "Archive an agent (the id stays reserved; undo with `components restore`). A team or workflow is archived with `components delete`",
   )
   .option("--dry-run", "Verify the agent exists and emit the plan as JSON")
   .action(async (agentId: string, _options, cmd) => {
@@ -1350,22 +1351,11 @@ agentsCommand
         return;
       }
 
-      try {
-        await client.agents.get(agentId);
-      } catch (err) {
-        if (err instanceof APIError && err.status === 404) {
-          writeError(
-            `Agent '${agentId}' not found. Run \`ixora agents list\` to see available IDs.`,
-          );
-          process.exitCode = 1;
-          return;
-        }
-        throw err;
-      }
-
+      await client.agents.get(agentId);
       // The builder route archives (agno 3.0 component semantics): the id
       // stays reserved and `POST /components/{id}/restore` brings the agent
       // back; the schedules the archive disabled stay disabled until resumed.
+      // It archives agents only: a team or workflow id is 404.
       await client.request("DELETE", `/agents/${agentId}`);
       reportMutation(
         cmd,
@@ -1373,6 +1363,13 @@ agentsCommand
         `Agent ${agentId} archived (restore with \`ixora components restore ${agentId}\`).`,
       );
     } catch (err) {
+      if (err instanceof APIError && err.status === 404) {
+        writeError(
+          `Agent '${agentId}' not found. \`agents delete\` archives agents only: archive a team or workflow with \`ixora components delete ${agentId}\`. Run \`ixora agents list\` to see agent IDs.`,
+        );
+        process.exitCode = 1;
+        return;
+      }
       handleError(err, {
         resource: "Agent",
         identifier: agentId,
@@ -1646,16 +1643,6 @@ async function runAgentStream(
   });
   return AgentStream.fromSSEResponse(response, controller);
 }
-
-/**
- * `PUT /agents/{id}/model` 400 refusals (`error_id`) whose message says what
- * to fix. Its 409 (`model_not_overridable`) and 403 (`not_agent_owner`) print
- * bare through `handleError`.
- */
-const MODEL_REFUSALS: ReadonlySet<string> = new Set([
-  "model_not_in_catalog",
-  "model_unavailable",
-]);
 
 /** `PUT /agents/{id}/bindings` refusals (`error_id`) whose message says what to fix. */
 const BIND_REFUSALS: ReadonlySet<string> = new Set([

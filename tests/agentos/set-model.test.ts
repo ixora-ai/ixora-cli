@@ -295,6 +295,20 @@ describe("set-model commands", () => {
     expect(stderr).toContain("Run `ixora teams get ibmi-team` to see member IDs");
   });
 
+  it("teams set-model prints a model_not_in_catalog refusal as is", async () => {
+    const detail =
+      "Model 'openai:gpt-9' is not in this instance's catalog. An admin can add it with 'ixora models add openai:gpt-9', or choose one of: anthropic:claude-opus-4-6";
+    requestFn.mockRejectedValueOnce(
+      new APIError(400, detail, undefined, undefined, { errorId: "model_not_in_catalog" }),
+    );
+
+    await run(["teams", "set-model", "ibmi-team", "openai:gpt-9"]);
+
+    expect(process.exitCode).toBe(1);
+    const stderr = errSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(stderr).toBe(`Error: ${detail}\n`);
+  });
+
   it("teams set-model maps a leader 404 to an actionable error", async () => {
     requestFn.mockRejectedValueOnce(new APIError(404, "not found"));
 

@@ -49,7 +49,7 @@ A tool names no host or credentials: there is no `sources:` block and no `source
 - `parameters` is a list of objects, each with at least `name` and `type`.
 - `type` is lowercase: `string`, `boolean`, `integer`, `float`, or `array`. `number` is invalid.
 - Numeric bounds are `min` and `max`, not `minimum` and `maximum`. String and array bounds are `minLength` and `maxLength`.
-- `sensitive: true` on a parameter marks its value as a secret, such as a password or a key: once the tool runs, the value is masked as `********` in stored sessions, traces and logs. Use it for every secret a tool takes.
+- `sensitive: true` on a parameter marks its value as a secret, such as a password or a key: once the tool runs, the value is masked as `********` in the logs and in the stored record of the run that passed it. Traces are masked on a best-effort basis, and the session record and other runs keep the value as typed. A value over 1,024 characters is not masked. Use it for every secret a tool takes.
 - Qualify every object (`QSYS2.ACTIVE_JOB_INFO`, `ORDLIB.ORDHDR`). Diff warns about unqualified names, and on an agent profile with `requires`, objects it does not declare.
 
 An error names its source: `tools.ibmi_files[tools/jobs.yaml]: …` for a file, `tools.ibmi.<name>…` for an inline tool.
@@ -64,4 +64,4 @@ Diff checks the tool's shape, not how values bind, so `explore tool` is what fin
 
 ## Writes
 
-A tool that changes data sets `security: { readOnly: false }` (SKILL.md, Gotchas, says how it runs and what SQL access level it needs). Prefer a stored procedure on an agent profile of its own, with `EXECUTE` on it in that agent profile's `requires`; [profiles.md](profiles.md) explains procedures that adopt their owner's authority. `explore tool` refuses write tools, so a write is tested in the verify run (SKILL.md, Verify).
+A tool that changes data sets `security: { readOnly: false }` (SKILL.md, Gotchas, says how it runs and what SQL access level it needs). So does any tool whose statement is not one SELECT, WITH, or VALUES, such as a `CALL` that only reads: `run_tool` refuses it on every connection, and `apply` warns about it. Prefer a stored procedure on an agent profile of its own, with `EXECUTE` on it in that agent profile's `requires`; [profiles.md](profiles.md) explains procedures that adopt their owner's authority. `explore tool` refuses write tools, so a write is tested in the verify run (SKILL.md, Verify).

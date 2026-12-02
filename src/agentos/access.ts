@@ -101,8 +101,9 @@ export interface SignInOptions {
 }
 
 function parseLabel(value: string): string {
-  if (value.length < 1 || value.length > 64) {
-    throw new InvalidArgumentError("Use 1 to 64 characters.");
+  // The instance refuses control characters (Unicode Cc) in a label with 422.
+  if (value.length < 1 || value.length > 64 || /[\u0000-\u001f\u007f-\u009f]/.test(value)) {
+    throw new InvalidArgumentError("Use 1 to 64 characters, with no control characters.");
   }
   return value;
 }

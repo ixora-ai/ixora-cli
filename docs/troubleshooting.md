@@ -87,6 +87,19 @@ The server did not answer within the timeout (60 seconds by default). Raise it f
 
 A `run` or `continue` without `--stream` waits up to 600 seconds for the run to finish. The server does not stop the run when the CLI stops waiting. Find it with the `sessions` command the message names. To wait longer, pass a larger `--timeout`, or use `--stream` or `--background`.
 
+### `The request body is larger than this route accepts (<n> bytes).`
+
+The instance refuses a request body over its route's allowance with `413 request_too_large`, before it reads the body:
+
+| Request | Largest body |
+|---|---|
+| Sign-in (`login`) | 16 KiB |
+| `agents apply`, `diff`, and `bind`; `explore`; `agents skills push` | 4 MiB |
+| Agent and team runs; `knowledge upload` | 32 MiB |
+| Everything else | 1 MiB |
+
+Send less: a smaller file, or a manifest within its [limits](runtime/agents.md#manifest-limits).
+
 ---
 
 ## Sign-in and permissions
@@ -159,13 +172,23 @@ The instance runs with authentication off (`IXORA_AUTH=none`, for local developm
 
 The instance signs on to the IBM i, not your workstation. The Mapepire daemon port (`8076` by default) must be reachable from the API container. See [`ixora connections`](runtime/connections.md).
 
-### `Sign-on failed: …`
+### `<host>:<port> rejected the sign-on as <USER>` or `Could not sign on at <host>:<port>`
 
-`connections add`, `check` or `update` could not sign on. The rest of the message gives the reason: a refused password, a disabled user profile, or a daemon that did not answer. `connections check` exits `1` on failure.
+`connections add`, `check` or `update` could not sign on. The message says which case it is, not why: the IBM i rejected the user profile and password (a wrong or expired password, or an unknown or disabled user profile), the sign-on query failed, or the host could not be reached as a Mapepire daemon. The IBM i's own reason goes to the instance's log. `connections check` exits `1` on failure.
+
+A host name that takes more than 3 seconds to resolve reads as unreachable. Add the connection by its IP address instead. For a connection already stored under that name, add another by IP address (`--name` if the default name is taken), bind its agents to it, then remove the old one.
+
+### `… the server is busy looking up other addresses; try again in a moment`
+
+The instance looks up at most 4 host names at once, one per person, shared by connections, toolkits, and model providers. Run the command again in a moment. An agent's tool call fails the same way, with `RUNTIME_MAPEPIRE_UNREACHABLE`. A connection stored by IP address is never looked up.
+
+### `Sign-ons as <USER> to this IBM i are on hold`
+
+Two sign-ons in a row as that user profile were rejected, so `add`, `check` and `update` stop signing on as it, for everyone, before the IBM i disables the profile. If the password is right, confirm it by signing on another way (5250 or ACS): that resets the IBM i's count, but not the hold. The hold ends when a sign-on as that profile succeeds through Ixora, or within 24 hours. See [Sign-on limits](runtime/connections.md#sign-on-limits).
 
 ### `Could not read a TLS certificate from <host>:<port>`
 
-Nothing at that address answered with TLS. Check the host, the port (`--port`), and that the Mapepire daemon runs on the IBM i.
+Nothing at that address answered with TLS. Check the host, the port (`--port`), and that the Mapepire daemon runs on the IBM i. A host name that takes more than 3 seconds to resolve also fails here: use its IP address.
 
 ### `TLS certificate changed: pinned <fingerprint>, presented <fingerprint>`
 
