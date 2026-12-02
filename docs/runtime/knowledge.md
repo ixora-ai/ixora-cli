@@ -33,6 +33,18 @@ The examples on this page target the User Documents base through `$KB`:
 KB=$(ixora knowledge bases -o json | jq -r '.data[] | select(.name=="User Documents") | .id')
 ```
 
+## Embedding model
+
+Every knowledge base embeds with the instance's embedding model, `IXORA_EMBEDDING_MODEL`, in `provider:model` form: for example `openai:text-embedding-3-small` (the default), `ollama:nomic-embed-text` or `cohere:embed-english-v3.0`. [`ixora status`](status.md) shows it. It is set in the instance's `.env` (the `compose.yaml` folder) and read at startup.
+
+To switch to another embedding model:
+
+1. Delete each knowledge base's content: `ixora knowledge delete-all --knowledge-id $KB`.
+2. Change `IXORA_EMBEDDING_MODEL` and restart the instance.
+3. Upload the content again.
+
+A knowledge base whose content another model embedded finds nothing useful. The instance logs `Knowledge base '<name>' was built with <model> ... re-ingest it` at startup for each one. If you switched before you deleted the content, delete it, restart once more, and upload again.
+
 ## Who can do what
 
 The shipped `member` role holds `knowledge:read`, `knowledge:write` (upload), and `knowledge:delete`. Roles are editable, so these are the defaults. `ixora roles show member` lists what your instance's role holds.
