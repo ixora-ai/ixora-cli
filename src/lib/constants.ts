@@ -64,7 +64,7 @@ export const SYSTEMS_CONFIG = join(IXORA_DIR, "ixora-systems.yaml");
 export const ENV_FILE = join(IXORA_DIR, ".env");
 // The web UI of a local instance run from the release compose file, unless
 // its IXORA_UI_PORT changes it. `ixora ui --ui-url` names any other.
-export const LOCAL_UI_URL = "http://localhost:3000";
+export const LOCAL_UI_URL = "http://localhost:13000";
 
 // Pin the third-party `skills` CLI (vercel-labs/skills) so upstream changes
 // can't break `ixora skills`. Bump deliberately.

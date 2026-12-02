@@ -150,7 +150,7 @@ gh workflow run docker-images.yml --repo ixora-ai/ixora --ref v1-dev
    ```sh
    docker compose up -d                                              # or: podman compose up -d
    docker compose exec api python -m auth invite admin --role admin
-   ixora-v1 instances add --id local --agentos-url http://127.0.0.1:8000 --invite
+   ixora-v1 instances add --id local --agentos-url http://127.0.0.1:18000 --invite
    ```
 
 Move to a newer dev build by changing `IXORA_VERSION`, then `docker compose pull && docker compose up -d`. Remove it with `docker compose down -v`, which deletes its data.

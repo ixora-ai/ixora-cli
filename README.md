@@ -28,7 +28,7 @@ Requirements:
 Start a local instance with Docker or Podman ([Run Ixora locally](docs/local-instance.md)), or get an invite code for a remote one. Then:
 
 ```sh
-ixora instances add --id local --agentos-url http://127.0.0.1:8000 --invite   # register it and sign in
+ixora instances add --id local --agentos-url http://127.0.0.1:18000 --invite   # register it and sign in
 ixora models providers add anthropic                         # store a model provider key (admin)
 ixora models default anthropic:claude-sonnet-4-6             # the model agents run on
 ixora connections add --host acmedev.example.com --user DEVUSER   # store an IBM i sign-on; the first becomes your default

@@ -52,7 +52,7 @@ The instances the CLI knows. `ixora instances add` adds entries; `ixora instance
 systems:
   - id: local
     name: 'Local'
-    url: 'http://127.0.0.1:8000'
+    url: 'http://127.0.0.1:18000'
   - id: prod
     name: 'Production'
     url: 'https://ixora-api.example.com'

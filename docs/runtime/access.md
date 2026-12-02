@@ -199,12 +199,12 @@ ixora ui -i prod --ui-url https://ixora.example.com
 ```
 
 ```text
-Success: Opened http://localhost:3000/login#code=ixc_…&endpoint=http%3A%2F%2F127.0.0.1%3A8000 (single use, expires in 60 s)
+Success: Opened http://localhost:13000/login#code=ixc_…&endpoint=http%3A%2F%2F127.0.0.1%3A18000 (single use, expires in 60 s)
 ```
 
 - The CLI asks the instance for a single-use sign-in code, valid for 60 seconds, and opens the UI with it.
 - The browser gets a 7-day browser sign-in key. After 7 days, run `ixora ui` again.
-- A local instance's UI is taken to be `http://localhost:3000`, the release compose file's default; pass `--ui-url` if you changed `IXORA_UI_PORT`. A remote instance needs `--ui-url`, over `https://` unless it is on this machine ([Transport security](../global-options.md#transport-security)).
+- A local instance's UI is taken to be `http://localhost:13000`, the release compose file's default; pass `--ui-url` if you changed `IXORA_UI_PORT`. A remote instance needs `--ui-url`, over `https://` unless it is on this machine ([Transport security](../global-options.md#transport-security)).
 - If no browser opens, the command prints the URL.
 - `--print-url` prints the URL, code included, instead of opening a browser. Without it, `-o json` shows the URL with the code replaced by `ixc_…`: `{url, expires_at, opened}`.
 - Only people get codes. A service-account token is refused with `403 people_only`.

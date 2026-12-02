@@ -26,7 +26,7 @@ $ ixora instances
 
   ID      URL                             LOCATION   USER               DEFAULT
  ────────────────────────────────────────────────────────────────────────────────
-  local   http://127.0.0.1:8000           local      admin · admin      *
+  local   http://127.0.0.1:18000          local      admin · admin      *
   prod    https://ixora-api.example.com   remote     devuser · member
   ci      https://ixora-ci.example.com    remote     sa token
 
@@ -46,7 +46,7 @@ Piped output, or `--json`, prints a flat array. `--json id,location,url` keeps o
 
 ```json
 [
-  { "id": "local", "name": "local", "location": "local", "url": "http://127.0.0.1:8000",
+  { "id": "local", "name": "local", "location": "local", "url": "http://127.0.0.1:18000",
     "user": { "name": "admin", "role": "admin", "kind": "user" } },
   { "id": "ci", "name": "ci", "location": "remote", "url": "https://ixora-ci.example.com",
     "user": { "name": null, "role": null, "kind": "service_account" } }
@@ -126,8 +126,8 @@ OTHER
 ```
 
 - **Choosing the instance**: the ID, else `-i, --instance`. With neither, a terminal with table output lists the configured instances. Without a terminal, or with `-o json` or `-o compact`, the ID is required: `Error: Give an instance ID, or run in a terminal to be asked (ixora instances list)`.
-- **Instance**: `MCP` is the instance's MCP server (streamable HTTP). MCP clients authenticate with a service-account token. `ixora mcp add <client>` mints one and prints the client's configuration; see [`mcp`](runtime/mcp.md). `UI` shows for a local instance: `http://localhost:3000`, the release compose file's default.
-- **Health**: `GET /health` and its round trip, then the server build from `GET /info` beside the CLI's version. When the instance cannot be reached, the command prints the cause (for example `connect ECONNREFUSED 127.0.0.1:8000`), skips the other sections, and exits `2`.
+- **Instance**: `MCP` is the instance's MCP server (streamable HTTP). MCP clients authenticate with a service-account token. `ixora mcp add <client>` mints one and prints the client's configuration; see [`mcp`](runtime/mcp.md). `UI` shows for a local instance: `http://localhost:13000`, the release compose file's default.
+- **Health**: `GET /health` and its round trip, then the server build from `GET /info` beside the CLI's version. When the instance cannot be reached, the command prints the cause (for example `connect ECONNREFUSED 127.0.0.1:18000`), skips the other sections, and exits `2`.
 - **Users** and **Providers** are for admins. A member sees `admin only`.
 - **Connections** are yours only: `ixora connections list --all` shows every owner's (admin).
 - Each section is read on its own. One that fails shows a short note in place of its content (`admin only`, `not permitted`, `not available on this server`, `no answer within 15 s`), and the command still exits `0`. Requests time out after 15 seconds unless `--timeout` sets another value.
@@ -247,7 +247,7 @@ The CLI does not check whether an instance is running before it sends the reques
 ### Register a local instance and a remote one
 
 ```bash
-ixora instances add --id local --agentos-url http://127.0.0.1:8000 --invite
+ixora instances add --id local --agentos-url http://127.0.0.1:18000 --invite
 ixora instances add --id shared --agentos-url https://ixora-api.example.com --invite
 ixora instances default local
 ixora agents list                                 # targets local
