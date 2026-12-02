@@ -48,11 +48,12 @@ interface Embedder {
   dimensions: number | null;
 }
 
-/** A section the caller may not read (403) or the server lacks (404): null, not a failure. */
+/** A section the caller may not read (403) or the server lacks (404, or 405 when
+ * an older server has the path for another method): null, not a failure. */
 function optional<T>(load: Promise<T>): Promise<T | null> {
   return load.catch((err: unknown) => {
     const status = (err as { status?: unknown } | null)?.status;
-    if (status === 403 || status === 404) return null;
+    if (status === 403 || status === 404 || status === 405) return null;
     throw err;
   });
 }

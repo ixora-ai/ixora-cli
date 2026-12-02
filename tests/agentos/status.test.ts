@@ -78,7 +78,7 @@ function serve(
       return approval;
     }
     if (path === "/models/embedder") {
-      if (!embedder) throw new APIError(404, "Not Found");
+      if (!embedder) throw new APIError(405, "Method Not Allowed");
       return embedder;
     }
     if (path === "/connections") return [];
@@ -145,7 +145,7 @@ describe("status", () => {
     expect(out).toContain("Nothing needs attention.");
   });
 
-  it("leaves out the embedder line on an instance that does not report it", async () => {
+  it("leaves out the embedder line on an older instance (405 on GET /models/embedder)", async () => {
     serve(
       { name: "devuser", kind: "user", role: "member", default_connection: "svc@acmedev" },
       { "ibmi-agent": runtime("ibmi-agent", SVC) },
