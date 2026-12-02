@@ -39,8 +39,10 @@ export const AGENT_MANIFEST_SCHEMA = {
         "toolsets": {
           "description": "Curated IBM i toolset names (see GET /toolsets).",
           "items": {
+            "maxLength": 1024,
             "type": "string"
           },
+          "maxItems": 256,
           "title": "Toolsets",
           "type": "array"
         },
@@ -50,6 +52,10 @@ export const AGENT_MANIFEST_SCHEMA = {
             "type": "object"
           },
           "description": "SQL tools keyed by tool name — the `tools:` block of a sql-tools-config file.",
+          "maxProperties": 1000,
+          "propertyNames": {
+            "maxLength": 1024
+          },
           "title": "Ibmi",
           "type": "object"
         },
@@ -58,6 +64,7 @@ export const AGENT_MANIFEST_SCHEMA = {
           "items": {
             "type": "string"
           },
+          "maxItems": 256,
           "title": "Ibmi Files",
           "type": "array"
         },
@@ -66,6 +73,7 @@ export const AGENT_MANIFEST_SCHEMA = {
           "items": {
             "anyOf": [
               {
+                "maxLength": 1024,
                 "type": "string"
               },
               {
@@ -73,6 +81,7 @@ export const AGENT_MANIFEST_SCHEMA = {
               }
             ]
           },
+          "maxItems": 256,
           "title": "Toolkits",
           "type": "array"
         }
@@ -87,6 +96,7 @@ export const AGENT_MANIFEST_SCHEMA = {
         "description": {
           "anyOf": [
             {
+              "maxLength": 2048,
               "type": "string"
             },
             {
@@ -109,18 +119,21 @@ export const AGENT_MANIFEST_SCHEMA = {
       "properties": {
         "object": {
           "description": "LIBRARY for a *LIB, else LIBRARY/OBJECT (e.g. ORDLIB/ORDHDR).",
+          "maxLength": 1024,
           "pattern": "^[^/\\s]+(/[^/\\s]+)?$",
           "title": "Object",
           "type": "string"
         },
         "type": {
           "description": "Object type, e.g. \"*LIB\", \"*FILE\".",
+          "maxLength": 1024,
           "pattern": "^\\*[A-Z]+$",
           "title": "Type",
           "type": "string"
         },
         "authority": {
           "description": "Authority, e.g. \"*USE\", \"*CHANGE\", \"*EXECUTE\".",
+          "maxLength": 1024,
           "minLength": 1,
           "title": "Authority",
           "type": "string"
@@ -142,6 +155,7 @@ export const AGENT_MANIFEST_SCHEMA = {
           "items": {
             "$ref": "#/$defs/RequiredObject"
           },
+          "maxItems": 2000,
           "title": "Objects",
           "type": "array"
         },
@@ -149,6 +163,7 @@ export const AGENT_MANIFEST_SCHEMA = {
           "items": {
             "$ref": "#/$defs/SqlPrivilege"
           },
+          "maxItems": 2000,
           "title": "Sql Privileges",
           "type": "array"
         },
@@ -166,14 +181,17 @@ export const AGENT_MANIFEST_SCHEMA = {
             ],
             "type": "string"
           },
+          "maxItems": 2000,
           "title": "Special Authorities",
           "type": "array"
         },
         "function_usage": {
           "description": "Function usage ids, e.g. QIBM_DB_SQLADM.",
           "items": {
+            "maxLength": 1024,
             "type": "string"
           },
+          "maxItems": 2000,
           "title": "Function Usage",
           "type": "array"
         }
@@ -188,6 +206,7 @@ export const AGENT_MANIFEST_SCHEMA = {
         "name": {
           "anyOf": [
             {
+              "maxLength": 1024,
               "type": "string"
             },
             {
@@ -219,6 +238,7 @@ export const AGENT_MANIFEST_SCHEMA = {
         "owner": {
           "anyOf": [
             {
+              "maxLength": 1024,
               "type": "string"
             },
             {
@@ -265,12 +285,14 @@ export const AGENT_MANIFEST_SCHEMA = {
       "properties": {
         "privilege": {
           "description": "e.g. EXECUTE, SELECT.",
+          "maxLength": 1024,
           "minLength": 1,
           "title": "Privilege",
           "type": "string"
         },
         "on": {
           "description": "e.g. PROCEDURE ORDLIB.RELEASE_HOLD, TABLE X.Y.",
+          "maxLength": 1024,
           "minLength": 1,
           "title": "On",
           "type": "string"
@@ -289,6 +311,7 @@ export const AGENT_MANIFEST_SCHEMA = {
       "properties": {
         "name": {
           "description": "Toolkit name (see `ixora toolkits list`).",
+          "maxLength": 1024,
           "title": "Name",
           "type": "string"
         },
@@ -314,8 +337,10 @@ export const AGENT_MANIFEST_SCHEMA = {
           "anyOf": [
             {
               "items": {
+                "maxLength": 1024,
                 "type": "string"
               },
+              "maxItems": 1024,
               "type": "array"
             },
             {
@@ -329,16 +354,20 @@ export const AGENT_MANIFEST_SCHEMA = {
         "exclude_tools": {
           "description": "Tools to leave out, besides the toolkit's.",
           "items": {
+            "maxLength": 1024,
             "type": "string"
           },
+          "maxItems": 1024,
           "title": "Exclude Tools",
           "type": "array"
         },
         "confirm": {
           "description": "Tools that pause the run for approval, besides the toolkit's.",
           "items": {
+            "maxLength": 1024,
             "type": "string"
           },
+          "maxItems": 1024,
           "title": "Confirm",
           "type": "array"
         }
@@ -378,6 +407,7 @@ export const AGENT_MANIFEST_SCHEMA = {
     "description": {
       "anyOf": [
         {
+          "maxLength": 2048,
           "type": "string"
         },
         {
@@ -416,8 +446,35 @@ export const AGENT_MANIFEST_SCHEMA = {
       "description": "Preferred `provider:model-id`, used only when the instance's catalog has it; otherwise the instance default runs.",
       "title": "Model"
     },
+    "reasoning_model": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "`provider:model-id` that plans before the agent answers (agno's reasoning_model). Used only when the instance's catalog has it; otherwise the agent runs with no reasoning step.",
+      "title": "Reasoning Model"
+    },
+    "followup_model": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "`provider:model-id` that suggests follow-up prompts after each answer (agno's followup_model). Used only when the instance's catalog has it; otherwise the agent suggests none.",
+      "title": "Followup Model"
+    },
     "profiles": {
       "description": "Profile slots. None declared means one implicit slot, `default`.",
+      "maxProperties": 32,
       "patternProperties": {
         "^[a-z][a-z0-9_-]{0,31}$": {
           "$ref": "#/$defs/Profile"
@@ -434,6 +491,7 @@ export const AGENT_MANIFEST_SCHEMA = {
       "items": {
         "anyOf": [
           {
+            "maxLength": 1024,
             "type": "string"
           },
           {
@@ -441,6 +499,7 @@ export const AGENT_MANIFEST_SCHEMA = {
           }
         ]
       },
+      "maxItems": 256,
       "title": "Skills",
       "type": "array"
     },

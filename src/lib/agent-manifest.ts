@@ -64,6 +64,10 @@ export interface AgentManifest {
   description?: string;
   instructions?: string | { file: string };
   model?: string;
+  /** Plans before answering; off unless the instance catalog has it. */
+  reasoning_model?: string;
+  /** Suggests follow-up prompts; off unless the instance catalog has it. */
+  followup_model?: string;
   profiles?: Record<string, unknown>;
   tools?: ManifestTools;
   /** A name, `owner/name` (another member's personal skill), or a {@link SkillRef}. */

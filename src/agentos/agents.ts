@@ -1063,7 +1063,9 @@ agentsCommand
 agentsCommand
   .command("versions")
   .argument("<agent_id>", "Agent ID")
-  .description("List an agent's versions and the git source of each; CURRENT marks the one that runs")
+  .description(
+    "List an agent's versions and the git source of each; CURRENT marks the one that runs (-o wide adds each version's models)",
+  )
   .action(async (agentId: string, _options, cmd) => {
     try {
       const client = getClient(cmd);
@@ -1080,10 +1082,26 @@ agentsCommand
               current: v.current ? "*" : "",
             }))
           : versions;
-      await outputList(cmd, rows as unknown as Record<string, unknown>[], {
-        columns: ["VERSION", "STAGE", "SOURCE", "CREATED", "CURRENT"],
-        keys: ["version", "stage", "source", "created_at", "current"],
-      });
+      // `-o wide` adds the model preferences the version's manifest named.
+      const spec: TableSpec = isWideOutput(cmd)
+        ? {
+            columns: ["VERSION", "STAGE", "SOURCE", "CREATED", "CURRENT", "MODEL", "REASONING", "FOLLOWUP"],
+            keys: [
+              "version",
+              "stage",
+              "source",
+              "created_at",
+              "current",
+              "model",
+              "reasoning_model",
+              "followup_model",
+            ],
+          }
+        : {
+            columns: ["VERSION", "STAGE", "SOURCE", "CREATED", "CURRENT"],
+            keys: ["version", "stage", "source", "created_at", "current"],
+          };
+      await outputList(cmd, rows as unknown as Record<string, unknown>[], spec);
     } catch (err) {
       handleError(err, {
         resource: "Agent",

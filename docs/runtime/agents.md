@@ -598,6 +598,8 @@ name: Order Holds                    # required
 description: Reports orders stuck on hold and releases credit holds that qualify.
 instructions: { file: instructions.md }   # or an inline string
 model: anthropic:claude-sonnet-4-6   # a preference, used only if the instance catalog has it
+# reasoning_model: openai:o3         # plans before answering; off unless the catalog has it
+# followup_model: anthropic:claude-haiku-4-5   # suggests follow-up prompts; off unless the catalog has it
 profiles:                            # slots to bind; none declared means one slot, "default"
   inspect:
     description: Read orders, customers, and hold history in ORDLIB
@@ -631,6 +633,8 @@ skills: [ibmi]                       # a name, {name, scope, version}, or {path:
 | `description` | Description. |
 | `instructions` | System instructions: an inline string, or `{file: <path>}` relative to the manifest. |
 | `model` | Preferred `provider:model-id`. Used only when the instance catalog has it; otherwise the instance default runs. |
+| `reasoning_model` | `provider:model-id` that plans before each answer. Used only when the instance catalog has it; otherwise the agent runs with no reasoning step. |
+| `followup_model` | `provider:model-id` that suggests follow-up prompts after each answer. Used only when the instance catalog has it; otherwise the agent suggests none. |
 | `profiles` | Profile slots, each with a `description` and `requires` (`objects`, `sql_privileges`, `special_authorities`, `function_usage`). |
 | `tools` | `ibmi` (inline SQL tools keyed by name), `ibmi_files` (tool YAML files), `toolsets` (curated IBM i toolset names), `toolkits` (external MCP servers stored on the instance, see [toolkits](#toolkits-in-a-manifest)), `profile` (the default slot for tools). |
 | `skills` | Platform skills: a name (its latest version, resolved as in [Scopes](#scopes)), `{name, scope, version}` to pick a scope or pin a version, `owner/name` or `{name, owner}` for another member's personal skill, or `{path}` for a local folder `apply` pushes to your personal scope first. See [skills](#skills-push-dir--skills-list--skills-get-name--skills-delete-name). |
@@ -922,7 +926,12 @@ checked, and nothing is blocked:
   reads `changed (too large to show line by line)`.
 
 Instance warnings, such as a model preference missing from the catalog, go to
-stderr.
+stderr. A `reasoning_model` or `followup_model` the catalog does not have is
+switched off, never replaced by another model:
+
+```text
+Warning: reasoning_model 'openai:o3' is not in this instance's catalog; the agent runs with no reasoning step.
+```
 
 **JSON.** With `-o json` both commands print the instance's response:
 
@@ -1069,7 +1078,10 @@ ixora agents rollback order-holds 3
 `versions` columns: `VERSION`, `STAGE`, `SOURCE` (`<tag or branch>@<commit>`,
 plus `, dirty` for uncommitted changes), `CREATED`, `CURRENT` (`*` marks the
 version that runs). `-o json` prints the rows as the instance returns them:
-`{version, stage, ref, commit, dirty, created_at, current}`.
+`{version, stage, ref, commit, dirty, created_at, current, model,
+reasoning_model, followup_model}`. The last three are the model preferences
+the version's manifest named (`null` when it named none); `-o wide` adds them
+to the table as `MODEL`, `REASONING` and `FOLLOWUP`.
 
 `rollback` makes an earlier version current. It writes no new version.
 

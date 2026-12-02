@@ -812,6 +812,16 @@ describe("agents bind/get/versions/rollback", () => {
     expect(out).toMatch(/2\s+published\s+2026-09-20T08:00:00Z/);
   });
 
+  it("versions -o wide adds each version's model preferences", async () => {
+    requestFn.mockResolvedValue([
+      { ...VERSIONS[0], model: "ollama:qwen3.5", reasoning_model: "ollama:gemma4", followup_model: null },
+    ]);
+    await run("versions", "order-holds", "-o", "wide");
+    const out = stdout();
+    expect(out).toMatch(/CURRENT\s+MODEL\s+REASONING\s+FOLLOWUP/);
+    expect(out).toMatch(/\*\s+ollama:qwen3\.5\s+ollama:gemma4/);
+  });
+
   it("versions -o json keeps the server's rows", async () => {
     requestFn.mockResolvedValue(VERSIONS);
     await run("versions", "order-holds", "-o", "json");

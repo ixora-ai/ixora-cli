@@ -124,6 +124,10 @@ export interface AgentVersion {
   dirty: boolean | null;
   created_at: string;
   current: boolean;
+  /** The version's manifest model preferences; null when it names none. */
+  model?: string | null;
+  reasoning_model?: string | null;
+  followup_model?: string | null;
 }
 
 /** `POST /agents/{id}/versions/{version}/current`. */
