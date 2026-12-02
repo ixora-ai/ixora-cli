@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 //   1. buildBackgroundForm sets message/stream=false/background=true
 //   2. startBackgroundRun POSTs /{plural}/{id}/runs and returns the 202 body
 
-vi.mock("@worksofadam/agentos-sdk", () => ({ AgentOSClient: class {} }));
+vi.mock("@ibm/agentos-sdk", () => ({ AgentOSClient: class {} }));
 
 const { buildBackgroundForm, startBackgroundRun } = await import(
   "../../src/lib/agentos-background.js"

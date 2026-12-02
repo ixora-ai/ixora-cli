@@ -23,7 +23,7 @@ const deleteFn = vi.fn();
 const listUsersFn = vi.fn();
 const deleteUserFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     learnings = {
       list: listFn,
@@ -56,7 +56,7 @@ vi.mock("@worksofadam/agentos-sdk", () => {
   };
 });
 
-const { APIError } = await import("@worksofadam/agentos-sdk");
+const { APIError } = await import("@ibm/agentos-sdk");
 const { createProgram } = await import("../../src/cli.js");
 const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import(

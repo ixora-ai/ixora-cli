@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import type { StreamEvent } from "@worksofadam/agentos-sdk";
+import type { StreamEvent } from "@ibm/agentos-sdk";
 import { replayFixture, loadRequestFixture } from "./helpers.js";
 import {
   buildDecisionPayload,

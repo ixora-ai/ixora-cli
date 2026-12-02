@@ -8,7 +8,7 @@ const PAGE = {
   meta: { page: 2, limit: 1, total_pages: 3, total_count: 3 },
 };
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     traces = {
       search: vi.fn().mockResolvedValue(PAGE),

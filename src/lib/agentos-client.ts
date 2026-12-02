@@ -1,4 +1,4 @@
-import { AgentOSClient } from "@worksofadam/agentos-sdk";
+import { AgentOSClient } from "@ibm/agentos-sdk";
 import type { Command } from "commander";
 import { getAgentOSContext, type ResolvedAgentOSContext } from "./agentos-context.js";
 import {

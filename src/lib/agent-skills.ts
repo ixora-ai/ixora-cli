@@ -7,7 +7,7 @@
  * request body, never a filesystem path, so the same command works against a
  * remote `--url` target. Tracking: ixora-ai/ixora#275.
  */
-import { APIError, type AgentOSClient } from "@worksofadam/agentos-sdk";
+import { APIError, type AgentOSClient } from "@ibm/agentos-sdk";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
 import { ManifestError, type AgentManifest, type Scope, type SkillRef } from "./agent-manifest.js";

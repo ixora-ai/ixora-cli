@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AgentStream, type StreamEvent } from "@worksofadam/agentos-sdk";
+import { AgentStream, type StreamEvent } from "@ibm/agentos-sdk";
 
 const FIXTURES_DIR = join(
   dirname(fileURLToPath(import.meta.url)),

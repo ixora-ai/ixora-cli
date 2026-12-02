@@ -9,7 +9,7 @@ import {
   RateLimitError,
   RemoteServerUnavailableError,
   UnprocessableEntityError,
-} from "@worksofadam/agentos-sdk";
+} from "@ibm/agentos-sdk";
 import { AuthRequestError } from "../../src/lib/agentos-auth.js";
 import {
   continueErrorContext,

@@ -1,6 +1,6 @@
 import { parseNonNegativeInt, parsePositiveInt } from "../lib/agentos-options.js";
-import { APIError } from "@worksofadam/agentos-sdk";
-import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import { APIError } from "@ibm/agentos-sdk";
+import type { AgentOSClient } from "@ibm/agentos-sdk";
 import { Command } from "commander";
 import { isPromptCancellation } from "../lib/agentos-admin.js";
 import {

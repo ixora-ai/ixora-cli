@@ -2,8 +2,8 @@ import { parsePositiveInt } from "../lib/agentos-options.js";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { Command, Option } from "commander";
-import { APIError } from "@worksofadam/agentos-sdk";
-import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import { APIError } from "@ibm/agentos-sdk";
+import type { AgentOSClient } from "@ibm/agentos-sdk";
 import { getBaseUrl, getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
 import {

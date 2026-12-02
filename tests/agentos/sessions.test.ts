@@ -10,7 +10,7 @@ const requestFn = vi.fn();
 const listFn = vi.fn();
 const selectFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     sessions = { get: getFn, create: createFn, list: listFn };
     request = requestFn;
@@ -44,7 +44,7 @@ vi.mock("@inquirer/prompts", () => ({
   select: selectFn,
 }));
 
-const { APIError } = await import("@worksofadam/agentos-sdk");
+const { APIError } = await import("@ibm/agentos-sdk");
 const { createProgram } = await import("../../src/cli.js");
 const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js");

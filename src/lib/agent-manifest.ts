@@ -8,7 +8,7 @@
  * checks only what it must before it pushes local skill folders, and ships
  * file contents, never paths the server would read.
  */
-import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import type { AgentOSClient } from "@ibm/agentos-sdk";
 import { execFileSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, posix, resolve } from "node:path";

@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class APIError extends Error {
     status: number;
     constructor(status: number, message = "") {
@@ -14,7 +14,7 @@ vi.mock("@worksofadam/agentos-sdk", () => {
   return { APIError, AgentOSClient: class {} };
 });
 
-const { APIError } = await import("@worksofadam/agentos-sdk");
+const { APIError } = await import("@ibm/agentos-sdk");
 const { pushManifestSkillPaths, pushSkill, readSkillFolder } = await import(
   "../../src/lib/agent-skills.js"
 );

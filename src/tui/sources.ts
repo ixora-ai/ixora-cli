@@ -1,4 +1,4 @@
-import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import type { AgentOSClient } from "@ibm/agentos-sdk";
 import type { Column, Line, Page, PageMeta, Source, Tone } from "./types.js";
 
 // What `sessions browse` and `traces browse` show, fetched with the same SDK

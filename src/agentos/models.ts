@@ -1,4 +1,4 @@
-import { type AgentOSClient, APIError } from "@worksofadam/agentos-sdk";
+import { type AgentOSClient, APIError } from "@ibm/agentos-sdk";
 import chalk from "chalk";
 import { Command } from "commander";
 import { isPromptCancellation, jsonBody } from "../lib/agentos-admin.js";

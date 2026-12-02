@@ -2,7 +2,7 @@
 // parser (tests/chat/helpers.ts) and assert the resulting block structures.
 
 import { describe, expect, it } from "vitest";
-import type { StreamEvent } from "@worksofadam/agentos-sdk";
+import type { StreamEvent } from "@ibm/agentos-sdk";
 import { replayFixture } from "./helpers.js";
 import {
   createInitialState,

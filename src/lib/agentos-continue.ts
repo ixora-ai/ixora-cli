@@ -1,4 +1,4 @@
-import type { AgentOSClient, AgentStream } from "@worksofadam/agentos-sdk";
+import type { AgentOSClient, AgentStream } from "@ibm/agentos-sdk";
 import chalk from "chalk";
 
 // Human-in-the-loop `continue` payloads, one shape per AgentOS route. Each

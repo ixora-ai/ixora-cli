@@ -8,7 +8,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const requestStreamSpy = vi.fn();
 const fromSSEResponseSpy = vi.fn().mockReturnValue({ aborted: false });
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   return {
     AgentOSClient: class {},
     AgentStream: {

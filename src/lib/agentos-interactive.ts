@@ -2,7 +2,7 @@
 // from src/agentos/agents.ts so the approve/reject fallback path is reusable
 // without dragging in the whole agents command tree.
 
-import type { AgentOSClient, AgentStream } from "@worksofadam/agentos-sdk";
+import type { AgentOSClient, AgentStream } from "@ibm/agentos-sdk";
 import { select } from "./lazy-deps.js";
 import chalk from "chalk";
 import type { Command } from "commander";

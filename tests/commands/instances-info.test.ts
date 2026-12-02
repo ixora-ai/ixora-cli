@@ -28,7 +28,7 @@ const workflowsList = vi.fn();
 const schedulesList = vi.fn();
 const selectFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
     agents = { list: agentsList };
@@ -72,7 +72,7 @@ vi.mock("@inquirer/prompts", async () => {
   return { ...actual, select: selectFn };
 });
 
-const { APIError } = await import("@worksofadam/agentos-sdk");
+const { APIError } = await import("@ibm/agentos-sdk");
 const { SYSTEMS_CONFIG, ENV_FILE, CLI_NAME } = await import("../../src/lib/constants.js");
 const { createProgram } = await import("../../src/cli.js");
 

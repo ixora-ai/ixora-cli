@@ -26,7 +26,7 @@ const teamRunStreamFn = vi.fn();
 const teamContinueFn = vi.fn();
 const agentContinueFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
     agents = {

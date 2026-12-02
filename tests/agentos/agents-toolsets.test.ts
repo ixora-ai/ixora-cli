@@ -30,7 +30,7 @@ const PERFORMANCE_ENTRY = {
 
 const requestFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
   }
@@ -61,7 +61,7 @@ const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import(
   "../../src/lib/agentos-context.js"
 );
-const { NotFoundError } = await import("@worksofadam/agentos-sdk");
+const { NotFoundError } = await import("@ibm/agentos-sdk");
 
 const BASE = ["--url", "http://test"];
 

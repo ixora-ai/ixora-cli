@@ -6,7 +6,7 @@
 // agent events additionally carry the member's own run_id/agent_id.
 
 import { describe, expect, it } from "vitest";
-import type { StreamEvent } from "@worksofadam/agentos-sdk";
+import type { StreamEvent } from "@ibm/agentos-sdk";
 import {
   createInitialState,
   reduce,
