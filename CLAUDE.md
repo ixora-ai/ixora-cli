@@ -1,6 +1,16 @@
 # CLAUDE.md
 
-`@ibm/ixora` (the `ixora` binary) is the TypeScript CLI users run to drive an Ixora **AgentOS** instance for IBM i: the runtime groups (`agents`, `teams`, `workflows`, `traces`, `sessions`, …) talk to a running AgentOS over HTTP. The CLI never starts or stops an instance: a local one runs from the ixora release's `compose.yaml` with Docker or Podman (`docs/local-instance.md`). Node ≥22, ESM, TypeScript; build with tsup, tests with vitest. This file owns CLI conventions; workspace orientation lives in the workspace-root `CLAUDE.md`, the platform in `../ixora`.
+Ixora is an experimental open source agent runtime for IBM i, built on **Agno AgentOS**. This repo is `@ibm/ixora` (the `ixora` binary), the TypeScript CLI that drives an Ixora instance. The runtime is in the `ixora` repo, and the public docs are in `mintlify-docs`.
+
+Node ≥22, ESM, TypeScript; build with tsup, tests with vitest. This file owns CLI conventions. Workspace orientation and the conventions that span repos live in the workspace-root `CLAUDE.md`.
+
+## Principles
+
+1. **The CLI is the control plane.** An operator and a user manage an instance through `ixora` commands: users, roles, connections, models, agents, runs. A new platform capability gets a command. Nothing depends on os.agno.com.
+2. **The CLI is a client.** It talks to a running AgentOS over HTTP, through `@ibm/agentos-sdk`. It never starts, stops or installs an instance. The operator runs the release's `compose.yaml` with Docker or Podman (`docs/local-instance.md`).
+3. **State lives in the instance.** Under `~/.ixora` the CLI keeps what a client needs: the instance list, its credentials and caches. Do not add local state that the instance should hold.
+4. **People and coding agents use the same commands.** Output is a table in a terminal and JSON in a pipe. `--help` at every level is the source of truth for the command surface.
+5. **Experimental.** Be ambitious and propose the better design. Break and delete: no compatibility shims and no deprecated aliases. Choose the smallest design that works.
 
 ## Run / dev / verify
 
