@@ -94,6 +94,8 @@ ixora knowledge upload --from-url https://example.com/spec.pdf --knowledge-id "$
 
 For a member, a `--from-url` URL must use `https` and resolve only to public addresses, or the upload is refused with `400 knowledge_url_refused`. The instance reads that one page or file and follows no links: no crawl, and no redirect to another host or port. Processing fails on a port other than 443, a compressed response, a file over 32 MiB, a web page over 4 MiB, or a read longer than 30 seconds. Admins are not limited.
 
+An upload request may hold 32 MiB. A larger file is refused with `413 request_too_large` before the instance reads it.
+
 Processing runs in the background. The command prints the content record (`ID`, `Name`, `Status`, `Type`) with status `processing`, then a hint on stderr:
 
 ```text

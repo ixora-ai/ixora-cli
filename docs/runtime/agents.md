@@ -763,7 +763,9 @@ manifest plus the files it references (`instructions: {file}` and
 `tools.ibmi_files`), keyed by path relative to the manifest. No other file in
 the folder is sent. A reference must stay inside the manifest's folder: no
 `..`, no absolute path. Each file may hold 256 KiB, and the bundle's files
-1 MiB in all.
+1 MiB in all. The request may hold 4 MiB of JSON; a larger one is refused with
+`413 request_too_large`. Skills are not in it: `apply` pushes them to the skill
+store first (below), and the manifest names them.
 
 **The git source.** The bundle carries where it came from: the tag at `HEAD`
 (else the branch), the short commit, and whether any bundle file differs from
@@ -791,6 +793,36 @@ personal scope, and says so on stderr.
 definition edits through [`components`](components.md) or the UI
 (`409 definition_managed`). Change the manifest and apply it. Rollback and
 delete stay allowed.
+
+### Manifest limits
+
+Every list, map, and free-form field of a manifest has a maximum, far above
+real use. A manifest past one is refused before the instance compiles it, with
+`422 invalid_request` that names the field and the limit (`400
+manifest_invalid` for the tools of a `tools.ibmi_files` file). A 422 lists at
+most 20 errors.
+
+| Field | Limit |
+|---|---|
+| `profiles` | 32 |
+| `requires` entries, all kinds over all profiles | 2,000, and 2,000 per list |
+| SQL tools: `tools.ibmi` and the tools of `tools.ibmi_files` together | 1,000 |
+| One tool in `tools.ibmi` | 64 KiB as JSON |
+| JSON values of all SQL tools together (each mapping, list, and scalar) | 32,768 |
+| `tools.ibmi_files` | 256 |
+| `tools.toolsets`, `tools.toolkits`, `skills` | 256 each |
+| A toolkit's `include_tools`, `exclude_tools`, `confirm` | 1,024 each |
+| `metadata`, `options` | 64 KiB each, as JSON |
+| Bundle files | 256 files, 256 KiB each, 1 MiB in all |
+| A tool's name; toolset, toolkit, and skill names | 1,024 characters |
+| Each string of a `requires` entry | 1,024 characters |
+| `description` (the agent's and a profile's) | 2,048 characters |
+| `instructions` written inline | 256 KiB |
+| [`bind`](#bind-agent_id-slotconnection) | 32 slots; slot and connection names up to 1,024 characters |
+| [`explore tool`](explore.md#testing-a-tool-before-apply) `--param` values | 64 KiB as JSON |
+
+Skills are not part of the manifest request, so these limits do not count
+them: a skill push has its own (at most 64 files and 1 MiB).
 
 ### The apply and diff report
 
@@ -866,6 +898,22 @@ SQL, as `warning` or `note` lines:
   `suggested_requires`;
 - a note when the checks ran through a profile with `*ALLOBJ`: they then prove
   nothing about least privilege.
+
+The checks and the diff are bounded. Past a bound, a note says what was not
+checked, and nothing is blocked:
+
+- A statement that names more than about 45 objects (a parse result over
+  128 KiB) is not checked.
+- One diff, apply, or bind checks at most 2,000 declared requirements, tools,
+  and objects, and at most 2,000 requirements against the user profile. One
+  note per profile says how many were left.
+- A check that waits more than 30 seconds for its turn is not run
+  (`not checked: timed out …`).
+- Your diffs, applies, and binds run their checks two at a time. A third goes
+  ahead unchecked (`not checked: 2 other diffs, applies or binds of yours are
+  running their checks …`).
+- A diff shows at most 5,000 lines in all line by line. Past that, a field
+  reads `changed (too large to show line by line)`.
 
 Instance warnings, such as a model preference missing from the catalog, go to
 stderr.

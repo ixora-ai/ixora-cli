@@ -141,6 +141,7 @@ ixora explore -c devuser@acmedev tool holds_by_customer ./order-holds --param cu
 
 - `<manifest>` is the manifest file or folder, as `ixora agents apply` takes it. The CLI sends the manifest's `tools` block and the `tools.ibmi_files` texts, so the instance tests the definition `apply` would send.
 - The tool must be defined in the manifest. A built-in tool with the same name does not count (`422 unknown_tool`).
+- The request may hold 4 MiB (`413 request_too_large` otherwise). The manifest's `tools` and files have the [manifest limits](agents.md#manifest-limits), and the `--param` values 64 KiB as JSON.
 - `--param <name>=<value>` sets one parameter the tool declares. It is repeatable, and a repeated name keeps the last value. An undeclared name is refused as `unknown parameter(s)`.
 - Values are sent as strings, and the declared `type` converts them. A `type: array` parameter takes a JSON list: `--param ids='["A","B"]'`.
 - `--limit <n>` caps the rows returned. It is not the tool's own `limit` parameter; pass that as `--param limit=<n>`.

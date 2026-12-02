@@ -89,6 +89,8 @@ What `add` does:
 
 A failed sign-on stores nothing. Its message says only whether the IBM i rejected the sign-on, the sign-on query failed, or the host could not be reached ([Errors](#errors)). The IBM i's own reason goes to the instance's log.
 
+The instance looks a host name up with a 3-second limit. A name that takes longer reads as an unreachable host, so add a host with slow DNS by its IP address. When the instance is busy looking up other addresses, `add`, `check`, `update`, and agents' jobs on the connection fail with `the server is busy looking up other addresses; try again in a moment`. Run the command again in a moment.
+
 | Flag | Default | Purpose |
 |---|---|---|
 | `--host <host>` | required; asked for in a terminal | Host running the Mapepire daemon |

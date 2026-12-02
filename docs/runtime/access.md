@@ -114,6 +114,7 @@ Success: Signed in to prod as devuser (member). Sign-in key SYSTEM_PROD_AGENTOS_
 - A user name that no user can have, such as one with a capital letter, is refused with `422 invalid_request` before any password check. User names are lower case.
 - The instance checks at most 4 passwords at once. A password sign-in waits up to 15 seconds for a turn, then fails with `429 rate_limited`. Try again.
 - Passwords are 12 to 1024 characters.
+- The sign-in request may hold 16 KiB. A larger one is refused with `413 request_too_large` before it is read.
 - `--url` is refused: the key must be stored under a configured instance. Register one with `ixora instances add`, which can also sign you in (below).
 - A used, expired, or unknown code fails with `The code is invalid, used, or expired. Ask an admin for a new one. (400 invalid_code)`.
 - `-o json` prints `{instance, user, sign_in_key_id, sign_in_key_expires_at, env_key}`. It never prints the key.
