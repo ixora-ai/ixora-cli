@@ -59,7 +59,7 @@ export const SCRIPT_VERSION = readCliVersion();
 // Where a CLI that meets an image or server of another major points the user:
 // the preview-to-v1 cutover guide.
 export const UPGRADE_GUIDE_URL =
-  "https://github.com/ibmi-agi/ixora/blob/main/docs/release-notes/v1.md";
+  "https://github.com/ixora-ai/ixora/blob/main/docs/release-notes/v1.md";
 export const SYSTEMS_CONFIG = join(IXORA_DIR, "ixora-systems.yaml");
 export const ENV_FILE = join(IXORA_DIR, ".env");
 // The web UI of a local instance run from the release compose file, unless

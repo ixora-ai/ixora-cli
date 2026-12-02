@@ -17,14 +17,14 @@ The 1.x images run agno 3.1; `ixora-v1 instances info <id>` shows the instance's
 
 ### Testers: install the build
 
-Every push to `v1-dev` publishes the built CLI to `ghcr.io/ibmi-agi/ixora-v1-cli:dev` (the `v1-cli.yml` workflow; each build is versioned `1.0.0-dev.<build>`). Testers install it with `scripts/install-cli.sh` in `ibmi-agi/ixora-v1-sandbox` and an access token with read access to that package; re-running the script updates to the latest build. They do not need access to this repo. The sandbox README covers the rest of their setup.
+Every push to `v1-dev` publishes the built CLI to `ghcr.io/ixora-ai/ixora-v1-cli:dev` (the `v1-cli.yml` workflow; each build is versioned `1.0.0-dev.<build>`). Testers install it with `scripts/install-cli.sh` in `ixora-ai/ixora-v1-sandbox` and an access token with read access to that package; re-running the script updates to the latest build. They do not need access to this repo. The sandbox README covers the rest of their setup.
 
 ### Developers: build from source
 
-Requirements: Node.js 22.15 or later, read access to `ibmi-agi/ixora-cli`. A local instance also needs Docker or Podman with Compose.
+Requirements: Node.js 22.15 or later, read access to `ixora-ai/ixora-cli`. A local instance also needs Docker or Podman with Compose.
 
 ```sh
-git clone https://github.com/ibmi-agi/ixora-cli.git
+git clone https://github.com/ixora-ai/ixora-cli.git
 cd ixora-cli
 git checkout v1-dev
 npm ci
@@ -117,7 +117,7 @@ With more than one instance configured, add `-i railway` to a command or set a d
 The CLI does not start a local instance: you run the release compose file with Docker or Podman ([local-instance.md](local-instance.md)). Until a `v1.x.y` release exists, take the compose file from the ixora `v1-dev` branch and pin a development image. The images are private on `ghcr.io`, tagged `dev-<sha7>`, and built when someone with write access dispatches the ixora `docker-images.yml` workflow on `v1-dev`:
 
 ```sh
-gh workflow run docker-images.yml --repo ibmi-agi/ixora --ref v1-dev
+gh workflow run docker-images.yml --repo ixora-ai/ixora --ref v1-dev
 ```
 
 1. Log your container engine in to `ghcr.io` with a token that can read packages:
@@ -131,7 +131,7 @@ gh workflow run docker-images.yml --repo ibmi-agi/ixora --ref v1-dev
    ```sh
    mkdir -p ~/ixora-v1 && cd ~/ixora-v1
    for f in compose.yaml example.env; do
-     gh api "repos/ibmi-agi/ixora/contents/deploy/$f?ref=v1-dev" -H 'Accept: application/vnd.github.raw' > "$f"
+     gh api "repos/ixora-ai/ixora/contents/deploy/$f?ref=v1-dev" -H 'Accept: application/vnd.github.raw' > "$f"
    done
    cp example.env .env
    ```
@@ -139,7 +139,7 @@ gh workflow run docker-images.yml --repo ibmi-agi/ixora --ref v1-dev
 3. Find the newest dev tag (the newest successful dispatched build, which can be older than the branch head):
 
    ```sh
-   gh run list --repo ibmi-agi/ixora --workflow docker-images.yml --branch v1-dev \
+   gh run list --repo ixora-ai/ixora --workflow docker-images.yml --branch v1-dev \
      --status success --limit 1 --json headSha --jq '"dev-" + .[0].headSha[:7]'
    ```
 

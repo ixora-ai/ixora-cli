@@ -149,17 +149,17 @@ ixora skills update                               # re-sync from the installed @
 
 No GitHub access is needed. Upgrade the CLI to get newer skills. See [docs/skills.md](docs/skills.md).
 
-With access to the private `ibmi-agi/ixora-cli` repository, you can also install from the Claude Code marketplace:
+With access to the private `ixora-ai/ixora-cli` repository, you can also install from the Claude Code marketplace:
 
 ```sh
-claude plugin marketplace add ibmi-agi/ixora-cli
+claude plugin marketplace add ixora-ai/ixora-cli
 claude plugin install use-ixora@ixora-cli
 ```
 
 ## Development
 
 ```sh
-git clone https://github.com/ibmi-agi/ixora-cli.git
+git clone https://github.com/ixora-ai/ixora-cli.git
 cd ixora-cli
 npm install
 npm run build
