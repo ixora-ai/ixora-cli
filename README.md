@@ -81,7 +81,7 @@ The CLI never asks for IBM i credentials up front. `ixora connections add` shows
 | `traces list\|get\|stats\|search\|browse` | Inspect traces; `browse` is interactive |
 | `memories list\|get\|create\|update\|delete\|delete-all\|topics\|stats\|optimize` | Manage memories |
 | `learnings list\|get\|create\|update\|delete\|users\|delete-user` | Manage learnings |
-| `knowledge bases\|upload\|list\|get\|search\|status\|delete\|delete-all\|config` | Manage knowledge bases |
+| `knowledge bases\|create\|get\|update\|set-embedder\|remove\|upload\|list\|search\|status\|delete\|delete-all\|config` | Create and manage knowledge bases and their content |
 | `evals list\|get\|run\|delete` | Manage eval runs (**gated**) |
 | `approvals list\|get\|resolve` | Manage approvals (**gated**) |
 | `schedules list\|get\|create\|update\|delete\|pause\|resume\|runs\|get-run\|trigger` | Manage schedules (**gated**; scheduled runs need bindings) |
