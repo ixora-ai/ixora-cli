@@ -1,5 +1,5 @@
 // The use-ixora skill's docs/ is a symlink to the repo's docs/ tree so that
-// git-clone installs (`npx skills add ibmi-agi/ixora-cli`) pick up the docs.
+// git-clone installs (`npx skills add ixora-ai/ixora-cli`) pick up the docs.
 // npm excludes symlinks from packages, so `prepack` runs this script to
 // replace the symlink with a real copy before the tarball is built, and
 // `postpack` runs it with --restore to put the symlink back afterward.

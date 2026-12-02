@@ -4,7 +4,7 @@ Install the CLI, connect it to an Ixora instance, give the instance a model and 
 
 The CLI talks to an instance over HTTP. It never starts or stops one. An instance either runs on your machine from a release's compose file (a **local** instance) or somewhere else, such as OpenShift (a **remote** instance). `ixora instances list` shows which is which.
 
-> **Ran the 0.x preview?** Read the [preview-to-v1 cutover guide](https://github.com/ibmi-agi/ixora/blob/main/docs/release-notes/v1.md) before you install the 1.x CLI. There is no in-place upgrade.
+> **Ran the 0.x preview?** Read the [preview-to-v1 cutover guide](https://github.com/ixora-ai/ixora/blob/main/docs/release-notes/v1.md) before you install the 1.x CLI. There is no in-place upgrade.
 
 ---
 

@@ -122,7 +122,7 @@ You signed out, an admin disabled your user, or your sign-in key expired (CLI si
 
 ### `<instance> runs a pre-v1 image, which this CLI cannot sign in to.`
 
-The instance has no `POST /auth/token`: it runs a preview image. Move it to v1 with the [preview-to-v1 cutover guide](https://github.com/ibmi-agi/ixora/blob/main/docs/release-notes/v1.md), or use a CLI of the instance's major.
+The instance has no `POST /auth/token`: it runs a preview image. Move it to v1 with the [preview-to-v1 cutover guide](https://github.com/ixora-ai/ixora/blob/main/docs/release-notes/v1.md), or use a CLI of the instance's major.
 
 A runtime command that reaches an instance of another major but can still run prints one line first: `Warning: <instance> runs Ixora <version>; CLI <version> is built for <N>.x.`
 

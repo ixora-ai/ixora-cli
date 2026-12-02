@@ -139,7 +139,7 @@ describe("handleError — connection errors branch the hint on the instance loca
 // `POST /databases/all/migrate` when the route wraps it (`GET /metrics`), or
 // whose body carries error_id "migration_required_error" when it escapes the
 // route and the server's handlers emit agno's error identity (ixora:
-// ibmi-agi/ixora#244; older images answer a plain-text `Internal Server Error`
+// ixora-ai/ixora#244; older images answer a plain-text `Internal Server Error`
 // instead). Classifying it as a generic "Server error ... ixora status"
 // neither explains nor fixes anything; the CLI must point at
 // `ixora databases migrate --all` instead. Its non-migratable sibling

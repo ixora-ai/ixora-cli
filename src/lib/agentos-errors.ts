@@ -347,7 +347,7 @@ function reclassifyInternalServerError(
  * escape (`GET /sessions` and most others) answers
  * `Internal server error (MigrationRequiredError)` with
  * `error_id: "migration_required_error"` — but only when the server's
- * exception handlers emit agno's error identity (ixora: ibmi-agi/ixora#244;
+ * exception handlers emit agno's error identity (ixora: ixora-ai/ixora#244;
  * before that an escaped error is a plain-text `Internal Server Error` with
  * nothing to key on). Either signal means the fix is a migration.
  */

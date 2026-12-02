@@ -1,8 +1,8 @@
 name: v1 CLI build
 
 # Every push to v1-dev publishes the packed CLI (an npm tarball) to GHCR as an
-# OCI artifact, ghcr.io/ibmi-agi/ixora-v1-cli:dev (also :dev-<sha7>).
-# ibmi-agi/ixora-v1-sandbox's scripts/install-cli.sh installs it with a
+# OCI artifact, ghcr.io/ixora-ai/ixora-v1-cli:dev (also :dev-<sha7>).
+# ixora-ai/ixora-v1-sandbox's scripts/install-cli.sh installs it with a
 # read:packages token: testers need neither this repo nor a local build. The
 # artifact name, tags and annotations below are that script's contract.
 
@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  ARTIFACT: ghcr.io/ibmi-agi/ixora-v1-cli
+  ARTIFACT: ghcr.io/ixora-ai/ixora-v1-cli
 
 jobs:
   publish:

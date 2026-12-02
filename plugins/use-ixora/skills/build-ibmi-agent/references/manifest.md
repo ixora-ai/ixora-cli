@@ -7,7 +7,7 @@ Contents: [Every key](#every-key) · [Agent profiles and `requires`](#agent-prof
 ## Every key
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/ibmi-agi/ixora/main/docs/schemas/agent-manifest.v2.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ixora-ai/ixora/main/docs/schemas/agent-manifest.v2.schema.json
 apiVersion: ixora/v2                 # optional
 kind: Agent                          # required
 id: order-holds                      # required: the stable id every apply finds

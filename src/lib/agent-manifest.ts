@@ -525,7 +525,7 @@ export async function submitBundle(
 // ---------------------------------------------------------------------------
 
 export const SCHEMA_URL =
-  "https://raw.githubusercontent.com/ibmi-agi/ixora/main/docs/schemas/agent-manifest.v2.schema.json";
+  "https://raw.githubusercontent.com/ixora-ai/ixora/main/docs/schemas/agent-manifest.v2.schema.json";
 
 /**
  * The starter agent folder `ixora agents init <dir>` writes, keyed by path:

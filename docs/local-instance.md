@@ -4,7 +4,7 @@ At the end of this page you have an Ixora instance running on your machine and t
 
 The CLI does not start, stop or configure a local instance. Each Ixora release ships a `compose.yaml` and an `example.env`, and you run them with your container tool. Every command on this page works with both Docker and Podman: where they differ, both are shown.
 
-> **Ran the 0.x preview?** Read the [preview-to-v1 cutover guide](https://github.com/ibmi-agi/ixora/blob/main/docs/release-notes/v1.md) before you start. There is no in-place upgrade. Stop the preview stack, as the guide shows, before you start v1.
+> **Ran the 0.x preview?** Read the [preview-to-v1 cutover guide](https://github.com/ixora-ai/ixora/blob/main/docs/release-notes/v1.md) before you start. There is no in-place upgrade. Stop the preview stack, as the guide shows, before you start v1.
 
 ## What you need
 
@@ -30,14 +30,14 @@ The CLI does not start, stop or configure a local instance. Each Ixora release s
 List the releases, newest first:
 
 ```bash
-gh release list -R ibmi-agi/ixora --limit 5
+gh release list -R ixora-ai/ixora --limit 5
 ```
 
 Download the two files of the one you want into a new folder (here `v1.0.0`):
 
 ```bash
 mkdir -p ~/ixora && cd ~/ixora
-gh release download v1.0.0 -R ibmi-agi/ixora -p compose.yaml -p example.env
+gh release download v1.0.0 -R ixora-ai/ixora -p compose.yaml -p example.env
 ```
 
 The folder now holds `compose.yaml`, with that release's image tag already filled in, and `example.env`.
@@ -59,9 +59,9 @@ grep '^DB_PASS=.' .env
 
 The command prints the `DB_PASS` line. `.env` now holds a random Postgres password.
 
-> **IBM Power (ppc64le):** the default Postgres image has no ppc64le build. Before the first start, add `IXORA_DB_IMAGE=ghcr.io/ibmi-agi/ixora-db:<release tag>` to `.env`, for example `ghcr.io/ibmi-agi/ixora-db:v1.0.0`. `example.env` has this line commented out.
+> **IBM Power (ppc64le):** the default Postgres image has no ppc64le build. Before the first start, add `IXORA_DB_IMAGE=ghcr.io/ixora-ai/ixora-db:<release tag>` to `.env`, for example `ghcr.io/ixora-ai/ixora-db:v1.0.0`. `example.env` has this line commented out.
 
-To use other host ports, uncomment `IXORA_API_PORT`, `IXORA_UI_PORT` or `IXORA_DB_PORT` in the same file. Every other setting is listed in [Ixora's configuration reference](https://github.com/ibmi-agi/ixora/blob/main/docs/config.md#release-compose).
+To use other host ports, uncomment `IXORA_API_PORT`, `IXORA_UI_PORT` or `IXORA_DB_PORT` in the same file. Every other setting is listed in [Ixora's configuration reference](https://github.com/ixora-ai/ixora/blob/main/docs/config.md#release-compose).
 
 ### 3. Start it
 
@@ -144,7 +144,7 @@ Run these in the folder that holds `compose.yaml`. With Podman, replace `docker 
 2. Download the next release's `compose.yaml` over the old one, then pull and start:
 
    ```bash
-   gh release download v1.1.0 -R ibmi-agi/ixora -p compose.yaml --clobber
+   gh release download v1.1.0 -R ixora-ai/ixora -p compose.yaml --clobber
    docker compose pull && docker compose up -d
    ```
 
