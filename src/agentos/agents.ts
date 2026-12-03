@@ -642,6 +642,14 @@ agentsCommand
         if (!cached && (options.confirm || options.reject !== undefined)) {
           // A run this machine did not see pause (a Company Task's run, or
           // one Ixora Assistant started): read its pending calls from the server.
+          // agno reads a run only within its session.
+          if (!sessionId) {
+            writeError(
+              `Run ${runId} did not pause on this machine, so the CLI does not know its session. Pass it: ixora agents continue ${agentId} ${runId} ${options.confirm ? "--confirm" : "--reject"} --session-id <session_id>`,
+            );
+            process.exitCode = 1;
+            return;
+          }
           cached = await fetchPausedRun(client, agentId, runId, sessionId);
           if (!cached) return;
         }

@@ -488,6 +488,9 @@ pending calls from the server instead. This is how to resolve a pause in a run t
 start, such as a Company Task's run or one Ixora Assistant started. A run that is
 not paused on a tool call exits `1` with
 `Run <run_id> is not waiting for a tool confirmation (status <status>).`
+Without `--session-id`, the command exits `1` before it calls the server,
+because the server reads a run only within its session. Take the session id
+from the run's output, for example `ixora company tasks get <task_id>`.
 
 ---
 
@@ -640,7 +643,7 @@ skills: [ibmi]                       # a name, {name, scope, version}, or {path:
 | `skills` | Platform skills: a name (its latest version, resolved as in [Scopes](#scopes)), `{name, scope, version}` to pick a scope or pin a version, `owner/name` or `{name, owner}` for another member's personal skill, or `{path}` for a local folder `apply` pushes to your personal scope first. See [skills](#skills-push-dir--skills-list--skills-get-name--skills-delete-name). |
 | `knowledge` | A knowledge base by its ID or name, for example `field-notes` or `"User Documents"`. List them with [`ixora knowledge bases`](knowledge.md#bases). |
 | `learning` | `true` wires the shared learning machine. |
-| `company` | Company tools, on by default: the agent reads Products, Projects and Tasks and proposes a Project or a Task, and changes nothing else in Company. `false` leaves them off. See [Agents in Company](company.md#agents-in-company). |
+| `company` | Company tools, on by default: the agent reads Goals, Projects and Tasks and proposes a Project or a Task, and changes nothing else in Company. `false` leaves them off. See [Agents in Company](company.md#agents-in-company). |
 | `options` | Raw agno `Agent` fields under agno's names. A key that has its own top-level field is refused, as are `filesystem`, `offload_tool_results`, and `save_response_to_file`, which no stored agent can set (400). |
 | `metadata` | Free-form mapping. |
 

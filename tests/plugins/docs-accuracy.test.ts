@@ -266,3 +266,18 @@ describe("the company page's refusals", () => {
     expect(row).not.toMatch(/cancel|restore/);
   });
 });
+
+describe("the company page's scope table", () => {
+  const rows = read("docs/runtime/company.md").split("\n");
+  const row = (command: string): string => rows.find((line) => line.startsWith(`| \`${command}\` |`)) ?? "";
+
+  // `tasks context add` reads the Task (GET /company/tasks/{id}, tasks:read)
+  // before it posts, for every reference kind.
+  it("names tasks:read for tasks context add", () => {
+    expect(row("tasks context add")).toBe("| `tasks context add` | `tasks:read`, `tasks:write` and `wiki:read` |");
+  });
+
+  it("names only tasks:write for tasks context remove", () => {
+    expect(row("tasks context remove")).toBe("| `tasks context remove` | `tasks:write` |");
+  });
+});

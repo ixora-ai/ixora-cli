@@ -11,6 +11,7 @@ ixora teams runs [run_id] [--watch]
 ixora teams continue <team_id> <run_id> --session-id <session_id> ['<message>'] [--requirements <json>]
 ixora teams resume <team_id> <run_id>
 ixora teams cancel <team_id> <run_id>
+ixora teams compact <team_id> <session_id>
 ```
 
 Team runs work like [agent runs](agents.md). This page covers what differs. Examples use `ibmi-team`, the built-in team. On an instance that sets `IXORA_SYSTEM_ID`, its id carries that suffix, such as `ibmi-team--prod`. List yours with `ixora teams list`.
@@ -200,6 +201,25 @@ ixora teams cancel ibmi-team <run_id>
 ```
 
 The CLI checks that the run exists and is still running before it cancels. It reads the run's session from the background-run cache. For any other run, pass `--session-id <id>`. `--dry-run` prints the plan as JSON without cancelling.
+
+---
+
+## `compact <team_id> <session_id>`
+
+Compacts a team session now. Compaction replaces the older history of the leader's conversation with a summary, so less is sent to the model. A member's own history does not change. The stored transcript does not change.
+
+```bash
+ixora teams compact ibmi-team <session_id>
+```
+
+- On success the CLI prints the server's message, such as `Compacted 18 messages (15864 -> 3981 tokens).`, and exits `0`.
+- The server can decline. Then the CLI prints the status and the server's reason, and exits `1`. The statuses are `not_worth_it`, `nothing_to_fold`, `already_compacted`, `no_history`, `not_enabled` (compaction is not configured on the team) and `summary_failed`.
+- No Ixora team configures compaction today, Ixora Assistant (`superagent`) included, and a stored team loses the setting when the instance loads it. So on Ixora the command answers `not_enabled`: `Error: Session <session_id> was not compacted (not_enabled): Compaction is not enabled on this team.`
+- `-o json` prints the server's response: `status`, `message`, `compacted`, and `record` with the token counts. A decline also exits `1` there.
+- It needs the `teams:run` scope.
+- A remote team is refused.
+- The instance must run agno 3.3 or later. An older one exits `1` with `<instance> cannot compact a team session: its AgentOS needs agno 3.3 or later.`
+- `ixora sessions compactions <session_id> --type team` lists the compactions of a session.
 
 ---
 
