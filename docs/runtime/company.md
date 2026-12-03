@@ -361,7 +361,7 @@ Company runs use profile bindings only, never a default connection. Bind the age
 
 ### `cancel-run`
 
-`cancel-run <id>` cancels the Task's live run (pending, running, or paused). The Task stays where it is; move it after with `cancel`, `backlog`, or `accept`. A Task with no live run exits `1` with `Task <id> has no live run.` A run that ends before the cancel arrives exits `1` with `Run <run_id> of Task <id> has already ended.`
+`cancel-run <id>` cancels the Task's live run (pending, running, or paused). The Task moves to In review; start it again with `start`, or move it with `revise`, `cancel`, or `backlog`. A Task with no live run exits `1` with `Task <id> has no live run.` A run that ends before the cancel arrives exits `1` with `Run <run_id> of Task <id> has already ended.`
 
 ---
 

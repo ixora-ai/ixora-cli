@@ -1872,7 +1872,7 @@ tasksCommand
 tasksCommand
   .command("cancel-run")
   .argument("<id>", "Task ID")
-  .description("Cancel the Task's live run (the Task stays where it is; move it after)")
+  .description("Cancel the Task's live run (the Task moves to In review)")
   .action(async (id: string, _options, cmd: Command) => {
     try {
       const client = getClient(cmd);
