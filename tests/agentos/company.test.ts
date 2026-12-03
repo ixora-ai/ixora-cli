@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 // `ixora company` drives agno's Company OS routes (`/company/*`) through
 // client.request. Every subcommand must send the documented method, path and
-// body; the destructive verbs (products delete, sources remove, routines
+// body; the destructive verbs (goals delete, sources remove, routines
 // archive) need --yes or a terminal to confirm in and honour --dry-run;
 // `apply` validates the file client-side, and --dry-run never calls the server.
 
@@ -72,10 +72,10 @@ const META = { page: 1, limit: 20, total_pages: 1, total_count: 1, search_time_m
 const T = 1_789_640_525;
 const PID = "8d1c1f7e-5b1a-4f7e-9a51-0c6f2f8f2a11";
 
-const PRODUCT = {
+const GOAL = {
   id: PID,
   name: "Payroll",
-  purpose: "Keep ACMEDEV payroll jobs healthy",
+  objective: "Keep ACMEDEV payroll jobs healthy",
   user_id: "devuser",
   metadata: { archive_window_days: 14, routine_ids: ["r-1"] },
   created_at: T,
@@ -102,8 +102,12 @@ const ROUTINE = {
   managed_by: "company",
   target_type: "agent",
   target_id: "miniagent",
-  payload: { message: "Operate only…", metadata: { product_id: PID, template: "refresh", auto_accept: false } },
+  payload: { message: "Operate only…", metadata: { goal_id: PID, template: "refresh", auto_accept: false } },
   schedule_type: "scheduled",
+  routine_name: "nightly",
+  goal_id: PID,
+  goal_name: "Payroll",
+  goal_status: "active",
   last_run: null,
   deleted_at: null,
   created_at: T,
@@ -112,7 +116,7 @@ const ROUTINE = {
 
 const SOURCE = {
   id: "s-1",
-  product_id: PID,
+  goal_id: PID,
   type: "git",
   reference: "https://github.com/acme/payroll",
   credential_ref: "GITHUB_TOKEN",
@@ -249,18 +253,18 @@ describe("ixora company", () => {
     });
   });
 
-  // ── products ──────────────────────────────────────────────────────────────
+  // ── goals ──────────────────────────────────────────────────────────────
 
-  describe("products", () => {
+  describe("goals", () => {
     it("list sends paging, sort and include_deleted as query parameters", async () => {
       serve({
-        "GET /company/products?limit=5&page=2&include_deleted=true&sort_by=updated_at&sort_order=asc": {
-          data: [PRODUCT],
+        "GET /company/goals?limit=5&page=2&include_deleted=true&sort_by=updated_at&sort_order=asc": {
+          data: [GOAL],
           meta: META,
         },
       });
       await run(
-        "products",
+        "goals",
         "list",
         "--limit",
         "5",
@@ -280,59 +284,59 @@ describe("ixora company", () => {
     });
 
     it("list emits the {data, meta} envelope under -o json", async () => {
-      serve({ "GET /company/products?limit=20&page=1": { data: [PRODUCT], meta: META } });
-      await run("products", "list", "-o", "json");
-      expect(JSON.parse(stdout())).toEqual({ data: [PRODUCT], meta: META });
+      serve({ "GET /company/goals?limit=20&page=1": { data: [GOAL], meta: META } });
+      await run("goals", "list", "-o", "json");
+      expect(JSON.parse(stdout())).toEqual({ data: [GOAL], meta: META });
     });
 
     it("rejects a bad --limit before any request", async () => {
-      await run("products", "list", "--limit", "0");
+      await run("goals", "list", "--limit", "0");
       expect(requestFn).not.toHaveBeenCalled();
       expect(process.exit).toHaveBeenCalledWith(1);
     });
 
-    it("get reads one Product", async () => {
-      serve({ [`GET /company/products/${PID}?include_deleted=true`]: PRODUCT });
-      await run("products", "get", PID, "--include-deleted", "-o", "table");
+    it("get reads one Goal", async () => {
+      serve({ [`GET /company/goals/${PID}?include_deleted=true`]: GOAL });
+      await run("goals", "get", PID, "--include-deleted", "-o", "table");
       expect(stdout()).toMatch(/Tasks:\s+backlog 1 · ready 2 · in_progress 0 · in_review 1 · done 5 · cancelled 0/);
       expect(stdout()).toMatch(/Routines:\s+r-1/);
     });
 
     it("get without an id and no terminal asks for the id without a request", async () => {
-      await run("products", "get");
+      await run("goals", "get");
       expect(requestFn).not.toHaveBeenCalled();
-      expect(stderr()).toContain("Give a Product ID");
-      expect(stderr()).toContain("ixora company products list");
+      expect(stderr()).toContain("Give a Goal ID");
+      expect(stderr()).toContain("ixora company goals list");
       expect(process.exitCode).toBe(1);
     });
 
     it("get without an id in a terminal picks from the list", async () => {
       setTTY(true);
       serve({
-        "GET /company/products?limit=50": { data: [PRODUCT], meta: META },
-        [`GET /company/products/${PID}`]: PRODUCT,
+        "GET /company/goals?limit=50": { data: [GOAL], meta: META },
+        [`GET /company/goals/${PID}`]: GOAL,
       });
       selectFn.mockResolvedValueOnce(PID);
-      await run("products", "get", "-o", "table");
+      await run("goals", "get", "-o", "table");
       expect(selectFn).toHaveBeenCalledOnce();
-      expect(calls()).toContainEqual(["GET", `/company/products/${PID}`]);
+      expect(calls()).toContainEqual(["GET", `/company/goals/${PID}`]);
     });
 
     it("get prints the server's 404 detail with the list hint", async () => {
-      serve({ "GET /company/products/nope": new APIError(404, '{"detail":"Product not found"}') });
-      await run("products", "get", "nope");
-      expect(stderr()).toContain("Product not found. Run `ixora company products list`");
+      serve({ "GET /company/goals/nope": new APIError(404, '{"detail":"Goal not found"}') });
+      await run("goals", "get", "nope");
+      expect(stderr()).toContain("Goal not found. Run `ixora company goals list`");
       expect(process.exitCode).toBe(1);
     });
 
-    it("create posts name, purpose and metadata", async () => {
-      serve({ "POST /company/products": PRODUCT });
+    it("create posts name, objective and metadata", async () => {
+      serve({ "POST /company/goals": GOAL });
       await run(
-        "products",
+        "goals",
         "create",
         "--name",
         "Payroll",
-        "--purpose",
+        "--objective",
         "Keep payroll healthy",
         "--metadata",
         '{"archive_window_days": 30}',
@@ -341,40 +345,40 @@ describe("ixora company", () => {
       );
       expect(sent("POST")).toEqual({
         name: "Payroll",
-        purpose: "Keep payroll healthy",
+        objective: "Keep payroll healthy",
         metadata: { archive_window_days: 30 },
       });
-      expect(stderr()).toContain(`Created Product Payroll (${PID})`);
+      expect(stderr()).toContain(`Created Goal Payroll (${PID})`);
     });
 
     it("create refuses invalid --metadata JSON before any request", async () => {
-      await run("products", "create", "--name", "Payroll", "--metadata", "{nope");
+      await run("goals", "create", "--name", "Payroll", "--metadata", "{nope");
       expect(requestFn).not.toHaveBeenCalled();
       expect(stderr()).toContain("Invalid JSON for --metadata");
       expect(process.exitCode).toBe(1);
     });
 
-    it("update patches only the given fields; '' clears the purpose", async () => {
-      serve({ [`PATCH /company/products/${PID}`]: PRODUCT });
-      await run("products", "update", PID, "--purpose", "");
-      expect(sent("PATCH")).toEqual({ purpose: null });
+    it("update patches only the given fields; '' clears the objective", async () => {
+      serve({ [`PATCH /company/goals/${PID}`]: GOAL });
+      await run("goals", "update", PID, "--objective", "");
+      expect(sent("PATCH")).toEqual({ objective: null });
     });
 
     it("update with nothing to change is a user error", async () => {
-      await run("products", "update", PID);
+      await run("goals", "update", PID);
       expect(requestFn).not.toHaveBeenCalled();
       expect(process.exitCode).toBe(1);
     });
 
-    it("delete with --yes archives the Product", async () => {
-      serve({ [`DELETE /company/products/${PID}`]: undefined });
-      await run("products", "delete", PID, "--yes", "-o", "table");
-      expect(calls()).toEqual([["DELETE", `/company/products/${PID}`]]);
-      expect(stderr()).toContain(`Archived Product ${PID}`);
+    it("delete with --yes archives the Goal", async () => {
+      serve({ [`DELETE /company/goals/${PID}`]: undefined });
+      await run("goals", "delete", PID, "--yes", "-o", "table");
+      expect(calls()).toEqual([["DELETE", `/company/goals/${PID}`]]);
+      expect(stderr()).toContain(`Archived Goal ${PID}`);
     });
 
     it("delete without --yes and no terminal refuses before any request", async () => {
-      await run("products", "delete", PID);
+      await run("goals", "delete", PID);
       expect(requestFn).not.toHaveBeenCalled();
       expect(stderr()).toContain("Pass --yes");
       expect(process.exitCode).toBe(1);
@@ -383,29 +387,29 @@ describe("ixora company", () => {
     it("delete in a terminal asks, and a no changes nothing", async () => {
       setTTY(true);
       confirmFn.mockResolvedValueOnce(false);
-      await run("products", "delete", PID, "-o", "table");
+      await run("goals", "delete", PID, "-o", "table");
       expect(confirmFn).toHaveBeenCalledOnce();
       expect(requestFn).not.toHaveBeenCalled();
       expect(stderr()).toContain("Nothing changed.");
     });
 
-    it("delete --dry-run verifies the Product and emits the plan without deleting", async () => {
-      serve({ [`GET /company/products/${PID}`]: PRODUCT });
-      await run("products", "delete", PID, "--dry-run");
-      expect(calls()).toEqual([["GET", `/company/products/${PID}`]]);
-      expect(JSON.parse(stdout())).toEqual({ dry_run: true, action: "company.products.delete", target: PID });
+    it("delete --dry-run verifies the Goal and emits the plan without deleting", async () => {
+      serve({ [`GET /company/goals/${PID}`]: GOAL });
+      await run("goals", "delete", PID, "--dry-run");
+      expect(calls()).toEqual([["GET", `/company/goals/${PID}`]]);
+      expect(JSON.parse(stdout())).toEqual({ dry_run: true, action: "company.goals.delete", target: PID });
     });
 
     it("delete lists the active Tasks from the structured 409", async () => {
       serve({
-        [`DELETE /company/products/${PID}`]: new APIError(
+        [`DELETE /company/goals/${PID}`]: new APIError(
           409,
           JSON.stringify({
             detail: { message: "Cannot archive with active Tasks", tasks: [{ id: "t-1", title: "Fix QSYSOPR noise" }] },
           }),
         ),
       });
-      await run("products", "delete", PID, "--yes");
+      await run("goals", "delete", PID, "--yes");
       expect(stderr()).toContain("Cannot archive with active Tasks");
       expect(stderr()).toContain("t-1  Fix QSYSOPR noise");
       expect(process.exitCode).toBe(1);
@@ -414,40 +418,62 @@ describe("ixora company", () => {
 
   // ── sources ───────────────────────────────────────────────────────────────
 
-  describe("products restore", () => {
-    it("posts /restore and reports the restored Product", async () => {
-      serve({ [`POST /company/products/${PID}/restore`]: PRODUCT });
-      await run("products", "restore", PID, "-o", "table");
-      expect(calls()).toEqual([["POST", `/company/products/${PID}/restore`]]);
-      expect(stderr()).toContain(`Restored Product Payroll (${PID}).`);
+  describe("goals restore", () => {
+    it("posts /restore and reports the restored Goal", async () => {
+      serve({ [`POST /company/goals/${PID}/restore`]: GOAL });
+      await run("goals", "restore", PID, "-o", "table");
+      expect(calls()).toEqual([["POST", `/company/goals/${PID}/restore`]]);
+      expect(stderr()).toContain(`Restored Goal Payroll (${PID}).`);
       expect(process.exitCode).toBe(0);
     });
 
-    it("says so when the Product is not archived", async () => {
-      serve({ [`POST /company/products/${PID}/restore`]: new APIError(409, '{"detail":"Product is not archived"}') });
-      await run("products", "restore", PID);
-      expect(stderr()).toContain("Error: Product is not archived.");
+    it("says so when the Goal is not archived", async () => {
+      serve({ [`POST /company/goals/${PID}/restore`]: new APIError(409, '{"detail":"Goal is not archived"}') });
+      await run("goals", "restore", PID);
+      expect(stderr()).toContain("Error: Goal is not archived.");
       expect(process.exitCode).toBe(1);
     });
 
-    it("points a missing Product at the list with archived Products", async () => {
-      serve({ "POST /company/products/nope/restore": new APIError(404, '{"detail":"Product not found"}') });
-      await run("products", "restore", "nope");
-      expect(stderr()).toContain("Product not found. Run `ixora company products list --include-deleted`");
+    it("points a missing Goal at the list with archived Goals", async () => {
+      serve({ "POST /company/goals/nope/restore": new APIError(404, '{"detail":"Goal not found"}') });
+      await run("goals", "restore", "nope");
+      expect(stderr()).toContain("Goal not found. Run `ixora company goals list --include-deleted`");
       expect(process.exitCode).toBe(1);
     });
   });
 
   describe("server refusals", () => {
-    it("names the archived Product when a Routine command finds the Routine but not its Product", async () => {
+    it("names the goals restore command when a Routine's Goal is archived", async () => {
       serve({
         "GET /company/routines/r-1": ROUTINE,
-        "POST /company/routines/r-1/trigger": new APIError(404, '{"detail":"Product not found"}'),
+        "POST /company/routines/r-1/trigger": new APIError(
+          404,
+          JSON.stringify({
+            detail: `The Routine's Goal is archived. Restore it with POST /company/goals/${PID}/restore, or pause or delete the Routine.`,
+          }),
+        ),
       });
       await run("routines", "trigger", "r-1");
-      expect(stderr()).toContain("The Routine's Product is archived.");
-      expect(stderr()).toContain("products list --include-deleted");
+      expect(stderr()).toContain(
+        `Error: The Routine's Goal is archived. Restore it with \`ixora company goals restore ${PID}\`, or pause or archive the Routine.`,
+      );
+      expect(stderr()).not.toContain("POST /company");
       expect(stderr()).not.toContain("routines list");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("words a Routine with no Goal stored without the API sentence", async () => {
+      serve({
+        "POST /company/routines/r-1/resume": new APIError(
+          409,
+          '{"detail":"Routine is missing its Goal metadata. It can be paused or deleted."}',
+        ),
+      });
+      await run("routines", "resume", "r-1");
+      expect(stderr()).toContain(
+        "Error: Routine r-1 has no Goal stored, so it cannot run or change. Archive it with `ixora company routines archive r-1`.",
+      );
+      expect(stderr()).not.toContain("metadata");
       expect(process.exitCode).toBe(1);
     });
 
@@ -461,16 +487,16 @@ describe("ixora company", () => {
 
     it("hints at the list of the record that was missing, not the command's", async () => {
       serve({ "POST /company/routines": new APIError(404, '{"detail":"Routine not found"}') });
-      await run("routines", "create", "--product", PID, "--name", "x", "--template", "refresh");
+      await run("routines", "create", "--goal", PID, "--name", "x", "--template", "refresh");
       expect(stderr()).toContain("Run `ixora company routines list`");
     });
 
-    it("reports a duplicate Routine name without the stored <product_id>.<name>", async () => {
+    it("reports a duplicate Routine name without the stored <goal_id>.<name>", async () => {
       serve({
         "POST /company/routines": new APIError(409, `{"detail":"Schedule with name '${PID}.weekly' already exists"}`),
       });
-      await run("routines", "create", "--product", PID, "--name", "weekly", "--template", "summary");
-      expect(stderr()).toContain(`Error: A Routine named 'weekly' already exists on Product ${PID}.`);
+      await run("routines", "create", "--goal", PID, "--name", "weekly", "--template", "summary");
+      expect(stderr()).toContain(`Error: A Routine named 'weekly' already exists on Goal ${PID}.`);
       expect(stderr()).not.toContain("Schedule");
       expect(process.exitCode).toBe(1);
     });
@@ -511,19 +537,19 @@ describe("ixora company", () => {
   });
 
   describe("sources", () => {
-    it("list filters by product with paging", async () => {
-      serve({ [`GET /company/sources?product_id=${PID}&limit=20&page=1`]: { data: [SOURCE], meta: META } });
-      await run("sources", "list", "--product", PID, "-o", "table");
+    it("list filters by goal with paging", async () => {
+      serve({ [`GET /company/sources?goal_id=${PID}&limit=20&page=1`]: { data: [SOURCE], meta: META } });
+      await run("sources", "list", "--goal", PID, "-o", "table");
       expect(stdout()).toContain("https://github.com/acme/payroll");
       expect(stdout()).toContain("GITHUB_TOKEN");
     });
 
-    it("add posts product_id, type, reference, credential_ref and config", async () => {
+    it("add posts goal_id, type, reference, credential_ref and config", async () => {
       serve({ "POST /company/sources": SOURCE });
       await run(
         "sources",
         "add",
-        "--product",
+        "--goal",
         PID,
         "--type",
         "git",
@@ -537,7 +563,7 @@ describe("ixora company", () => {
         "json",
       );
       expect(sent("POST")).toEqual({
-        product_id: PID,
+        goal_id: PID,
         type: "git",
         reference: "https://github.com/acme/payroll",
         credential_ref: "GITHUB_TOKEN",
@@ -547,7 +573,7 @@ describe("ixora company", () => {
     });
 
     it("add refuses an unknown --type before any request", async () => {
-      await run("sources", "add", "--product", PID, "--type", "svn", "--ref", "x");
+      await run("sources", "add", "--goal", PID, "--type", "svn", "--ref", "x");
       expect(requestFn).not.toHaveBeenCalled();
       expect(process.exit).toHaveBeenCalledWith(1);
     });
@@ -579,7 +605,7 @@ describe("ixora company", () => {
     });
 
     it("restore posts /restore", async () => {
-      serve({ "POST /company/sources/s-1/restore": { id: "s-1", product_id: PID, deleted_at: null } });
+      serve({ "POST /company/sources/s-1/restore": { id: "s-1", goal_id: PID, deleted_at: null } });
       await run("sources", "restore", "s-1", "-o", "table");
       expect(calls()).toEqual([["POST", "/company/sources/s-1/restore"]]);
       expect(stderr()).toContain("Restored Source s-1.");
@@ -599,12 +625,12 @@ describe("ixora company", () => {
   describe("routines", () => {
     it("list sends filters and shows the Routine's own name", async () => {
       serve({
-        [`GET /company/routines?product_id=${PID}&limit=20&page=1&sort_by=next_run_at&sort_order=asc`]: {
+        [`GET /company/routines?goal_id=${PID}&limit=20&page=1&sort_by=next_run_at&sort_order=asc`]: {
           data: [ROUTINE],
           meta: META,
         },
       });
-      await run("routines", "list", "--product", PID, "--sort-by", "next_run_at", "--sort-order", "asc", "-o", "table");
+      await run("routines", "list", "--goal", PID, "--sort-by", "next_run_at", "--sort-order", "asc", "-o", "table");
       expect(stdout()).toMatch(/r-1\s+nightly\s/);
       expect(stdout()).toContain("0 2 * * *");
     });
@@ -628,7 +654,7 @@ describe("ixora company", () => {
       await run(
         "routines",
         "create",
-        "--product",
+        "--goal",
         PID,
         "--name",
         "nightly",
@@ -648,7 +674,7 @@ describe("ixora company", () => {
         "table",
       );
       expect(sent("POST")).toEqual({
-        product_id: PID,
+        goal_id: PID,
         name: "nightly",
         template: "refresh",
         executor_type: "agent",
@@ -666,7 +692,7 @@ describe("ixora company", () => {
       await run(
         "routines",
         "create",
-        "--product",
+        "--goal",
         PID,
         "--name",
         "intake",
@@ -676,7 +702,7 @@ describe("ixora company", () => {
         '{"max_open": 2}',
       );
       expect(sent("POST")).toEqual({
-        product_id: PID,
+        goal_id: PID,
         name: "intake",
         instructions: "Turn new issues into Tasks",
         auto_accept: { max_open: 2 },
@@ -684,14 +710,14 @@ describe("ixora company", () => {
     });
 
     it("create refuses a lone executor flag before any request", async () => {
-      await run("routines", "create", "--product", PID, "--name", "n", "--template", "refresh", "--executor-id", "x");
+      await run("routines", "create", "--goal", PID, "--name", "n", "--template", "refresh", "--executor-id", "x");
       expect(requestFn).not.toHaveBeenCalled();
       expect(stderr()).toContain("together");
       expect(process.exitCode).toBe(1);
     });
 
     it("create needs instructions without a template", async () => {
-      await run("routines", "create", "--product", PID, "--name", "n");
+      await run("routines", "create", "--goal", PID, "--name", "n");
       expect(requestFn).not.toHaveBeenCalled();
       expect(stderr()).toContain("--instructions");
       expect(process.exitCode).toBe(1);
@@ -963,7 +989,7 @@ describe("ixora company", () => {
   describe("apply", () => {
     const YAML = [
       "name: Payroll",
-      "purpose: Keep ACMEDEV payroll jobs healthy",
+      "objective: Keep ACMEDEV payroll jobs healthy",
       "sources:",
       "  - type: git",
       "    reference: https://github.com/acme/payroll",
@@ -976,21 +1002,21 @@ describe("ixora company", () => {
     ].join("\n");
     const BODY = {
       name: "Payroll",
-      purpose: "Keep ACMEDEV payroll jobs healthy",
+      objective: "Keep ACMEDEV payroll jobs healthy",
       sources: [{ type: "git", reference: "https://github.com/acme/payroll", config: { branch: "main" } }],
       routines: [{ name: "nightly", template: "refresh", cron_expr: "0 2 * * *" }],
     };
     const SETUP = {
       id: "company-setup",
       name: "Payroll",
-      purpose: null,
+      objective: null,
       user_id: "devuser",
       metadata: { archive_window_days: 14, routine_ids: ["r-1"] },
       created_at: T,
       updated_at: T,
       deleted_at: null,
     };
-    const NOT_FOUND = new APIError(404, '{"detail":"Product not found"}');
+    const NOT_FOUND = new APIError(404, '{"detail":"Goal not found"}');
 
     it("--dry-run prints the plan and calls nothing", async () => {
       await run("apply", setupFile(YAML), "--dry-run");
@@ -1010,17 +1036,17 @@ describe("ixora company", () => {
 
     it("posts the file to /company/setup and reports a first creation", async () => {
       serve({
-        "GET /company/products/company-setup?include_deleted=true": NOT_FOUND,
+        "GET /company/goals/company-setup?include_deleted=true": NOT_FOUND,
         "POST /company/setup": SETUP,
       });
       await run("apply", setupFile(YAML), "-o", "table");
       expect(sent("POST")).toEqual(BODY);
-      expect(stderr()).toContain("Created Product Payroll (company-setup) with 1 new Routine.");
+      expect(stderr()).toContain("Created Goal Payroll (company-setup) with 1 new Routine.");
     });
 
     it("reports a re-apply: what was added, and that nothing existing changed", async () => {
       serve({
-        "GET /company/products/company-setup?include_deleted=true": SETUP,
+        "GET /company/goals/company-setup?include_deleted=true": SETUP,
         "POST /company/setup": { ...SETUP, metadata: { routine_ids: ["r-1", "r-2"] } },
       });
       await run("apply", setupFile(YAML), "-o", "table");
@@ -1031,12 +1057,12 @@ describe("ixora company", () => {
     it("fails when company-setup is archived, naming the restore command", async () => {
       const archived = { ...SETUP, deleted_at: T };
       serve({
-        "GET /company/products/company-setup?include_deleted=true": archived,
+        "GET /company/goals/company-setup?include_deleted=true": archived,
         "POST /company/setup": archived,
       });
       await run("apply", setupFile(YAML), "-o", "table");
-      expect(stderr()).toContain("Error: Product company-setup is archived, so nothing was applied.");
-      expect(stderr()).toContain("ixora company products restore company-setup");
+      expect(stderr()).toContain("Error: Goal company-setup is archived, so nothing was applied.");
+      expect(stderr()).toContain("ixora company goals restore company-setup");
       expect(process.exitCode).toBe(1);
     });
 
@@ -1049,7 +1075,7 @@ describe("ixora company", () => {
       expect(process.exitCode).toBe(1);
     });
 
-    it("passes the stored row through under -o json without reading the Product first", async () => {
+    it("passes the stored row through under -o json without reading the Goal first", async () => {
       serve({ "POST /company/setup": SETUP });
       await run("apply", setupFile(YAML), "-o", "json");
       expect(calls()).toEqual([["POST", "/company/setup"]]);
@@ -1057,31 +1083,32 @@ describe("ixora company", () => {
       expect(process.exitCode).toBe(0);
     });
 
-    it("still applies when the caller may not read Products", async () => {
+    it("still applies when the caller may not read Goals", async () => {
       serve({
-        "GET /company/products/company-setup?include_deleted=true": new APIError(403, '{"detail":"Insufficient permissions"}'),
+        "GET /company/goals/company-setup?include_deleted=true": new APIError(403, '{"detail":"Insufficient permissions"}'),
         "POST /company/setup": SETUP,
       });
       await run("apply", setupFile(YAML), "-o", "table");
       expect(sent("POST")).toEqual(BODY);
-      expect(stderr()).toContain("to Product Payroll (company-setup).");
+      expect(stderr()).toContain("to Goal Payroll (company-setup).");
       expect(process.exitCode).toBe(0);
     });
 
-    it("exits 1 when setup is refused because other Products exist", async () => {
+    it("exits 1 when setup is refused because other Goals exist", async () => {
       serve({
-        "GET /company/products/company-setup?include_deleted=true": NOT_FOUND,
-        "POST /company/setup": new APIError(409, '{"detail":"Company setup requires a deployment without Products"}'),
+        "GET /company/goals/company-setup?include_deleted=true": NOT_FOUND,
+        "POST /company/setup": new APIError(409, '{"detail":"Company setup requires a deployment without Goals"}'),
       });
       await run("apply", setupFile(YAML), "-o", "table");
-      expect(stderr()).toContain("Company setup requires a deployment without Products");
+      expect(stderr()).toContain("Company setup requires a deployment without Goals");
       expect(stderr()).not.toContain("Created");
       expect(process.exitCode).toBe(1);
     });
 
     it.each([
       ["unknown top-level keys", "name: P\nowner: devuser\n", "unknown key owner"],
-      ["a missing name", "purpose: x\n", "name is required"],
+      ["a missing name", "objective: x\n", "name is required"],
+      ["the agno 3.2 purpose key", "name: P\npurpose: x\n", "unknown key purpose"],
       ["an id", "id: mine\nname: P\n", "remove id and user_id"],
       ["a bad Source type", "name: P\nsources:\n  - type: svn\n    reference: x\n", "type must be git, markdown, website"],
       ["a Source without reference", "name: P\nsources:\n  - type: git\n", "reference is required"],
@@ -1090,7 +1117,7 @@ describe("ixora company", () => {
       ["a Routine with auto_accept", "name: P\nroutines:\n  - name: r\n    template: refresh\n    auto_accept: true\n", "does not take auto_accept"],
       ["a lone executor_id", "name: P\nroutines:\n  - name: r\n    template: refresh\n    executor_id: x\n", "together"],
       ["duplicate Routine names", "name: P\nroutines:\n  - {name: r, template: refresh}\n  - {name: r, template: intake}\n", "used twice"],
-      ["a list at the top", "- name: P\n", "expected one Product"],
+      ["a list at the top", "- name: P\n", "expected one Goal"],
       ["invalid YAML", "name: [\n", "not valid YAML or JSON"],
     ])("refuses %s before any request", async (_label, content, message) => {
       await run("apply", setupFile(content), "--dry-run");
@@ -1119,7 +1146,7 @@ describe("ixora company", () => {
 
   const PROJECT = {
     id: "p-1",
-    product_id: PID,
+    goal_id: PID,
     name: "Quiet the operator queue",
     outcome: "QSYSOPR holds only actionable messages",
     target_date: null,
@@ -1143,12 +1170,12 @@ describe("ixora company", () => {
   };
 
   describe("projects", () => {
-    it("list sends the product and status filters with paging", async () => {
+    it("list sends the goal and status filters with paging", async () => {
       serve({
-        [`GET /company/projects?product_id=${PID}&status=active&limit=5&page=2`]: { data: [PROJECT], meta: META },
+        [`GET /company/projects?goal_id=${PID}&status=active&limit=5&page=2`]: { data: [PROJECT], meta: META },
       });
-      await run("projects", "list", "--product", PID, "--status", "active", "--limit", "5", "--page", "2", "-o", "table");
-      expect(stdout()).toMatch(/ID\s+NAME\s+PRODUCT\s+STATUS\s+OPEN TASKS/);
+      await run("projects", "list", "--goal", PID, "--status", "active", "--limit", "5", "--page", "2", "-o", "table");
+      expect(stdout()).toMatch(/ID\s+NAME\s+GOAL\s+STATUS\s+OPEN TASKS/);
       expect(stdout()).toMatch(/p-1\s+Quiet the operator queue\s+\S+\s+proposed\s+3/);
     });
 
@@ -1195,12 +1222,12 @@ describe("ixora company", () => {
       expect(process.exitCode).toBe(1);
     });
 
-    it("create posts product_id, name, outcome and the target date as epoch seconds", async () => {
+    it("create posts goal_id, name, outcome and the target date as epoch seconds", async () => {
       serve({ "POST /company/projects": PROJECT });
       await run(
         "projects",
         "create",
-        "--product",
+        "--goal",
         PID,
         "--name",
         "Quiet the operator queue",
@@ -1212,7 +1239,7 @@ describe("ixora company", () => {
         "table",
       );
       expect(sent("POST")).toEqual({
-        product_id: PID,
+        goal_id: PID,
         name: "Quiet the operator queue",
         outcome: "QSYSOPR holds only actionable messages",
         target_date: Date.parse("2026-12-31") / 1000,
@@ -1220,15 +1247,30 @@ describe("ixora company", () => {
       expect(stderr()).toContain("Created Project Quiet the operator queue (p-1), status proposed.");
     });
 
+    it("create without --goal sends no goal_id: the Project stands on its own", async () => {
+      serve({ "POST /company/projects": { ...PROJECT, goal_id: null } });
+      await run("projects", "create", "--name", "Quiet the operator queue");
+      expect(sent("POST")).toEqual({ name: "Quiet the operator queue" });
+    });
+
+    it("get marks the Default Project and leaves its Goal blank", async () => {
+      serve({
+        "GET /company/projects/default": { ...PROJECT, id: "default", name: "Default", goal_id: null, is_default: true, status: "active" },
+      });
+      await run("projects", "get", "default", "-o", "table");
+      expect(stdout()).toMatch(/Goal:\s*\n/);
+      expect(stdout()).toMatch(/Default Project:\s+yes/);
+    });
+
     it("create refuses an all-digit --target-date shorter than epoch seconds", async () => {
-      await run("projects", "create", "--product", PID, "--name", "Q", "--target-date", "20261231");
+      await run("projects", "create", "--goal", PID, "--name", "Q", "--target-date", "20261231");
       expect(requestFn).not.toHaveBeenCalled();
       expect(stderr()).toContain("--target-date must be a date such as 2026-12-31, or epoch seconds.");
       expect(process.exitCode).toBe(1);
     });
 
     it("create refuses a bad --target-date before any request", async () => {
-      await run("projects", "create", "--product", PID, "--name", "Q", "--target-date", "soon");
+      await run("projects", "create", "--goal", PID, "--name", "Q", "--target-date", "soon");
       expect(requestFn).not.toHaveBeenCalled();
       expect(stderr()).toContain("--target-date must be a date such as 2026-12-31, or epoch seconds.");
       expect(process.exitCode).toBe(1);
@@ -1376,7 +1418,7 @@ describe("ixora company", () => {
 
   const TASK = {
     id: "t-1",
-    product_id: PID,
+    goal_id: PID,
     project_id: "p-1",
     title: "Clear QSYSOPR backlog",
     brief: "Answer or remove the inquiry messages older than a day",
@@ -1422,7 +1464,7 @@ describe("ixora company", () => {
   describe("tasks", () => {
     it("list sends every filter with paging", async () => {
       serve({
-        [`GET /company/tasks?product_id=${PID}&project_id=p-1&status=in_progress&failed=true&limit=20&page=1`]: {
+        [`GET /company/tasks?goal_id=${PID}&project_id=p-1&status=in_progress&failed=true&limit=20&page=1`]: {
           data: [TASK],
           meta: META,
         },
@@ -1430,7 +1472,7 @@ describe("ixora company", () => {
       await run(
         "tasks",
         "list",
-        "--product",
+        "--goal",
         PID,
         "--project",
         "p-1",
@@ -1523,12 +1565,12 @@ describe("ixora company", () => {
       expect(process.exitCode).toBe(1);
     });
 
-    it("create posts product_id, project_id, title and brief", async () => {
+    it("create posts goal_id, project_id, title and brief", async () => {
       serve({ "POST /company/tasks": BACKLOG_TASK });
       await run(
         "tasks",
         "create",
-        "--product",
+        "--goal",
         PID,
         "--project",
         "p-1",
@@ -1540,7 +1582,7 @@ describe("ixora company", () => {
         "table",
       );
       expect(sent("POST")).toEqual({
-        product_id: PID,
+        goal_id: PID,
         project_id: "p-1",
         title: "Clear QSYSOPR backlog",
         brief: "Answer or remove the inquiry messages older than a day",
@@ -1548,10 +1590,10 @@ describe("ixora company", () => {
       expect(stderr()).toContain("Created Task Clear QSYSOPR backlog (t-1) in Backlog.");
     });
 
-    it("create needs --project before any request", async () => {
-      await run("tasks", "create", "--product", PID, "--title", "x");
-      expect(requestFn).not.toHaveBeenCalled();
-      expect(process.exit).toHaveBeenCalledWith(1);
+    it("create without --goal and --project sends neither: the Task goes to the Default Project", async () => {
+      serve({ "POST /company/tasks": { ...BACKLOG_TASK, goal_id: null, project_id: "default" } });
+      await run("tasks", "create", "--title", "x");
+      expect(sent("POST")).toEqual({ title: "x" });
     });
 
     it("update patches only the given fields; '' clears the brief", async () => {
@@ -1565,7 +1607,7 @@ describe("ixora company", () => {
         "PATCH /company/tasks/t-1": new APIError(409, '{"detail":"Accepted task scope requires a return to Backlog"}'),
       });
       await run("tasks", "update", "t-1", "--brief", "new");
-      expect(stderr()).toContain("only its title can change. Move it back with `ixora company tasks backlog t-1`");
+      expect(stderr()).toContain("only its title and Project can change. Move it back with `ixora company tasks backlog t-1`");
       expect(process.exitCode).toBe(1);
     });
 
@@ -1668,6 +1710,25 @@ describe("ixora company", () => {
       expect(process.exitCode).toBe(1);
     });
 
+    it("accept with an executor changes the executor of a Ready Task", async () => {
+      // agno accepts a Ready Task again only to change its executor, and does not list that move.
+      serve({
+        "GET /company/tasks/t-1": TASK,
+        "POST /company/tasks/t-1/transitions": { ...TASK, executor_type: "team", executor_id: "ibmi-team" },
+      });
+      await run("tasks", "accept", "t-1", "--executor-type", "team", "--executor-id", "ibmi-team", "-o", "table");
+      expect(sent("POST")).toEqual({ target: "ready", reason: "Accepted", executor_type: "team", executor_id: "ibmi-team" });
+      expect(stderr()).toContain("Task Clear QSYSOPR backlog (t-1) is ready on team:ibmi-team.");
+    });
+
+    it("accept without an executor is refused for a Ready Task before any transition", async () => {
+      serve({ "GET /company/tasks/t-1": TASK });
+      await run("tasks", "accept", "t-1");
+      expect(calls()).toEqual([["GET", "/company/tasks/t-1"]]);
+      expect(stderr()).toContain("Cannot accept Task t-1: it is ready.");
+      expect(process.exitCode).toBe(1);
+    });
+
     it("a move in a cancelled Project says only cancel applies", async () => {
       serve({
         "GET /company/tasks/t-1": BACKLOG_TASK,
@@ -1725,6 +1786,22 @@ describe("ixora company", () => {
       await run("tasks", "cancel-run", "t-1", "-o", "table");
       expect(calls()).toContainEqual(["POST", "/company/runs/run-1/cancel"]);
       expect(stderr()).toContain("Cancelled run run-1 of Task Clear QSYSOPR backlog.");
+    });
+
+    it("cancel-run of a run that ended before the cancel arrived says so", async () => {
+      serve({
+        "GET /company/tasks/t-1": {
+          ...TASK,
+          status: "in_progress",
+          job_id: "run-1",
+          last_run: { status: "RUNNING", run_id: "run-1", session_id: "ts-1" },
+        },
+        "POST /company/runs/run-1/cancel": new APIError(409, '{"detail":"Company run has already ended"}'),
+      });
+      await run("tasks", "cancel-run", "t-1");
+      expect(stderr()).toContain("Error: Run run-1 of Task t-1 has already ended.");
+      expect(stderr()).not.toContain("API error");
+      expect(process.exitCode).toBe(1);
     });
 
     it("cancel-run with no live run is a user error without a cancel", async () => {
@@ -1932,6 +2009,18 @@ describe("ixora company", () => {
 
     it("exits 1 with the run's error when the run fails", async () => {
       serveStart([TASK, running("ERROR", { last_run: { status: "ERROR", run_id: "run-1", error: "All connection attempts failed" } })]);
+      await run("tasks", "start", "t-1", "-o", "table");
+      expect(stderr()).toContain("Error: Task Clear QSYSOPR backlog run failed: All connection attempts failed.");
+      expect(stderr()).not.toContain("Success");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("exits 1 with the run's error when the failed run left the Task In review", async () => {
+      // agno 3.3 moves the Task to In review when a run ends, whatever its outcome.
+      serveStart([
+        TASK,
+        { ...TASK, status: "in_review", job_id: "run-1", last_run: { status: "ERROR", run_id: "run-1", error: "All connection attempts failed" } },
+      ]);
       await run("tasks", "start", "t-1", "-o", "table");
       expect(stderr()).toContain("Error: Task Clear QSYSOPR backlog run failed: All connection attempts failed.");
       expect(stderr()).not.toContain("Success");

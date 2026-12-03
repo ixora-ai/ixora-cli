@@ -196,6 +196,24 @@ describe("handleError — migration_required_error (agno 3.0 stale schema)", () 
     expect(process.exitCode).toBe(2);
   });
 
+  it("names the table of a Company table agno 3.3 renamed", () => {
+    // agno.os.routers.company.schema.MIGRATION_REQUIRED_RESPONSE
+    const err = new InternalServerError(
+      "Table agno_company_products was written by an older version of Agno and must be " +
+        "renamed to agno_company_goals. Apply the pending migrations.",
+      undefined,
+      undefined,
+      { errorId: "migration_required_error", errorType: "migration_required_error" },
+    );
+
+    expect(() => handleError(err)).toThrow("__exit__");
+
+    const out = stderr();
+    expect(out).toContain("Database schema is behind this AgentOS version (table agno_company_products)");
+    expect(out).toContain("ixora databases migrate --all");
+    expect(process.exitCode).toBe(2);
+  });
+
   it("recognises error_id migration_required_error even with a generic message", () => {
     const err = new InternalServerError(
       "Internal server error (MigrationRequiredError)",

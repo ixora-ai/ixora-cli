@@ -37,9 +37,9 @@ import { CLI_NAME } from "../lib/constants.js";
 import { confirmed } from "./roles.js";
 
 // `ixora company`: agno's Company OS routes under `/company/*` — the company
-// details, its Products, the Sources each Product reads, the Routines
-// (company-managed schedules) that work on a Product, and the Projects and
-// Tasks that hold a Product's work. The routes exist only when the AgentOS
+// details, its Goals, the Sources each Goal reads, the Routines
+// (company-managed schedules) that work on a Goal, and the Projects and
+// Tasks that hold the work, with or without a Goal. The routes exist only when the AgentOS
 // runs with a company configured; otherwise every path 404s. Calls go through
 // `client.request()` (no SDK resource yet).
 
@@ -53,7 +53,7 @@ interface Page {
 const SOURCE_TYPES = ["git", "markdown", "website"] as const;
 const TEMPLATES = ["refresh", "intake", "summary"] as const;
 const EXECUTOR_TYPES = ["agent", "team", "workflow"] as const;
-const PRODUCT_SORT = ["created_at", "updated_at"] as const;
+const GOAL_SORT = ["created_at", "updated_at"] as const;
 const ROUTINE_SORT = ["created_at", "updated_at", "next_run_at", "schedule_type", "enabled"] as const;
 const WORK_SORT = ["created_at", "updated_at"] as const;
 const PROJECT_STATUSES = ["proposed", "active", "done", "cancelled"] as const;
@@ -62,8 +62,8 @@ const TASK_STATUSES = ["backlog", "ready", "in_progress", "in_review", "done", "
 /** How often `tasks start` reads the Task while its run is going. */
 const TASK_POLL_MS = 3000;
 
-/** The fixed id `POST /company/setup` gives the Product it creates. */
-export const SETUP_PRODUCT_ID = "company-setup";
+/** The fixed id `POST /company/setup` gives the Goal it creates. */
+export const SETUP_GOAL_ID = "company-setup";
 
 /**
  * Seconds `routines trigger` waits beyond the Routine's own `timeout_seconds`:
@@ -72,14 +72,14 @@ export const SETUP_PRODUCT_ID = "company-setup";
  */
 const TRIGGER_POLL_SLACK_SECONDS = 60;
 
-const PRODUCTS_LIST = "ixora company products list";
+const GOALS_LIST = "ixora company goals list";
 const SOURCES_LIST = "ixora company sources list";
 const ROUTINES_LIST = "ixora company routines list";
 const PROJECTS_LIST = "ixora company projects list";
 const TASKS_LIST = "ixora company tasks list";
 
 export const companyCommand = new Command("company").description(
-  "Manage Company OS: company details, Products, Sources, Routines, Projects, Tasks and notes",
+  "Manage Company OS: company details, Goals, Sources, Routines, Projects, Tasks and notes",
 );
 
 // ── shared helpers ─────────────────────────────────────────────────────────
@@ -123,7 +123,7 @@ function jsonObjectFlag(raw: string, flag: string): JsonObject {
  * The CLI's wording for a 404 or 409 from the `/company` routes, or null to
  * leave the error to handleError. The list hint follows the record the server
  * could not find, not the command that asked. Routines live on agno's
- * scheduler, so its `Schedule …` wording and the `<product_id>.<name>` stored
+ * scheduler, so its `Schedule …` wording and the `<goal_id>.<name>` stored
  * name are translated back to Routines.
  */
 function companyMessage(cmd: Command, status: number, detail: string, listCommand?: string): string | null {
@@ -131,14 +131,15 @@ function companyMessage(cmd: Command, status: number, detail: string, listComman
     if (detail === "" || detail === "Not Found") {
       return `${instanceLabel(cmd)} does not serve Company OS: its AgentOS runs without a company configured.`;
     }
-    const record = detail.replace(/^Schedule /, "Routine ").replace(/\.$/, "");
-    if (record === "Product not found" && listCommand === ROUTINES_LIST) {
-      // A Routine command reached the Routine but not its Product.
-      return `The Routine's Product is archived. Run \`${PRODUCTS_LIST} --include-deleted\` to see it.`;
+    // A Routine command reached the Routine, and its Goal is archived. agno names its REST route.
+    const archivedGoal = /^The Routine's Goal is archived\. Restore it with POST \/company\/goals\/(.+)\/restore,/.exec(detail);
+    if (archivedGoal) {
+      return `The Routine's Goal is archived. Restore it with \`ixora company goals restore ${archivedGoal[1]}\`, or pause or archive the Routine.`;
     }
+    const record = detail.replace(/^Schedule /, "Routine ").replace(/\.$/, "");
     const recordList =
-      record === "Product not found"
-        ? PRODUCTS_LIST
+      record === "Goal not found"
+        ? GOALS_LIST
         : record === "Routine not found"
           ? ROUTINES_LIST
           : record === "Source not found"
@@ -155,7 +156,7 @@ function companyMessage(cmd: Command, status: number, detail: string, listComman
   }
   if (status === 409) {
     const duplicate = /^Schedule with name '([^.']*)\.(.*)' already exists$/.exec(detail);
-    if (duplicate) return `A Routine named '${duplicate[2]}' already exists on Product ${duplicate[1]}.`;
+    if (duplicate) return `A Routine named '${duplicate[2]}' already exists on Goal ${duplicate[1]}.`;
     if (detail.startsWith("Wait for the run to stop")) {
       return "A run of this Routine is in progress. Wait for it to finish, then try again.";
     }
@@ -165,6 +166,9 @@ function companyMessage(cmd: Command, status: number, detail: string, listComman
       return `Routine is paused. Run \`ixora company routines resume ${id}\`, then trigger it again.`;
     }
     if (detail === "On-demand Routines cannot be paused") return `${detail}: it has no schedule to pause.`;
+    if (detail.startsWith("Routine is missing its Goal metadata")) {
+      return `Routine ${id} has no Goal stored, so it cannot run or change. Archive it with \`ixora company routines archive ${id}\`.`;
+    }
     if (/^Invalid task transition from /.test(detail)) {
       return `${detail}. Run \`ixora company tasks get ${id}\` to see the next steps it allows.`;
     }
@@ -172,7 +176,7 @@ function companyMessage(cmd: Command, status: number, detail: string, listComman
     if (detail.startsWith("Project has open Tasks: ")) return `${detail}. Complete or cancel them first.`;
     if (/ changed while (transitioning|updating)$/.test(detail)) return `${detail}. Run the command again.`;
     if (detail === "Accepted task scope requires a return to Backlog") {
-      return `The Task is accepted, so only its title can change. Move it back with \`ixora company tasks backlog ${id}\` to change the rest.`;
+      return `The Task is accepted, so only its title and Project can change. Move it back with \`ixora company tasks backlog ${id}\` to change the rest.`;
     }
     const reason = taskReason(detail, id);
     if (reason !== detail) return `${reason}.`;
@@ -224,28 +228,26 @@ function fail(cmd: Command, err: unknown, listCommand?: string): never {
   handleError(err, { ...urlContext(cmd), listCommand });
 }
 
-/** Tasks still open on a Product: everything but done and cancelled. */
-function openTasks(product: JsonObject): number {
-  const tasks = ((product.counts as JsonObject | undefined)?.tasks ?? {}) as Record<string, unknown>;
+/** Tasks still open on a Goal: everything but done and cancelled. */
+function openTasks(goal: JsonObject): number {
+  const tasks = ((goal.counts as JsonObject | undefined)?.tasks ?? {}) as Record<string, unknown>;
   return ["backlog", "ready", "in_progress", "in_review"].reduce(
     (n, key) => n + (typeof tasks[key] === "number" ? (tasks[key] as number) : 0),
     0,
   );
 }
 
-function productMetadata(product: JsonObject): JsonObject {
-  return (product.metadata ?? {}) as JsonObject;
+function goalMetadata(goal: JsonObject): JsonObject {
+  return (goal.metadata ?? {}) as JsonObject;
 }
 
 function routineMetadata(routine: JsonObject): JsonObject {
   return (((routine.payload ?? {}) as JsonObject).metadata ?? {}) as JsonObject;
 }
 
-/** A Routine's own name: the stored name without its `<product_id>.` prefix. */
+/** A Routine's own name. The stored `name` carries its `<goal_id>.` prefix. */
 function routineName(routine: JsonObject): string {
-  const name = str(routine.name);
-  const prefix = `${str(routineMetadata(routine).product_id)}.`;
-  return prefix !== "." && name.startsWith(prefix) ? name.slice(prefix.length) : name;
+  return str(routine.routine_name);
 }
 
 function routineSchedule(routine: JsonObject): string {
@@ -311,17 +313,17 @@ companyCommand
     }
   });
 
-// ── products ───────────────────────────────────────────────────────────────
+// ── goals ───────────────────────────────────────────────────────────────
 
-const productsCommand = companyCommand
-  .command("products")
-  .description("Manage Products: the units of work Sources and Routines belong to");
+const goalsCommand = companyCommand
+  .command("goals")
+  .description("Manage Goals: the objectives that Sources, Routines, Projects and Tasks serve");
 
-productsCommand
+goalsCommand
   .command("list")
-  .description("List Products")
-  .option("--include-deleted", "Include archived Products")
-  .addOption(new Option("--sort-by <field>", "Sort field").choices(PRODUCT_SORT))
+  .description("List Goals")
+  .option("--include-deleted", "Include archived Goals")
+  .addOption(new Option("--sort-by <field>", "Sort field").choices(GOAL_SORT))
   .addOption(new Option("--sort-order <order>", "Sort order").choices(["asc", "desc"]))
   .option("--limit <n>", "Results per page", parsePositiveInt, 20)
   .option("--page <n>", "Page number", parsePositiveInt, 1)
@@ -330,7 +332,7 @@ productsCommand
       const opts = cmd.opts();
       const result = await getClient(cmd).request<Page>(
         "GET",
-        path("/company/products", {
+        path("/company/goals", {
           limit: opts.limit,
           page: opts.page,
           include_deleted: opts.includeDeleted,
@@ -346,7 +348,7 @@ productsCommand
               name: str(p.name),
               projects: str((p.counts as JsonObject | undefined)?.projects ?? 0),
               open_tasks: String(openTasks(p)),
-              routines: String(((productMetadata(p).routine_ids as unknown[]) ?? []).length),
+              routines: String(((goalMetadata(p).routine_ids as unknown[]) ?? []).length),
               archived: p.deleted_at ? "yes" : "",
               updated_at: time(p.updated_at ?? p.created_at),
             }))
@@ -361,48 +363,48 @@ productsCommand
     }
   });
 
-productsCommand
+goalsCommand
   .command("get")
-  .argument("[id]", "Product ID; omit it to choose in a terminal")
-  .description("Show a Product with its project and task counts")
-  .option("--include-deleted", "Find the Product even when archived")
+  .argument("[id]", "Goal ID; omit it to choose in a terminal")
+  .description("Show a Goal with its project and task counts")
+  .option("--include-deleted", "Find the Goal even when archived")
   .action(async (idArg: string | undefined, _options, cmd: Command) => {
     try {
       const client = getClient(cmd);
-      const id = idArg ?? (await chooseProduct(cmd, client));
-      const product = await client.request<JsonObject>(
+      const id = idArg ?? (await chooseGoal(cmd, client));
+      const goal = await client.request<JsonObject>(
         "GET",
-        path(idPath("products", id), { include_deleted: cmd.opts().includeDeleted }),
+        path(idPath("goals", id), { include_deleted: cmd.opts().includeDeleted }),
       );
       if (getOutputFormat(cmd) !== "table") {
-        outputDetail(cmd, product, { labels: [], keys: [] });
+        outputDetail(cmd, goal, { labels: [], keys: [] });
         return;
       }
-      const counts = (product.counts ?? {}) as JsonObject;
+      const counts = (goal.counts ?? {}) as JsonObject;
       const tasks = (counts.tasks ?? {}) as JsonObject;
-      const metadata = productMetadata(product);
+      const metadata = goalMetadata(goal);
       outputDetail(
         cmd,
         {
-          id: str(product.id),
-          name: str(product.name),
-          purpose: str(product.purpose),
-          user_id: str(product.user_id),
+          id: str(goal.id),
+          name: str(goal.name),
+          objective: str(goal.objective),
+          user_id: str(goal.user_id),
           projects: str(counts.projects ?? 0),
           tasks: ["backlog", "ready", "in_progress", "in_review", "done", "cancelled"]
             .map((k) => `${k} ${str(tasks[k] ?? 0)}`)
             .join(" · "),
           routines: ((metadata.routine_ids as string[] | undefined) ?? []).join(", "),
           archive_window_days: str(metadata.archive_window_days),
-          created_at: time(product.created_at),
-          updated_at: time(product.updated_at),
-          deleted_at: time(product.deleted_at),
+          created_at: time(goal.created_at),
+          updated_at: time(goal.updated_at),
+          deleted_at: time(goal.deleted_at),
         },
         {
           labels: [
             "ID",
             "Name",
-            "Purpose",
+            "Objective",
             "Created by",
             "Projects",
             "Tasks",
@@ -415,7 +417,7 @@ productsCommand
           keys: [
             "id",
             "name",
-            "purpose",
+            "objective",
             "user_id",
             "projects",
             "tasks",
@@ -428,58 +430,58 @@ productsCommand
         },
       );
     } catch (err) {
-      fail(cmd, err, PRODUCTS_LIST);
+      fail(cmd, err, GOALS_LIST);
     }
   });
 
-productsCommand
+goalsCommand
   .command("create")
-  .description("Create a Product")
-  .requiredOption("--name <name>", "Product name (required)")
-  .option("--purpose <text>", "What the Product is for")
+  .description("Create a Goal")
+  .requiredOption("--name <name>", "Goal name (required)")
+  .option("--objective <text>", "What the Goal should achieve")
   .option("--metadata <json>", 'Metadata as a JSON object, e.g. \'{"archive_window_days": 30}\'')
   .action(async (_options, cmd: Command) => {
     try {
-      const opts = cmd.opts<{ name: string; purpose?: string; metadata?: string }>();
+      const opts = cmd.opts<{ name: string; objective?: string; metadata?: string }>();
       if (opts.name.trim() === "") throw new ConfigError("--name must not be blank.");
       const body: JsonObject = { name: opts.name };
-      if (opts.purpose !== undefined) body.purpose = opts.purpose;
+      if (opts.objective !== undefined) body.objective = opts.objective;
       if (opts.metadata !== undefined) body.metadata = jsonObjectFlag(opts.metadata, "--metadata");
-      const product = await getClient(cmd).request<JsonObject>("POST", "/company/products", jsonBody(body));
-      reportMutation(cmd, product, `Created Product ${str(product.name)} (${str(product.id)}).`);
+      const goal = await getClient(cmd).request<JsonObject>("POST", "/company/goals", jsonBody(body));
+      reportMutation(cmd, goal, `Created Goal ${str(goal.name)} (${str(goal.id)}).`);
     } catch (err) {
       fail(cmd, err);
     }
   });
 
-productsCommand
+goalsCommand
   .command("update")
-  .argument("<id>", "Product ID")
-  .description("Change a Product's name, purpose or metadata")
-  .option("--name <name>", "Product name")
-  .option("--purpose <text>", "What the Product is for; '' clears it")
+  .argument("<id>", "Goal ID")
+  .description("Change a Goal's name, objective or metadata")
+  .option("--name <name>", "Goal name")
+  .option("--objective <text>", "What the Goal should achieve; '' clears it")
   .option("--metadata <json>", "Replacement metadata as a JSON object (routine_ids are kept)")
   .action(async (id: string, _options, cmd: Command) => {
     try {
-      const opts = cmd.opts<{ name?: string; purpose?: string; metadata?: string }>();
+      const opts = cmd.opts<{ name?: string; objective?: string; metadata?: string }>();
       const body: JsonObject = {};
       if (opts.name !== undefined) {
         if (opts.name.trim() === "") throw new ConfigError("--name must not be blank.");
         body.name = opts.name;
       }
-      if (opts.purpose !== undefined) body.purpose = opts.purpose === "" ? null : opts.purpose;
+      if (opts.objective !== undefined) body.objective = opts.objective === "" ? null : opts.objective;
       if (opts.metadata !== undefined) body.metadata = jsonObjectFlag(opts.metadata, "--metadata");
       if (Object.keys(body).length === 0) {
-        throw new ConfigError("Nothing to change: pass --name, --purpose and/or --metadata.");
+        throw new ConfigError("Nothing to change: pass --name, --objective and/or --metadata.");
       }
-      const product = await getClient(cmd).request<JsonObject>("PATCH", idPath("products", id), jsonBody(body));
-      reportMutation(cmd, product, `Updated Product ${str(product.name)} (${id}).`);
+      const goal = await getClient(cmd).request<JsonObject>("PATCH", idPath("goals", id), jsonBody(body));
+      reportMutation(cmd, goal, `Updated Goal ${str(goal.name)} (${id}).`);
     } catch (err) {
-      fail(cmd, err, PRODUCTS_LIST);
+      fail(cmd, err, GOALS_LIST);
     }
   });
 
-/** The structured 409 a Product archive returns while Tasks are still active. */
+/** The structured 409 a Goal archive returns while Tasks are still active. */
 function activeTasksRefusal(err: unknown): string | null {
   if (!(err instanceof APIError) || err.status !== 409) return null;
   try {
@@ -496,31 +498,31 @@ function activeTasksRefusal(err: unknown): string | null {
   }
 }
 
-productsCommand
+goalsCommand
   .command("delete")
-  .argument("<id>", "Product ID")
-  .description("Archive a Product with its Projects and Tasks (refused while a Task is active)")
+  .argument("<id>", "Goal ID")
+  .description("Archive a Goal with its Projects and Tasks, and pause its Routines (refused while a Task is active)")
   .option("--yes", "Archive without the confirmation prompt")
-  .option("--dry-run", "Verify the Product exists and emit the plan as JSON without archiving")
+  .option("--dry-run", "Verify the Goal exists and emit the plan as JSON without archiving")
   .action(async (id: string, _options, cmd: Command) => {
     try {
       const client = getClient(cmd);
       if (isDryRun(cmd)) {
-        await client.request("GET", idPath("products", id));
-        emitDryRunPlan({ action: "company.products.delete", target: id });
+        await client.request("GET", idPath("goals", id));
+        emitDryRunPlan({ action: "company.goals.delete", target: id });
         return;
       }
       if (
         !(await confirmed(
           cmd.opts().yes,
-          `Archive Product ${id} with its Projects and Tasks?`,
+          `Archive Goal ${id} with its Projects and Tasks?`,
           "archive it",
         ))
       ) {
         return;
       }
-      await client.request("DELETE", idPath("products", id));
-      reportMutation(cmd, { product_id: id, action: "archived" }, `Archived Product ${id}.`);
+      await client.request("DELETE", idPath("goals", id));
+      reportMutation(cmd, { goal_id: id, action: "archived" }, `Archived Goal ${id}.`);
     } catch (err) {
       const refusal = activeTasksRefusal(err);
       if (refusal) {
@@ -528,20 +530,20 @@ productsCommand
         process.exitCode = 1;
         return;
       }
-      fail(cmd, err, PRODUCTS_LIST);
+      fail(cmd, err, GOALS_LIST);
     }
   });
 
-productsCommand
+goalsCommand
   .command("restore")
-  .argument("<id>", "Product ID")
-  .description("Restore an archived Product with the Projects and Tasks its archive took (an admin, when that took other users' records)")
+  .argument("<id>", "Goal ID")
+  .description("Restore an archived Goal with the Projects and Tasks its archive took (an admin, when that took other users' records)")
   .action(async (id: string, _options, cmd: Command) => {
     try {
-      const product = await getClient(cmd).request<JsonObject>("POST", idPath("products", id, "/restore"));
-      reportMutation(cmd, product, `Restored Product ${str(product.name)} (${id}).`);
+      const goal = await getClient(cmd).request<JsonObject>("POST", idPath("goals", id, "/restore"));
+      reportMutation(cmd, goal, `Restored Goal ${str(goal.name)} (${id}).`);
     } catch (err) {
-      fail(cmd, err, `${PRODUCTS_LIST} --include-deleted`);
+      fail(cmd, err, `${GOALS_LIST} --include-deleted`);
     }
   });
 
@@ -549,12 +551,12 @@ productsCommand
 
 const sourcesCommand = companyCommand
   .command("sources")
-  .description("Manage Sources: the git repositories, markdown files and websites a Product reads");
+  .description("Manage Sources: the git repositories, markdown files and websites a Goal reads");
 
 sourcesCommand
   .command("list")
-  .description("List Sources of active Products")
-  .option("--product <id>", "Only this Product's Sources")
+  .description("List Sources of active Goals")
+  .option("--goal <id>", "Only this Goal's Sources")
   .option("--include-deleted", "Include removed Sources")
   .option("--limit <n>", "Results per page", parsePositiveInt, 20)
   .option("--page <n>", "Page number", parsePositiveInt, 1)
@@ -564,7 +566,7 @@ sourcesCommand
       const result = await getClient(cmd).request<Page>(
         "GET",
         path("/company/sources", {
-          product_id: opts.product,
+          goal_id: opts.goal,
           limit: opts.limit,
           page: opts.page,
           include_deleted: opts.includeDeleted,
@@ -575,7 +577,7 @@ sourcesCommand
         getOutputFormat(cmd) === "table"
           ? data.map((s) => ({
               id: str(s.id),
-              product_id: str(s.product_id),
+              goal_id: str(s.goal_id),
               type: str(s.type),
               reference: str(s.reference),
               credential_ref: str(s.credential_ref),
@@ -584,8 +586,8 @@ sourcesCommand
             }))
           : data;
       await outputList(cmd, rows, {
-        columns: ["ID", "PRODUCT", "TYPE", "REFERENCE", "CREDENTIAL", "REMOVED", "CREATED"],
-        keys: ["id", "product_id", "type", "reference", "credential_ref", "removed", "created_at"],
+        columns: ["ID", "GOAL", "TYPE", "REFERENCE", "CREDENTIAL", "REMOVED", "CREATED"],
+        keys: ["id", "goal_id", "type", "reference", "credential_ref", "removed", "created_at"],
         meta: result.meta,
       });
     } catch (err) {
@@ -595,8 +597,8 @@ sourcesCommand
 
 sourcesCommand
   .command("add")
-  .description("Add a Source to a Product")
-  .requiredOption("--product <id>", "Product ID (required)")
+  .description("Add a Source to a Goal")
+  .requiredOption("--goal <id>", "Goal ID (required)")
   .addOption(new Option("--type <type>", "Source type (required)").choices(SOURCE_TYPES).makeOptionMandatory(true))
   .requiredOption(
     "--ref <reference>",
@@ -605,23 +607,23 @@ sourcesCommand
   .option("--credential-ref <env>", "Name of the environment variable on the server that holds the credential")
   .option("--config <json>", 'Source config as a JSON object: {"paths": [...]}, plus "branch" for git')
   .action(async (_options, cmd: Command) => {
-    const opts = cmd.opts<{ product: string; type: string; ref: string; credentialRef?: string; config?: string }>();
+    const opts = cmd.opts<{ goal: string; type: string; ref: string; credentialRef?: string; config?: string }>();
     try {
       if (opts.ref.trim() === "") throw new ConfigError("--ref must not be blank.");
-      const body: JsonObject = { product_id: opts.product, type: opts.type, reference: opts.ref };
+      const body: JsonObject = { goal_id: opts.goal, type: opts.type, reference: opts.ref };
       if (opts.credentialRef !== undefined) body.credential_ref = opts.credentialRef;
       if (opts.config !== undefined) body.config = jsonObjectFlag(opts.config, "--config");
       const source = await getClient(cmd).request<JsonObject>("POST", "/company/sources", jsonBody(body));
-      reportMutation(cmd, source, `Added ${opts.type} Source ${str(source.id)} to Product ${opts.product}.`);
+      reportMutation(cmd, source, `Added ${opts.type} Source ${str(source.id)} to Goal ${opts.goal}.`);
     } catch (err) {
-      fail(cmd, err, PRODUCTS_LIST);
+      fail(cmd, err, GOALS_LIST);
     }
   });
 
 sourcesCommand
   .command("remove")
   .argument("<id>", "Source ID")
-  .description("Remove a Source (a soft delete; the Product stops reading it)")
+  .description("Remove a Source (a soft delete; the Goal stops reading it)")
   .option("--yes", "Remove without the confirmation prompt")
   .option("--dry-run", "Emit the plan as JSON without removing")
   .action(async (id: string, _options, cmd: Command) => {
@@ -660,7 +662,7 @@ sourcesCommand
 
 const routinesCommand = companyCommand
   .command("routines")
-  .description("Manage Routines: scheduled or on-demand runs that work on one Product");
+  .description("Manage Routines: scheduled or on-demand runs that work on one Goal");
 
 /** `--auto-accept [policy]`: bare → true; a JSON object → that policy. */
 function autoAcceptValue(raw: string | boolean | undefined): boolean | JsonObject | undefined {
@@ -673,7 +675,7 @@ function routineRow(r: JsonObject): JsonObject {
   return {
     id: str(r.id),
     name: routineName(r),
-    product_id: str(routineMetadata(r).product_id),
+    goal_id: str(r.goal_id),
     schedule: routineSchedule(r),
     enabled: r.enabled === true ? "yes" : "no",
     last_run: lastRun ? str(lastRun.status) : "",
@@ -685,7 +687,7 @@ function routineRow(r: JsonObject): JsonObject {
 routinesCommand
   .command("list")
   .description("List Routines")
-  .option("--product <id>", "Only this Product's Routines")
+  .option("--goal <id>", "Only this Goal's Routines")
   .option("--include-deleted", "Include archived Routines")
   .addOption(new Option("--sort-by <field>", "Sort field").choices(ROUTINE_SORT))
   .addOption(new Option("--sort-order <order>", "Sort order").choices(["asc", "desc"]))
@@ -697,7 +699,7 @@ routinesCommand
       const result = await getClient(cmd).request<Page>(
         "GET",
         path("/company/routines", {
-          product_id: opts.product,
+          goal_id: opts.goal,
           limit: opts.limit,
           page: opts.page,
           include_deleted: opts.includeDeleted,
@@ -707,8 +709,8 @@ routinesCommand
       );
       const data = result.data ?? [];
       await outputList(cmd, getOutputFormat(cmd) === "table" ? data.map(routineRow) : data, {
-        columns: ["ID", "NAME", "PRODUCT", "SCHEDULE", "ENABLED", "LAST RUN", "NEXT RUN", "ARCHIVED"],
-        keys: ["id", "name", "product_id", "schedule", "enabled", "last_run", "next_run_at", "archived"],
+        columns: ["ID", "NAME", "GOAL", "SCHEDULE", "ENABLED", "LAST RUN", "NEXT RUN", "ARCHIVED"],
+        keys: ["id", "name", "goal_id", "schedule", "enabled", "last_run", "next_run_at", "archived"],
         meta: result.meta,
       });
     } catch (err) {
@@ -742,7 +744,7 @@ function outputRoutine(cmd: Command, routine: JsonObject): void {
       labels: [
         "ID",
         "Name",
-        "Product",
+        "Goal",
         "Template",
         "Executor",
         "Schedule",
@@ -759,7 +761,7 @@ function outputRoutine(cmd: Command, routine: JsonObject): void {
       keys: [
         "id",
         "name",
-        "product_id",
+        "goal_id",
         "template",
         "executor",
         "schedule",
@@ -807,9 +809,9 @@ function checkExecutorPair(type: unknown, id: unknown, where = ""): void {
 
 routinesCommand
   .command("create")
-  .description("Create a Routine on a Product (on demand unless --cron is given)")
-  .requiredOption("--product <id>", "Product ID (required)")
-  .requiredOption("--name <name>", "Routine name, unique within the Product (required)")
+  .description("Create a Routine on a Goal (on demand unless --cron is given)")
+  .requiredOption("--goal <id>", "Goal ID (required)")
+  .requiredOption("--name <name>", "Routine name, unique within the Goal (required)")
   .addOption(new Option("--template <template>", "Built-in instructions to start from").choices(TEMPLATES))
   .option("--instructions <text>", "What the Routine does (required without --template)")
   .addOption(new Option("--executor-type <type>", "Executor kind (with --executor-id)").choices(EXECUTOR_TYPES))
@@ -819,7 +821,7 @@ routinesCommand
   .option("--disabled", "Create it paused")
   .option(
     "--auto-accept [policy]",
-    "Let the Routine accept the work it proposes: bare for the default policy, or a policy JSON object",
+    "Let the Routine accept the work it proposes: bare for the default policy, or a policy JSON object (default: off)",
   )
   .action(async (_options, cmd: Command) => {
     try {
@@ -828,7 +830,7 @@ routinesCommand
       if (!opts.template && !(typeof opts.instructions === "string" && opts.instructions.trim())) {
         throw new ConfigError("Pass --instructions, or --template to use built-in instructions.");
       }
-      const body: JsonObject = { product_id: opts.product, name: opts.name };
+      const body: JsonObject = { goal_id: opts.goal, name: opts.name };
       if (opts.template !== undefined) body.template = opts.template;
       if (opts.instructions !== undefined) body.instructions = opts.instructions;
       if (opts.executorType !== undefined) {
@@ -843,7 +845,7 @@ routinesCommand
       const routine = await getClient(cmd).request<JsonObject>("POST", "/company/routines", jsonBody(body));
       reportMutation(cmd, routine, `Created Routine ${routineName(routine)} (${str(routine.id)}).`);
     } catch (err) {
-      fail(cmd, err, PRODUCTS_LIST);
+      fail(cmd, err, GOALS_LIST);
     }
   });
 
@@ -1032,7 +1034,7 @@ routinesCommand
 routinesCommand
   .command("archive")
   .argument("<id>", "Routine ID")
-  .description("Archive a Routine: it is paused, hidden from the list and unlinked from its Product")
+  .description("Archive a Routine: it is paused, hidden from the list and unlinked from its Goal")
   .option("--yes", "Archive without the confirmation prompt")
   .option("--dry-run", "Verify the Routine exists and emit the plan as JSON without archiving")
   .action(async (id: string, _options, cmd: Command) => {
@@ -1072,7 +1074,7 @@ routinesCommand
 
 const projectsCommand = companyCommand
   .command("projects")
-  .description("Manage Projects: the outcomes a Product's Tasks work toward");
+  .description("Manage Projects: the outcomes Tasks work toward, with or without a Goal");
 
 /**
  * `--target-date`: a date (2026-12-31), epoch seconds (9 or more digits, so
@@ -1101,7 +1103,8 @@ function outputProject(cmd: Command, project: JsonObject): void {
     {
       id: str(project.id),
       name: str(project.name),
-      product_id: str(project.product_id),
+      goal_id: str(project.goal_id),
+      is_default: project.is_default === true ? "yes" : "",
       status: str(project.status),
       outcome: str(project.outcome),
       target_date: time(project.target_date),
@@ -1112,16 +1115,16 @@ function outputProject(cmd: Command, project: JsonObject): void {
       deleted_at: time(project.deleted_at),
     },
     {
-      labels: ["ID", "Name", "Product", "Status", "Outcome", "Target date", "Tasks", "Created by", "Created", "Updated", "Archived"],
-      keys: ["id", "name", "product_id", "status", "outcome", "target_date", "tasks", "user_id", "created_at", "updated_at", "deleted_at"],
+      labels: ["ID", "Name", "Goal", "Default Project", "Status", "Outcome", "Target date", "Tasks", "Created by", "Created", "Updated", "Archived"],
+      keys: ["id", "name", "goal_id", "is_default", "status", "outcome", "target_date", "tasks", "user_id", "created_at", "updated_at", "deleted_at"],
     },
   );
 }
 
 projectsCommand
   .command("list")
-  .description("List Projects of active Products")
-  .option("--product <id>", "Only this Product's Projects")
+  .description("List Projects: those of active Goals, those with no Goal, and the Default Project")
+  .option("--goal <id>", "Only this Goal's Projects")
   .addOption(new Option("--status <status>", "Only Projects in this status").choices(PROJECT_STATUSES))
   .option("--include-deleted", "Include archived Projects")
   .addOption(new Option("--sort-by <field>", "Sort field").choices(WORK_SORT))
@@ -1134,7 +1137,7 @@ projectsCommand
       const result = await getClient(cmd).request<Page>(
         "GET",
         path("/company/projects", {
-          product_id: opts.product,
+          goal_id: opts.goal,
           status: opts.status,
           limit: opts.limit,
           page: opts.page,
@@ -1149,7 +1152,7 @@ projectsCommand
           ? data.map((p) => ({
               id: str(p.id),
               name: str(p.name),
-              product_id: str(p.product_id),
+              goal_id: str(p.goal_id),
               status: str(p.status),
               open_tasks: String(openTasks(p)),
               target_date: time(p.target_date),
@@ -1158,8 +1161,8 @@ projectsCommand
             }))
           : data;
       await outputList(cmd, rows, {
-        columns: ["ID", "NAME", "PRODUCT", "STATUS", "OPEN TASKS", "TARGET", "ARCHIVED", "UPDATED"],
-        keys: ["id", "name", "product_id", "status", "open_tasks", "target_date", "archived", "updated_at"],
+        columns: ["ID", "NAME", "GOAL", "STATUS", "OPEN TASKS", "TARGET", "ARCHIVED", "UPDATED"],
+        keys: ["id", "name", "goal_id", "status", "open_tasks", "target_date", "archived", "updated_at"],
         meta: result.meta,
       });
     } catch (err) {
@@ -1188,22 +1191,23 @@ projectsCommand
 
 projectsCommand
   .command("create")
-  .description("Propose a Project on a Product (approve it before its Tasks can run)")
-  .requiredOption("--product <id>", "Product ID (required)")
+  .description("Propose a Project, on a Goal or on its own (approve it before its Tasks can run)")
+  .option("--goal <id>", "Goal the Project serves; omit it for a Project with no Goal")
   .requiredOption("--name <name>", "Project name (required)")
   .option("--outcome <text>", "What the Project delivers")
   .option("--target-date <date>", "Target date, such as 2026-12-31, or epoch seconds")
   .action(async (_options, cmd: Command) => {
     try {
-      const opts = cmd.opts<{ product: string; name: string; outcome?: string; targetDate?: string }>();
+      const opts = cmd.opts<{ goal?: string; name: string; outcome?: string; targetDate?: string }>();
       if (opts.name.trim() === "") throw new ConfigError("--name must not be blank.");
-      const body: JsonObject = { product_id: opts.product, name: opts.name };
+      const body: JsonObject = { name: opts.name };
+      if (opts.goal !== undefined) body.goal_id = opts.goal;
       if (opts.outcome !== undefined) body.outcome = opts.outcome;
       if (opts.targetDate !== undefined) body.target_date = targetDate(opts.targetDate);
       const project = await getClient(cmd).request<JsonObject>("POST", "/company/projects", jsonBody(body));
       reportMutation(cmd, project, `Created Project ${str(project.name)} (${str(project.id)}), status ${str(project.status)}.`);
     } catch (err) {
-      fail(cmd, err, PRODUCTS_LIST);
+      fail(cmd, err, GOALS_LIST);
     }
   });
 
@@ -1403,7 +1407,7 @@ function outputTask(cmd: Command, task: JsonObject): void {
     {
       id: str(task.id),
       title: str(task.title),
-      product_id: str(task.product_id),
+      goal_id: str(task.goal_id),
       project_id: str(task.project_id),
       status: str(task.status),
       executor: executorLabel(task),
@@ -1428,7 +1432,7 @@ function outputTask(cmd: Command, task: JsonObject): void {
       labels: [
         "ID",
         "Title",
-        "Product",
+        "Goal",
         "Project",
         "Status",
         "Executor",
@@ -1448,7 +1452,7 @@ function outputTask(cmd: Command, task: JsonObject): void {
       keys: [
         "id",
         "title",
-        "product_id",
+        "goal_id",
         "project_id",
         "status",
         "executor",
@@ -1471,11 +1475,11 @@ function outputTask(cmd: Command, task: JsonObject): void {
 
 tasksCommand
   .command("list")
-  .description("List Tasks of active Products and Projects")
-  .option("--product <id>", "Only this Product's Tasks")
+  .description("List Tasks of active Goals and Projects, and Tasks with no Goal")
+  .option("--goal <id>", "Only this Goal's Tasks")
   .option("--project <id>", "Only this Project's Tasks")
   .addOption(new Option("--status <status>", "Only Tasks in this status").choices(TASK_STATUSES))
-  .option("--failed", "Only In progress Tasks whose last run failed or was cancelled")
+  .option("--failed", "Only Tasks whose last run failed or was cancelled")
   .option("--include-deleted", "Include archived Tasks")
   .addOption(new Option("--sort-by <field>", "Sort field").choices(WORK_SORT))
   .addOption(new Option("--sort-order <order>", "Sort order").choices(["asc", "desc"]))
@@ -1487,7 +1491,7 @@ tasksCommand
       const result = await getClient(cmd).request<Page>(
         "GET",
         path("/company/tasks", {
-          product_id: opts.product,
+          goal_id: opts.goal,
           project_id: opts.project,
           status: opts.status,
           failed: opts.failed,
@@ -1543,16 +1547,18 @@ tasksCommand
 
 tasksCommand
   .command("create")
-  .description("Propose a Task in a Project; it starts in Backlog")
-  .requiredOption("--product <id>", "Product ID (required)")
-  .requiredOption("--project <id>", "Project ID, in the same Product (required)")
+  .description("Propose a Task; it starts in Backlog")
+  .option("--goal <id>", "Goal the Task serves; omit it to take the Project's Goal, or none in the Default Project")
+  .option("--project <id>", "Project ID (default: the Default Project)")
   .requiredOption("--title <title>", "Task title (required)")
   .option("--brief <text>", "What the run should do")
   .action(async (_options, cmd: Command) => {
     try {
-      const opts = cmd.opts<{ product: string; project: string; title: string; brief?: string }>();
+      const opts = cmd.opts<{ goal?: string; project?: string; title: string; brief?: string }>();
       if (opts.title.trim() === "") throw new ConfigError("--title must not be blank.");
-      const body: JsonObject = { product_id: opts.product, project_id: opts.project, title: opts.title };
+      const body: JsonObject = { title: opts.title };
+      if (opts.goal !== undefined) body.goal_id = opts.goal;
+      if (opts.project !== undefined) body.project_id = opts.project;
       if (opts.brief !== undefined) body.brief = opts.brief;
       const task = await getClient(cmd).request<JsonObject>("POST", "/company/tasks", jsonBody(body));
       reportMutation(cmd, task, `Created Task ${str(task.title)} (${str(task.id)}) in Backlog.`);
@@ -1564,10 +1570,10 @@ tasksCommand
 tasksCommand
   .command("update")
   .argument("<id>", "Task ID")
-  .description("Change a Task's title, brief or Project (outside Backlog only the title)")
+  .description("Change a Task's title, brief or Project (outside Backlog only the title and Project)")
   .option("--title <title>", "Task title")
   .option("--brief <text>", "What the run should do; '' clears it")
-  .option("--project <id>", "Move the Task to another Project of its Product")
+  .option("--project <id>", "Move the Task to another Project of its Goal, or to the Default Project (default)")
   .action(async (id: string, _options, cmd: Command) => {
     try {
       const opts = cmd.opts<{ title?: string; brief?: string; project?: string }>();
@@ -1618,8 +1624,10 @@ async function moveTask(
   const steps = nextSteps(task);
   const refusal = refuse(status, steps ? ` Next steps it allows: ${steps}.` : "");
   if (refusal !== null) throw new ConfigError(refusal);
+  // A Ready Task is accepted again only to change its executor; `allowed_transitions` does not list that move.
+  const regiven = target === "ready" && status === "ready" && extra.executor_type !== undefined;
   const option = transitionOptions(task).find((o) => o.target === target);
-  if (!option?.allowed) {
+  if (!regiven && !option?.allowed) {
     const why = option ? taskReason(str(option.reason), id) : `it is ${status}`;
     throw new ConfigError(
       `Cannot ${taskVerb(status, target)} Task ${id}: ${why}.${steps ? ` Next steps it allows: ${steps}.` : ""}`,
@@ -1654,7 +1662,7 @@ async function moveTask(
 tasksCommand
   .command("accept")
   .argument("<id>", "Task ID")
-  .description("Accept a Task into Ready, naming its executor (default: its own, else Mini Agent)")
+  .description("Accept a Task into Ready, naming its executor (default: its own, else Mini Agent); on a Ready Task, change its executor")
   .addOption(new Option("--executor-type <type>", "Executor kind (with --executor-id)").choices(EXECUTOR_TYPES))
   .option("--executor-id <id>", "Agent, team or workflow that runs it")
   .option("--reason <text>", "Why, recorded on the Task (default: 'Accepted')")
@@ -1693,7 +1701,7 @@ for (const [verb, target, description, reason] of [
   ["review", "in_review", "Move a Task to In review (needs an earlier run unless it is In progress)", "Moved to review"],
   ["complete", "done", "Complete a Task (needs an earlier run unless it is In review)", "Completed"],
   ["cancel", "cancelled", "Cancel a Task (it can be moved back later)", "Cancelled"],
-  ["backlog", "backlog", "Move a Task back to Backlog; this clears its executor and acceptance", "Returned to Backlog"],
+  ["backlog", "backlog", "Move a Task back to Backlog; this clears its executor and acceptance (a cancelled proposal keeps the executor it suggested)", "Returned to Backlog"],
 ] as const) {
   tasksCommand
     .command(verb)
@@ -1723,7 +1731,7 @@ function startRefusal(err: unknown, id: string, task: JsonObject): string | null
   const status = str(task.status);
   switch (detail) {
     case "Only a Backlog Task takes an executor when its run starts":
-      return `The executor is chosen when a Backlog Task is accepted or starts, and Task ${id} is ${status} on ${executorLabel(task) || "its executor"}. Run \`ixora company tasks start ${id}\` without --executor-type and --executor-id, or move it back with \`ixora company tasks backlog ${id}\` to choose another.`;
+      return `The executor is chosen when a Backlog Task is accepted or starts, and Task ${id} is ${status} on ${executorLabel(task) || "its executor"}. Run \`ixora company tasks start ${id}\` without --executor-type and --executor-id. To choose another, a Ready Task takes \`ixora company tasks accept ${id} --executor-type <type> --executor-id <id>\`; any other moves back with \`ixora company tasks backlog ${id}\` first.`;
     case "Only accepted work can be started":
       return status === "backlog"
         ? `Task ${id} is in Backlog. Accept it first with \`ixora company tasks accept ${id}\`, or name its executor: \`ixora company tasks start ${id} --executor-type agent --executor-id <id>\`.`
@@ -1808,7 +1816,7 @@ tasksCommand
   .command("start")
   .argument("<id>", "Task ID")
   .description(
-    "Start a run and wait for it: a Ready Task, a Backlog Task with an executor, an In review Task again, or a retry of an In progress Task whose last run failed or was cancelled; a run that is going is joined",
+    "Start a run and wait for it: a Ready Task, a Backlog Task with an executor, or an In review Task again, which is also the retry after a run that failed or was cancelled; a run that is going is joined",
   )
   .addOption(
     new Option("--executor-type <type>", "Executor kind (with --executor-id); only for a Backlog Task").choices(
@@ -1874,7 +1882,15 @@ tasksCommand
         throw new ConfigError(`Task ${id} has no live run${run ? ` (its last run is ${str(run.status)})` : ""}.`);
       }
       const runId = str(run.run_id);
-      await client.request("POST", `/company/runs/${encodeURIComponent(runId)}/cancel`);
+      try {
+        await client.request("POST", `/company/runs/${encodeURIComponent(runId)}/cancel`);
+      } catch (err) {
+        // The run ended between the read and the cancel.
+        if (err instanceof APIError && err.status === 409 && sanitizeServerMessage(err.message).trim() === "Company run has already ended") {
+          throw new ConfigError(`Run ${runId} of Task ${id} has already ended.`);
+        }
+        throw err;
+      }
       reportMutation(cmd, { task_id: id, run_id: runId, action: "cancelled" }, `Cancelled run ${runId} of Task ${str(task.title)}.`);
     } catch (err) {
       fail(cmd, err, TASKS_LIST);
@@ -1884,7 +1900,7 @@ tasksCommand
 tasksCommand
   .command("runs")
   .argument("<id>", "Task ID")
-  .description("List the runs of a Task's session, one or more per attempt")
+  .description("List a Task's runs, one or more per attempt")
   .option("--limit <n>", "Results per page", parsePositiveInt, 20)
   .option("--page <n>", "Page number", parsePositiveInt, 1)
   .action(async (id: string, _options, cmd: Command) => {
@@ -2127,7 +2143,7 @@ notesCommand
 
 // ── apply ──────────────────────────────────────────────────────────────────
 
-const PRODUCT_KEYS = ["name", "purpose", "metadata", "sources", "routines"];
+const GOAL_KEYS = ["name", "objective", "metadata", "sources", "routines"];
 const SOURCE_KEYS = ["type", "reference", "credential_ref", "config", "id"];
 const ROUTINE_KEYS = [
   "name",
@@ -2156,21 +2172,21 @@ function nonBlank(value: unknown): value is string {
 }
 
 /**
- * Check a setup file's shape: one Product with nested `sources` and
+ * Check a setup file's shape: one Goal with nested `sources` and
  * `routines`. Catches what the CLI can see (unknown keys, a missing name, a
  * bad Source type, an incomplete executor pair); the server checks the rest.
  */
 export function validateSetup(doc: unknown, file: string): JsonObject {
   if (!isObject(doc)) {
-    throw new ConfigError(`${file}: expected one Product as a mapping (name, purpose, metadata, sources, routines).`);
+    throw new ConfigError(`${file}: expected one Goal as a mapping (name, objective, metadata, sources, routines).`);
   }
   if ("id" in doc || "user_id" in doc) {
-    throw new ConfigError(`${file}: remove id and user_id; setup always creates Product '${SETUP_PRODUCT_ID}'.`);
+    throw new ConfigError(`${file}: remove id and user_id; setup always creates Goal '${SETUP_GOAL_ID}'.`);
   }
-  unknownKeys(doc, PRODUCT_KEYS, file);
+  unknownKeys(doc, GOAL_KEYS, file);
   if (!nonBlank(doc.name)) throw new ConfigError(`${file}: name is required.`);
-  if (doc.purpose !== undefined && doc.purpose !== null && typeof doc.purpose !== "string") {
-    throw new ConfigError(`${file}: purpose must be a string.`);
+  if (doc.objective !== undefined && doc.objective !== null && typeof doc.objective !== "string") {
+    throw new ConfigError(`${file}: objective must be a string.`);
   }
   if (doc.metadata !== undefined && !isObject(doc.metadata)) {
     throw new ConfigError(`${file}: metadata must be a mapping.`);
@@ -2238,12 +2254,12 @@ function readSetupFile(file: string): JsonObject {
 }
 
 /**
- * The setup Product as stored now, null when setup has not run, or undefined
- * when the caller may not read Products (apply itself needs only write scopes).
+ * The setup Goal as stored now, null when setup has not run, or undefined
+ * when the caller may not read Goals (apply itself needs only write scopes).
  */
-async function currentSetupProduct(client: AgentOSClient): Promise<JsonObject | null | undefined> {
+async function currentSetupGoal(client: AgentOSClient): Promise<JsonObject | null | undefined> {
   try {
-    return await client.request<JsonObject>("GET", path(idPath("products", SETUP_PRODUCT_ID), { include_deleted: true }));
+    return await client.request<JsonObject>("GET", path(idPath("goals", SETUP_GOAL_ID), { include_deleted: true }));
   } catch (err) {
     if (err instanceof APIError && err.status === 404) return null;
     if (err instanceof APIError && err.status === 403) return undefined;
@@ -2251,49 +2267,49 @@ async function currentSetupProduct(client: AgentOSClient): Promise<JsonObject | 
   }
 }
 
-function routineIds(product: JsonObject | null): string[] {
-  const ids = product ? productMetadata(product).routine_ids : undefined;
+function routineIds(goal: JsonObject | null): string[] {
+  const ids = goal ? goalMetadata(goal).routine_ids : undefined;
   return Array.isArray(ids) ? ids.map(String) : [];
 }
 
 companyCommand
   .command("apply")
-  .argument("<file>", "YAML or JSON file holding one Product with its sources and routines")
-  .description(`Set up Product '${SETUP_PRODUCT_ID}' with its Sources and Routines from a file`)
+  .argument("<file>", "YAML or JSON file holding one Goal with its sources and routines")
+  .description(`Set up Goal '${SETUP_GOAL_ID}' with its Sources and Routines from a file`)
   .option("--dry-run", "Validate the file and emit the request as JSON without calling the server")
   .action(async (file: string, _options, cmd: Command) => {
     try {
       const body = readSetupFile(file);
       if (isDryRun(cmd)) {
-        emitDryRunPlan({ action: "company.apply", target: SETUP_PRODUCT_ID, payload: body });
+        emitDryRunPlan({ action: "company.apply", target: SETUP_GOAL_ID, payload: body });
         return;
       }
       const client = getClient(cmd);
       const table = getOutputFormat(cmd) === "table";
       // The response does not say whether setup created anything; the table
-      // summary compares with the stored Product to report it.
-      const before = table ? await currentSetupProduct(client) : undefined;
-      const product = await client.request<JsonObject>("POST", "/company/setup", jsonBody(body));
-      if (!table) printJson(product);
-      if (product.deleted_at) {
+      // summary compares with the stored Goal to report it.
+      const before = table ? await currentSetupGoal(client) : undefined;
+      const goal = await client.request<JsonObject>("POST", "/company/setup", jsonBody(body));
+      if (!table) printJson(goal);
+      if (goal.deleted_at) {
         // Setup answers an archived company-setup with the row, untouched.
         writeError(
-          `Product ${SETUP_PRODUCT_ID} is archived, so nothing was applied. Restore it with \`ixora company products restore ${SETUP_PRODUCT_ID}\`, then apply again.`,
+          `Goal ${SETUP_GOAL_ID} is archived, so nothing was applied. Restore it with \`ixora company goals restore ${SETUP_GOAL_ID}\`, then apply again.`,
         );
         process.exitCode = 1;
         return;
       }
       if (!table) return;
       const known = new Set(routineIds(before ?? null));
-      const added = routineIds(product).filter((id) => !known.has(id)).length;
+      const added = routineIds(goal).filter((id) => !known.has(id)).length;
       const routines = `${added} new Routine${added === 1 ? "" : "s"}`;
       if (before === null) {
-        writeSuccess(`Created Product ${str(product.name)} (${SETUP_PRODUCT_ID}) with ${routines}.`);
+        writeSuccess(`Created Goal ${str(goal.name)} (${SETUP_GOAL_ID}) with ${routines}.`);
       } else if (before === undefined) {
-        writeSuccess(`Applied ${file} to Product ${str(product.name)} (${SETUP_PRODUCT_ID}).`);
+        writeSuccess(`Applied ${file} to Goal ${str(goal.name)} (${SETUP_GOAL_ID}).`);
       } else {
         writeSuccess(
-          `Product ${SETUP_PRODUCT_ID} already exists: added ${routines} and any new Sources. Existing records are never changed by apply; edit them with \`ixora company products update\` and \`ixora company routines update\`.`,
+          `Goal ${SETUP_GOAL_ID} already exists: added ${routines} and any new Sources. Existing records are never changed by apply; edit them with \`ixora company goals update\` and \`ixora company routines update\`.`,
         );
       }
     } catch (err) {
@@ -2303,15 +2319,15 @@ companyCommand
 
 // ── pickers ────────────────────────────────────────────────────────────────
 
-/** `products get` with no id: choose from the Products. */
-function chooseProduct(cmd: Command, client: AgentOSClient): Promise<string> {
+/** `goals get` with no id: choose from the Goals. */
+function chooseGoal(cmd: Command, client: AgentOSClient): Promise<string> {
   return pickArgument(cmd, {
-    what: "a Product ID",
-    listCommand: PRODUCTS_LIST,
-    message: "Product",
-    empty: `No Products on ${instanceLabel(cmd)}. Create one first: ixora company products create`,
+    what: "a Goal ID",
+    listCommand: GOALS_LIST,
+    message: "Goal",
+    empty: `No Goals on ${instanceLabel(cmd)}. Create one first: ixora company goals create`,
     load: async () =>
-      pageChoices(await client.request("GET", path("/company/products", { limit: PICK_LIMIT })), "id", (p) => ({
+      pageChoices(await client.request("GET", path("/company/goals", { limit: PICK_LIMIT })), "id", (p) => ({
         label: p.name,
         details: [ago(p.updated_at ?? p.created_at)],
       })),
