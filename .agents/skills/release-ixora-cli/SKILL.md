@@ -1,6 +1,8 @@
 ---
 name: release-ixora-cli
-description: Release a new version of the ixora CLI (@ibm/ixora on npm). Bumps package.json and package-lock.json, commits the bump to main, and pushes the matching v-prefixed tag; the tag push runs .github/workflows/publish.yml, which tests, builds, publishes to npm and creates the GitHub release. Covers major releases too: a new major ships on the npm `next` dist-tag and `latest` moves at go-live. Use when asked to release, publish, ship or cut a version of the ixora CLI or @ibm/ixora, or when the user runs /release-ixora-cli [version]. For the Ixora platform and its container images, use ixora-release in the ixora repo.
+description: 'Release a new version of the ixora CLI (@ibm/ixora on npm). Bumps package.json and package-lock.json, commits the bump to main, and pushes the matching v-prefixed tag; the tag push runs .github/workflows/publish.yml, which tests, builds, publishes to npm and creates the GitHub release. Covers major releases too: a new major ships on the npm `next` dist-tag and `latest` moves at go-live. Use when asked to release, publish, ship or cut a version of the ixora CLI or @ibm/ixora, or when the user runs /release-ixora-cli [version]. For the Ixora platform and its container images, use ixora-release in the ixora repo.'
+metadata:
+  internal: true
 ---
 
 # Release the ixora CLI
