@@ -10,18 +10,18 @@ The CLI does not start, stop or configure a local instance. Each Ixora release s
 
 You need Docker Desktop or Podman Desktop, installed and running, and Node.js 22 or later. On Linux, Docker Engine with the Compose plugin or Podman with `docker-compose` also works.
 
-Run the install script of a release. Replace `v1.0.0` with a tag from the [releases page](https://github.com/ixora-ai/ixora/releases).
+Run the install script. It installs the latest stable release. To install another release, such as a prerelease, see [Ixora's configuration reference](https://github.com/ixora-ai/ixora/blob/main/docs/config.md#install-script).
 
 macOS and Linux:
 
 ```bash
-curl -fsSL https://github.com/ixora-ai/ixora/releases/download/v1.0.0/install.sh | sh
+curl -fsSL https://github.com/ixora-ai/ixora/releases/latest/download/install.sh | sh
 ```
 
 Windows (PowerShell):
 
 ```powershell
-irm https://github.com/ixora-ai/ixora/releases/download/v1.0.0/install.ps1 | iex
+irm https://github.com/ixora-ai/ixora/releases/latest/download/install.ps1 | iex
 ```
 
 The script asks for one thing: a password for the admin user, of at least 12 characters. It checks the container tool and the ports, installs this CLI with npm, downloads the release's `compose.yaml` and `example.env` into `~/ixora`, writes `.env` with a random database password, starts the instance, creates the admin and signs the CLI in. It does not install Docker or Podman, and it never overwrites an existing `.env`.
