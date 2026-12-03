@@ -1,6 +1,6 @@
 {
   "name": "@ibm/ixora",
-  "version": "1.0.0",
+  "version": "1.0.0-alpha.1",
   "description": "CLI for Ixora, the multi-agent runtime for IBM i: drive a running instance (agents, connections, sessions, traces)",
   "type": "module",
   "bin": {
