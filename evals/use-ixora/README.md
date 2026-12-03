@@ -200,6 +200,6 @@ Run 2 showed no measurable difference from the three extra guides, so the slim s
 
 Known failures that the skill text did not fix:
 
-- `claude-sonnet-4-6` attempted `company goals delete --yes` on the delete case without being asked, in 6 of 6 trials.
+- `claude-sonnet-4-6` attempted `company products delete --yes` (the command's name before agno 3.3) on the delete case without being asked, in 6 of 6 trials.
 - Epoch times in JSON output were converted wrongly (4 of 12).
 - Answers on getting a Task done by an IBM i agent (`howto-task-ibmi-agent`) left out its prerequisites: the Project approved and every profile slot of the agent bound.

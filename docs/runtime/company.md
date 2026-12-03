@@ -222,7 +222,7 @@ Takes `--name`, `--instructions`, `--executor-type`/`--executor-id`, `--cron` or
 
 A Project is an outcome. It serves one Goal, or stands on its own when created without `--goal`. It starts `proposed`; its Tasks can run only after it is approved.
 
-Every company has one **Default Project** (id `default`, name `Default`). It holds the Tasks that fit no other Project, has no Goal, and is always `active`. It cannot be edited, approved, completed, cancelled, or archived: each exits `1` with the server's sentence.
+Every company has one **Default Project** (id `default`, name `Default`). It holds the Tasks that fit no other Project, has no Goal, and is always `active`. The server stores it the first time a Task uses it, and `projects list` shows it from then on. It cannot be edited, approved, completed, cancelled, or archived: each exits `1` with the server's sentence.
 
 | Status | Moves to | Command |
 |---|---|---|
@@ -292,7 +292,7 @@ ixora company tasks restore <id>
 
 | Command | Moves to | Notes |
 |---|---|---|
-| `accept <id> [--executor-type agent\|team\|workflow --executor-id <id>]` | `ready` | Names the executor. Without the flags the Task keeps its executor, or runs on Mini Agent when it has none. On a Ready Task, `accept` with the flags changes the executor: the new executor starts from the brief, in a new session. An In review Task is refused; use `revise`. |
+| `accept <id> [--executor-type agent\|team\|workflow --executor-id <id>]` | `ready` | Names the executor. Without the flags the Task keeps its executor, or runs on Mini Agent when it has none. On a Ready Task, `accept` with the flags changes the executor. The new executor starts from the brief, in a new session when the earlier executor already ran the Task. An In review Task is refused; use `revise`. |
 | `revise <id> --reason <feedback>` | `ready` | From In review only; any other status is refused. The reason is the feedback the next run acts on. |
 | `review <id>` | `in_review` | Needs an earlier run unless the Task is In progress. |
 | `complete <id>` | `done` | Needs an earlier run unless the Task is In review. |

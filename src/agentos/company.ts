@@ -1123,7 +1123,7 @@ function outputProject(cmd: Command, project: JsonObject): void {
 
 projectsCommand
   .command("list")
-  .description("List Projects: those of active Goals, those with no Goal, and the Default Project")
+  .description("List Projects of active Goals, and Projects with no Goal")
   .option("--goal <id>", "Only this Goal's Projects")
   .addOption(new Option("--status <status>", "Only Projects in this status").choices(PROJECT_STATUSES))
   .option("--include-deleted", "Include archived Projects")
