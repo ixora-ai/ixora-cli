@@ -237,7 +237,7 @@ Every company has one **Default Project** (id `default`, name `Default`). It hol
 `done` and `cancelled` are final.
 
 ```bash
-ixora company projects list [--goal <id>] [--status proposed|active|done|cancelled] [--include-deleted] [--sort-by created_at|updated_at] [--sort-order asc|desc]
+ixora company projects list [--goal <id> | --no-goal] [--status proposed|active|done|cancelled] [--include-deleted] [--sort-by created_at|updated_at] [--sort-order asc|desc]
 ixora company projects get [id] [--include-deleted]
 ixora company projects create --name 'Quiet the operator queue' [--goal <id>] [--outcome <text>] [--target-date 2026-12-31]
 ixora company projects update <id> [--name <name>] [--outcome <text>] [--target-date <date>]
@@ -249,6 +249,7 @@ ixora company projects restore <id>
 ```
 
 - `list` columns: `ID`, `NAME`, `GOAL`, `STATUS`, `OPEN TASKS` (backlog, ready, in progress, in review), `TARGET`, `ARCHIVED`, `UPDATED`. `GOAL` is blank for a Project with no Goal and for the Default Project.
+- `list --no-goal` lists only Projects with no Goal. The Default Project has no Goal, so it is in this list once the server has stored it. `--goal` and `--no-goal` together exit `1` with `Pass --goal or --no-goal, not both.`
 - `get` shows the outcome, target date, and task counts by status. `Default Project` reads `yes` for the Default Project. Without an id, it asks you to choose in a terminal.
 - `--target-date` takes a date (`2026-12-31`) or epoch seconds (9 or more digits; `20261231` is refused). On `update`, `--outcome ''` and `--target-date ''` clear the value.
 - `approve`, `complete`, and `cancel` record a reason on the Project. Without `--reason` the reason is `Approved`, `Completed`, or `Cancelled`.
@@ -272,7 +273,7 @@ A Task belongs to one Project. In a Project that has a Goal, the Task takes that
 | `cancelled` | Cancelled; it can be moved back |
 
 ```bash
-ixora company tasks list [--goal <id>] [--project <id>] [--status <status>] [--failed] [--include-deleted] [--sort-by created_at|updated_at] [--sort-order asc|desc]
+ixora company tasks list [--goal <id> | --no-goal] [--project <id>] [--status <status>] [--failed] [--include-deleted] [--sort-by created_at|updated_at] [--sort-order asc|desc]
 ixora company tasks get [id] [--include-deleted]
 ixora company tasks create --title 'Clear QSYSOPR backlog' [--project <id>] [--goal <id>] [--brief <text>]
 ixora company tasks update <id> [--title <title>] [--brief <text>] [--project <id>]
@@ -284,6 +285,7 @@ ixora company tasks restore <id>
 ```
 
 - `list` columns: `ID`, `TITLE`, `PROJECT`, `STATUS`, `EXECUTOR` (`<type>:<id>`), `LAST RUN` (the run's status), `ARCHIVED`, `UPDATED`. `--failed` lists only Tasks whose last run failed or was cancelled.
+- `list --no-goal` lists only Tasks with no Goal. A Task in the Default Project can have a Goal, so this is not the same list as `--project default`. `--goal` and `--no-goal` together exit `1`, as on `projects list`.
 - `get` shows the status, executor, brief, last run, the run's error and result, the session id, and the steps the Task allows next. `Next steps` names the commands that apply now; `Blocked` names the others with the server's reason. For a Backlog Task, `start` needs `--executor-type` and `--executor-id`. Without an id, it asks you to choose in a terminal. The result is cut at 500 characters; `-o json` has all of it.
 - `create` adds the Task to Backlog. Without `--project` it goes into the Default Project. `--goal` is needed only there: in any other Project the Task takes the Project's Goal, and a different `--goal` is refused.
 - `update` changes the title, brief, or Project. Outside Backlog only the title and the Project can change: anything else exits `1` with `The Task is accepted, so only its title and Project can change. Move it back with ixora company tasks backlog <id> to change the rest.`

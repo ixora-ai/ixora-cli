@@ -1179,6 +1179,21 @@ describe("ixora company", () => {
       expect(stdout()).toMatch(/p-1\s+Quiet the operator queue\s+\S+\s+proposed\s+3/);
     });
 
+    it("list --no-goal sends has_goal=false", async () => {
+      serve({ "GET /company/projects?has_goal=false&limit=20&page=1": { data: [PROJECT], meta: META } });
+      await run("projects", "list", "--no-goal", "-o", "json");
+      expect(JSON.parse(stdout())).toEqual({ data: [PROJECT], meta: META });
+    });
+
+    it("list refuses --goal with --no-goal, in either order, before any request", async () => {
+      await run("projects", "list", "--goal", PID, "--no-goal");
+      await run("projects", "list", "--no-goal", "--goal", PID);
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("Error: Pass --goal or --no-goal, not both.");
+      expect(stderr().match(/not both/g)).toHaveLength(2);
+      expect(process.exitCode).toBe(1);
+    });
+
     it("list refuses an unknown --status before any request", async () => {
       await run("projects", "list", "--status", "open");
       expect(requestFn).not.toHaveBeenCalled();
@@ -1484,6 +1499,21 @@ describe("ixora company", () => {
       );
       expect(stdout()).toMatch(/ID\s+TITLE\s+PROJECT\s+STATUS\s+EXECUTOR\s+LAST RUN/);
       expect(stdout()).toMatch(/t-1\s+Clear QSYSOPR backlog\s+p-1\s+ready\s+agent:ibmi-agent/);
+    });
+
+    it("list --no-goal sends has_goal=false with the other filters", async () => {
+      serve({
+        "GET /company/tasks?has_goal=false&project_id=default&limit=20&page=2": { data: [TASK], meta: META },
+      });
+      await run("tasks", "list", "--no-goal", "--project", "default", "--page", "2", "-o", "json");
+      expect(JSON.parse(stdout())).toEqual({ data: [TASK], meta: META });
+    });
+
+    it("list refuses --goal with --no-goal before any request", async () => {
+      await run("tasks", "list", "--no-goal", "--goal", PID);
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("Error: Pass --goal or --no-goal, not both.");
+      expect(process.exitCode).toBe(1);
     });
 
     it("list shows every column under -o wide", async () => {

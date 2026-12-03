@@ -93,6 +93,22 @@ function path(base: string, query: Record<string, unknown> = {}): string {
   return qs ? `${base}?${qs}` : base;
 }
 
+/**
+ * `--no-goal` as a flag of its own. Commander would otherwise make it the
+ * negation of `--goal <id>`, and the two could not be told apart.
+ */
+function noGoalOption(records: string): Option {
+  const option = new Option("--no-goal", `Only ${records} with no Goal`);
+  option.negate = false;
+  return option;
+}
+
+/** The Goal filters of a list: `--goal <id>`, or `--no-goal` as the server's has_goal=false. */
+function goalFilter(opts: { goal?: string; noGoal?: boolean }): Record<string, unknown> {
+  if (opts.noGoal && opts.goal !== undefined) throw new ConfigError("Pass --goal or --no-goal, not both.");
+  return { goal_id: opts.goal, has_goal: opts.noGoal ? "false" : undefined };
+}
+
 function idPath(collection: string, id: string, action = ""): string {
   return `/company/${collection}/${encodeURIComponent(id)}${action}`;
 }
@@ -1125,6 +1141,7 @@ projectsCommand
   .command("list")
   .description("List Projects of active Goals, and Projects with no Goal")
   .option("--goal <id>", "Only this Goal's Projects")
+  .addOption(noGoalOption("Projects"))
   .addOption(new Option("--status <status>", "Only Projects in this status").choices(PROJECT_STATUSES))
   .option("--include-deleted", "Include archived Projects")
   .addOption(new Option("--sort-by <field>", "Sort field").choices(WORK_SORT))
@@ -1137,7 +1154,7 @@ projectsCommand
       const result = await getClient(cmd).request<Page>(
         "GET",
         path("/company/projects", {
-          goal_id: opts.goal,
+          ...goalFilter(opts),
           status: opts.status,
           limit: opts.limit,
           page: opts.page,
@@ -1482,6 +1499,7 @@ tasksCommand
   .command("list")
   .description("List Tasks of active Goals and Projects, and Tasks with no Goal")
   .option("--goal <id>", "Only this Goal's Tasks")
+  .addOption(noGoalOption("Tasks"))
   .option("--project <id>", "Only this Project's Tasks")
   .addOption(new Option("--status <status>", "Only Tasks in this status").choices(TASK_STATUSES))
   .option("--failed", "Only Tasks whose last run failed or was cancelled")
@@ -1496,7 +1514,7 @@ tasksCommand
       const result = await getClient(cmd).request<Page>(
         "GET",
         path("/company/tasks", {
-          goal_id: opts.goal,
+          ...goalFilter(opts),
           project_id: opts.project,
           status: opts.status,
           failed: opts.failed,
