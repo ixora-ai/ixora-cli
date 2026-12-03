@@ -1987,7 +1987,7 @@ function contextRef(opts: Record<string, string | undefined>): JsonObject {
 }
 
 /** Report a failed context change: the refusals agno and Ixora give, in the CLI's words. */
-function failContext(cmd: Command, err: unknown, id: string): never {
+function failContext(cmd: Command, err: unknown, id: string, attached?: JsonObject): never {
   if (err instanceof APIError) {
     const detail = sanitizeServerMessage(err.message).trim();
     let message: string | null = null;
@@ -1995,11 +1995,15 @@ function failContext(cmd: Command, err: unknown, id: string): never {
       message = `Only Task ${id}'s owner or an admin may change its context.`;
     } else if (err.status === 404) {
       const entry = /^Context entry (.+) not found on this Task$/.exec(detail);
+      // agno names the attached Task, or the Task whose folder holds the attached file.
       const ref = /^Task not found: (.+)$/.exec(detail);
       if (entry) {
         message = `Task ${id} has no context entry ${entry[1]}. Run \`ixora company tasks context list ${id}\` to see its entries.`;
       } else if (ref) {
-        message = `Task ${ref[1]} does not exist, so it cannot be attached. Run \`${TASKS_LIST}\` to see available IDs.`;
+        message =
+          attached?.kind === "file"
+            ? `${ref[1]} is not in the folder of an existing Task, so it cannot be attached. Run \`${TASKS_LIST}\` to see available IDs.`
+            : `Task ${ref[1]} does not exist, so it cannot be attached. Run \`${TASKS_LIST}\` to see available IDs.`;
       }
     } else if (err.status === 409) {
       const closed = /^The context of a (done|cancelled) Task cannot change$/.exec(detail);
@@ -2057,8 +2061,9 @@ contextCommand
   .option("--task <task_id>", "Another Task: its title, status, result and files")
   .option("--task-file <path>", "A file a Task wrote, such as tasks/<task-id>/report.md")
   .action(async (id: string, _options, cmd: Command) => {
+    let body: JsonObject | undefined;
     try {
-      const body = contextRef(cmd.opts());
+      body = contextRef(cmd.opts());
       const client = getClient(cmd);
       // agno answers an attached reference with the Task unchanged; the ids tell the two apart.
       const before = new Set(contextEntries(await client.request<JsonObject>("GET", idPath("tasks", id))).map((e) => e.id));
@@ -2075,7 +2080,7 @@ contextCommand
         `Attached ${str(added.kind)} ${str(added.ref)} to Task ${str(task.title)} (${id}) as entry ${str(added.id)}.`,
       );
     } catch (err) {
-      failContext(cmd, err, id);
+      failContext(cmd, err, id, body);
     }
   });
 

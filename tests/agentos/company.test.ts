@@ -1966,6 +1966,11 @@ describe("ixora company", () => {
         "Task t-9 does not exist, so it cannot be attached. Run `ixora company tasks list` to see available IDs.",
       ],
       [
+        new APIError(404, '{"detail":"Task not found: tasks/t-9/report.md"}'),
+        ["--task-file", "tasks/t-9/report.md"],
+        "tasks/t-9/report.md is not in the folder of an existing Task, so it cannot be attached. Run `ixora company tasks list` to see available IDs.",
+      ],
+      [
         new APIError(422, '{"detail":"wiki/missing.md does not exist. Attach a file that exists."}'),
         ["--wiki", "missing.md"],
         "wiki/missing.md does not exist. Attach a file that exists.",
