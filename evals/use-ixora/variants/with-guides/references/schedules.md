@@ -2,7 +2,7 @@
 
 Setting up a schedule end to end, and finding out why one did not fire. Flags: [schedules.md](../docs/runtime/schedules.md).
 
-A schedule calls an instance endpoint on a cron expression, usually an agent's, team's or workflow's run endpoint. A Company Routine is the other way to run work on a cron: it belongs to a Product and is managed with `ixora company routines` ([company.md](../docs/runtime/company.md#routines)). Both fire through the same scheduler, run as their owner, and use bindings only.
+A schedule calls an instance endpoint on a cron expression, usually an agent's, team's or workflow's run endpoint. A Company Routine is the other way to run work on a cron: it belongs to a Goal and is managed with `ixora company routines` ([company.md](../docs/runtime/company.md#routines)). Both fire through the same scheduler, run as their owner, and use bindings only.
 
 ## Set one up
 

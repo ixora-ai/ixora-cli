@@ -531,7 +531,7 @@ export const AGENT_MANIFEST_SCHEMA = {
     },
     "company": {
       "default": true,
-      "description": "Company tools: read Products, Projects and Tasks and propose a Project or Task. false leaves them off.",
+      "description": "Company tools: read Goals, Projects and Tasks and propose a Project or Task. false leaves them off.",
       "title": "Company",
       "type": "boolean"
     },

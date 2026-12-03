@@ -73,7 +73,7 @@ The CLI never asks for IBM i credentials up front. `ixora connections add` shows
 | `agents list\|get\|run\|runs\|continue\|pending\|resume\|cancel` | Run agents, continue paused runs, and manage background runs |
 | `agents init\|apply\|diff\|inspect\|bind\|versions\|rollback\|set-model\|set-approval\|delete` | Create, apply, and version manifest agents; inspect an agent's effective settings; bind profile slots to connections; set an agent's default model and approval mode, and the instance's default approval mode; archive an agent |
 | `agents skills push\|list\|get\|delete` / `agents toolsets list\|get` | Platform skills that manifests reference, in personal or instance scope; the curated IBM i toolset catalog |
-| `teams list\|get\|run\|runs\|continue\|resume\|cancel\|set-model` | Run and manage teams |
+| `teams list\|get\|run\|runs\|continue\|resume\|cancel\|compact\|set-model` | Run and manage teams |
 | `workflows list\|get\|run\|runs\|continue\|resume\|cancel` | Run and manage workflows (**gated**) |
 | `sessions list\|get\|create\|update\|delete\|delete-all\|runs\|compactions\|browse` | Manage sessions; `browse` is interactive |
 | `traces list\|get\|stats\|search\|browse` | Inspect traces; `browse` is interactive |
@@ -83,7 +83,7 @@ The CLI never asks for IBM i credentials up front. `ixora connections add` shows
 | `evals list\|get\|run\|delete` | Manage eval runs (**gated**) |
 | `approvals list\|get\|resolve` | Manage approvals (**gated**) |
 | `schedules list\|get\|create\|update\|delete\|pause\|resume\|runs\|get-run\|trigger` | Manage schedules (**gated**; scheduled runs need bindings) |
-| `company show\|set\|apply` / `company products\|sources\|routines\|projects\|tasks\|notes` | Company OS: company details, Products, their Sources, Routines, Projects, Tasks and the files agents write; `tasks start` runs a Task and waits for it; `apply` sets up a Product from a file |
+| `company show\|set\|apply` / `company goals\|sources\|routines\|projects\|tasks\|notes` | Company OS: company details, Goals, their Sources and Routines, Projects, Tasks, the context a Task's run is given and the files agents write; `tasks start` runs a Task and waits for it; `apply` sets up a Goal from a file |
 | `metrics get\|refresh\|refresh-status` | View and refresh metrics |
 | `databases migrate` | Re-run schema migrations on every database (`--all`) or one |
 | `registries list` | List registry items |

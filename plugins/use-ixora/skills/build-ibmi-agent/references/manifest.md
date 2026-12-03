@@ -46,7 +46,7 @@ tools:
 skills: [ibmi, {name: ops-runbook, scope: instance, version: 3}, {path: ./skills/my-skill}]   # platform skills (see Skills); apply pushes a {path} first
 knowledge: "User Documents"          # optional: a knowledge base by display name (ixora knowledge bases)
 learning: true                       # optional: wires the shared learning machine
-# company: false                     # optional: leave the Company tools off (on by default: read Products, Projects and Tasks, propose a Project or Task)
+# company: false                     # optional: leave the Company tools off (on by default: read Goals, Projects and Tasks, propose a Project or Task)
 options:                             # optional: raw agno Agent fields, under agno's names
   num_history_runs: 3
   add_history_to_context: true
@@ -185,9 +185,12 @@ Read this when a run is refused although you applied or bound the agent, a verif
 | Concern | Keys |
 |---|---|
 | History | `num_history_runs`, `add_history_to_context` |
+| Chat history tools | `read_chat_history` (reads the earlier turns of the current session), `search_chat_history` (finds literal text in them). Both read only the session the run is in; `search_past_sessions` reads the person's other sessions |
 | Session state | `session_state` (an object), `add_session_state_to_context`, `enable_agentic_state` |
 | Memory (legacy) | `enable_agentic_memory` or `update_memory_on_run`, not both, and neither with top-level `learning` |
 | Output | `markdown`, `cache_session` |
+
+`compaction` is accepted and stored, but has no effect: agno 3.3 does not restore it when it loads a stored agent.
 
 `options` refuses `tools`, `dependencies`, and `db` (the compiler sets them), every key that has a top-level field of its own (`name`, `description`, `model`, `instructions`, `knowledge`, `learning`, `metadata`), `learning_name` and `enable_learning` (use top-level `learning`), and `filesystem`, `offload_tool_results`, and `save_response_to_file` (no stored agent can set them). It is an error that names the key, not a silent strip. In `metadata`, the key `ixora` is reserved: the instance stamps each version there.
 

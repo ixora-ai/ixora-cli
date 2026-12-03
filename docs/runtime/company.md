@@ -1,15 +1,16 @@
 # `ixora company`
 
-Company OS organizes an instance's work around **Products**. Each Product has **Sources** it reads (git repositories, markdown files, websites), **Routines** (runs of an agent, team, or workflow, on a cron schedule or on demand, that work on that one Product), **Projects** (outcomes the Product works toward), and **Tasks** (units of work in a Project, each carried out by a run). `ixora company` reads and changes all of them, and sets up a first Product from a file.
+Company OS organizes an instance's work. A **Goal** is an objective the company works toward. Each Goal has **Sources** it reads (git repositories, markdown files, websites) and **Routines** (runs of an agent, team, or workflow, on a cron schedule or on demand, that work on that one Goal). **Projects** are outcomes, and **Tasks** are units of work in a Project, each carried out by a run. A Project or a Task serves a Goal or stands on its own. `ixora company` reads and changes all of them, and sets up a first Goal from a file.
 
 ```bash
 ixora company show
 ixora company set [--name <name>] [--description <text>]
-ixora company products list | get [id] | create | update <id> | delete <id> | restore <id>
+ixora company goals list | get [id] | create | update <id> | delete <id> | restore <id>
 ixora company sources list | add | remove <id> | restore <id>
 ixora company routines list | get [id] | create | update <id> | trigger <id> | pause <id> | resume <id> | runs <id> | archive <id> | restore <id>
 ixora company projects list | get [id] | create | update <id> | approve <id> | complete <id> | cancel <id> | delete <id> | restore <id>
 ixora company tasks list | get [id] | create | update <id> | accept <id> | start <id> | revise <id> | review <id> | complete <id> | cancel <id> | backlog <id> | cancel-run <id> | runs <id> | files [id] | file [id] [path] | delete <id> | restore <id>
+ixora company tasks context list <id> | add <id> | remove <id> <entry_id>
 ixora company notes list | get [path]
 ixora company apply <file> [--dry-run]
 ```
@@ -20,6 +21,7 @@ ixora company apply <file> [--dry-run]
 
 - **The instance must run with a company configured.** Otherwise every command exits `1` with `<instance> does not serve Company OS: its AgentOS runs without a company configured.`
 - **Routines need the scheduler.** A scheduled Routine fires only when the instance's scheduler is on, and `trigger` fails with `Server unavailable: Scheduler is not running` without it. See [Before you schedule](schedules.md#before-you-schedule).
+- **The instance must run agno 3.3 or later.** agno 3.3 renamed Products to Goals. An older instance has no Goal routes, so `goals` commands exit `1` there with the same `does not serve Company OS` message.
 - **Times** in tables are UTC (`2026-11-12 14:03`). In JSON they are epoch seconds, as the server sends them.
 
 ## Who can do what
@@ -30,9 +32,9 @@ Each route checks a scope; `ixora roles show <role>` lists what a role holds.
 |---|---|
 | `show` | `company:read` |
 | `set` | `company:write` |
-| `products list`, `get` | `products:read` |
-| `products create`, `update` | `products:write` |
-| `products delete`, `restore` | `products:delete` |
+| `goals list`, `get` | `goals:read` |
+| `goals create`, `update` | `goals:write` |
+| `goals delete`, `restore` | `goals:delete` |
 | `sources list` / `add` / `remove` | `sources:read` / `sources:write` / `sources:delete`. Adding a Source read from the server's disk also needs the admin role |
 | `routines list`, `get` | `routines:read` (`runs` also needs `schedules:read`) |
 | `routines create`, `update`, `trigger`, `pause`, `resume` | `routines:write` and `schedules:write`, plus permission to run the Routine's executor |
@@ -50,21 +52,24 @@ Each route checks a scope; `ixora roles show <role>` lists what a role holds.
 | `tasks start` | `tasks:read`, `tasks:write` and `wiki:read`, plus permission to run the Task's executor |
 | `tasks delete` | `tasks:read` and `tasks:delete` |
 | `tasks restore` | `tasks:delete` |
-| `apply` | `products:write`; `sources:write` when the file has Sources, and the admin role when one is read from the server's disk; `routines:write` and `schedules:write` when it has Routines. In a table, `apply` also reads `company-setup` first to report what it added; without `products:read` it still applies and prints a shorter summary. |
+| `tasks context list` | `tasks:read` |
+| `tasks context add` | `tasks:read`, `tasks:write` and `wiki:read` |
+| `tasks context remove` | `tasks:write` |
+| `apply` | `goals:write`; `sources:write` when the file has Sources, and the admin role when one is read from the server's disk; `routines:write` and `schedules:write` when it has Routines. In a table, `apply` also reads `company-setup` first to report what it added; without `goals:read` it still applies and prints a shorter summary. |
 
-Company records are shared to read: every user with the read scope sees every Product, Source, Routine, Project, and Task.
+Company records are shared to read: every user with the read scope sees every Goal, Source, Routine, Project, and Task.
 
-A record belongs to the user who created it (`Created by`, `Owner`). The member role can create Products, Projects, Tasks, and Routines, and change only what the member owns. An admin changes any record. A custom role follows the member rows: holding a Company `:write` or `:delete` scope does not let it change another user's record or write the company wiki; only `admin` does.
+A record belongs to the user who created it (`Created by`, `Owner`). The member role can create Goals, Projects, Tasks, and Routines, and change only what the member owns. An admin changes any record. A custom role follows the member rows: holding a Company `:write` or `:delete` scope does not let it change another user's record or write the company wiki; only `admin` does.
 
 | Action | A member can when |
 |---|---|
-| Create a Product; create a Project or Task in any Product | Always |
-| Edit, archive, or restore a Product (restore: also every Project and Task its archive took); write its wiki; add or archive its Sources; create a Routine in it | They own the Product |
-| Archive a Product or Project | They own it and every live Project and Task in it (archiving takes those too) |
-| `apply` | No Product exists yet, or they own the `company-setup` Product |
+| Create a Goal; create a Project or Task, in any Goal or with no Goal | Always |
+| Edit, archive, or restore a Goal (restore: also every Project and Task its archive took); write its wiki; add or archive its Sources; create a Routine in it | They own the Goal |
+| Archive a Goal or Project | They own it and every live Project and Task in it (archiving takes those too) |
+| `apply` | No Goal exists yet, or they own the `company-setup` Goal |
 | Edit, pause, resume, trigger, or archive a Routine | They own the Routine |
 | Edit, approve, complete, cancel, archive, or restore a Project (restore: also every Task its archive took) | They own the Project |
-| Edit, accept, start, review, cancel, archive, or restore a Task | They own the Task |
+| Edit, accept, start, review, cancel, archive, or restore a Task; attach or remove its context | They own the Task |
 | Write the company wiki; delete a Routine for good | Never (admin) |
 | Add or restore a Source read from the server's disk (`markdown`, or `git` that is not an `https://` URL), also through `apply` | Never (admin) |
 
@@ -76,12 +81,12 @@ A record belongs to the user who created it (`Created by`, `Owner`). The member 
 
 ### Agents in Company
 
-The built-in agents have the Company tools. So does every manifest agent, unless its manifest says `company: false` ([manifest keys](agents.md#the-manifest)). With them an agent lists Products, Projects, and Tasks and proposes a Project or a Task. It cannot accept, approve, edit, or delete a record.
+The built-in agents have the Company tools. So does every manifest agent, unless its manifest says `company: false` ([manifest keys](agents.md#the-manifest)). With them an agent lists Goals, Projects, and Tasks and proposes a Project or a Task. It cannot accept, approve, edit, or delete a record.
 
 The built-in team (`ibmi-team`) and the agents in it do not have the Company tools. Ixora Assistant works with Company records through its own tools.
 
 - In a chat, the agent asks before it proposes.
-- In a Routine or Task run, the agent proposes without asking, and only in that run's Product.
+- In a Routine or Task run, the agent proposes without asking, and only in that run's Goal.
 - A Routine run proposes Projects. A Task proposal is refused there.
 - The agent's final reply in a Task run is saved as the Task's result.
 
@@ -99,25 +104,25 @@ ixora company set --description ''     # clear the description
 
 ---
 
-## Products
+## Goals
 
 ```bash
-ixora company products list [--include-deleted] [--sort-by created_at|updated_at] [--sort-order asc|desc]
-ixora company products get [id] [--include-deleted]
-ixora company products create --name Payroll [--purpose <text>] [--metadata <json>]
-ixora company products update <id> [--name <name>] [--purpose <text>] [--metadata <json>]
-ixora company products delete <id> [--yes] [--dry-run]
-ixora company products restore <id>
+ixora company goals list [--include-deleted] [--sort-by created_at|updated_at] [--sort-order asc|desc]
+ixora company goals get [id] [--include-deleted]
+ixora company goals create --name Payroll [--objective <text>] [--metadata <json>]
+ixora company goals update <id> [--name <name>] [--objective <text>] [--metadata <json>]
+ixora company goals delete <id> [--yes] [--dry-run]
+ixora company goals restore <id>
 ```
 
-- `list` columns: `ID`, `NAME`, `PROJECTS`, `OPEN TASKS` (backlog, ready, in progress, in review), `ROUTINES`, `ARCHIVED`, `UPDATED`. Archived Products are left out unless `--include-deleted`.
+- `list` columns: `ID`, `NAME`, `PROJECTS`, `OPEN TASKS` (backlog, ready, in progress, in review), `ROUTINES`, `ARCHIVED`, `UPDATED`. Archived Goals are left out unless `--include-deleted`.
 - `get` shows the task counts by status, the linked Routine ids, and the archive window. Without an id, it asks you to choose in a terminal.
 - `--metadata` takes a JSON object, such as `'{"archive_window_days": 30}'`. On `update` it replaces the whole object; the linked Routine ids are kept.
-- `update --purpose ''` clears the purpose.
+- `update --objective ''` clears the objective.
 
-### Archiving a Product
+### Archiving a Goal
 
-`delete` archives the Product with its Projects and Tasks. It asks first; pass `--yes` to skip the prompt, which is required without a terminal. `--dry-run` checks the Product exists and prints the plan as JSON.
+`delete` archives the Goal with its Projects and Tasks, and pauses its Routines. It asks first; pass `--yes` to skip the prompt, which is required without a terminal. `--dry-run` checks the Goal exists and prints the plan as JSON.
 
 The server refuses while any Task is ready, in progress, or in review, whoever owns it: that check comes before the owner check. The CLI lists those Tasks:
 
@@ -126,17 +131,17 @@ Error: Cannot archive with active Tasks. Finish or cancel them first:
   3f0c9e4a-…  Clear QSYSOPR message backlog
 ```
 
-Archiving does not touch the Product's Routines: pause or archive them yourself. Its Sources stop appearing in `sources list`. Routine commands on its Routines (`trigger`, `update`, `resume`, …) exit `1` with `The Routine's Product is archived.`
+Archiving pauses the Goal's Routines. Its Sources stop appearing in `sources list`. `trigger`, `update`, `resume`, and `restore` on one of its Routines exit `1` with ``The Routine's Goal is archived. Restore it with `ixora company goals restore <goal_id>`, or pause or archive the Routine.`` `get`, `pause`, `runs`, and `archive` still work on them.
 
-`restore` brings back an archived Product with the Projects and Tasks its archive took. When that archive took another user's Project or Task, only an admin may restore it: a member gets `409 not_owner`. It exits `1` with `Product is not archived.` for an active Product. Archiving `company-setup` stops `apply` until you restore it.
+`restore` brings back an archived Goal with the Projects and Tasks its archive took. When that archive took another user's Project or Task, only an admin may restore it: a member gets `409 not_owner`. Restoring the Goal leaves its Routines paused; start each again with `routines resume`. It exits `1` with `Goal is not archived.` for an active Goal. Archiving `company-setup` stops `apply` until you restore it.
 
 ---
 
 ## Sources
 
 ```bash
-ixora company sources list [--product <id>] [--include-deleted]
-ixora company sources add --product <id> --type git --ref https://github.com/acme/payroll \
+ixora company sources list [--goal <id>] [--include-deleted]
+ixora company sources add --goal <id> --type git --ref https://github.com/acme/payroll \
   [--credential-ref GITHUB_TOKEN] [--config '{"branch": "main", "paths": ["docs"]}']
 ixora company sources remove <id> [--yes] [--dry-run]
 ixora company sources restore <id>
@@ -154,29 +159,29 @@ ixora company sources restore <id>
 - `--credential-ref` names an environment variable on the server that holds the credential. It is never the secret itself.
 - `--config` accepts `paths` (a list of file paths) and, for `git`, `branch`.
 - Adding the same reference twice creates two Sources.
-- `remove` asks first, like `products delete`. `--dry-run` prints the plan without checking the Source exists: the server has no single-Source read.
+- `remove` asks first, like `goals delete`. `--dry-run` prints the plan without checking the Source exists: the server has no single-Source read.
 
 ---
 
 ## Routines
 
-A Routine's name is unique within its Product: reusing one exits `1` with `A Routine named '<name>' already exists on Product <id>.` Tables show the name you gave; the server stores it as `<product_id>.<name>`.
+A Routine's name is unique within its Goal: reusing one exits `1` with `A Routine named '<name>' already exists on Goal <id>.` Tables show the name you gave; the server stores it as `<goal_id>.<name>`.
 
 ```bash
-ixora company routines list [--product <id>] [--include-deleted] [--sort-by <field>] [--sort-order asc|desc]
+ixora company routines list [--goal <id>] [--include-deleted] [--sort-by <field>] [--sort-order asc|desc]
 ixora company routines get [id] [--include-deleted]
 ixora company routines runs <id>
 ```
 
-- `list` columns: `ID`, `NAME`, `PRODUCT`, `SCHEDULE` (the cron expression, or `on demand`), `ENABLED`, `LAST RUN`, `NEXT RUN`, `ARCHIVED`. `--sort-by` takes `created_at`, `updated_at`, `next_run_at`, `schedule_type`, or `enabled`.
+- `list` columns: `ID`, `NAME`, `GOAL`, `SCHEDULE` (the cron expression, or `on demand`), `ENABLED`, `LAST RUN`, `NEXT RUN`, `ARCHIVED`. `--sort-by` takes `created_at`, `updated_at`, `next_run_at`, `schedule_type`, or `enabled`.
 - `get` without an id asks you to choose in a terminal.
 - `runs` columns: `ID`, `ATTEMPT`, `STATUS`, `RUN ID`, `TRIGGERED`, `COMPLETED`, `BY`, `ERROR`. `ERROR` is the HTTP status and the refusal's `error_id` (for example `403 schedule_owner_denied`), or the error message; `-o json` has the full error.
 
 ### `create`
 
 ```bash
-ixora company routines create --product <id> --name nightly --template refresh --cron '0 2 * * *'
-ixora company routines create --product <id> --name intake --instructions 'Turn new issues into Tasks'
+ixora company routines create --goal <id> --name nightly --template refresh --cron '0 2 * * *'
+ixora company routines create --goal <id> --name intake --instructions 'Turn new issues into Tasks'
 ```
 
 | Flag | Effect |
@@ -187,7 +192,7 @@ ixora company routines create --product <id> --name intake --instructions 'Turn 
 | `--cron <expr>` | Run on this schedule. Without it the Routine runs only when triggered. |
 | `--timezone <tz>` | Timezone for `--cron`. Default `UTC`. |
 | `--disabled` | Create it paused. |
-| `--auto-accept [policy]` | Let the Routine accept the work it proposes. Bare for the default policy, or a policy JSON object such as `'{"max_open": 2}'`. Only a person can set it, not a service account. |
+| `--auto-accept [policy]` | Let the Routine accept the work it proposes. Default: off, so its proposals wait for a person. Bare for the default policy, or a policy JSON object such as `'{"max_open": 2}'`. Only a person can set it, not a service account. |
 
 ### `update`
 
@@ -213,13 +218,15 @@ Takes `--name`, `--instructions`, `--executor-type`/`--executor-id`, `--cron` or
 
 ### `archive`
 
-`archive` pauses the Routine, hides it from `list`, and unlinks it from its Product. It asks first; `--yes` skips the prompt and `--dry-run` prints the plan. It refuses the same way while a run is live. `ixora company routines restore <id>` brings back an archived Routine, and `ixora company sources restore <id>` a removed Source.
+`archive` pauses the Routine, hides it from `list`, and unlinks it from its Goal. It asks first; `--yes` skips the prompt and `--dry-run` prints the plan. It refuses the same way while a run is live. `ixora company routines restore <id>` brings back an archived Routine, and `ixora company sources restore <id>` a removed Source.
 
 ---
 
 ## Projects
 
-A Project is an outcome on one Product. It starts `proposed`; its Tasks can run only after it is approved.
+A Project is an outcome. It serves one Goal, or stands on its own when created without `--goal`. It starts `proposed`; its Tasks can run only after it is approved.
+
+Every company has one **Default Project** (id `default`, name `Default`). It holds the Tasks that fit no other Project, has no Goal, and is always `active`. The server stores it the first time a Task uses it, and `projects list` shows it from then on. It cannot be edited, approved, completed, cancelled, or archived: each exits `1` with the server's sentence.
 
 | Status | Moves to | Command |
 |---|---|---|
@@ -230,9 +237,9 @@ A Project is an outcome on one Product. It starts `proposed`; its Tasks can run 
 `done` and `cancelled` are final.
 
 ```bash
-ixora company projects list [--product <id>] [--status proposed|active|done|cancelled] [--include-deleted] [--sort-by created_at|updated_at] [--sort-order asc|desc]
+ixora company projects list [--goal <id> | --no-goal] [--status proposed|active|done|cancelled] [--include-deleted] [--sort-by created_at|updated_at] [--sort-order asc|desc]
 ixora company projects get [id] [--include-deleted]
-ixora company projects create --product <id> --name 'Quiet the operator queue' [--outcome <text>] [--target-date 2026-12-31]
+ixora company projects create --name 'Quiet the operator queue' [--goal <id>] [--outcome <text>] [--target-date 2026-12-31]
 ixora company projects update <id> [--name <name>] [--outcome <text>] [--target-date <date>]
 ixora company projects approve <id> [--reason <text>]
 ixora company projects complete <id> [--reason <text>]
@@ -241,33 +248,34 @@ ixora company projects delete <id> [--yes] [--dry-run]
 ixora company projects restore <id>
 ```
 
-- `list` columns: `ID`, `NAME`, `PRODUCT`, `STATUS`, `OPEN TASKS` (backlog, ready, in progress, in review), `TARGET`, `ARCHIVED`, `UPDATED`.
-- `get` shows the outcome, target date, and task counts by status. Without an id, it asks you to choose in a terminal.
+- `list` columns: `ID`, `NAME`, `GOAL`, `STATUS`, `OPEN TASKS` (backlog, ready, in progress, in review), `TARGET`, `ARCHIVED`, `UPDATED`. `GOAL` is blank for a Project with no Goal and for the Default Project.
+- `list --no-goal` lists only Projects with no Goal. The Default Project has no Goal, so it is in this list once the server has stored it. `--goal` and `--no-goal` together exit `1` with `Pass --goal or --no-goal, not both.`
+- `get` shows the outcome, target date, and task counts by status. `Default Project` reads `yes` for the Default Project. Without an id, it asks you to choose in a terminal.
 - `--target-date` takes a date (`2026-12-31`) or epoch seconds (9 or more digits; `20261231` is refused). On `update`, `--outcome ''` and `--target-date ''` clear the value.
 - `approve`, `complete`, and `cancel` record a reason on the Project. Without `--reason` the reason is `Approved`, `Completed`, or `Cancelled`.
 - `complete` is refused while a Task is open: `Error: Project has open Tasks: <title> (<id>). Complete or cancel them first.`
 - `cancel` cannot be undone, so it asks first; `--yes` skips the prompt, which is required without a terminal. `--dry-run` checks the Project exists and prints the plan.
-- `delete` archives the Project with its Tasks, and asks first like `cancel`. The server refuses while a Task is ready, in progress, or in review, and the CLI lists those Tasks, as for `products delete`. `restore` brings back the Project with the Tasks its archive took; when that took another user's Task, only an admin may restore it (`409 not_owner`).
+- `delete` archives the Project with its Tasks, and asks first like `cancel`. The server refuses while a Task is ready, in progress, or in review, and the CLI lists those Tasks, as for `goals delete`. `restore` brings back the Project with the Tasks its archive took; when that took another user's Task, only an admin may restore it (`409 not_owner`).
 
 ---
 
 ## Tasks
 
-A Task belongs to one Project of one Product. Its status moves through these stages:
+A Task belongs to one Project. In a Project that has a Goal, the Task takes that Goal. In the Default Project it has the Goal you name, or none. Its status moves through these stages:
 
 | Status | Meaning |
 |---|---|
 | `backlog` | Proposed, not accepted |
 | `ready` | Accepted, with an executor; not started |
-| `in_progress` | A run is going, or the last one failed |
-| `in_review` | The run finished; waiting for a person to review it |
+| `in_progress` | A run is queued or going |
+| `in_review` | The run ended (completed, failed, or cancelled); waiting for a person to review it |
 | `done` | Done |
 | `cancelled` | Cancelled; it can be moved back |
 
 ```bash
-ixora company tasks list [--product <id>] [--project <id>] [--status <status>] [--failed] [--include-deleted] [--sort-by created_at|updated_at] [--sort-order asc|desc]
+ixora company tasks list [--goal <id> | --no-goal] [--project <id>] [--status <status>] [--failed] [--include-deleted] [--sort-by created_at|updated_at] [--sort-order asc|desc]
 ixora company tasks get [id] [--include-deleted]
-ixora company tasks create --product <id> --project <id> --title 'Clear QSYSOPR backlog' [--brief <text>]
+ixora company tasks create --title 'Clear QSYSOPR backlog' [--project <id>] [--goal <id>] [--brief <text>]
 ixora company tasks update <id> [--title <title>] [--brief <text>] [--project <id>]
 ixora company tasks runs <id>
 ixora company tasks files [id] [--limit <n>] [--page <n>]
@@ -276,24 +284,56 @@ ixora company tasks delete <id> [--yes] [--dry-run]
 ixora company tasks restore <id>
 ```
 
-- `list` columns: `ID`, `TITLE`, `PROJECT`, `STATUS`, `EXECUTOR` (`<type>:<id>`), `LAST RUN` (the run's status), `ARCHIVED`, `UPDATED`. `--failed` lists only In progress Tasks whose last run failed or was cancelled.
+- `list` columns: `ID`, `TITLE`, `PROJECT`, `STATUS`, `EXECUTOR` (`<type>:<id>`), `LAST RUN` (the run's status), `ARCHIVED`, `UPDATED`. `--failed` lists only Tasks whose last run failed or was cancelled.
+- `list --no-goal` lists only Tasks with no Goal. A Task in the Default Project can have a Goal, so this is not the same list as `--project default`. `--goal` and `--no-goal` together exit `1`, as on `projects list`.
 - `get` shows the status, executor, brief, last run, the run's error and result, the session id, and the steps the Task allows next. `Next steps` names the commands that apply now; `Blocked` names the others with the server's reason. For a Backlog Task, `start` needs `--executor-type` and `--executor-id`. Without an id, it asks you to choose in a terminal. The result is cut at 500 characters; `-o json` has all of it.
-- `create` adds the Task to Backlog. The Project must belong to the same Product.
-- `update` changes the title, brief, or Project. Outside Backlog only the title can change: anything else exits `1` with `The Task is accepted, so only its title can change. Move it back with ixora company tasks backlog <id> to change the rest.`
-- `runs` lists the runs of the Task's session: `RUN ID`, `TYPE`, `EXECUTOR`, `STATUS`, `CREATED`, `UPDATED`.
+- `create` adds the Task to Backlog. Without `--project` it goes into the Default Project. `--goal` is needed only there: in any other Project the Task takes the Project's Goal, and a different `--goal` is refused.
+- `update` changes the title, brief, or Project. Outside Backlog only the title and the Project can change: anything else exits `1` with `The Task is accepted, so only its title and Project can change. Move it back with ixora company tasks backlog <id> to change the rest.`
+- `update --project <id>` moves the Task. A Task that has a Goal moves to another Project of that Goal, or to the Default Project (`--project default`). A Task with no Goal takes the Goal of the Project it moves into. An accepted Task moves while it is Ready, In review, or Done, into an active Project; the server's refusal says why when it does not.
+- `runs` lists the Task's runs, over every executor it had: `RUN ID`, `TYPE`, `EXECUTOR`, `STATUS`, `CREATED`, `UPDATED`.
 - `files` lists the files the Task's runs wrote: `PATH`, `BYTES`, `VERSION`, `UPDATED`. `--limit` is at most 200. `file` prints one of them; pass the path as `files` lists it. Without an id or path, both ask you to choose in a terminal. See [Files](#files).
 - `delete` archives the Task and asks first; `--yes` skips the prompt, which is required without a terminal. A Task whose run is live is refused with `Task <id> has a live run. Cancel it first with ixora company tasks cancel-run <id>.`, also under `--dry-run`. `restore` brings it back.
+
+### A Task's context
+
+A Task's run is given its brief and the context attached to the Task, and nothing else of the company. Each context entry is a reference that the run reads when it starts.
+
+```bash
+ixora company tasks context list <id>
+ixora company tasks context add <id> --wiki wiki/priorities.md
+ixora company tasks context add <id> --goal-page goals/<goal-id>/status.md
+ixora company tasks context add <id> --task <task_id>
+ixora company tasks context add <id> --task-file tasks/<task-id>/report.md
+ixora company tasks context remove <id> <entry_id>
+```
+
+| `add` flag | Attaches |
+|---|---|
+| `--wiki <path>` | A company wiki page. A path without `wiki/` gets it. |
+| `--goal-page <path>` | A page of a Goal, such as `goals/<goal-id>/status.md`. |
+| `--task <task_id>` | Another Task: its title, status, result and files. |
+| `--task-file <path>` | A file a Task wrote, such as `tasks/<task-id>/report.md`. |
+
+- `add` takes exactly one flag. No flag, or more than one, exits `1` before the CLI calls the server.
+- `list` columns: `ENTRY ID`, `KIND`, `REFERENCE`, `ADDED BY`, `ADDED`. `tasks get` shows the same entries in its `Context` row.
+- `remove` takes an entry id from `list`.
+- A reference the Task already holds is not added twice. `add` then prints `Task <id> already holds this reference. Nothing changed.` and exits `0`.
+- A Task holds at most 50 entries.
+- The context of a done or cancelled Task cannot change: `Task <id> is done, so its context cannot change.` (exit `1`).
+- A reference that names nothing is refused with the server's reason, for example `wiki/missing.md does not exist. Attach a file that exists.` (exit `1`).
+- Only the Task's owner or an admin changes its context: `Only Task <id>'s owner or an admin may change its context.` (exit `1`).
+- A Task's own run cannot change its context.
 
 ### Moving a Task
 
 | Command | Moves to | Notes |
 |---|---|---|
-| `accept <id> [--executor-type agent\|team\|workflow --executor-id <id>]` | `ready` | Names the executor. Without the flags the Task keeps its executor, or runs on Mini Agent when it has none. An In review Task is refused; use `revise`. |
+| `accept <id> [--executor-type agent\|team\|workflow --executor-id <id>]` | `ready` | Names the executor. Without the flags the Task keeps its executor, or runs on Mini Agent when it has none. On a Ready Task, `accept` with the flags changes the executor. The new executor starts from the brief, in a new session when the earlier executor already ran the Task. An In review Task is refused; use `revise`. |
 | `revise <id> --reason <feedback>` | `ready` | From In review only; any other status is refused. The reason is the feedback the next run acts on. |
 | `review <id>` | `in_review` | Needs an earlier run unless the Task is In progress. |
 | `complete <id>` | `done` | Needs an earlier run unless the Task is In review. |
 | `cancel <id>` | `cancelled` | |
-| `backlog <id>` | `backlog` | Clears the executor and the acceptance. |
+| `backlog <id>` | `backlog` | Clears the executor and the acceptance. A cancelled proposal keeps the executor it suggested. |
 
 Each takes `--reason <text>`; without it the reason is `Accepted`, `Moved to review`, `Completed`, `Cancelled`, or `Returned to Backlog` (`revise` requires it).
 
@@ -320,8 +360,7 @@ ixora company tasks start <id> --dry-run
 
 - a Ready Task, on its executor;
 - a Backlog Task with `--executor-type` and `--executor-id`, which accepts it onto that executor;
-- an In review Task again, as a new attempt without review feedback (use `revise` to send feedback);
-- an In progress Task whose last run failed or was cancelled, as a retry.
+- an In review Task again, as a new attempt without review feedback (use `revise` to send feedback). This is also the retry after a run that failed or was cancelled: every ended run leaves the Task In review.
 
 Starting a Task whose run is going joins that run and waits for it. The executor is chosen when a Task is accepted, or when a Backlog Task starts with the executor flags. The automation tick also starts accepted Ready Tasks on its own, so `start` is needed only to run one now.
 
@@ -330,7 +369,7 @@ Starting a Task whose run is going joins that run and waits for it. The executor
 | Outcome | Output | Exit |
 |---|---|---|
 | The run completes and its result is saved | The Task, then `Success: Task <title> run completed; the Task is <status>.` | `0` |
-| The run fails or is cancelled | The Task, then `Error: Task <title> run failed: <error>.` or `Error: Task <title> run was cancelled.` | `1` |
+| The run fails or is cancelled | The Task, now In review, then `Error: Task <title> run failed: <error>.` or `Error: Task <title> run was cancelled.` | `1` |
 | Someone moves the Task while its run is queued | The run is withdrawn: the Task, then `Error: Task <title> run was cancelled.` | `1` |
 | A later run replaced this one | The Task, then `Error: Run <run_id> is no longer Task <title>'s last run: run <run_id> started after it. See both with ixora company tasks runs <id>.` | `1` |
 | The server refuses the start | `Error:` with what to do (below) | `1`; `2` for a server fault such as `503` |
@@ -343,7 +382,7 @@ Refusals:
 
 | Server refusal | CLI message |
 |---|---|
-| An executor for a Task that is not in Backlog | `The executor is chosen when a Backlog Task is accepted or starts, and Task <id> is <status> on <executor>. Run ixora company tasks start <id> without --executor-type and --executor-id, or move it back with ixora company tasks backlog <id> to choose another.` |
+| An executor for a Task that is not in Backlog | `The executor is chosen when a Backlog Task is accepted or starts, and Task <id> is <status> on <executor>. Run ixora company tasks start <id> without --executor-type and --executor-id. To choose another, a Ready Task takes ixora company tasks accept <id> --executor-type <type> --executor-id <id>; any other moves back with ixora company tasks backlog <id> first.` |
 | A Backlog Task without an executor | `Task <id> is in Backlog. Accept it first with ixora company tasks accept <id>, or name its executor: ixora company tasks start <id> --executor-type agent --executor-id <id>.` |
 | The Project is proposed | `Task <id>'s Project is proposed. Approve it first with ixora company projects approve <project_id>.` |
 | An IBM i agent with an unbound profile (`409 bindings_required`) | `Run refused: <agent> has N profile unbound (...), and scheduled and Company runs use bindings only, never a default connection. Run: ixora agents bind <agent> <connection>` |
@@ -358,7 +397,7 @@ Company runs use profile bindings only, never a default connection. Bind the age
 
 ### `cancel-run`
 
-`cancel-run <id>` cancels the Task's live run (pending, running, or paused). The Task stays where it is; move it after with `cancel`, `backlog`, or `accept`. A Task with no live run exits `1` with `Task <id> has no live run.`
+`cancel-run <id>` cancels the Task's live run (pending, running, or paused). The Task moves to In review; start it again with `start`, or move it with `revise`, `cancel`, or `backlog`. A Task with no live run exits `1` with `Task <id> has no live run.` A run that ends before the cancel arrives exits `1` with `Run <run_id> of Task <id> has already ended.`
 
 ---
 
@@ -382,12 +421,12 @@ ixora company notes get [path] [--offset <n>]
 
 ## `apply`: set up from a file
 
-`apply` creates the setup Product, with the id `company-setup`, and its Sources and Routines in one request. Use it on an instance with no Products yet.
+`apply` creates the setup Goal, with the id `company-setup`, and its Sources and Routines in one request. Use it on an instance with no Goals yet.
 
 ```yaml
 # company.yaml
 name: Payroll
-purpose: Keep ACMEDEV payroll jobs healthy
+objective: Keep ACMEDEV payroll jobs healthy
 sources:
   - type: git
     reference: https://github.com/acme/payroll
@@ -410,9 +449,9 @@ JSON files work too. The file holds:
 | Key | Notes |
 |---|---|
 | `name` | Required. |
-| `purpose`, `metadata` | Optional. |
+| `objective`, `metadata` | Optional. |
 | `sources` | A list of `{type, reference, credential_ref?, config?, id?}`, as for `sources add`. |
-| `routines` | A list of `{name, template?, instructions?, executor_type?, executor_id?, cron_expr?, timezone?, enabled?}`, as for `routines create`. `auto_accept` is not accepted here: set it with `routines update` after applying. |
+| `routines` | A list of `{name, template?, instructions?, executor_type?, executor_id?, cron_expr?, timezone?, enabled?}`, as for `routines create`. `auto_accept` is not accepted here. A Routine from `apply` has auto accept off; turn it on with `routines update <id> --auto-accept` after applying. |
 
 The CLI checks the file before sending it: unknown keys, a missing name, a bad Source type, a Routine without a template or instructions, a lone executor field, and duplicate Routine names each exit `1`.
 
@@ -423,13 +462,13 @@ A file with a Source read from the server's disk (`markdown`, or a `git` path) n
 Re-applying is safe and only adds:
 
 - **New Sources** (a type and reference not applied before) and **new Routines** (a name not used before) are created.
-- **Existing records are never changed.** A changed cron, instructions, Source config, or Product name in the file is ignored. Change them with `routines update`, `products update`, and so on.
+- **Existing records are never changed.** A changed cron, instructions, Source config, or Goal name in the file is ignored. Change them with `routines update`, `goals update`, and so on.
 - **Nothing is deleted.** A Source or Routine removed from the file stays. Renaming a Routine in the file creates a second one.
 - A Source you removed with `sources remove` is not brought back.
-- When `company-setup` is archived, nothing is applied and `apply` exits `1` with `Product company-setup is archived, so nothing was applied.` Restore it with `ixora company products restore company-setup`, then apply again.
-- On an instance that already has other Products but no `company-setup`, `apply` is refused and exits `1`.
+- When `company-setup` is archived, nothing is applied and `apply` exits `1` with `Goal company-setup is archived, so nothing was applied.` Restore it with `ixora company goals restore company-setup`, then apply again.
+- On an instance that already has other Goals but no `company-setup`, `apply` is refused and exits `1`.
 
-The output says which case happened: `Created Product Payroll (company-setup) with 2 new Routines.`, or that the Product already existed and how many Routines were added.
+The output says which case happened: `Created Goal Payroll (company-setup) with 2 new Routines.`, or that the Goal already existed and how many Routines were added.
 
 ---
 

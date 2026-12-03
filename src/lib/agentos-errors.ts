@@ -356,7 +356,7 @@ function formatMigrationRequired(err: InternalServerError): string | null {
     err.errorId === "migration_required_error" ||
     err.message.includes("/databases/all/migrate");
   if (!isMigrationRequired) return null;
-  const table = /Table (\S+) has an invalid schema/.exec(err.message)?.[1];
+  const table = /Table (\S+) (?:has an invalid schema|was written by an older version)/.exec(err.message)?.[1];
   const where = table ? ` (table ${table})` : "";
   return `Database schema is behind this AgentOS version${where}. Run \`ixora databases migrate --all\`, then retry.`;
 }

@@ -347,6 +347,17 @@ describe("background runs on a durable-queue AgentOS", () => {
     expect(process.exitCode).toBe(0);
   });
 
+  it("agents continue --confirm on a run it never cached asks for the session before reading it", async () => {
+    await run("agents", "continue", "ag-1", "run-1", "--confirm");
+
+    expect(stderr.join("")).toContain(
+      "Run run-1 did not pause on this machine, so the CLI does not know its session. Pass it: ixora agents continue ag-1 run-1 --confirm --session-id <session_id>",
+    );
+    expect(requestFn).not.toHaveBeenCalled();
+    expect(agentContinueFn).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+  });
+
   it("agents continue --confirm on a run that is not paused says so", async () => {
     serve(() => ({ ...QUEUED, status: "COMPLETED" }));
 
