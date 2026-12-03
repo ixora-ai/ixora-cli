@@ -488,6 +488,9 @@ pending calls from the server instead. This is how to resolve a pause in a run t
 start, such as a Company Task's run or one Ixora Assistant started. A run that is
 not paused on a tool call exits `1` with
 `Run <run_id> is not waiting for a tool confirmation (status <status>).`
+Without `--session-id`, the command exits `1` before it calls the server,
+because the server reads a run only within its session. Take the session id
+from the run's output, for example `ixora company tasks get <task_id>`.
 
 ---
 
