@@ -30,12 +30,11 @@ const PERFORMANCE_ENTRY = {
 
 const requestFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
   }
-  // Distinct classes so `handleError`'s instanceof branches disambiguate
-  // (it checks AuthenticationError before NotFoundError).
+  // Distinct classes so `handleError`'s instanceof branches disambiguate.
   class APIError extends Error {}
   class AuthenticationError extends Error {}
   class BadRequestError extends Error {}
@@ -62,7 +61,7 @@ const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import(
   "../../src/lib/agentos-context.js"
 );
-const { NotFoundError } = await import("@worksofadam/agentos-sdk");
+const { NotFoundError } = await import("@ibm/agentos-sdk");
 
 const BASE = ["--url", "http://test"];
 

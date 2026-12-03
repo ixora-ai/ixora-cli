@@ -17,10 +17,6 @@ export const GATED_FEATURES = {
   evals: { env: "IXORA_FEATURE_EVALS", label: "Manage eval runs" },
   approvals: { env: "IXORA_FEATURE_APPROVALS", label: "Manage approvals" },
   schedules: { env: "IXORA_FEATURE_SCHEDULES", label: "Manage schedules" },
-  workspace: {
-    env: "IXORA_FEATURE_WORKSPACE",
-    label: "Create and manage AgentOS workspaces",
-  },
 } as const;
 
 export type FeatureName = keyof typeof GATED_FEATURES;
@@ -33,8 +29,8 @@ export function isValidFeatureName(name: string): name is FeatureName {
 }
 
 /**
- * Client-side CLI config — separate from ~/.ixora/.env (which is stack
- * deployment config mounted into containers). Holds only `features:` today.
+ * Client-side CLI config — separate from ~/.ixora/.env (which holds instance
+ * credentials and the default instance). Holds only `features:` today.
  */
 export function defaultFeatureConfigPath(): string {
   return join(IXORA_DIR, "config.yaml");

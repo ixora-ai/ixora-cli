@@ -76,7 +76,7 @@ describe("features command", () => {
   it("list emits a {data:[...]} JSON envelope with every feature off by default", () => {
     const { stdout } = capture(() => cmdFeaturesList(new Command(), cfg));
     const parsed = JSON.parse(stdout);
-    expect(parsed.data).toHaveLength(5);
+    expect(parsed.data).toHaveLength(4);
     for (const row of parsed.data) {
       expect(row.enabled).toBe(false);
       expect(row.source).toBe("default");
@@ -86,7 +86,6 @@ describe("features command", () => {
       "evals",
       "approvals",
       "schedules",
-      "workspace",
     ]);
   });
 
@@ -121,7 +120,7 @@ describe("features command", () => {
     expect(exited).toBe(1);
     expect(stderr).toContain("Unknown feature 'bogus'");
     expect(stderr).toContain(
-      "workflows, evals, approvals, schedules, workspace",
+      "workflows, evals, approvals, schedules",
     );
   });
 

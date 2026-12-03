@@ -1,14 +1,15 @@
 import {
   APIError,
-  AuthenticationError,
   BadRequestError,
   InternalServerError,
   NotFoundError,
   RateLimitError,
   RemoteServerUnavailableError,
   UnprocessableEntityError,
-} from "@worksofadam/agentos-sdk";
+} from "@ibm/agentos-sdk";
 import chalk from "chalk";
+import { CLI_NAME } from "./constants.js";
+import { instanceLocation } from "./systems.js";
 
 // Error handling ported from agno-cli/src/lib/errors.ts.
 // Diagnostic messages adjusted to point at ixora's CLI surface.
@@ -31,17 +32,121 @@ export interface ErrorContext {
    */
   listCommand?: string;
   /**
-   * True when --url was overridden at the command line. Used to switch the
-   * connection-error hint away from `ixora stack status` (which only checks
-   * configured systems, not arbitrary URLs).
+   * True when --url was overridden at the command line. Switches the
+   * connection-error hint to a plain reachability check.
    */
   viaOverrideUrl?: boolean;
-  /**
-   * Kind of the resolved instance (from `urlContext`). Connection-error
-   * hints branch on it: `ixora stack status` only diagnoses stack
-   * instances, so external/workspace targets get their own hint.
-   */
-  instanceKind?: "stack" | "external" | "workspace";
+  /** The resolved instance id (from `urlContext`); undefined for a `--url` target. */
+  instanceId?: string;
+  /** Text appended to a NotFoundError message, after the id. */
+  detail?: string;
+}
+
+/**
+ * Refusals from ixora's auth layer (the caller middleware and the `/auth`
+ * routes). They print as the server words them, followed by the status and the
+ * id: `<detail> (401 session_revoked)`.
+ */
+const AUTH_ERROR_IDS: ReadonlySet<string> = new Set([
+  "authentication_required",
+  "invalid_credentials",
+  "session_revoked",
+  "session_stale",
+  "invalid_token",
+  "service_account_owner_disabled",
+  "service_account_exceeds_role",
+  "schedule_owner_inactive",
+  "schedule_owner_denied",
+  "no_role",
+  "invalid_code",
+  "password_required",
+  "weak_password",
+  "insufficient_scope",
+  "route_unmapped",
+  "people_only",
+  "user_not_found",
+  "user_exists",
+  "user_disabled",
+  "last_admin",
+  "cannot_remove_self",
+  "bootstrap_admin",
+  "service_account_name_taken",
+  "service_account_exists",
+  "service_account_not_found",
+  "service_account_lifetime",
+  "service_account_mint_moved",
+  "privileged_scopes",
+  "authz_read_only",
+  "role_not_found",
+  "role_exists",
+  "invalid_role_name",
+  "invalid_scope",
+  "scope_reserved",
+  "role_locked",
+  "role_default",
+  "role_in_use",
+  "role_not_builtin",
+  "role_required",
+  "role_exceeds_owner",
+  "auth_disabled",
+  "rate_limited",
+  "auth_unavailable",
+]);
+
+function signInCommand(ctx?: ErrorContext): string {
+  return `ixora login -i ${ctx?.instanceId ?? "<instance>"}`;
+}
+
+function signInHint(ctx?: ErrorContext): string {
+  return `Sign in with \`${signInCommand(ctx)}\`, or pass a service-account token with --key-stdin or IXORA_KEY.`;
+}
+
+/** agno's 401 for a request with no credential: its middleware answers before ixora's. */
+const MISSING_CREDENTIAL = "Authorization header missing";
+
+/**
+ * An auth refusal, or agno's own `{detail}`-only 401/403 ("Token has expired",
+ * "Insufficient permissions. Required scope(s): …", "Invalid or expired
+ * service account token"), which prints verbatim with its status. Read by
+ * shape, not class, so any error carrying `status` and `errorId` qualifies
+ * (the SDK's, and `AuthRequestError` from the public `/auth` routes).
+ */
+function describeAuthRefusal(err: unknown, ctx?: ErrorContext): DescribedError | null {
+  const { status, errorId, message: rawMessage } = (err ?? {}) as {
+    status?: unknown;
+    errorId?: unknown;
+    message?: unknown;
+  };
+  if (typeof status !== "number" || typeof rawMessage !== "string") return null;
+  const message = sanitizeServerMessage(rawMessage);
+  if (typeof errorId !== "string") {
+    if (status === 401 && message === MISSING_CREDENTIAL) {
+      return { message: `${message}. ${signInHint(ctx)} (401)`, exitCode: 1 };
+    }
+    return status === 401 || status === 403
+      ? { message: `${message} (${status})`, exitCode: 1 }
+      : null;
+  }
+  if (!AUTH_ERROR_IDS.has(errorId)) return null;
+  let text = message;
+  if (errorId === "session_revoked") {
+    const where = ctx?.instanceId ?? hostOf(ctx?.url) ?? "this instance";
+    text = `Your sign-in on ${where} was revoked. Sign in again with \`${signInCommand(ctx)}\`.`;
+  } else if (errorId === "authentication_required") {
+    text = `${message.replace(/\.$/, "")}. ${signInHint(ctx)}`;
+  }
+  // agno and ixora word a missing scope the same way; only the status shows.
+  const suffix = errorId === "insufficient_scope" ? `(${status})` : `(${status} ${errorId})`;
+  return { message: `${text} ${suffix}`, exitCode: status >= 500 ? 2 : 1 };
+}
+
+function hostOf(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    return new URL(url).host || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function isConnectionError(err: unknown): boolean {
@@ -76,6 +181,31 @@ export function isNotFoundError(err: unknown): boolean {
 }
 
 /**
+ * Error context for a failed `continue`. The route answers 404 for a missing
+ * agent, team or workflow, and also ("No runs found for run ID <id>") for a
+ * run the caller cannot see: another user's run, or a wrong run or session
+ * id. The second names the run, keeps the server's words and states the
+ * owner rule.
+ */
+export function continueErrorContext(
+  err: unknown,
+  resource: string,
+  identifier: string | undefined,
+  listCommand: string,
+  runId: string | undefined,
+): ErrorContext {
+  const message = err instanceof Error ? err.message : "";
+  if (isNotFoundError(err) && /\b(no runs found|run not found)\b/i.test(message)) {
+    return {
+      resource: "Run",
+      identifier: runId,
+      detail: `The server said: ${sanitizeServerMessage(message)}. Only the user a run belongs to can continue it; check the run id and --session-id.`,
+    };
+  }
+  return { resource, identifier, listCommand };
+}
+
+/**
  * True when the SDK gave up waiting for a response: it raises a status-0
  * `APIError("Request timed out after <n>ms")`. Lets long-blocking commands
  * say what the server is still doing instead of the generic `API error (0)`.
@@ -88,28 +218,60 @@ export function isTimeoutError(err: unknown): boolean {
   );
 }
 
+/**
+ * FastAPI validation items as `field: message`. Their `input` and `ctx` are
+ * never shown: they echo what was sent, which can be a password.
+ */
+function validationItems(detail: unknown[]): string[] {
+  return detail.map((item) => {
+    const d = (item ?? {}) as { loc?: unknown; msg?: unknown };
+    // d.loc is typically ["body", "<field>", ...]. When the error is on the
+    // body as a whole (loc=["body"]), slice(1).join(".") collapses to "" —
+    // which would render as a bare "- : ..." line. Fall back through
+    // `raw -> first loc element -> "request body"` so we never emit an empty
+    // field name.
+    const loc = Array.isArray(d.loc) ? d.loc.map(String) : [];
+    const field = loc.slice(1).join(".") || loc[0] || "request body";
+    return `${field}: ${typeof d.msg === "string" ? d.msg : "invalid"}`;
+  });
+}
+
+const SERVER_MESSAGE_MAX = 300;
+
+/**
+ * A server's error text as the CLI prints it: a JSON body is reduced to its
+ * `detail` (a validation list to field and message only), and the text is cut
+ * at 300 characters. Every 4xx/5xx body the CLI shows goes through here.
+ */
+export function sanitizeServerMessage(message: string): string {
+  let text = message;
+  try {
+    const parsed: unknown = JSON.parse(message);
+    if (parsed && typeof parsed === "object") {
+      const detail = (parsed as { detail?: unknown }).detail;
+      text = Array.isArray(detail)
+        ? validationItems(detail).join("; ")
+        : typeof detail === "string"
+          ? detail
+          : "(the response had no detail)";
+    }
+  } catch {
+    // plain text
+  }
+  return text.length > SERVER_MESSAGE_MAX ? `${text.slice(0, SERVER_MESSAGE_MAX)}…` : text;
+}
+
 function formatValidationError(message: string): string {
   try {
     const parsed = JSON.parse(message);
     if (parsed && Array.isArray(parsed.detail)) {
-      const lines = parsed.detail.map(
-        (d: { loc?: string[]; msg?: string }) => {
-          // d.loc is typically ["body", "<field>", ...]. When the error is on
-          // the body as a whole (loc=["body"]), slice(1).join(".") collapses
-          // to "" — which would render as a bare "- : ..." line. Fall back
-          // through `raw -> first loc element -> "request body"` so we never
-          // emit an empty field name.
-          const raw = d.loc?.slice(1).join(".") ?? "";
-          const field = raw || d.loc?.[0] || "request body";
-          return `  - ${field}: ${d.msg ?? "invalid"}`;
-        },
-      );
+      const lines = validationItems(parsed.detail).map((line) => `  - ${line}`);
       return `Validation error:\n${lines.join("\n")}`;
     }
   } catch {
     /* not JSON */
   }
-  return `Validation error: ${message}`;
+  return `Validation error: ${sanitizeServerMessage(message)}`;
 }
 
 function writeErr(msg: string): void {
@@ -125,29 +287,26 @@ function writeErr(msg: string): void {
 function formatNotFound(ctx?: ErrorContext): string {
   const what = ctx?.resource ?? "Resource";
   const id = ctx?.identifier;
-  const head = id ? `${what} '${id}' not found.` : `${what} not found.`;
+  const base = id ? `${what} '${id}' not found.` : `${what} not found.`;
+  const head = ctx?.detail ? `${base} ${ctx.detail}` : base;
   if (!ctx?.listCommand) return head;
   return `${head} Run \`${ctx.listCommand}\` to see available IDs.`;
 }
 
 /**
- * Switch the connection-error hint based on what the user is targeting.
- * `ixora stack status` only diagnoses stack instances, so it's misleading
- * for an arbitrary --url, an external instance, or a workspace.
+ * The connection-error hint, by what the user is targeting: an arbitrary
+ * --url, a local instance (runs from the release compose file) or a remote one.
  */
 function formatConnectionError(ctx?: ErrorContext): string {
   const target = ctx?.url ? ` to ${ctx.url}` : "";
+  const probe = ctx?.url ? ` (e.g. \`curl ${ctx.url}/health\`)` : "";
   if (ctx?.viaOverrideUrl && ctx?.url) {
-    return `Cannot connect${target} -- verify the URL is reachable (e.g. \`curl ${ctx.url}/health\`).`;
+    return `Cannot connect${target} -- verify the URL is reachable${probe}.`;
   }
-  if (ctx?.instanceKind === "external") {
-    const probe = ctx?.url ? ` (e.g. \`curl ${ctx.url}/health\`)` : "";
-    return `Cannot connect${target} -- the instance is external; verify its AgentOS is up${probe}.`;
+  if (ctx?.url && instanceLocation(ctx.url) === "local") {
+    return `Cannot connect${target} -- is the local instance running? Check with \`docker compose ps\` or \`podman compose ps\` in its folder.`;
   }
-  if (ctx?.instanceKind === "workspace") {
-    return `Cannot connect${target} -- is the workspace up? Run \`ixora workspace up\` from its directory, or check \`ixora instances list\`.`;
-  }
-  return `Cannot connect${target} -- is the instance running? Try \`ixora stack status\`.`;
+  return `Cannot connect${target} -- verify the instance's AgentOS is up${probe}.`;
 }
 
 /**
@@ -160,7 +319,7 @@ function reclassifyInternalServerError(
   err: InternalServerError,
   ctx?: ErrorContext,
 ): { message: string; exitCode: number } | null {
-  const match = /^(\d{3}):\s*(.*)$/s.exec(err.message);
+  const match = /^(\d{3}):\s*(.*)$/s.exec(sanitizeServerMessage(err.message));
   if (!match) return null;
   const status = Number.parseInt(match[1] ?? "", 10);
   const detail = (match[2] ?? "").trim();
@@ -188,10 +347,9 @@ function reclassifyInternalServerError(
  * escape (`GET /sessions` and most others) answers
  * `Internal server error (MigrationRequiredError)` with
  * `error_id: "migration_required_error"` — but only when the server's
- * exception handlers emit agno's error identity (ixora: ibmi-agi/ixora#244;
+ * exception handlers emit agno's error identity (ixora: ixora-ai/ixora#244;
  * before that an escaped error is a plain-text `Internal Server Error` with
- * nothing to key on). Either signal means the fix is a migration, not
- * `ixora stack status`.
+ * nothing to key on). Either signal means the fix is a migration.
  */
 function formatMigrationRequired(err: InternalServerError): string | null {
   const isMigrationRequired =
@@ -209,7 +367,7 @@ function formatMigrationRequired(err: InternalServerError): string | null {
  */
 export interface DescribedError {
   message: string;
-  /** 1 = user/input error, 2 = system/stack fault. */
+  /** 1 = user/input error, 2 = system fault. */
   exitCode: number;
 }
 
@@ -219,23 +377,26 @@ export interface DescribedError {
  * TUI renders the same messages in-transcript instead of exiting.
  */
 export function describeError(err: unknown, ctx?: ErrorContext): DescribedError {
-  if (err instanceof AuthenticationError) {
-    return {
-      message:
-        "Authentication failed. Set or clear the system's AgentOS key (SYSTEM_<ID>_AGENTOS_KEY in ~/.ixora/.env; leave unset for local unauth).",
-      exitCode: 1,
-    };
-  }
+  const auth = describeAuthRefusal(err, ctx);
+  if (auth) return auth;
   if (err instanceof NotFoundError) {
     return { message: formatNotFound(ctx), exitCode: 1 };
   }
   if (err instanceof BadRequestError) {
-    return { message: `Invalid request: ${err.message}`, exitCode: 1 };
+    return { message: `Invalid request: ${sanitizeServerMessage(err.message)}`, exitCode: 1 };
   }
   if (err instanceof UnprocessableEntityError) {
     return { message: formatValidationError(err.message), exitCode: 1 };
   }
   if (err instanceof RateLimitError) {
+    // A 429 with an `error_id` (e.g. `run_continue_limit`: too many continues
+    // in flight) says when to retry; keep its message.
+    if (err.errorId) {
+      return {
+        message: `${sanitizeServerMessage(err.message)} (429 ${err.errorId})`,
+        exitCode: 2,
+      };
+    }
     return { message: "Rate limited. Wait and retry.", exitCode: 2 };
   }
   if (err instanceof InternalServerError) {
@@ -251,7 +412,7 @@ export function describeError(err: unknown, ctx?: ErrorContext): DescribedError 
       return { message: reclassified.message, exitCode: reclassified.exitCode };
     }
     return {
-      message: `Server error: ${err.message}\nRun \`ixora stack status\` for diagnostics.`,
+      message: `Server error: ${sanitizeServerMessage(err.message)}\nRun \`${CLI_NAME} status\` for diagnostics.`,
       exitCode: 2,
     };
   }
@@ -260,29 +421,27 @@ export function describeError(err: unknown, ctx?: ErrorContext): DescribedError 
     // missing optional dependency). Surface the backend detail instead of
     // masking every 503 as a generic outage — a truly-down server surfaces as
     // a connection error in the next branch, not a 503.
-    const detail = err.message?.trim();
+    const detail = sanitizeServerMessage(err.message ?? "").trim();
     return {
       message: detail
         ? `Server unavailable: ${detail}`
-        : "Server unavailable. Is the instance running? `ixora stack status`",
+        : `Server unavailable. Is the instance running? \`${CLI_NAME} status\``,
       exitCode: 2,
     };
   }
   if (isConnectionError(err) || isNetworkAPIError(err)) {
     return { message: formatConnectionError(ctx), exitCode: 2 };
   }
-  if (err instanceof APIError && err.status === 403) {
-    const isAdmin = err.message.toLowerCase().includes("admin");
-    return {
-      message: isAdmin
-        ? "This operation requires admin scope. Check your AgentOS key permissions."
-        : "Access denied. Check your AgentOS key permissions.",
-      exitCode: 1,
-    };
+  // A refusal that carries an `error_id` (every ixora route's refusals, e.g.
+  // the run guard's `profile_unbound`, `connection_in_use`,
+  // `credential_unreadable`) and that no branch above words better: its
+  // detail says what to fix, so it prints without the HTTP prefix.
+  if (err instanceof APIError && err.errorId && err.status >= 400 && err.status < 500) {
+    return { message: sanitizeServerMessage(err.message), exitCode: 1 };
   }
   if (err instanceof APIError) {
     return {
-      message: `API error (${err.status}): ${err.message}`,
+      message: `API error (${err.status}): ${sanitizeServerMessage(err.message)}`,
       exitCode: err.status >= 500 ? 2 : 1,
     };
   }

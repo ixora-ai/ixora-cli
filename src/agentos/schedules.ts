@@ -5,9 +5,10 @@ import {
   getClient,
   getClientWithTimeout,
   hasExplicitTimeout,
+  instanceLabel,
   urlContext,
 } from "../lib/agentos-client.js";
-import { handleError, isTimeoutError } from "../lib/agentos-errors.js";
+import { handleError, isTimeoutError, sanitizeServerMessage } from "../lib/agentos-errors.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
   getOutputFormat,
@@ -18,6 +19,9 @@ import {
   writeError,
   writeSuccess,
 } from "../lib/agentos-output.js";
+import { isPromptCancellation } from "../lib/agentos-admin.js";
+import type { AgentOSClient } from "@ibm/agentos-sdk";
+import { ago, PICK_LIMIT, pageChoices, pickArgument } from "../lib/agentos-pick.js";
 
 export const schedulesCommand = new Command("schedules").description(
   "Manage schedules",
@@ -62,7 +66,7 @@ schedulesCommand
           }
         | undefined;
 
-      outputList(
+      await outputList(
         cmd,
         data.map((s) => ({
           id: s.id ?? "",
@@ -102,11 +106,12 @@ schedulesCommand
 
 schedulesCommand
   .command("get")
-  .argument("<id>", "Schedule ID")
+  .argument("[id]", "Schedule ID; omit it to choose in a terminal")
   .description("Get schedule details")
-  .action(async (id: string, _options, cmd) => {
+  .action(async (id: string | undefined, _options, cmd) => {
     try {
       const client = getClient(cmd);
+      id ??= await chooseSchedule(cmd, client);
       const result = await client.schedules.get(id);
 
       const format = getOutputFormat(cmd);
@@ -177,6 +182,7 @@ schedulesCommand
         },
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, {
         resource: "Schedule",
         identifier: id,
@@ -191,7 +197,10 @@ schedulesCommand
   .description("Create a schedule")
   .requiredOption("--name <name>", "Schedule name (required)")
   .requiredOption("--cron <expr>", "Cron expression (required)")
-  .requiredOption("--endpoint <url>", "Endpoint URL (required)")
+  .requiredOption(
+    "--endpoint <path>",
+    "Endpoint path on this instance, starting with / (e.g. /agents/<id>/runs) (required)",
+  )
   .addOption(
     new Option("--method <method>", "HTTP method (required)")
       .choices(["GET", "POST", "PUT", "PATCH", "DELETE"])
@@ -204,7 +213,7 @@ schedulesCommand
   )
   .option("--max-retries <n>", "Maximum retries", parseNonNegativeInt,
   )
-  .option("--retry-delay-seconds <n>", "Retry delay in seconds", parseNonNegativeInt,
+  .option("--retry-delay-seconds <n>", "Retry delay in seconds", parsePositiveInt,
   )
   .action(async (_options, cmd) => {
     try {
@@ -237,7 +246,10 @@ schedulesCommand
 
       const format = getOutputFormat(cmd);
       if (format === "json") {
-        printJson(result);
+        outputDetail(cmd, result as Record<string, unknown>, {
+          labels: [],
+          keys: [],
+        });
         return;
       }
 
@@ -267,8 +279,16 @@ schedulesCommand
   .description("Update a schedule")
   .option("--name <name>", "Schedule name")
   .option("--cron <expr>", "Cron expression")
-  .option("--endpoint <url>", "Endpoint URL")
-  .option("--method <method>", "HTTP method")
+  .option("--endpoint <path>", "Endpoint path on this instance, starting with / (e.g. /agents/<id>/runs)")
+  .addOption(
+    new Option("--method <method>", "HTTP method").choices([
+      "GET",
+      "POST",
+      "PUT",
+      "PATCH",
+      "DELETE",
+    ]),
+  )
   .option("--description <desc>", "Schedule description")
   .option("--payload <json>", "Request payload as JSON")
   .option("--timezone <tz>", "Timezone")
@@ -276,7 +296,7 @@ schedulesCommand
   )
   .option("--max-retries <n>", "Maximum retries", parseNonNegativeInt,
   )
-  .option("--retry-delay-seconds <n>", "Retry delay in seconds", parseNonNegativeInt,
+  .option("--retry-delay-seconds <n>", "Retry delay in seconds", parsePositiveInt,
   )
   .action(async (id: string, _options, cmd) => {
     try {
@@ -295,16 +315,19 @@ schedulesCommand
       }
 
       const updateOpts: Record<string, unknown> = {};
-      if (opts.name) updateOpts.name = opts.name;
-      if (opts.cron) updateOpts.cronExpr = opts.cron;
-      if (opts.endpoint) updateOpts.endpoint = opts.endpoint;
-      if (opts.method) updateOpts.method = opts.method;
-      if (opts.description) updateOpts.description = opts.description;
+      // `!== undefined`, not truthiness: `--max-retries 0` must reach the server.
+      if (opts.name !== undefined) updateOpts.name = opts.name;
+      if (opts.cron !== undefined) updateOpts.cronExpr = opts.cron;
+      if (opts.endpoint !== undefined) updateOpts.endpoint = opts.endpoint;
+      if (opts.method !== undefined) updateOpts.method = opts.method;
+      if (opts.description !== undefined)
+        updateOpts.description = opts.description;
       if (payload) updateOpts.payload = payload;
-      if (opts.timezone) updateOpts.timezone = opts.timezone;
-      if (opts.timeoutSeconds) updateOpts.timeoutSeconds = opts.timeoutSeconds;
-      if (opts.maxRetries) updateOpts.maxRetries = opts.maxRetries;
-      if (opts.retryDelaySeconds)
+      if (opts.timezone !== undefined) updateOpts.timezone = opts.timezone;
+      if (opts.timeoutSeconds !== undefined)
+        updateOpts.timeoutSeconds = opts.timeoutSeconds;
+      if (opts.maxRetries !== undefined) updateOpts.maxRetries = opts.maxRetries;
+      if (opts.retryDelaySeconds !== undefined)
         updateOpts.retryDelaySeconds = opts.retryDelaySeconds;
 
       const result = await client.schedules.update(id, updateOpts);
@@ -440,7 +463,7 @@ schedulesCommand
           }
         | undefined;
 
-      outputList(
+      await outputList(
         cmd,
         (data as Record<string, unknown>[]).map((run) => ({
           id: run.id ?? "",
@@ -482,12 +505,14 @@ schedulesCommand
 
 schedulesCommand
   .command("get-run")
-  .argument("<id>", "Schedule ID")
-  .argument("<run_id>", "Run ID")
+  .argument("[id]", "Schedule ID; omit it to choose in a terminal")
+  .argument("[run_id]", "Run ID; omit it to choose in a terminal")
   .description("Get details for a single schedule run")
-  .action(async (id: string, runId: string, _options, cmd) => {
+  .action(async (id: string | undefined, runId: string | undefined, _options, cmd) => {
     try {
       const client = getClient(cmd);
+      id ??= await chooseSchedule(cmd, client);
+      runId ??= await chooseScheduleRun(cmd, client, id);
       const result = await client.schedules.getRun(id, runId);
 
       const format = getOutputFormat(cmd);
@@ -539,6 +564,7 @@ schedulesCommand
         },
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, { resource: "Schedule run", ...urlContext(cmd) });
     }
   });
@@ -580,14 +606,27 @@ schedulesCommand
           );
       triggered = true;
       const result = await triggerClient.schedules.trigger(id);
+      const run = result as Record<string, unknown>;
+      // The route answers 200 with the run row whatever the run's outcome; a
+      // run that did not succeed (a refused fire included) exits 1. A paused
+      // run waits for approval and is not a failure.
+      const failed = run.status !== "success" && run.status !== "paused";
+      const reportFailure = () => {
+        const error = typeof run.error === "string" ? sanitizeServerMessage(run.error) : "";
+        const code = typeof run.status_code === "number" ? ` (HTTP ${run.status_code})` : "";
+        writeError(
+          `Schedule run ${String(run.status ?? "did not succeed")}${code}${error ? `: ${error}` : ""}`.replace(/\.?$/, "."),
+        );
+        process.exitCode = 1;
+      };
 
       const format = getOutputFormat(cmd);
       if (format === "json") {
         printJson(result);
+        if (failed) reportFailure();
         return;
       }
 
-      const run = result as Record<string, unknown>;
       outputDetail(
         cmd,
         {
@@ -617,7 +656,8 @@ schedulesCommand
           ],
         },
       );
-      writeSuccess("Schedule triggered.");
+      if (failed) reportFailure();
+      else writeSuccess("Schedule triggered.");
     } catch (err) {
       if (triggered && isTimeoutError(err)) {
         // The server does not cancel the run when the client goes away, so
@@ -636,3 +676,33 @@ schedulesCommand
       });
     }
   });
+
+/** `get` / `get-run` with no schedule ID: choose from the schedules. */
+function chooseSchedule(cmd: Command, client: AgentOSClient): Promise<string> {
+  return pickArgument(cmd, {
+    what: "a schedule ID",
+    listCommand: "ixora schedules list",
+    message: "Schedule",
+    empty: `No schedules on ${instanceLabel(cmd)}. Create one first: ixora schedules create`,
+    load: async () =>
+      pageChoices(await client.schedules.list({ limit: PICK_LIMIT }), "id", (s) => ({
+        label: s.name,
+        details: [s.cron_expr ?? s.cron, s.enabled === false ? "disabled" : ""],
+      })),
+  });
+}
+
+/** `get-run` with no run ID: choose from the schedule's runs. */
+function chooseScheduleRun(cmd: Command, client: AgentOSClient, scheduleId: string): Promise<string> {
+  return pickArgument(cmd, {
+    what: "a run ID",
+    listCommand: `ixora schedules runs ${scheduleId}`,
+    message: "Run",
+    empty: `Schedule ${scheduleId} has not run yet.`,
+    load: async () =>
+      pageChoices(await client.schedules.listRuns(scheduleId), "id", (r) => ({
+        label: r.status,
+        details: [`attempt ${r.attempt ?? 1}`, ago(r.triggered_at)],
+      })),
+  });
+}

@@ -11,7 +11,7 @@
 // Per-message errors render in-transcript — never through handleError (it
 // process.exits) — so one transient failure never kills the session.
 
-import type { AgentStream, StreamEvent } from "@worksofadam/agentos-sdk";
+import type { AgentStream, StreamEvent } from "@ibm/agentos-sdk";
 import type { Command } from "commander";
 import {
   getClient,
@@ -20,11 +20,12 @@ import {
   resetClient,
   urlContext,
 } from "../agentos-client.js";
+import { issueCancel } from "../agentos-background.js";
 import { type ContinuePayload, sendContinue } from "../agentos-continue.js";
 import { describeError, handleError } from "../agentos-errors.js";
 import { getAgentOSContext, setAgentOSContext } from "../agentos-context.js";
 import { resolveAgentOSTarget } from "../agentos-resolver.js";
-import { readSystems } from "../systems.js";
+import { instanceLocation, readSystems } from "../systems.js";
 import { envGet } from "../env.js";
 import type { ChatShell } from "./app.js";
 import {
@@ -49,6 +50,7 @@ import {
 } from "./components/pickers.js";
 import { promptPauseDecision } from "./components/pause-prompt.js";
 import { TurnView, userMessageLine } from "./components/transcript-view.js";
+import { CLI_NAME } from "../constants.js";
 
 interface EntitySummary {
   id: string;
@@ -64,8 +66,13 @@ interface DiscoveredEntities {
   workflows: EntitySummary[];
 }
 
+/** The team a bare `ixora chat` opens when the instance serves it: Ixora Assistant, agno's OS Manager team. */
+export const DEFAULT_TEAM_ID = "superagent";
+
 export interface ChatStartOptions {
   entity?: { kind: EntityKind; id: string };
+  /** Open the picker on this kind instead of a default entity. */
+  pick?: EntityKind;
   sessionId?: string;
   bypassConfirmations?: boolean;
 }
@@ -158,8 +165,15 @@ export class ChatController {
       }
       this.setEntity(found, { announce: false });
     } else {
-      const picked = await this.pickEntity("agent");
-      if (!picked) {
+      // No entity named: Ixora Assistant when this instance serves it (agno lists
+      // it among the teams), else the picker. A resumed session belongs to
+      // whichever entity created it, so `--session` alone always picks.
+      const superAgent = options.pick || options.sessionId
+        ? undefined
+        : this.entities.teams.find((t) => t.id === DEFAULT_TEAM_ID);
+      if (superAgent) {
+        this.setEntity({ kind: "team", id: superAgent.id, name: superAgent.name });
+      } else if (!(await this.pickEntity(options.pick ?? "agent"))) {
         await this.app.exit(0);
       }
     }
@@ -341,13 +355,13 @@ export class ChatController {
   /** Fire-and-forget REST cancel (abort() only kills the local fetch). */
   private restCancel(runId: string | null): Promise<void> {
     if (!runId || !this.entity) return Promise.resolve();
-    const client = getClient(this.cmd);
-    const cancel =
-      this.entity.kind === "agent"
-        ? client.agents.cancel(this.entity.id, runId)
-        : this.entity.kind === "team"
-          ? client.teams.cancel(this.entity.id, runId)
-          : client.workflows.cancel(this.entity.id, runId);
+    const cancel = issueCancel(
+      getClient(this.cmd),
+      this.entity.kind,
+      this.entity.id,
+      runId,
+      this.state.sessionId,
+    );
     return cancel.catch(() => {
       // Best-effort: the local stream is already gone.
     });
@@ -376,10 +390,24 @@ export class ChatController {
    */
   private reportUnsupportedPause(pause: CapturedPause): void {
     const kind = this.entity?.kind ?? "agent";
+    const id = this.entity?.id ?? pause.entityId;
+    // Each kind's `continue` takes the resolved requirements in its own form.
+    const resolved =
+      kind === "agent"
+        ? "'<tool_results JSON>'"
+        : kind === "team"
+          ? "--requirements '<requirements JSON>'"
+          : "'<step_requirements JSON>'";
+    const sessionId = pause.sessionId ?? this.sessionId;
+    const session = sessionId ? ` --session-id ${sessionId}` : "";
+    const gated =
+      kind === "workflow"
+        ? ` (turn the command on first with \`${CLI_NAME} features enable workflows\`)`
+        : "";
     this.addError(
       "the run paused with requirements chat cannot answer (no confirmation-gated tools — " +
         "likely user-input or external approval). It remains paused; resolve it with " +
-        `\`ixora ${kind}s continue ${pause.runId}\` or \`ixora approvals list\`.`,
+        `\`${CLI_NAME} ${kind}s continue ${id} ${pause.runId} ${resolved}${session}\`${gated}.`,
     );
   }
 
@@ -615,7 +643,7 @@ export class ChatController {
       const systems = readSystems();
       if (systems.length === 0) {
         this.addError(
-          "no instances configured. Run `ixora stack install` or `ixora instances add`.",
+          `no instances configured. Register one with \`${CLI_NAME} instances add\`.`,
         );
         return;
       }
@@ -631,19 +659,14 @@ export class ChatController {
         ordered.map((s) => ({
           value: s.id,
           label: s.id === defaultId ? `${s.id} (default)` : s.id,
-          description:
-            s.kind === "external"
-              ? `external · ${s.url}`
-              : s.kind === "workspace"
-                ? `workspace · ${s.workspace}`
-                : "stack",
+          description: `${instanceLocation(s.url)} · ${s.url}`,
         })),
       );
       if (!item) return;
       target = item.value;
     }
     try {
-      // The resolver's helpers (e.g. getApiPortBase) console.warn on bad
+      // The resolver's helpers may console.warn on bad
       // config values — a raw stdout write would corrupt the live TUI.
       // Capture and re-render as transcript lines instead.
       const warnings: string[] = [];

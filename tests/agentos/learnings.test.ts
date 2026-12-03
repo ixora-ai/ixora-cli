@@ -23,7 +23,7 @@ const deleteFn = vi.fn();
 const listUsersFn = vi.fn();
 const deleteUserFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     learnings = {
       list: listFn,
@@ -56,7 +56,7 @@ vi.mock("@worksofadam/agentos-sdk", () => {
   };
 });
 
-const { APIError } = await import("@worksofadam/agentos-sdk");
+const { APIError } = await import("@ibm/agentos-sdk");
 const { createProgram } = await import("../../src/cli.js");
 const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import(
@@ -634,5 +634,14 @@ describe("ixora learnings", () => {
       expect(stderr).toContain("No learnings found for user 'nobody'");
       expect(code).toBe(1);
     });
+  });
+});
+
+describe("ixora learnings --namespace help", () => {
+  it("names the one v1 namespace and no per-connection scope key", () => {
+    const learnings = createProgram().commands.find((c) => c.name() === "learnings")!;
+    const help = learnings.commands.find((c) => c.name() === "create")!.helpInformation();
+    expect(help).toContain("'ibmi'");
+    expect(help).not.toMatch(/scope key|per-system/);
   });
 });

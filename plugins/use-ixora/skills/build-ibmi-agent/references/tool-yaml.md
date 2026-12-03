@@ -1,76 +1,67 @@
-# SQL-tool YAML — authoring & validation
+# SQL tool YAML
 
-> Custom SQL tools are validated against the platform's `sql-tools-config` schema (snapshot at [`../assets/sql-tools-config.schema.json`](../assets/sql-tools-config.schema.json)) — the same draft-07 schema the in-app builder uses — by the **server**, when you `ixora agents create`. **Treat the validator as the source of truth:** write a draft, attach it, fix what `create` reports. This page is the shape and the non-obvious gotchas it catches.
+The instance validates every custom tool on each `ixora agents diff` and `apply`, against the platform's `sql-tools-config` schema (a snapshot is in [`../assets/sql-tools-config.schema.json`](../assets/sql-tools-config.schema.json)). The validator is the source of truth: write the tool, diff it, and fix what the instance reports.
 
-A custom-tool agent's tools are named, parameterized, **read-only** statements the agent calls by name. The agent always also has the fixed IBM i CLI toolkit (`validate_and_run_sql`, `list_schemas`, …), so custom tools are for the *domain* queries. Your **named** tools run via `run_tool` (no confirmation pause); only the raw `validate_and_run_sql` / `run_cl` gate.
+A custom tool is a named, parameterized statement the agent calls by name. Read-only tools run through `run_tool` without a confirmation pause. The built-in IBM i tools on the `tools.profile` agent profile (`validate_and_run_sql`, `run_cl`, `list_schemas`, and others) handle free-form work, so custom tools are for the domain queries the agent should get right every time.
 
-## Two ways to attach a tool
+## Two places to put a tool
 
-**Inline in the manifest** — `tools.ibmi:` is a **mapping** keyed by the tool name (the same shape as a file's `tools:` block):
+Inline, `tools.ibmi` in the manifest is a mapping keyed by tool name:
 
 ```yaml
-# in <agent-id>.agent.yaml
+# agent.yaml
 tools:
   ibmi:
     active_jobs:
-      source: default                # 'default' → the auto-injected sources block
-      description: "What it returns and when to use it (the model reads this to pick it)"
+      profile: inspect               # the agent profile it runs under; omit when the agent has one
+      description: "What it returns and when to use it (the model reads this to pick the tool)"
       statement: |
         SELECT JOB_NAME, SUBSYSTEM, CPU_TIME
         FROM   TABLE(QSYS2.ACTIVE_JOB_INFO(SUBSYSTEM_LIST_FILTER => :subsystem))
         FETCH FIRST :limit ROWS ONLY
-      parameters:                     # a LIST of objects
+      parameters:                     # a list of objects
         - { name: subsystem, type: string,  required: true }
         - { name: limit,     type: integer, default: 50, min: 1, max: 500 }
       security:
         readOnly: true
 ```
 
-**From a separate file** — a top-level `tools:` **mapping** keyed by tool name, listed under `tools.ibmi_files:` in the manifest (paths relative to it) or passed with the repeatable `--ibmi-tools <file>`; the CLI merges every file's block into `tools.ibmi` before compiling:
+In a file, the same mapping sits under a top-level `tools:` key, and the manifest lists the file in `tools.ibmi_files` (a path inside the manifest's folder). Apply sends the file with the manifest, and the instance merges it into `tools.ibmi`:
 
 ```yaml
-# active-jobs.tool.yaml
+# tools/jobs.yaml
 tools:
   active_jobs:
-    source: default
     description: Active jobs on the system
     statement: SELECT JOB_NAME FROM TABLE(QSYS2.ACTIVE_JOB_INFO()) X FETCH FIRST :limit ROWS ONLY
     parameters:
       - { name: limit, type: integer, default: 10, min: 1, max: 100 }
     security: { readOnly: true }
 ```
-```bash
-ixora agents create -f <agent-id>.agent.yaml --ibmi-tools ./active-jobs.tool.yaml
-#   -> Success: Created agent '<agent-id>' (... 1 IBM i tool(s) written)
-```
 
-You don't write the top-level `sources:` block — the platform injects a default one (`${DB2i_HOST}` etc., expanded at run time).
+A tool names no host or credentials: there is no `sources:` block and no `source:` key.
 
-## Gotchas the validator catches
+## Mistakes the validator reports
 
-- **Both forms are a MAPPING keyed by tool name** — `tools:` (file) or `tools.ibmi:` (manifest), then `  my_tool:` then its keys; **not** a list of `- name: my_tool` items.
-- **The SQL field is `statement`** — not `sql`.
-- **`source: default` is a REQUIRED per-tool key**, distinct from the top-level `sources:` block you don't write. Every tool also needs a **`description`**.
-- **`parameters` is a LIST of objects**, not a mapping; each needs at least `name` + `type`.
-- **Numeric bounds are `min`/`max`** — not `minimum`/`maximum`.
-- **String/array bounds are `minLength`/`maxLength`** (camelCase — yes, inconsistent with `min`/`max`).
-- **`type` is lowercase, one of `string|boolean|integer|float|array`.** `number` is invalid → use `integer`/`float`. `type: array` needs `itemType`.
-- **`default` must match the declared type** (`50`, not `"50"`).
-- **SQL placeholders are `:param_name`** and must match a declared parameter.
+- Both forms are a mapping keyed by tool name, not a list of `- name: my_tool` items.
+- The SQL field is `statement`, not `sql`. Every tool needs a `description`, and a tool without a `statement` fails with `tools: '<name>' has no statement.`
+- `profile:` must name a declared agent profile. On an agent with several, a tool without `profile:` uses `tools.profile`; with neither it is refused.
+- `parameters` is a list of objects, each with at least `name` and `type`.
+- `type` is lowercase: `string`, `boolean`, `integer`, `float`, or `array`. `number` is invalid.
+- Numeric bounds are `min` and `max`, not `minimum` and `maximum`. String and array bounds are `minLength` and `maxLength`.
+- `sensitive: true` on a parameter marks its value as a secret, such as a password or a key: once the tool runs, the value is masked as `********` in the logs and in the stored record of the run that passed it. Traces are masked on a best-effort basis, and the session record and other runs keep the value as typed. A value over 1,024 characters is not masked. Use it for every secret a tool takes.
+- Qualify every object (`QSYS2.ACTIVE_JOB_INFO`, `ORDLIB.ORDHDR`). Diff warns about unqualified names, and on an agent profile with `requires`, objects it does not declare.
 
-## Validate before you create
+An error names its source: `tools.ibmi_files[tools/jobs.yaml]: …` for a file, `tools.ibmi.<name>…` for an inline tool.
 
-Neither the schema check nor `ibmi validate` **executes** the SQL, so prove each tool in this order:
+## What only a run catches
 
-```bash
-uv run "$AB" ibmi --instance <id> -- validate "<the tool's exact statement>"   # syntax + objects, no execution
-ixora agents create -f <agent-id>.agent.yaml --dry-run                       # resolved spec, no server write
-ixora agents create -f <agent-id>.agent.yaml [--ibmi-tools <file>]           # server schema-checks every tool
-```
+Diff checks the tool's shape, not how values bind, so `explore tool` is what finds these:
 
-`create` reports a precise path on a bad tool (e.g. `tools.active_jobs: 'source' is a required property`). Parameter-marker / type errors (e.g. Db2 `SQL0418` from a bare `:param` in a select-list or expression) surface **only at run time** — the verify run in [SKILL.md](../SKILL.md#verify) is the real proof, not these checks.
+- A `:name` placeholder with no declared parameter fails when the tool runs: `no value for parameter ':name'`.
+- A `default` is converted to the declared type when the tool runs, so one that cannot convert (`"all"` on an `integer`) fails then. Write it in the declared type: `50`, not `"50"`.
+- An `array` parameter's items bind as strings unless it sets `itemType`.
 
-## See also
+## Writes
 
-- [`manifest.md`](manifest.md) — wiring these tools into an agent
-- [`introspection.md`](introspection.md) — discover the real schema first, through the container `ibmi`
+A tool that changes data sets `security: { readOnly: false }` (SKILL.md, Gotchas, says how it runs and what SQL access level it needs). So does any tool whose statement is not one SELECT, WITH, or VALUES, such as a `CALL` that only reads: `run_tool` refuses it on every connection, and `apply` warns about it. Prefer a stored procedure on an agent profile of its own, with `EXECUTE` on it in that agent profile's `requires`; [profiles.md](profiles.md) explains procedures that adopt their owner's authority. `explore tool` refuses write tools, so a write is tested in the verify run (SKILL.md, Verify).

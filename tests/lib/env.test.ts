@@ -1,19 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import {
-  envGet,
-  envGetResolved,
-  getSecretPassthroughKeys,
-  writeEnvFile,
-  updateEnvKey,
-  writeApiEnvFile,
-  getApiPortBase,
-  type EnvConfig,
-} from "../../src/lib/env.js";
-import { DEFAULT_API_PORT } from "../../src/lib/constants.js";
-import { SAMPLE_ENV, SAMPLE_ENV_WITH_EXTRAS } from "../helpers/fixtures.js";
+import { envGet, envGetResolved, updateEnvKey } from "../../src/lib/env.js";
+import { SAMPLE_ENV } from "../helpers/fixtures.js";
 
 describe("env", () => {
   let tmpDir: string;
@@ -35,13 +25,13 @@ describe("env", () => {
 
     it("reads a simple key=value", () => {
       writeFileSync(envFile, SAMPLE_ENV);
-      expect(envGet("IXORA_PROFILE", envFile)).toBe("full");
+      expect(envGet("IXORA_DEFAULT_INSTANCE", envFile)).toBe("local");
     });
 
     it("reads single-quoted values", () => {
       writeFileSync(envFile, SAMPLE_ENV);
-      expect(envGet("SYSTEM_DEFAULT_HOST", envFile)).toBe(
-        "myibmi.example.com",
+      expect(envGet("SYSTEM_LOCAL_AGENTOS_KEY", envFile)).toBe(
+        "ixp_localsigninkeyexample0123456789",
       );
     });
 
@@ -66,194 +56,25 @@ describe("env", () => {
     });
   });
 
-  describe("writeEnvFile", () => {
-    it("writes all config keys", () => {
-      const config: EnvConfig = {
-        agentModel: "anthropic:claude-sonnet-4-6",
-        apiKeyVar: "ANTHROPIC_API_KEY",
-        apiKeyValue: "sk-test",
-        profile: "full",
-        version: "latest",
-      };
-
-      writeEnvFile(config, envFile);
-      const content = readFileSync(envFile, "utf-8");
-
-      expect(content).toContain(
-        "IXORA_AGENT_MODEL='anthropic:claude-sonnet-4-6'",
-      );
-      // Only the single base model is written at install; team-member and
-      // team-leader overrides are opt-in later via `stack models set`.
-      expect(content).not.toContain("IXORA_TEAM_MODEL");
-      expect(content).toContain("ANTHROPIC_API_KEY='sk-test'");
-      expect(content).toContain("IXORA_PROFILE='full'");
-      expect(content).toContain("IXORA_VERSION='latest'");
-      // IBM i credentials are written by addSystem() as SYSTEM_<ID>_*,
-      // never by writeEnvFile. DB2i_* at the host .env level was dead
-      // weight that duplicated the SYSTEM_DEFAULT_* block.
-      expect(content).not.toContain("DB2i_HOST");
-      expect(content).not.toContain("DB2i_USER");
-      expect(content).not.toContain("DB2i_PASS");
-      expect(content).not.toContain("DB2_PORT");
-    });
-
-    it("writes ollama host when provided", () => {
-      const config: EnvConfig = {
-        agentModel: "ollama:llama3.1",
-        ollamaHost: "http://localhost:11434",
-        profile: "full",
-        version: "latest",
-      };
-
-      writeEnvFile(config, envFile);
-      const content = readFileSync(envFile, "utf-8");
-      expect(content).toContain("OLLAMA_HOST='http://localhost:11434'");
-    });
-
-    it("writes openai base url and provider kind when provided", () => {
-      const config: EnvConfig = {
-        agentModel: "openai:llama3.1",
-        apiKeyVar: "OPENAI_API_KEY",
-        apiKeyValue: "sk-test",
-        openaiBaseUrl: "http://host.docker.internal:8000/v1",
-        modelProviderKind: "openai-compatible",
-        profile: "full",
-        version: "latest",
-      };
-
-      writeEnvFile(config, envFile);
-      const content = readFileSync(envFile, "utf-8");
-      expect(content).toContain(
-        "IXORA_OPENAI_BASE_URL='http://host.docker.internal:8000/v1'",
-      );
-      expect(content).toContain("IXORA_MODEL_PROVIDER='openai-compatible'");
-      expect(content).toContain("IXORA_AGENT_MODEL='openai:llama3.1'");
-    });
-
-    it("drops openai base url and provider kind when omitted on reconfigure", () => {
-      // Seed with openai-compatible config
-      const initial: EnvConfig = {
-        agentModel: "openai:llama3.1",
-        openaiBaseUrl: "http://host.docker.internal:8000/v1",
-        modelProviderKind: "openai-compatible",
-        profile: "full",
-        version: "latest",
-      };
-      writeEnvFile(initial, envFile);
-
-      // Reconfigure: switch to anthropic, omit openai-compat fields
-      const next: EnvConfig = {
-        agentModel: "anthropic:claude-sonnet-4-6",
-        apiKeyVar: "ANTHROPIC_API_KEY",
-        apiKeyValue: "sk-ant-test",
-        profile: "full",
-        version: "latest",
-      };
-      writeEnvFile(next, envFile);
-
-      const content = readFileSync(envFile, "utf-8");
-      expect(content).not.toContain("IXORA_OPENAI_BASE_URL");
-      expect(content).not.toContain("IXORA_MODEL_PROVIDER");
-      expect(content).toContain(
-        "IXORA_AGENT_MODEL='anthropic:claude-sonnet-4-6'",
-      );
-    });
-
-    it("preserves extra user keys", () => {
-      writeFileSync(envFile, SAMPLE_ENV_WITH_EXTRAS);
-
-      const config: EnvConfig = {
-        agentModel: "anthropic:claude-sonnet-4-6",
-        profile: "security",
-        version: "v1.0.0",
-      };
-
-      writeEnvFile(config, envFile);
-      const content = readFileSync(envFile, "utf-8");
-
-      expect(content).toContain("CUSTOM_VAR='custom_value'");
-      expect(content).toContain("RAG_API_URL='http://rag.example.com'");
-    });
-
-    it("drops stale DB2i_* lines from a pre-migration .env", () => {
-      // Seed a .env that looks like a pre-migration install: DB2i_* block
-      // from the old writeEnvFile template plus the SYSTEM_DEFAULT_* block
-      // that addSystem() has always written in parallel.
-      writeFileSync(
-        envFile,
-        `IXORA_AGENT_MODEL='anthropic:claude-sonnet-4-6'
-IXORA_TEAM_MODEL='anthropic:claude-haiku-4-5'
-DB2i_HOST='stale.example.com'
-DB2i_USER='STALE'
-DB2i_PASS='stale-pass'
-DB2_PORT='9876'
-IXORA_PROFILE='full'
-IXORA_VERSION='latest'
-SYSTEM_DEFAULT_HOST='current.example.com'
-SYSTEM_DEFAULT_USER='CURRENT'
-SYSTEM_DEFAULT_PASS='current-pass'
-SYSTEM_DEFAULT_PORT='8076'
-`,
-      );
-
-      const config: EnvConfig = {
-        agentModel: "anthropic:claude-sonnet-4-6",
-        profile: "full",
-        version: "latest",
-      };
-      writeEnvFile(config, envFile);
-
-      const content = readFileSync(envFile, "utf-8");
-      // DB2i_* remains in KNOWN_KEYS so the preserved-extras filter drops
-      // the stale lines on rewrite — this is the migration lever.
-      expect(content).not.toContain("DB2i_HOST");
-      expect(content).not.toContain("DB2i_USER");
-      expect(content).not.toContain("DB2i_PASS");
-      expect(content).not.toContain("DB2_PORT");
-      // SYSTEM_DEFAULT_* is an "extra" from writeEnvFile's perspective
-      // (it's written by addSystem, not the template) so it is preserved.
-      expect(content).toContain("SYSTEM_DEFAULT_HOST='current.example.com'");
-      expect(content).toContain("SYSTEM_DEFAULT_USER='CURRENT'");
-      expect(content).toContain("SYSTEM_DEFAULT_PASS='current-pass'");
-      expect(content).toContain("SYSTEM_DEFAULT_PORT='8076'");
-    });
-
-    it("escapes single quotes in values", () => {
-      const config: EnvConfig = {
-        agentModel: "test",
-        apiKeyVar: "ANTHROPIC_API_KEY",
-        apiKeyValue: "key'with'quotes",
-        profile: "full",
-        version: "latest",
-      };
-
-      writeEnvFile(config, envFile);
-      const content = readFileSync(envFile, "utf-8");
-      expect(content).toContain("key'\\''with'\\''quotes");
-    });
-
-    it("sets file permissions to 600", () => {
-      const config: EnvConfig = {
-        agentModel: "test",
-        profile: "full",
-        version: "latest",
-      };
-
-      writeEnvFile(config, envFile);
-      const { statSync } = require("node:fs");
-      const stats = statSync(envFile);
-      expect(stats.mode & 0o777).toBe(0o600);
-    });
-  });
-
   describe("updateEnvKey", () => {
+    it("creates a missing config dir 0700 and the file 0600", () => {
+      const { statSync } = require("node:fs");
+      const dir = join(mkdtempSync(join(tmpdir(), "ixora-env-dir-")), "cfg");
+      const file = join(dir, ".env");
+
+      updateEnvKey("SYSTEM_PROD_AGENTOS_KEY", "ixp_secret", file);
+
+      expect(statSync(dir).mode & 0o777).toBe(0o700);
+      expect(statSync(file).mode & 0o777).toBe(0o600);
+    });
+
     it("updates existing key in place", () => {
       writeFileSync(envFile, SAMPLE_ENV);
-      updateEnvKey("IXORA_PROFILE", "security", envFile);
+      updateEnvKey("IXORA_DEFAULT_INSTANCE", "prod", envFile);
 
       const content = readFileSync(envFile, "utf-8");
-      expect(content).toContain("IXORA_PROFILE='security'");
-      expect(content).not.toContain("IXORA_PROFILE='full'");
+      expect(content).toContain("IXORA_DEFAULT_INSTANCE='prod'");
+      expect(content).not.toContain("IXORA_DEFAULT_INSTANCE='local'");
     });
 
     it("appends new key", () => {
@@ -274,12 +95,12 @@ SYSTEM_DEFAULT_PORT='8076'
 
     it("preserves other keys when updating", () => {
       writeFileSync(envFile, SAMPLE_ENV);
-      updateEnvKey("IXORA_PROFILE", "knowledge", envFile);
+      updateEnvKey("IXORA_DEFAULT_INSTANCE", "prod", envFile);
 
-      expect(envGet("SYSTEM_DEFAULT_HOST", envFile)).toBe(
-        "myibmi.example.com",
+      expect(envGet("SYSTEM_LOCAL_AGENTOS_KEY", envFile)).toBe(
+        "ixp_localsigninkeyexample0123456789",
       );
-      expect(envGet("IXORA_VERSION", envFile)).toBe("latest");
+      expect(envGet("SYSTEM_PROD_AGENTOS_KEY", envFile)).toBe("agno_pat_prodtokenexample0123456789");
     });
 
     it("escapes single quotes in values", () => {
@@ -288,6 +109,22 @@ SYSTEM_DEFAULT_PORT='8076'
 
       const content = readFileSync(envFile, "utf-8");
       expect(content).toContain("new'\\''val");
+    });
+
+    it.each(["a\nb", "a\rb", "a\r\nb"])("refuses the value %j, which would span lines, and writes nothing", (value) => {
+      writeFileSync(envFile, SAMPLE_ENV);
+      expect(() => updateEnvKey("X", value, envFile)).toThrow("contains a line break");
+      expect(readFileSync(envFile, "utf-8")).toBe(SAMPLE_ENV);
+
+      const newFile = join(tmpDir, "never", ".env");
+      expect(() => updateEnvKey("X", value, newFile)).toThrow("contains a line break");
+      expect(existsSync(newFile)).toBe(false);
+    });
+
+    it("never echoes the refused value", () => {
+      expect(() => updateEnvKey("X", "sk-one\nsk-two", envFile)).toThrow(
+        expect.objectContaining({ message: expect.not.stringContaining("sk-one") }),
+      );
     });
   });
 
@@ -299,8 +136,8 @@ SYSTEM_DEFAULT_PORT='8076'
 
       const content = readFileSync(envFile, "utf-8");
       expect(content).not.toContain("OLLAMA_HOST");
-      expect(content).toContain("IXORA_AGENT_MODEL");
-      expect(content).toContain("IXORA_PROFILE");
+      expect(content).toContain("SYSTEM_LOCAL_AGENTOS_KEY");
+      expect(content).toContain("IXORA_DEFAULT_INSTANCE");
     });
 
     it("does nothing when key does not exist", async () => {
@@ -309,7 +146,7 @@ SYSTEM_DEFAULT_PORT='8076'
       removeEnvKey("NONEXISTENT_KEY", envFile);
 
       const content = readFileSync(envFile, "utf-8");
-      expect(content).toContain("IXORA_AGENT_MODEL");
+      expect(content).toContain("SYSTEM_LOCAL_AGENTOS_KEY");
     });
 
     it("does nothing when file does not exist", async () => {
@@ -318,116 +155,10 @@ SYSTEM_DEFAULT_PORT='8076'
     });
   });
 
-  describe("writeApiEnvFile", () => {
-    let outFile: string;
-
-    beforeEach(() => {
-      outFile = join(tmpDir, "api.env");
-    });
-
-    it("passes app-level keys through unquoted", () => {
-      writeFileSync(envFile, SAMPLE_ENV);
-      writeApiEnvFile(envFile, outFile);
-
-      const content = readFileSync(outFile, "utf-8");
-      expect(content).toContain(
-        "IXORA_AGENT_MODEL=anthropic:claude-sonnet-4-6",
-      );
-      expect(content).toContain(
-        "ANTHROPIC_API_KEY=sk-ant-api03-test1234567890",
-      );
-    });
-
-    it("passes unknown user-set keys through (the headline feature)", () => {
-      writeFileSync(envFile, SAMPLE_ENV);
-      updateEnvKey("IXORA_BRAND_NEW_OPTION", "hello", envFile);
-      writeApiEnvFile(envFile, outFile);
-
-      const content = readFileSync(outFile, "utf-8");
-      expect(content).toContain("IXORA_BRAND_NEW_OPTION=hello");
-    });
-
-    it("excludes SYSTEM_* credentials (per-system isolation)", () => {
-      writeFileSync(envFile, SAMPLE_ENV);
-      writeApiEnvFile(envFile, outFile);
-
-      const content = readFileSync(outFile, "utf-8");
-      expect(content).not.toContain("SYSTEM_DEFAULT_HOST");
-      expect(content).not.toContain("SYSTEM_DEFAULT_PASS");
-      expect(content).not.toContain("secret123");
-    });
-
-    it("excludes CLI-internal keys", () => {
-      writeFileSync(envFile, SAMPLE_ENV);
-      writeApiEnvFile(envFile, outFile);
-
-      const content = readFileSync(outFile, "utf-8");
-      expect(content).not.toContain("IXORA_PROFILE");
-      expect(content).not.toContain("IXORA_VERSION");
-    });
-
-    it("recovers raw values from shell-style single-quote escaping", () => {
-      updateEnvKey("MY_PASS", "it's$weird #value", envFile);
-      writeApiEnvFile(envFile, outFile);
-
-      const content = readFileSync(outFile, "utf-8");
-      expect(content).toContain("MY_PASS=it's$weird #value");
-    });
-
-    it("skips comments and blank lines, writes header + trailing newline", () => {
-      writeFileSync(envFile, SAMPLE_ENV);
-      writeApiEnvFile(envFile, outFile);
-
-      const content = readFileSync(outFile, "utf-8");
-      expect(content.startsWith("# Auto-generated from .env")).toBe(true);
-      expect(content.endsWith("\n")).toBe(true);
-      expect(content).not.toContain("# Model provider");
-      expect(content).not.toMatch(/\n\n.*=/);
-    });
-
-    it("writes an empty (header-only) file when .env is missing", () => {
-      writeApiEnvFile(join(tmpDir, "nonexistent", ".env"), outFile);
-
-      const content = readFileSync(outFile, "utf-8");
-      expect(content).toContain("# Auto-generated from .env");
-      expect(content).not.toMatch(/^[^#\n]+=/m);
-    });
-
-    it("sets file permissions to 600", () => {
-      writeFileSync(envFile, SAMPLE_ENV);
-      writeApiEnvFile(envFile, outFile);
-
-      const { statSync } = require("node:fs");
-      const stats = statSync(outFile);
-      expect(stats.mode & 0o777).toBe(0o600);
-    });
-
-    it("excludes secret references (delivered via interpolation, not disk)", () => {
-      writeFileSync(envFile, SAMPLE_ENV);
-      updateEnvKey("MY_TOKEN", "ref+keyring://MY_TOKEN", envFile);
-      writeApiEnvFile(envFile, outFile);
-
-      const content = readFileSync(outFile, "utf-8");
-      expect(content).not.toContain("MY_TOKEN");
-      expect(content).not.toContain("ref+keyring");
-    });
-
-    it("excludes the GHCR pull token even in plaintext form", () => {
-      writeFileSync(envFile, SAMPLE_ENV);
-      updateEnvKey("GHCR_TOKEN", "ghp_plaintextsecret", envFile);
-      updateEnvKey("GHCR_TOKEN_EXPIRES", "2026-10-31", envFile);
-      writeApiEnvFile(envFile, outFile);
-
-      const content = readFileSync(outFile, "utf-8");
-      expect(content).not.toContain("GHCR_TOKEN");
-      expect(content).not.toContain("ghp_plaintextsecret");
-    });
-  });
-
   describe("envGetResolved", () => {
     it("returns plaintext values unchanged", () => {
       writeFileSync(envFile, SAMPLE_ENV);
-      expect(envGetResolved("IXORA_PROFILE", envFile)).toBe("full");
+      expect(envGetResolved("IXORA_DEFAULT_INSTANCE", envFile)).toBe("local");
       expect(envGetResolved("MISSING", envFile)).toBe("");
     });
 
@@ -444,68 +175,4 @@ SYSTEM_DEFAULT_PORT='8076'
     });
   });
 
-  describe("getSecretPassthroughKeys", () => {
-    it("returns ref-valued app keys, excluding SYSTEM_* and CLI-only keys", () => {
-      writeFileSync(envFile, SAMPLE_ENV);
-      updateEnvKey("MY_TOKEN", "ref+keyring://MY_TOKEN", envFile);
-      updateEnvKey("SYSTEM_PROD_PASS", "ref+keyring://SYSTEM_PROD_PASS", envFile);
-      updateEnvKey("IXORA_VERSION", "ref+keyring://nope", envFile);
-
-      expect(getSecretPassthroughKeys(envFile)).toEqual(["MY_TOKEN"]);
-    });
-
-    it("drops keys that are not valid env identifiers", () => {
-      writeFileSync(
-        envFile,
-        "WEIRD KEY='ref+keyring://x'\nOK_KEY='ref+keyring://y'\n",
-      );
-      expect(getSecretPassthroughKeys(envFile)).toEqual(["OK_KEY"]);
-    });
-
-    it("never passes the GHCR pull token through to compose interpolation", () => {
-      writeFileSync(envFile, SAMPLE_ENV);
-      updateEnvKey("GHCR_TOKEN", "ref+keyring://GHCR_TOKEN", envFile);
-      expect(getSecretPassthroughKeys(envFile)).toEqual([]);
-    });
-  });
-
-  describe("getApiPortBase", () => {
-    it("returns DEFAULT_API_PORT when IXORA_API_PORT is unset", () => {
-      writeFileSync(envFile, SAMPLE_ENV);
-      expect(getApiPortBase(envFile)).toBe(DEFAULT_API_PORT);
-    });
-
-    it("returns DEFAULT_API_PORT when env file is missing", () => {
-      expect(getApiPortBase(join(tmpDir, "nonexistent", ".env"))).toBe(
-        DEFAULT_API_PORT,
-      );
-    });
-
-    it("returns the configured port when valid", () => {
-      writeFileSync(envFile, SAMPLE_ENV + "IXORA_API_PORT='9000'\n");
-      expect(getApiPortBase(envFile)).toBe(9000);
-    });
-
-    it("falls back to default and warns when value is non-numeric", () => {
-      writeFileSync(envFile, SAMPLE_ENV + "IXORA_API_PORT='not-a-port'\n");
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-      expect(getApiPortBase(envFile)).toBe(DEFAULT_API_PORT);
-      expect(warnSpy).toHaveBeenCalled();
-      warnSpy.mockRestore();
-    });
-
-    it("falls back to default when value is below privileged-port boundary", () => {
-      writeFileSync(envFile, SAMPLE_ENV + "IXORA_API_PORT='80'\n");
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-      expect(getApiPortBase(envFile)).toBe(DEFAULT_API_PORT);
-      warnSpy.mockRestore();
-    });
-
-    it("falls back to default when value exceeds 65535", () => {
-      writeFileSync(envFile, SAMPLE_ENV + "IXORA_API_PORT='99999'\n");
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-      expect(getApiPortBase(envFile)).toBe(DEFAULT_API_PORT);
-      warnSpy.mockRestore();
-    });
-  });
 });

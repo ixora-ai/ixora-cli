@@ -36,6 +36,12 @@ export interface BackgroundRunState {
   started_at: string;
   /** True when started with --bypass-confirmations; honored by `runs --watch`. */
   bypass_confirmations: boolean;
+  /**
+   * The tool calls a continue through the durable queue resolved. The run row
+   * reads PAUSED on them until the worker claims the continuation, so a poll
+   * that sees only these pending is not a new pause.
+   */
+  continued_tool_call_ids?: string[];
 }
 
 export function writeBackgroundRun(state: BackgroundRunState): void {
@@ -105,6 +111,53 @@ export function updateBackgroundRunStatus(
     status,
     session_id: sessionId ?? prev.session_id,
   });
+}
+
+/**
+ * Index a run this machine did not start in the background — a Routine's
+ * executor run, or one continued through the durable queue — so
+ * `<plural> runs <run_id>` can poll it. Keeps an existing entry, patching its
+ * status and session.
+ */
+export function trackBackgroundRun(
+  kind: ResourceType,
+  resourceId: string,
+  runId: string,
+  sessionId: string | null,
+  status: string,
+  prompt: string,
+): void {
+  if (readBackgroundRunRaw(runId)) {
+    updateBackgroundRunStatus(runId, status, sessionId);
+    return;
+  }
+  writeBackgroundRun({
+    run_id: runId,
+    resource_type: kind,
+    resource_id: resourceId,
+    session_id: sessionId,
+    status,
+    prompt,
+    started_at: new Date().toISOString(),
+    bypass_confirmations: false,
+  });
+}
+
+/** Record the tool calls a queued continue resolved (see the field). */
+export function markContinued(runId: string, toolCallIds: string[]): void {
+  const prev = readBackgroundRunRaw(runId);
+  if (!prev) return;
+  writeBackgroundRun({ ...prev, continued_tool_call_ids: toolCallIds });
+}
+
+/**
+ * Whether a PAUSED run is only waiting for the worker to claim a continue
+ * already queued: every pending call is one that continue resolved.
+ */
+export function awaitsQueuedContinue(runId: string, pendingToolCallIds: string[]): boolean {
+  const continued = readBackgroundRunRaw(runId)?.continued_tool_call_ids;
+  if (!continued?.length || pendingToolCallIds.length === 0) return false;
+  return pendingToolCallIds.every((id) => continued.includes(id));
 }
 
 export function cleanStaleBackgroundRuns(): void {

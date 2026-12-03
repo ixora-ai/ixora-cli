@@ -6,7 +6,7 @@
 // controller's discovery is the first client use.
 
 import { Command, Option } from "commander";
-import { select } from "@inquirer/prompts";
+import { select } from "../lib/lazy-deps.js";
 import { writeError } from "../lib/agentos-output.js";
 import {
   ResolverError,
@@ -14,7 +14,8 @@ import {
   type ResolverFlags,
 } from "../lib/agentos-resolver.js";
 import { setAgentOSContext } from "../lib/agentos-context.js";
-import type { SystemConfig } from "../lib/systems.js";
+import { credentialOverride } from "../lib/agentos-client.js";
+import { instanceLocation, type SystemConfig } from "../lib/systems.js";
 import type { EntityKind } from "../lib/chat/components/pickers.js";
 
 function isPromptCancellation(err: unknown): boolean {
@@ -44,12 +45,7 @@ async function promptSystemPick(
     return await select<string>({
       message: "Multiple systems are available — pick one to chat against",
       choices: ordered.map((s) => ({
-        name:
-          s.kind === "external"
-            ? `${s.id} (external · ${s.url})`
-            : s.kind === "workspace"
-              ? `${s.id} (workspace)`
-              : s.id,
+        name: `${s.id} (${instanceLocation(s.url)} · ${s.url})`,
         value: s.id,
       })),
     });
@@ -60,21 +56,23 @@ async function promptSystemPick(
 }
 
 export const chatCommand = new Command("chat")
-  .description("Interactive chat TUI: stream agent/team/workflow runs")
+  .description(
+    "Interactive chat TUI: opens Ixora Assistant when the instance serves it, else an agent picker",
+  )
   .addOption(
-    new Option("--agent <id>", "chat with this agent").conflicts([
+    new Option("--agent [id]", "chat with this agent; omit the id to choose an agent").conflicts([
       "team",
       "workflow",
     ]),
   )
   .addOption(
-    new Option("--team <id>", "chat with this team").conflicts([
+    new Option("--team [id]", "chat with this team; omit the id to choose a team").conflicts([
       "agent",
       "workflow",
     ]),
   )
   .addOption(
-    new Option("--workflow <id>", "run this workflow").conflicts([
+    new Option("--workflow [id]", "run this workflow; omit the id to choose a workflow").conflicts([
       "agent",
       "team",
     ]),
@@ -114,7 +112,7 @@ export const chatCommand = new Command("chat")
       instance:
         typeof globals.instance === "string" ? globals.instance : undefined,
       url: typeof globals.url === "string" ? globals.url : undefined,
-      key: typeof globals.key === "string" ? globals.key : undefined,
+      key: await credentialOverride(globals),
       timeout:
         typeof globals.timeout === "number" ? globals.timeout : undefined,
     };
@@ -148,20 +146,23 @@ export const chatCommand = new Command("chat")
     }
     setAgentOSContext(ctx);
 
+    // `--agent <id>` names the entity; a bare `--agent` (true) opens the
+    // picker on that kind; no flag lets the controller choose Ixora Assistant.
+    const flagged = (["agent", "team", "workflow"] as const).find(
+      (kind) => opts[kind] !== undefined,
+    );
+    const value: unknown = flagged ? opts[flagged] : undefined;
     const entity: { kind: EntityKind; id: string } | undefined =
-      typeof opts.agent === "string"
-        ? { kind: "agent", id: opts.agent }
-        : typeof opts.team === "string"
-          ? { kind: "team", id: opts.team }
-          : typeof opts.workflow === "string"
-            ? { kind: "workflow", id: opts.workflow }
-            : undefined;
+      flagged && typeof value === "string" ? { kind: flagged, id: value } : undefined;
+    const pick: EntityKind | undefined =
+      flagged && value === true ? flagged : undefined;
 
     const theme = buildChatTheme();
     const app = new ChatApp(theme);
     const controller = new ChatController(app, theme, cmd);
     await controller.start({
       entity,
+      ...(pick ? { pick } : {}),
       sessionId: typeof opts.session === "string" ? opts.session : undefined,
       bypassConfirmations: opts.bypassConfirmations === true,
     });

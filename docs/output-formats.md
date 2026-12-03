@@ -1,147 +1,161 @@
-# Output Formats
+# Output formats
 
-Every command supports three output formats — selected automatically from the TTY, or controlled with flags.
+Pick a format with `-o <format>` or `--json`. Without either, the CLI prints a table when stdout is a terminal and JSON when it is not, so piped output is JSON by default.
 
-| Format | Selected when | Looks like |
+| Format | Select with | Output |
 |---|---|---|
-| `table` | Default in an interactive TTY | Boxed table with colored headers |
-| `json`  | Default when piped (non-TTY), or explicit `--json` / `-o json` | Pretty-printed JSON to stdout |
-| `compact` | Explicit `-o compact` (only for `agents run` / `agents continue`) | Single-line condensed output |
+| `table` | default in a terminal, or `-o table` | Columns fitted to the terminal width |
+| `wide` | `-o wide` | The same table with every column and every full value |
+| `json` | default when piped, or `-o json` / `--json` | Pretty-printed JSON on stdout |
+| `compact` | `-o compact` | A JSON summary of a run (run commands only) |
 
-One exception: [`ixora chat`](runtime/chat.md) is a full-screen TUI — it requires an interactive terminal on both stdin and stdout (exits 1 otherwise) and **ignores `-o` / `--json` entirely**. It honors `--no-color` for its own rendering.
+- `--json` wins over `-o` when both are given.
+- `-o` with any other value is ignored: the terminal check decides.
+- JSON is never colored. Messages (`Error:`, `Warning:`, `Success:`, spinners) go to stderr, so stdout stays parseable.
+
+```bash
+ixora agents list                    # table in a terminal, JSON when piped
+ixora agents list -o json            # always JSON
+ixora agents list -o table           # a table even when piped
+ixora connections list -o wide       # every column, nothing cut
+ixora agents list --json id,name     # JSON with two fields per row
+```
 
 ---
 
-## `--json` vs `-o <format>`
+## Tables
 
-Both work; `-o` is the canonical form and supports all three values. `--json` is a shortcut.
-
-```bash
-ixora agents list                      # auto: table in a TTY, JSON when piped
-ixora agents list -o json              # always JSON
-ixora agents list --json               # same — shortcut
-ixora agents list -o table             # force a table even when piped
-ixora agents run sql "..." -o compact  # one-line summary; great for scripting
-```
-
-### Projecting fields with `--json`
-
-`--json` accepts an optional comma list of field names. Only the listed fields are included in each row:
-
-```bash
-ixora agents list --json id,name
-# [
-#   { "id": "sql-agent", "name": "SQL Services" },
-#   { "id": "sec-agent", "name": "Security Auditor" }
-# ]
-
-ixora traces list --json trace_id,status,duration
-```
-
-Field projection works on both **list** and **detail** commands. Note the shape difference: projected output is a flat array (list) or flat object (detail) with no `{data, meta}` envelope.
-
-Without a field projection, JSON output is the **full payload**, wrapped in the `{data, meta}` envelope. For most list commands the rows carry every field the API returns — often more than the table view shows. A few verbs (`evals list`, `approvals list`, `schedules list`/`runs`, `registries list`, `knowledge search`) emit the same display-shaped rows as their tables. Use `--json <fields>` when you only want specific fields.
-
----
-
-## Examples by output style
-
-### Table (default in a TTY)
-
-```
+```text
 $ ixora agents list
-┌────────────┬─────────────────┬──────────────────────────────────┐
-│ ID         │ NAME            │ DESCRIPTION                      │
-├────────────┼─────────────────┼──────────────────────────────────┤
-│ sql-agent  │ SQL Services    │ Db2 for i queries + monitoring   │
-│ sec-agent  │ Security Auditor│ System security assessments      │
-└────────────┴─────────────────┴──────────────────────────────────┘
-Page 1 of 1 — 2 results
+  ID                     RUNS AS                          MODEL                         APPROVALS   STATE
+ ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ibmi-agent             devuser@acmedev (your default)   anthropic:claude-sonnet-4-6   confirm     ready
+  ibmi-security-agent    devuser@acmedev (your default)   anthropic:claude-sonnet-4-6   confirm     ready
+  ibmi-sysadmin-agent    devuser@acmedev (your default)   anthropic:claude-sonnet-4-6   confirm     ready
+  ibmi-knowledge-agent   no IBM i                         anthropic:claude-sonnet-4-6   confirm     ready
+prod · devuser · member
 ```
 
-### JSON (piped or explicit)
-
-```
-$ ixora agents list | jq '.data[].id'
-"sql-agent"
-"sec-agent"
-```
-
-### Compact (for `agents run` / `agents continue`)
-
-```
-$ ixora agents run sql-agent "list largest tables" -o compact
-sql-agent · run_abc123 · ✓ completed · 4s · 1,240 tokens
-```
+- Bold headers over one rule; no borders.
+- Columns fit the terminal width, or `COLUMNS` when set. A long cell is cut with `…`; identifier columns (ids, names, hosts) are cut in the middle.
+- When the columns do not fit, the least important ones are hidden. A dim line on stderr names them: `2 columns hidden (SPECIAL, AGENTS): -o wide`.
+- Cells are shortened: timestamps show as relative times (`3h ago`), lists as the first item and a count (`*ALLOBJ +7`), multi-line text as its first line, and some long ids as their first 8 characters. `-o wide` shows the full values, with timestamps in UTC.
+- An empty list prints `No items found.` on stderr.
+- With `-o table` and piped stdout, columns keep their natural width.
+- The last line (`prod · devuser · member`) is the identity line: instance, user and role, on stderr, in a terminal only. See [Who am I signed in as](runtime/access.md#who-am-i-signed-in-as).
 
 ---
 
-## Scripting patterns
+## JSON
 
-### Pipe IDs into another command
+The shape depends on the command:
 
-```bash
-ixora agents list --json id | jq -r '.[].id' \
-  | while read id; do
-      ixora agents get "$id" --json model
-    done
+- **List commands** wrap the rows in an envelope: `{"data": [...], "meta": {...}}`. The rows are the API's full records, usually with more fields than the table shows. A few commands emit the table's rows instead: `evals list`, `approvals list`, `schedules list` and `runs`, `registries list`, `knowledge search`. `ixora instances` prints a plain array.
+- **Detail commands** (`get`) print the record itself, with no envelope.
+- **Commands that change something** print a result object, for example `{"session_id": "…", "action": "deleted"}`. In a terminal they print `Success: …` on stderr instead.
+
+### Keep only some fields
+
+`--json <fields>` keeps the listed fields and drops the envelope: a list prints a flat array, a detail command a flat object.
+
+```text
+$ ixora agents list --json id,name
+[
+  {
+    "id": "ibmi-agent",
+    "name": "IBM i Agent"
+  },
+  {
+    "id": "ibmi-security-agent",
+    "name": "IBM i Security Agent"
+  },
+  …
+]
 ```
 
-### Filter trace failures, format with `column`
+A field that matches no row prints `Warning: Field "<name>" did not match any rows.` on stderr. Run with `-o json` to see the real field names; traces, for example, use `trace_id`, not `id`.
+
+### Pagination
+
+List commands take `--page` and `--limit` (defaults `1` and `20`; both must be positive integers). The envelope's `meta` carries the totals. A `--json <fields>` projection has no `meta`.
 
 ```bash
-ixora traces list --json trace_id,status,duration | jq -r '
-  .[] | select(.status != "OK")
-  | "\(.trace_id)\t\(.status)\t\(.duration)"
-' | column -t
+$ ixora traces list --page 2 --limit 50 -o json | jq -c '.meta'
+{"page":2,"limit":50,"total_pages":3,"total_count":134,"search_time_ms":2.64}
 ```
 
-### Capture a run's ID for follow-up calls
-
-```bash
-RUN_JSON=$(ixora agents run sql-agent "..." --json)
-RUN_ID=$(echo "$RUN_JSON" | jq -r '.run_id')
-ixora traces get "$RUN_ID"
-```
+Some commands add fields to `meta`, such as `search_time_ms` here.
 
 ---
 
-## Streaming output (`--stream`)
+## Compact
 
-`agents run`, `teams run`, and `workflows run` accept `--stream` to consume the Server-Sent Events (SSE) feed in real time. Streaming output is rendered incrementally regardless of `--output`; the final summary block honors the selected format.
+`-o compact` prints one JSON summary of a run. It applies to `run`, `continue`, `resume` and `runs` under `agents`, `teams` and `workflows`. Every other command treats `compact` as `json`.
 
-```bash
-ixora agents run sql-agent "long task" --stream
-ixora agents run sql-agent "long task" --stream -o json   # JSON event objects
+```json
+{
+  "status": "COMPLETED",
+  "run_id": "…",
+  "session_id": "…",
+  "agent_id": "ibmi-agent",
+  "content": "…",
+  "pending_tool": null,
+  "metrics": {
+    "input_tokens": 1830,
+    "output_tokens": 212,
+    "total_tokens": 2042,
+    "duration": 4.1
+  }
+}
 ```
 
-If the SSE stream drops, reconnect with:
-
-```bash
-ixora agents resume <agent_id> <run_id> [--last-event-index N] [--session-id S]
-```
-
-See [`runtime/agents.md`](runtime/agents.md) for details on streaming, pausing, and resuming.
+`pending_tool` holds the paused tool call when the run is waiting for confirmation (exit code `4`): one object, or an array when several calls wait.
 
 ---
 
-## Pagination
+## Streaming
 
-List commands paginate locally with `--page` and `--limit` (defaults: page 1, limit 20). Meta is included in enveloped JSON output (bare `--json` / `-o json` / piped); a `--json <fields>` projection emits a flat array without meta:
+`--stream` on `agents run`, `teams run` and `workflows run` reads the run's event stream (SSE, server-sent events).
 
-```bash
-ixora traces list --page 2 --limit 50
-ixora traces list --json | jq '.meta'
-# { "page": 1, "limit": 20, "total_pages": 7, "total_count": 134 }
-```
+- Table output prints the response as it arrives. In a terminal, a run that pauses asks you to approve or reject inline.
+- `-o json` prints one JSON array of every event after the run ends.
+- `-o compact` prints the summary above after the run ends.
+
+If the connection drops, reconnect with `agents resume`. See [Resume a dropped stream](troubleshooting.md#the-stream-dropped-mid-run).
 
 ---
 
-## Disabling color
+## Interactive views
+
+These need a terminal on stdin and stdout:
+
+- [`ixora chat`](runtime/chat.md): a chat screen for agents, teams and workflows. It ignores `-o` and `--json` and honors `--no-color`. Without a terminal it exits `1`.
+- `ixora sessions browse` and `ixora traces browse`: browse sessions and their runs, or traces and their spans. Without a terminal, or with JSON output, they exit `1` with `browse needs a terminal; use 'ixora sessions list -o json'`.
+
+---
+
+## Scripting examples
+
+Each agent's model and whether you can run it:
 
 ```bash
-ixora agents list --no-color
-NO_COLOR=1 ixora agents list
+ixora agents list --json id | jq -r '.[].id' | while read -r id; do
+  ixora agents get "$id" -o json | jq -r '"\(.id)\t\(.runtime.runnable)\t\(.runtime.model.id)"'
+done
 ```
 
-JSON output is never colorized.
+Traces that did not finish `OK`:
+
+```bash
+ixora traces list --json trace_id,status,duration \
+  | jq -r '.[] | select(.status != "OK") | "\(.trace_id)\t\(.status)\t\(.duration)"' \
+  | column -t
+```
+
+Run an agent, then open its trace. A run id is not a trace id, so look the trace up by run:
+
+```bash
+RUN_ID=$(ixora agents run ibmi-agent 'List the libraries on this system' -o json | jq -r '.run_id')
+TRACE_ID=$(ixora traces list --run-id "$RUN_ID" --json trace_id | jq -r '.[0].trace_id')
+ixora traces get "$TRACE_ID"
+```

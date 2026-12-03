@@ -50,13 +50,13 @@ export const healthCommand = new Command("health")
     }
   });
 
-function uptimeSeconds(instantiatedAt: string): number {
+export function uptimeSeconds(instantiatedAt: string): number {
   const t = Date.parse(instantiatedAt);
   if (Number.isNaN(t)) return 0;
   return Math.max(0, Math.round((Date.now() - t) / 1000));
 }
 
-function formatUptime(seconds: number): string {
+export function formatUptime(seconds: number): string {
   if (seconds < 60) return `${seconds}s`;
   const m = Math.floor(seconds / 60);
   if (m < 60) return `${m}m ${seconds % 60}s`;

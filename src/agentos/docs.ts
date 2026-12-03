@@ -101,7 +101,7 @@ docsCommand
         const needle = opts.tag.toLowerCase();
         rows = rows.filter((r) => r.tag.toLowerCase() === needle);
       }
-      outputList(cmd, rows as unknown as JsonObject[], {
+      await outputList(cmd, rows as unknown as JsonObject[], {
         columns: ["METHOD", "PATH", "OPERATION_ID", "TAG", "SUMMARY"],
         keys: ["method", "path", "operation_id", "tag", "summary"],
       });
@@ -355,7 +355,7 @@ function buildCurl(
   lines.push(`  "${baseUrl}${pathTemplated}${querySuffix}" \\`);
   lines.push(`  -H "Authorization: Bearer $AGENTOS_KEY"`);
 
-  if (!reqSchema) return lines.join(" \\\n  ").replace(/ \\\n   $/, "");
+  if (!reqSchema) return lines.join("\n");
 
   if (reqMime === "multipart/form-data") {
     const props = (reqSchema.properties ?? {}) as Record<string, OpenApiSchema>;

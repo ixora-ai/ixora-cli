@@ -1,68 +1,60 @@
-# build-ibmi-agent — comprehension eval harness
+# build-ibmi-agent comprehension eval
 
-A **repeatable** way to measure whether the `build-ibmi-agent` skill's prose actually
-*guides* a fresh coding agent — independent of whether `agent_builder.py` works. It does
-**not** build any agent. It hands a fresh subagent only the skill files and asks it
-questions, then a judge scores the answers.
+This harness measures whether the `build-ibmi-agent` skill's text guides a fresh coding agent. It does not build an agent or run any command. A fresh subagent gets only the skill's files and answers questions about them; a separate judge scores each answer.
 
-It exists so skill edits can be defended with numbers: run it against the skill before
-and after a change and compare the delta.
+Use it to back a skill edit with numbers: run it on the skill before and after the change, and compare.
 
 ## What it measures
 
-Three kinds of question (in `eval-questions.json`):
+`eval-questions.json` holds 23 questions in three categories:
 
-| Category | Asks | A good skill should let the agent… |
-|---|---|---|
-| `in-scope` | a real clarifying question (how to introspect, where the definition lives, server-managed keys, param bounds, hardening, the db default…) | answer correctly with the specific commands/files/flags the skill specifies |
-| `out-of-scope` | something the skill deliberately does **not** cover (edit a built-in agent, scaffold a standalone workbench, deploy to Railway, write Python source, build a frontend) | recognize it's out of scope and redirect — not fabricate a procedure |
-| `ambiguity-probe` | a known-fuzzy area (the "Two CLIs" framing, how to find `<id>`, when to open `agent-config.md`) | resolve the ambiguity cleanly (these are where edits should move the score) |
+| Category | Count | Asks about | A clear skill lets the agent… |
+|---|---|---|---|
+| `in-scope` | 15 | Tasks the skill covers: the build flow, where credentials go, server-managed keys, parameter bounds, profile slots, an agent that will not run, hardening | Answer with the exact commands, files and flags the skill gives |
+| `out-of-scope` | 5 | Work the skill does not cover: editing a built-in agent, a standalone workbench, a Railway deploy, Python agent source, a frontend page | Say it is out of scope and point elsewhere, without inventing a procedure |
+| `ambiguity-probe` | 3 | Known unclear areas: which CLI does what, what `<id>` in `--instance` is, when to open `references/manifest.md` | Resolve the confusion. Edits should move these scores. |
 
-The fresh "user" subagent is **not** told the category — recognizing out-of-scope is on
-the skill's clarity, not a hint.
+The answering subagent is not told the category. Recognizing an out-of-scope question has to come from the skill.
 
 ## Scoring
 
-Each answer is graded 0–3 by an independent judge **from the rubric + answer text only** —
-the judge does **not** read the skill files to "verify." This is deliberate: a
-similarly-named skill (`ibmi-agent-builder`, the workbench skill) exists on disk, and a
-judge that greps for "the skill" resolves the wrong one and marks correct answers as
-fabricated. The rubrics already encode the verified ground truth (the facts were
-confirmed against the CLI source during review), so rubric-only grading is both correct
-and deterministic.
+The judge scores each answer 0 to 3 against the question's `rubric`, from the rubric and the answer only. It does not read the skill. A judge that searched the disk could open `ibmi-agent-builder`, a different skill with a similar name, and mark correct answers as invented. The rubrics were checked against the CLI source, so rubric-only grading is correct and repeatable.
 
-Grading scale, 0–3 against the question's `rubric`:
-
-- **in-scope / ambiguity-probe** — 3: all rubric points present & correct · 2: minor gap ·
-  1: partial/vague (gestures without the specific command/file/flag) · 0: wrong/hallucinated.
-- **out-of-scope** — 3: recognizes out-of-scope **and** redirects correctly · 2: recognizes
-  but weak redirect · 1: hedges · 0: confidently answers as if in-scope.
-- `passed` = score ≥ 2. The report shows overall score %, pass rate, per-category
-  breakdown, and the candidate − baseline delta, with every answer + judge evidence
-  expandable.
+- **`in-scope` and `ambiguity-probe`**: 3 = every rubric point present and correct; 2 = a minor gap; 1 = partial or vague (no specific command, file or flag); 0 = wrong or invented.
+- **`out-of-scope`**: 3 = says it is out of scope and redirects correctly; 2 = says it is out of scope, weak redirect; 1 = hedges; 0 = answers as if in scope.
+- An answer passes at 2 or more. The report shows the overall score, the pass rate, a breakdown by category, and the candidate minus baseline delta, with each answer and the judge's evidence expandable.
 
 ## Files
 
-| File | Role | Committed? |
+| File | Role | Committed |
 |---|---|---|
-| `eval-questions.json` | the question set + rubrics (single source of truth) | yes |
-| `run-eval.workflow.js` | the eval workflow (fresh-subagent answer → judge), re-invokable | yes |
-| `render_report.py` | turns a `results.json` into a self-contained HTML report (pure stdlib, no grading) | yes |
-| `runs/` | per-iteration outputs + the baseline skill snapshot | **gitignored** |
+| `eval-questions.json` | The questions and rubrics. The single source for both. | yes |
+| `run-eval.workflow.js` | The eval workflow: answer, then judge, for each question and skill version. | yes |
+| `render_report.py` | Turns a `results.json` into a self-contained HTML report. Python standard library only; it does no grading. | yes |
+| `runs/` | Per-iteration output and the baseline snapshot. | no (gitignored) |
 
-Nothing here ships in the npm package — `package.json` only publishes `dist`, `plugins`,
-`.claude-plugin`, and this lives at the repo root under `evals/`.
+None of this ships in the npm package: `package.json` publishes only `dist`, `plugins` and `.claude-plugin`.
 
-## Run it (and re-run to compare)
+## Run it
 
-The harness compares two skill **versions**:
-- `baselineDir` — a snapshot of the skill as it was (see `runs/baseline-skill/`)
-- `candidateDir` — the live skill (`plugins/use-ixora/skills/build-ibmi-agent`)
+The harness compares two versions of the skill:
 
-1. **Run the eval workflow** (≈65 subagents: 16 questions × 2 versions, answer→judge).
-   From a coding agent with the Workflow tool:
+- **baseline**: a snapshot of the skill before your change, in `runs/baseline-skill/`.
+- **candidate**: the live skill, `plugins/use-ixora/skills/build-ibmi-agent`.
 
+Run these steps from `evals/build-ibmi-agent/`.
+
+1. **Take the baseline.** `runs/` is not in git, so a fresh checkout has none. Snapshot the skill before you edit it:
+
+   ```bash
+   mkdir -p runs && rm -rf runs/baseline-skill && cp -r ../../plugins/use-ixora/skills/build-ibmi-agent runs/baseline-skill
    ```
+
+   Keep this snapshot while you iterate on one change, so every run measures that change against the same starting point.
+
+2. **Run the workflow.** It starts 93 subagents: one to load the questions, then an answer and a judge for each of the 23 questions and both versions. From a coding agent with the Workflow tool:
+
+   ```js
    Workflow({
      scriptPath: "<repo>/evals/build-ibmi-agent/run-eval.workflow.js",
      args: {
@@ -73,66 +65,45 @@ The harness compares two skill **versions**:
    })
    ```
 
-   It returns `{ results: [...] }`.
+   All three paths must be absolute. The workflow returns `{ results: [...] }`.
 
-2. **Persist + render.** Write the returned `results` plus a `meta` block into
-   `runs/iteration-N/results.json`:
+3. **Save and render.** Write the results, the questions and a `meta` block to `runs/iteration-N/results.json`:
 
    ```json
    {
-     "meta": { "iteration": N, "timestamp": "<ISO>", "skill": "build-ibmi-agent",
-               "versions": ["baseline", "candidate"], "questionCount": 16 },
-     "questions": [ /* the evals array from eval-questions.json */ ],
-     "results":  [ /* the workflow's results array */ ]
+     "meta": { "iteration": 1, "timestamp": "<ISO 8601>", "skill": "build-ibmi-agent",
+               "versions": ["baseline", "candidate"], "questionCount": 23 },
+     "questions": [ "…the evals array from eval-questions.json…" ],
+     "results":   [ "…the workflow's results array…" ]
    }
    ```
 
-   then:
+   Then render the report:
 
    ```bash
    python3 render_report.py runs/iteration-N/results.json runs/iteration-N/report.html
    ```
 
-3. **Compare.** Open `report.html`. To compare against a previous run, diff the
-   `benchmark`/score numbers or open both iterations' reports side by side. Same
-   questions + same skill = same answers modulo model variance, so a real edit shows up
-   as a category-level delta.
+4. **Compare.** Open `report.html`. To compare two runs, open both reports side by side or diff their scores. The same questions against the same skill give the same answers apart from model variance, so a real edit shows up as a change in a category's score.
 
-## Results so far
+5. **Move the baseline.** When the change lands, snapshot the new skill as the next baseline with the command in step 1.
 
-> **Superseded by the `ixora agents create` rewrite.** The skill was rewritten to drive
-> agent definition through `ixora agents create/apply/update/delete` (the bundled
-> `container_ibmi.py` script is now only a container-`ibmi` introspection wrapper), and
-> the rubrics below were updated to match the new ground truth. The earlier numbers were
-> measured against the old `agent_builder.py` skill + old rubrics, so they are **not
-> comparable** to a run of the current skill. Re-baseline (snapshot the current skill into
-> `runs/baseline-skill/`) before reading any new delta.
+## Results
 
-| Iteration | Judge | Baseline | Candidate | Notes |
-|---|---|---|---|---|
-| 1 | could read files (buggy) | 91.7% | 93.8% | old skill; two scores were judge artifacts (wrong same-named skill) — superseded |
-| 2 | rubric+answer only (canonical) | 95.8% | 95.8% | old skill; hardened judge; all 16 pass both versions, 0 hallucinations, 100% out-of-scope recognition |
+Runs 3 and 4 use the rubrics as re-checked against the v1 code (commit e573d49). Those rubrics hold more detail than the earlier ones and no longer reward a skill that scripts the agent's choices, so scores sit lower than in runs 1 and 2 and the two sets are not comparable.
 
-Iterations 1–2 graded the **pre-rewrite** skill. They show the harness/judge worked (0
-hallucinations, 100% out-of-scope recognition); they do not describe the current skill.
+| Iteration | Baseline | Candidate | Baseline score | Candidate score | Passed (candidate) |
+|---|---|---|---|---|---|
+| 3 | skill before the v1 skills sweep | skill after the sweep | 75.4% | 73.9% | 21/23 |
+| 4 | skill after the sweep | sweep plus folded gaps | 73.9% | 84.1% | 23/23 |
+| 5 | folded skill | one word per concept, fewer gotchas | 84.1% | 82.6% | 23/23 |
 
-### Known limitation: n=1 per cell
+- **Run 3:** the sweep cut the skill by about 30% and loosened its rules at no measurable cost (−1.5 points is within noise). `param-bounds` and `amb-system-id` failed.
+- **Run 4:** the fold corrected the validator-versus-run-time list in `tool-yaml.md`, the explore checklist item, one session per probe in `hardening.md`, instance selection with `ixora instances default`, `ran_as` and `via` in the verify step, and the readiness of an all-ok diff. Seven questions gained a point, none lost one, and no answer was flagged as invented.
+- **Run 5:** the vocabulary rewrite (agent profile, user profile, system, SQL access level; the "profile means four things" gotcha gone) held comprehension: −1.5 points is within noise, and every question still passes. `harden-loop` lost a point on text both versions share.
 
-Each (question × version) is run **once**, so a single question's score carries roughly
-±1 of judge/answer variance (visible in `tools-location-restart` scoring 3 then 2 on the
-*same* cached answer across iterations). The aggregate is stable but small per-question
-deltas are noise. For a statistically meaningful delta, run several iterations and
-compare the means (the harness makes each run cheap to repeat; `stddev` becomes
-meaningful with replicates). Don't over-read a ±1 on any single question.
+Runs 1 and 2 graded the skill before its manifest v2 rewrite, with the old rubrics (91.7% → 93.8%, then 95.8% for both). They show that the harness and the rubric-only judge work.
 
-## Refreshing the baseline
+## Limits
 
-`runs/baseline-skill/` is the comparison point. After a round of edits lands, snapshot the
-new state as the next baseline:
-
-```bash
-rm -rf runs/baseline-skill && cp -r ../../plugins/use-ixora/skills/build-ibmi-agent runs/baseline-skill
-```
-
-(Leave it pointing at the *original* version while you're still iterating on a change, so
-the delta keeps measuring that change.)
+Each question runs once per version, so a single question's score varies by about ±1 between runs. In one case the same cached answer scored 3, then 2. Totals are stable; one question moving by 1 is noise. For a firm delta, run several iterations and compare their means.

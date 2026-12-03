@@ -1,35 +1,72 @@
-import { parseNonNegativeInt, parsePositiveInt } from "../lib/agentos-options.js";
-import { APIError } from "@worksofadam/agentos-sdk";
-import type { AgentStream } from "@worksofadam/agentos-sdk";
+import {
+  WRITE_SCOPES,
+  parseNonNegativeInt,
+  parsePositiveInt,
+  scopeOption,
+} from "../lib/agentos-options.js";
+import { AgentStream, APIError } from "@ibm/agentos-sdk";
+import type { AgentOSClient } from "@ibm/agentos-sdk";
+import { confirm, select } from "../lib/lazy-deps.js";
 import chalk from "chalk";
-import { Command, Option } from "commander";
-import { readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { Command, InvalidArgumentError } from "commander";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import {
   getClient,
+  getRunClient,
+  instanceLabel,
   urlContext,
 } from "../lib/agentos-client.js";
-import { handleError } from "../lib/agentos-errors.js";
 import {
-  AlreadyExistsError,
-  ConflictError,
+  continueErrorContext,
+  handleError,
+  isNotFoundError,
+  isTimeoutError,
+  sanitizeServerMessage,
+} from "../lib/agentos-errors.js";
+import { IXORA_DIR_DISPLAY } from "../lib/constants.js";
+import {
   ManifestError,
-  applyComponent,
-  compileManifest,
-  createComponent,
-  manifestBaseDir,
-  parseManifestYaml,
-  readIbmiToolsFile,
-  readManifestFile,
-  resolveManifestFiles,
-  scaffoldManifest,
+  bundlePaths,
+  loadManifest,
+  readGitSource,
+  scaffoldAgent,
   slugify,
-  updateComponent,
-  validateManifest,
+  sourceLabel,
+  submitBundle,
+  withSkillNames,
   type AgentManifest,
-  type ApplyResult,
-  type CompileResponse,
+  type ApplyResponse,
+  type LoadedManifest,
+  type Scope,
 } from "../lib/agent-manifest.js";
+import {
+  BindError,
+  connectionChoices,
+  formatFindings,
+  formatManifestReport,
+  formatReadiness,
+  OVERRIDE_IGNORED,
+  parseBindArgs,
+  PROFILE_TABLE,
+  profileRows,
+  runtimeDetail,
+  type AgentRuntime,
+  type AgentVersion,
+  type BindResponse,
+  type BindingRow,
+  type Connection,
+  type RollbackResult,
+} from "../lib/agent-runtime.js";
+import { approvalCell, fetchAgentsWithRuntime, overviewRow, stateText } from "../lib/agent-overview.js";
+import {
+  inspectDetail,
+  SETTINGS_TABLE,
+  settingRows,
+  type AgentInspect,
+} from "../lib/agent-inspect.js";
+import { formatTimestamp, isPromptCancellation, jsonBody } from "../lib/agentos-admin.js";
+import { canPick, needArgument, pickArgument, pickOne, rowChoices } from "../lib/agentos-pick.js";
 import {
   deleteSkill,
   getSkill,
@@ -39,16 +76,20 @@ import {
   type PushSkillResult,
 } from "../lib/agent-skills.js";
 import { interactiveResume } from "../lib/agentos-interactive.js";
+import { isRunStream, sendContinue } from "../lib/agentos-continue.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
   getOutputFormat,
+  isWideOutput,
   outputDetail,
   outputList,
   printJson,
   reportMutation,
   writeError,
   writeSuccess,
+  writeTable,
   writeWarning,
+  type TableSpec,
 } from "../lib/agentos-output.js";
 import {
   deletePausedRun,
@@ -56,14 +97,18 @@ import {
   readPausedRun,
 } from "../lib/agentos-paused-runs.js";
 import type { PausedRunState } from "../lib/agentos-paused-runs.js";
-import { requestResumeStream } from "../lib/agentos-resume.js";
+import { requestResumeStream, resumeErrorContext } from "../lib/agentos-resume.js";
 import {
+  componentChoices,
+  MODEL_REFUSALS,
+  modelRuleLabel,
   resolveModelChoice,
-  type SetModelResponse,
+  type ModelWiring,
 } from "../lib/agentos-set-model.js";
 import {
   displayPausedToolInfo,
   EXIT_CODE_PAUSED,
+  extractPendingTools,
   handleNonStreamRun,
   handleStreamRun,
   type StreamRunResult,
@@ -71,16 +116,60 @@ import {
 import {
   buildConfirmPayload,
   buildRejectPayload,
+  buildRunForm,
+  isFinishedStatus,
+  pollBackgroundRun,
   startBackgroundRun,
+  type StartBackgroundRunInput,
 } from "../lib/agentos-background.js";
+import { parseModelId } from "../lib/models.js";
+import {
+  APPROVAL_MODES,
+  approvalRuleLabel,
+  BYPASS_HELP,
+  isApprovalMode,
+  type ApprovalMode,
+  type ApprovalView,
+  type DefaultApproval,
+} from "../lib/approval-mode.js";
 import { writeBackgroundRun } from "../lib/agentos-background-runs.js";
 import {
   cancelRun,
   emitBackgroundStart,
+  emitQueuedContinue,
   pausedSummary,
+  reportRunTimeout,
   runsAction,
   watchRun,
 } from "../lib/agentos-runs-command.js";
+
+/**
+ * A paused run's pending calls read from the server, in the paused-run cache's
+ * shape; null (exit 1, error printed) when the run is not paused on one.
+ */
+async function fetchPausedRun(
+  client: AgentOSClient,
+  agentId: string,
+  runId: string,
+  sessionId: string | undefined,
+): Promise<PausedRunState | null> {
+  const run = await pollBackgroundRun(client, "agent", agentId, runId, sessionId);
+  const status = String(run.status ?? "UNKNOWN");
+  const tools = extractPendingTools(run);
+  if (status.toUpperCase() !== "PAUSED" || tools.length === 0) {
+    writeError(`Run ${runId} is not waiting for a tool confirmation (status ${status}).`);
+    process.exitCode = 1;
+    return null;
+  }
+  return {
+    agent_id: agentId,
+    run_id: runId,
+    session_id: typeof run.session_id === "string" ? run.session_id : (sessionId ?? null),
+    resource_type: "agent",
+    paused_at: new Date().toISOString(),
+    tools,
+  };
+}
 
 export const agentsCommand = new Command("agents").description("Manage agents");
 
@@ -98,24 +187,69 @@ agentsCommand
     try {
       const opts = cmd.optsWithGlobals();
       const client = getClient(cmd);
-      const agents = await client.agents.list();
-
       const limit = opts.limit as number;
       const page = opts.page as number;
       const start = (page - 1) * limit;
-      const paged = agents.slice(start, start + limit);
-      const meta = {
-        page,
-        limit,
-        total_pages: Math.ceil(agents.length / limit),
-        total_count: agents.length,
-      };
-
-      outputList(cmd, paged as unknown as Record<string, unknown>[], {
-        columns: ["ID", "NAME", "DESCRIPTION"],
-        keys: ["id", "name", "description"],
-        meta,
+      const pageOf = <T>(all: T[]) => ({
+        paged: all.slice(start, start + limit),
+        meta: { page, limit, total_pages: Math.ceil(all.length / limit), total_count: all.length },
       });
+
+      if (getOutputFormat(cmd) !== "table") {
+        const { paged, meta } = pageOf(await client.agents.list());
+        await outputList(cmd, paged as unknown as Record<string, unknown>[], {
+          columns: [],
+          keys: [],
+          meta,
+        });
+        return;
+      }
+
+      // The table says how each agent stands for you: who it runs as, its
+      // model, its approval mode, whether it can run. The description is in `-o wide`.
+      const { paged } = pageOf(await fetchAgentsWithRuntime(client));
+      const rows = paged.map(({ agent, runtime }) => ({
+        ...overviewRow(agent, runtime),
+        description: agent.description ?? "",
+      }));
+      if (rows.length === 0) {
+        process.stderr.write("No items found.\n");
+        return;
+      }
+      const state = { format: (v: unknown) => stateText(String(v ?? "")) };
+      // `-o wide` adds the description, and the table still fits the
+      // terminal: the other columns whole, the description wrapped in the
+      // room left, or hidden when there is too little.
+      const wide = isWideOutput(cmd);
+      const spec: TableSpec = wide
+        ? {
+            columns: ["ID", "RUNS AS", "MODEL", "APPROVALS", "STATE", "DESCRIPTION"],
+            keys: ["id", "runs_as", "model", "approval", "state", "description"],
+            hints: {
+              id: { protected: true },
+              runs_as: { protected: true },
+              model: { protected: true },
+              approval: { protected: true, format: approvalCell },
+              state: { protected: true, ...state },
+              description: { overflow: "wrap" },
+            },
+          }
+        : {
+            columns: ["ID", "RUNS AS", "MODEL", "APPROVALS", "STATE"],
+            keys: ["id", "runs_as", "model", "approval", "state"],
+            hints: {
+              id: { protected: true },
+              runs_as: { overflow: "truncate-middle" },
+              approval: { format: approvalCell },
+              state,
+            },
+          };
+      await writeTable(
+        rows as unknown as Record<string, unknown>[],
+        spec,
+        false,
+        wide ? "widen the terminal, or ixora agents get <id>" : undefined,
+      );
     } catch (err) {
       handleError(err, urlContext(cmd));
     }
@@ -123,37 +257,119 @@ agentsCommand
 
 agentsCommand
   .command("get")
-  .argument("<agent_id>", "Agent ID")
-  .description("Get agent details")
-  .action(async (agentId: string, _options, cmd) => {
+  .argument("[agent_id]", "Agent ID; omit it to choose in a terminal")
+  .description("Show an agent: version, profile bindings, resolved model, schedules")
+  .action(async (agentId: string | undefined, _options, cmd) => {
     try {
       const client = getClient(cmd);
+      agentId ??= await chooseAgent(cmd, client);
       const agent = await client.agents.get(agentId);
+      let runtime: AgentRuntime;
+      try {
+        runtime = await client.request<AgentRuntime>(
+          "GET",
+          `/agents/${encodeURIComponent(agentId)}/runtime`,
+        );
+      } catch (err) {
+        if (!isNotFoundError(err)) throw err;
+        // The agent exists (the detail call succeeded), so the instance has
+        // no /runtime route (plain agno, a workspace): show the plain detail.
+        outputDetail(
+          cmd,
+          getOutputFormat(cmd) !== "table"
+            ? (agent as Record<string, unknown>)
+            : {
+                id: agent.id ?? "",
+                name: agent.name ?? "",
+                description: agent.description ?? "",
+                model: agent.model?.model ?? agent.model?.name ?? "N/A",
+              },
+          {
+            labels: ["ID", "Name", "Description", "Model"],
+            keys: ["id", "name", "description", "model"],
+          },
+        );
+        return;
+      }
 
-      const format = getOutputFormat(cmd);
-      if (format === "json") {
-        outputDetail(cmd, agent as Record<string, unknown>, {
+      if (getOutputFormat(cmd) !== "table") {
+        outputDetail(cmd, { ...(agent as Record<string, unknown>), runtime }, {
           labels: [],
           keys: [],
         });
         return;
       }
-
-      const modelDisplay = agent.model?.model ?? agent.model?.name ?? "N/A";
-      outputDetail(
-        cmd,
-        {
-          id: agent.id ?? "",
-          name: agent.name ?? "",
-          description: agent.description ?? "",
-          model: modelDisplay,
-        },
-        {
-          labels: ["ID", "Name", "Description", "Model"],
-          keys: ["id", "name", "description", "model"],
-        },
-      );
+      const detail = runtimeDetail(runtime, agent.description ?? null);
+      outputDetail(cmd, Object.fromEntries(detail), {
+        labels: detail.map(([label]) => label),
+        keys: detail.map(([label]) => label),
+      });
+      if (runtime.profiles.length > 0) {
+        process.stdout.write("\n");
+        await writeTable(
+          profileRows(runtime.profiles, runtime.can_bind),
+          PROFILE_TABLE,
+          isWideOutput(cmd),
+        );
+      }
+      const after = [
+        ...(runtime.override_ignored ? [OVERRIDE_IGNORED] : []),
+        ...formatReadiness(runtime.id, runtime.profiles, runtime.runnable),
+      ];
+      if (after.length > 0) printLines(["", ...after]);
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
+      handleError(err, {
+        resource: "Agent",
+        identifier: agentId,
+        listCommand: "ixora agents list",
+        ...urlContext(cmd),
+      });
+    }
+  });
+
+agentsCommand
+  .command("inspect")
+  .argument("[agent_id]", "Agent ID; omit it to choose in a terminal")
+  .description(
+    "Show the agno settings an agent runs with: value, agno's default, and where each comes from",
+  )
+  .option("--all", "Every setting, the uncommon ones (section other) included")
+  .option("--changed", "Only the settings not at agno's default, from every section")
+  .action(async (agentId: string | undefined, options: { all?: boolean; changed?: boolean }, cmd) => {
+    try {
+      const client = getClient(cmd);
+      agentId ??= await chooseAgent(cmd, client);
+      const view = await client.request<AgentInspect>(
+        "GET",
+        `/agents/${encodeURIComponent(agentId)}/inspect`,
+      );
+      if (getOutputFormat(cmd) !== "table") {
+        const settings = options.changed
+          ? view.settings.filter((s) => s.source !== "default")
+          : view.settings;
+        outputDetail(cmd, { ...view, settings } as unknown as Record<string, unknown>, {
+          labels: [],
+          keys: [],
+        });
+        return;
+      }
+      const detail = inspectDetail(view);
+      outputDetail(cmd, Object.fromEntries(detail), {
+        labels: detail.map(([label]) => label),
+        keys: detail.map(([label]) => label),
+      });
+      process.stdout.write("\n");
+      const rows = settingRows(view.settings, options);
+      await writeTable(rows, SETTINGS_TABLE, isWideOutput(cmd));
+      if (!options.all && !options.changed) {
+        const more = view.settings.length - rows.length;
+        process.stderr.write(
+          chalk.dim(`\n${more} more settings with --all; --changed shows only those not at agno's default\n`),
+        );
+      }
+    } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, {
         resource: "Agent",
         identifier: agentId,
@@ -173,7 +389,10 @@ agentsCommand
     "Stream the response via SSE; in a TTY, prompt to approve/reject inline when the run pauses",
   )
   .option("--session-id <id>", "Session ID for conversation context")
-  .option("--user-id <id>", "User ID for personalization")
+  .option(
+    "--user-id <id>",
+    "User ID for the run; ignored on a signed-in instance, which always runs as your identity (honoured only without auth, e.g. IXORA_AUTH=none)",
+  )
   .option(
     "--background",
     "Dispatch the run server-side and return immediately (requires a database)",
@@ -186,7 +405,15 @@ agentsCommand
     "--dry-run",
     "Verify the agent exists and emit the request payload as JSON without running",
   )
+  .option(
+    "--model <provider:id>",
+    "Run with this catalog model (see `ixora models list`); the agent's default is unchanged",
+    parseRunModel,
+  )
   .action(async (agentId: string, message: string, options, cmd) => {
+    // Set once a run request that waits for the run to finish is sent, so a
+    // timeout on it is reported as a run that may still be going.
+    let runSent = false;
     try {
       if (options.background && options.stream) {
         writeError(
@@ -205,6 +432,7 @@ agentsCommand
             message,
             session_id: options.sessionId,
             user_id: options.userId,
+            model: options.model,
             stream: options.background ? false : Boolean(options.stream),
             background: Boolean(options.background),
             bypass_confirmations: Boolean(options.bypassConfirmations),
@@ -213,12 +441,14 @@ agentsCommand
         return;
       }
 
+      const input: StartBackgroundRunInput = {
+        message,
+        sessionId: options.sessionId,
+        userId: options.userId,
+        model: options.model,
+      };
       if (options.background) {
-        const start = await startBackgroundRun(client, "agent", agentId, {
-          message,
-          sessionId: options.sessionId,
-          userId: options.userId,
-        });
+        const start = await startBackgroundRun(client, "agent", agentId, input);
         writeBackgroundRun({
           run_id: start.run_id,
           resource_type: "agent",
@@ -239,22 +469,16 @@ agentsCommand
 
       let result: StreamRunResult | undefined;
       if (options.stream) {
-        const stream = await client.agents.runStream(agentId, {
-          message,
-          sessionId: options.sessionId,
-          userId: options.userId,
-        });
+        const stream = await runAgentStream(client, agentId, input);
         result = await handleStreamRun(cmd, stream, "agent", {
           resourceId: agentId,
           prompt: message,
         });
       } else if (options.bypassConfirmations) {
         // Capture the result so a paused non-stream run can be auto-driven.
-        const runResult = await client.agents.run(agentId, {
-          message,
-          sessionId: options.sessionId,
-          userId: options.userId,
-        });
+        runSent = true;
+        const runResult = await runAgent(getRunClient(cmd), agentId, input);
+        runSent = false;
         await handleNonStreamRun(
           cmd,
           { result: runResult },
@@ -262,21 +486,20 @@ agentsCommand
         );
         result = pausedSummary(runResult as Record<string, unknown>);
       } else {
+        runSent = true;
+        const runClient = getRunClient(cmd);
         await handleNonStreamRun(
           cmd,
-          () =>
-            client.agents.run(agentId, {
-              message,
-              sessionId: options.sessionId,
-              userId: options.userId,
-            }),
+          () => runAgent(runClient, agentId, input),
           { resourceType: "agent", resourceId: agentId, prompt: message },
         );
+        runSent = false;
       }
 
       if (result?.paused && result.runId && options.bypassConfirmations) {
+        // Its continue waits for the run, like the run request itself.
         await watchRun(
-          client,
+          getRunClient(cmd),
           cmd,
           "agent",
           {
@@ -297,6 +520,10 @@ agentsCommand
         });
       }
     } catch (err) {
+      if (runSent && isTimeoutError(err)) {
+        reportRunTimeout("agent", agentId, options.sessionId);
+        return;
+      }
       handleError(err, {
         resource: "Agent",
         identifier: agentId,
@@ -360,7 +587,10 @@ agentsCommand
   )
   .option("--reject [note]", "Reject the paused tool call with optional note")
   .option("--session-id <id>", "Session ID")
-  .option("--user-id <id>", "User ID")
+  .option(
+    "--user-id <id>",
+    "User ID for the run; ignored on a signed-in instance, which always runs as your identity (honoured only without auth, e.g. IXORA_AUTH=none)",
+  )
   .action(
     async (
       arg1: string | undefined,
@@ -372,6 +602,10 @@ agentsCommand
       // Snapshot of the parsed agent_id so the catch handler can echo it.
       // The actual destructure below keeps the original narrowed types.
       let capturedAgentId: string | undefined;
+      let capturedRunId: string | undefined;
+      // Set while the continue request waits for the run, so a timeout on it
+      // is reported as a run that may still be going.
+      let inFlight: { agentId: string; sessionId?: string } | undefined;
       try {
         const client = getClient(cmd);
 
@@ -385,6 +619,7 @@ agentsCommand
         }
         let { agentId, runId, toolResults } = parsed;
         capturedAgentId = agentId;
+        capturedRunId = runId;
 
         let cached: PausedRunState | null = null;
         if (!agentId || options.confirm || options.reject !== undefined) {
@@ -393,7 +628,7 @@ agentsCommand
         if (!agentId) {
           if (!cached) {
             writeError(
-              `No cached paused state for run ${runId}. Pass agent_id explicitly: ixora agents continue <agent_id> ${runId}`,
+              `No cached paused state for run ${runId}. Pass agent_id explicitly: ixora agents continue <agent_id> ${runId} --confirm --session-id <session_id>`,
             );
             process.exitCode = 1;
             return;
@@ -403,6 +638,13 @@ agentsCommand
 
         let tools: string;
         let sessionId = options.sessionId as string | undefined;
+
+        if (!cached && (options.confirm || options.reject !== undefined)) {
+          // A run this machine did not see pause (a Company Task's run, or
+          // one Ixora Assistant started): read its pending calls from the server.
+          cached = await fetchPausedRun(client, agentId, runId, sessionId);
+          if (!cached) return;
+        }
 
         if (options.confirm) {
           if (!cached) {
@@ -438,27 +680,28 @@ agentsCommand
 
         let rePaused = false;
         let streamResult: StreamRunResult | undefined;
-        if (options.stream) {
-          const stream = await client.agents.continue(agentId, runId, {
-            tools,
-            sessionId,
-            userId: options.userId,
-            stream: true,
+        inFlight = { agentId, sessionId };
+        const result = await sendContinue(
+          getRunClient(cmd),
+          agentId,
+          runId,
+          { kind: "agent", tools },
+          { sessionId, userId: options.userId, stream: Boolean(options.stream) },
+        );
+        inFlight = undefined;
+        if (isRunStream(result)) {
+          streamResult = await handleStreamRun(cmd, result, "agent", {
+            resourceId: agentId,
+            prompt: cached?.prompt,
           });
-          streamResult = await handleStreamRun(
-            cmd,
-            stream as AgentStream,
-            "agent",
-            { resourceId: agentId, prompt: cached?.prompt },
-          );
           rePaused = streamResult.paused;
-        } else {
-          const result = await client.agents.continue(agentId, runId, {
-            tools,
+        } else if (
+          !emitQueuedContinue(cmd, "agent", agentId, runId, result, {
             sessionId,
-            userId: options.userId,
-            stream: false,
-          });
+            prompt: cached?.prompt,
+            resolved: tools,
+          })
+        ) {
           const status =
             typeof (result as Record<string, unknown>)?.status === "string"
               ? ((result as Record<string, unknown>).status as string).toLowerCase()
@@ -492,21 +735,57 @@ agentsCommand
           });
         }
       } catch (err) {
+        if (inFlight && isTimeoutError(err)) {
+          reportRunTimeout("agent", inFlight.agentId, inFlight.sessionId);
+          return;
+        }
         handleError(err, {
-          resource: "Agent",
-          identifier: capturedAgentId,
-          listCommand: "ixora agents list",
+          ...continueErrorContext(err, "Agent", capturedAgentId, "ixora agents list", capturedRunId),
           ...urlContext(cmd),
         });
       }
     },
   );
 
+/**
+ * The cached paused runs, each re-read from the instance. A run that has
+ * since finished (approved by `--bypass-confirmations`, from another
+ * terminal or over HTTP, or cancelled) leaves the cache and the list. A run
+ * the instance does not answer for, such as one from another instance, stays.
+ */
+async function dropFinishedPausedRuns(
+  cmd: Command,
+  cached: PausedRunState[],
+): Promise<PausedRunState[]> {
+  if (cached.length === 0) return cached;
+  let client: ReturnType<typeof getClient>;
+  try {
+    client = getClient(cmd);
+  } catch {
+    return cached; // no instance to ask: the cache stands
+  }
+  const finished = new Set<string>();
+  await Promise.all(
+    cached.map(async (s) => {
+      try {
+        const run = await pollBackgroundRun(client, "agent", s.agent_id, s.run_id, s.session_id);
+        if (typeof run.status === "string" && isFinishedStatus(run.status)) {
+          deletePausedRun(s.run_id);
+          finished.add(s.run_id);
+        }
+      } catch {
+        // Keep the entry.
+      }
+    }),
+  );
+  return cached.filter((s) => !finished.has(s.run_id));
+}
+
 agentsCommand
   .command("pending")
   .argument("[run_id]", "Show details for one paused run; omit to list all")
   .description("List runs paused awaiting tool confirmation")
-  .action((runId: string | undefined, _options, cmd) => {
+  .action(async (runId: string | undefined, _options, cmd) => {
     try {
       if (runId) {
         const cached = readPausedRun(runId);
@@ -535,7 +814,7 @@ agentsCommand
         return;
       }
 
-      const all = listPausedRuns();
+      const all = await dropFinishedPausedRuns(cmd, listPausedRuns());
       const rows = all.map((s) => {
         const ageMs = Date.now() - new Date(s.paused_at ?? 0).getTime();
         const ageMin = Math.max(0, Math.round(ageMs / 60_000));
@@ -547,14 +826,14 @@ agentsCommand
           tool_names: s.tools.map((t) => t.tool_name).join(", "),
         };
       });
-      outputList(cmd, rows as unknown as Record<string, unknown>[], {
+      await outputList(cmd, rows as unknown as Record<string, unknown>[], {
         columns: ["RUN ID", "AGENT", "AGE", "TOOLS", "TOOL NAMES"],
         keys: ["run_id", "agent_id", "age", "tools", "tool_names"],
         meta: { page: 1, limit: rows.length, total_pages: 1, total_count: rows.length },
       });
       if (rows.length === 0) {
         process.stderr.write(
-          `${chalk.dim("No paused runs. The cache lives at ~/.ixora/agentos-paused-runs/ (24h TTL).")}\n`,
+          `${chalk.dim(`No paused runs. The cache lives at ${IXORA_DIR_DISPLAY}/agentos-paused-runs/ (24h TTL).`)}\n`,
         );
       } else {
         process.stderr.write(
@@ -564,6 +843,9 @@ agentsCommand
           `${chalk.dim("Reject: ")} ixora agents continue <RUN ID> --reject --stream\n`,
         );
       }
+      process.stderr.write(
+        `${chalk.dim("Runs a Routine or Task started: ixora company routines runs <id>, ixora company tasks runs <id>")}\n`,
+      );
     } catch (err) {
       handleError(err, {
         resource: "Paused run",
@@ -600,9 +882,7 @@ agentsCommand
       await handleStreamRun(cmd, stream, "agent", { resourceId: agentId });
     } catch (err) {
       handleError(err, {
-        resource: "Agent",
-        identifier: agentId,
-        listCommand: "ixora agents list",
+        ...resumeErrorContext(err, "agent", agentId, runId),
         ...urlContext(cmd),
       });
     }
@@ -651,269 +931,177 @@ agentsCommand
     },
   );
 
-const STAGES = ["published", "draft"] as const;
-
 // ---------------------------------------------------------------------------
-// create / apply / update / init — manifest v1 → POST /components:compile →
-// agno's native /components routes (see src/lib/agent-manifest.ts).
+// Definition and wiring — manifest v2 → POST /manifests:apply|diff; profile
+// bindings, versions and the model override live on the instance.
 // ---------------------------------------------------------------------------
-
-const MANIFEST_FLAGS = (cmd: Command): Command =>
-  cmd
-    .option("--name <name>", "Display name")
-    .option("--id <id>", "Stable agent id")
-    .option("--model <provider:id>", "Model, e.g. anthropic:claude-sonnet-4-6")
-    .option("--instructions <text>", "System prompt / mission")
-    .option("--description <text>", "Description")
-    .option("--toolsets <a,b,c>", "Comma-separated curated toolset names")
-    .option(
-      "--ibmi-tools <path>",
-      "IBM i SQL tools YAML file (repeatable; merged into tools.ibmi)",
-      collectPaths,
-      [],
-    )
-    .option("--skills <a,b,c>", "Comma-separated platform skill names")
-    .option("--knowledge <name>", "Knowledge base name (display name)")
-    .option(
-      "--learning <value>",
-      "true | false | <machine name> — shared learning machine",
-    )
-    .option("--db <id>", "Database id")
-    .option(
-      "--options <json>",
-      "Raw agno Agent fields as a JSON object, e.g. '{\"markdown\":true,\"num_history_runs\":5}'",
-    )
-    .addOption(new Option("--stage <stage>", "Component stage").choices(STAGES));
 
 agentsCommand
   .command("init")
-  .description("Print a starter *.agent.yaml manifest (v1) to stdout")
-  .option("--name <name>", "Display name", "My IBM i Agent")
-  .option("--id <id>", "Stable agent id (defaults to a slug of the name)")
-  .action((options) => {
-    process.stdout.write(
-      scaffoldManifest({ name: String(options.name), id: options.id as string | undefined }),
+  .argument("<dir>", "Folder to create; its name is the agent id (e.g. agents/order-holds)")
+  .description("Create a starter agent folder: agent.yaml, instructions.md, tools/system.yaml")
+  .option("--name <name>", "Display name (default: the id's words, capitalized)")
+  .action((dir: string, options: { name?: string }, cmd) => {
+    const id = basename(resolve(dir));
+    if (slugify(id) !== id) {
+      writeError(`Folder name '${id}' is not an agent id; use '${slugify(id)}'`);
+      process.exitCode = 1;
+      return;
+    }
+    const files = Object.entries(scaffoldAgent({ id, name: options.name })).map(
+      ([rel, text]) => [join(dir, rel), text] as const,
     );
+    const existing = files.find(([path]) => existsSync(path));
+    if (existing) {
+      writeError(`${existing[0]} already exists; nothing was written.`);
+      process.exitCode = 1;
+      return;
+    }
+    try {
+      for (const [path, text] of files) {
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, text, { flag: "wx" });
+      }
+    } catch (err) {
+      writeError(`Could not create ${dir}: ${(err as Error).message}`);
+      process.exitCode = 1;
+      return;
+    }
+    const paths = files.map(([path]) => path);
+    if (getOutputFormat(cmd) !== "table") {
+      printJson({ agent_id: id, files: paths });
+      return;
+    }
+    printLines([
+      `Created ${paths.join(", ")}`,
+      `Next: ixora explore -c <conn> tool system_status ${dir}`,
+    ]);
   });
 
-MANIFEST_FLAGS(
-  agentsCommand
-    .command("create")
-    .description("Create a new agent from a manifest, stdin, or flags")
-    .option("-f, --file <file>", "Manifest YAML file (or '-' / stdin if piped)")
-    .addOption(new Option("--kind <kind>", "Component kind").choices(["Agent"]))
-    .option("--dry-run", "Compile and print the ComponentCreate body without creating"),
-).action(async (options, cmd) => {
-  try {
-    const client = getClient(cmd);
-    const resolved = await resolveSpec(cmd, options, { allowFlagsOnly: true });
-    if (resolved === null) return;
-    const spec = await pushSkillPaths(cmd, client, resolved, options);
-    const compiled = await compileManifest(client, spec);
-    if (isDryRun(cmd)) {
-      emitDryRunPlan({
-        action: "agents.create",
-        target: compiled.component.component_id ?? spec.name,
-        payload: compiled as unknown as Record<string, unknown>,
-      });
-      return;
-    }
-    reportApply(cmd, await createComponent(client, compiled));
-  } catch (err) {
-    handleManifestError(err, cmd, { resource: "Agent", listCommand: "ixora agents list" });
-  }
-});
+agentsCommand
+  .command("apply")
+  .argument("<manifest>", "Manifest file, or a folder holding agent.yaml")
+  .description("Apply a manifest: a new agent version when the definition changed")
+  .option("--dry-run", "Show what apply would change without writing (same as `agents diff`)")
+  .option(
+    "--expect-version <n>",
+    "Stop if the agent's current version is not N (another apply landed first)",
+    parsePositiveInt,
+  )
+  .action(async (manifest: string, options: { expectVersion?: number }, cmd) => {
+    await manifestAction(cmd, manifest, isDryRun(cmd) ? "diff" : "apply", options.expectVersion);
+  });
 
-MANIFEST_FLAGS(
-  agentsCommand
-    .command("apply")
-    .description(
-      "Apply a manifest (upsert). Pass a directory to apply every *.agent.yaml",
-    )
-    .requiredOption("-f, --file <file|dir>", "Manifest file or directory")
-    .option("-R, --recursive", "Recurse into subdirectories (directory input)")
-    .option("--dry-run", "Compile and print the ComponentCreate body/bodies without applying"),
-).action(async (options, cmd) => {
-  try {
-    const client = getClient(cmd);
-    const filePath = String(options.file);
+agentsCommand
+  .command("diff")
+  .argument("<manifest>", "Manifest file, or a folder holding agent.yaml")
+  .description("Show what `agents apply` would change on the instance (writes nothing)")
+  .action(async (manifest: string, _options, cmd) => {
+    await manifestAction(cmd, manifest, "diff");
+  });
 
-    let isDir = false;
+agentsCommand
+  .command("bind")
+  .argument("[agent_id]", "Agent ID; omit it to choose in a terminal")
+  .argument(
+    "[bindings...]",
+    "<slot>=<connection> per profile slot, or one <connection> for a single-slot agent (omit in a terminal to pick per slot)",
+  )
+  .description(
+    "Fill an agent's profile slots with connections, for every user and for schedules (kept across applies)",
+  )
+  .option(
+    "--allow-override",
+    "Let each person who runs the agent use their own default connection instead (schedules and service accounts keep the binding)",
+  )
+  .action(async (agentArg: string | undefined, args: string[], options: { allowOverride?: boolean }, cmd) => {
+    let agentId = agentArg ?? "";
     try {
-      isDir = statSync(filePath).isDirectory();
-    } catch {
-      writeError(`Manifest path not found: ${filePath}`);
-      process.exitCode = 1;
-      return;
-    }
-
-    if (!isDir) {
-      const resolved = await resolveSpec(cmd, options, { allowFlagsOnly: false });
-      if (resolved === null) return;
-      const spec = await pushSkillPaths(cmd, client, resolved, options);
-      const compiled = await compileManifest(client, withApplyId(spec));
-      if (isDryRun(cmd)) {
-        emitDryRunPlan({
-          action: "agents.apply",
-          target: compiled.component.component_id ?? spec.name,
-          payload: compiled as unknown as Record<string, unknown>,
-        });
+      const client = getClient(cmd);
+      let slots: BindingRow[] | undefined;
+      if (agentArg === undefined) ({ agentId, slots } = await chooseBindableAgent(cmd, client));
+      const chosen =
+        args.length > 0
+          ? { bindings: parseBindArgs(args), allowOverride: Boolean(options.allowOverride) }
+          : await promptBindings(cmd, client, agentId, options.allowOverride, slots);
+      if (chosen === null) return;
+      const result = await client.request<BindResponse>(
+        "PUT",
+        `/agents/${encodeURIComponent(agentId)}/bindings`,
+        jsonBody({
+          bindings: chosen.bindings,
+          ...(chosen.allowOverride ? { allow_override: true } : {}),
+        }),
+      );
+      if (getOutputFormat(cmd) !== "table") {
+        printJson(result);
         return;
       }
-      reportApply(cmd, await applyComponent(client, compiled));
-      return;
-    }
-
-    const files = listAgentManifests(filePath, Boolean(options.recursive));
-    if (files.length === 0) {
-      writeError(`No *.agent.yaml manifests found under ${filePath}`);
-      process.exitCode = 1;
-      return;
-    }
-
-    // Two-phase: parse, validate and resolve every manifest before any
-    // request, so a single bad file can't leave the deployment half-applied.
-    const specs: AgentManifest[] = [];
-    for (const file of files) {
-      const spec = resolveManifestFiles(readManifestFile(file), manifestBaseDir(file));
-      validateManifest(spec, { requireIdOrName: true });
-      specs.push(withApplyId(spec));
-    }
-
-    const compiledAll: CompileResponse[] = [];
-    for (const spec of specs) {
-      const pushedSpec = await pushSkillPaths(cmd, client, spec, {});
-      compiledAll.push(await compileManifest(client, pushedSpec));
-    }
-
-    if (isDryRun(cmd)) {
-      const plans = compiledAll.map((compiled) => ({
-        action: "agents.apply",
-        target: compiled.component.component_id,
-        payload: compiled as unknown as Record<string, unknown>,
-      }));
-      printJson({ dry_run: true, action: "agents.apply", plans });
-      return;
-    }
-
-    const results: ApplyResult[] = [];
-    for (const compiled of compiledAll) {
-      const result = await applyComponent(client, compiled);
-      results.push(result);
-      if (getOutputFormat(cmd) !== "json") {
-        warnCompile(result);
-        writeSuccess(applyLine(result));
-      }
-    }
-    if (getOutputFormat(cmd) === "json") {
-      printJson(results);
-      return;
-    }
-    writeSuccess(`Applied ${results.length} manifest(s) from ${filePath}.`);
-  } catch (err) {
-    handleManifestError(err, cmd, { resource: "Agent", listCommand: "ixora agents list" });
-  }
-});
-
-MANIFEST_FLAGS(
-  agentsCommand
-    .command("update")
-    .argument("<agent_id>", "Agent ID to update")
-    .description("Update an agent with sparse fields (partial edit)")
-    .option("-f, --file <file>", "Manifest YAML file (or stdin if piped)")
-    .option("--dry-run", "Compile the merged config and print it without updating"),
-).action(async (agentId: string, options, cmd) => {
-  try {
-    const client = getClient(cmd);
-    const resolved = await resolveSpec(cmd, options, {
-      allowFlagsOnly: true,
-      skipIdNameValidation: true,
-    });
-    if (resolved === null) return;
-    const spec = await pushSkillPaths(cmd, client, resolved, options, agentId);
-    delete spec.id;
-
-    // Require at least one editable field client-side: an empty update would
-    // just re-read and re-report the current version.
-    const editable = MANIFEST_KEYS_EDITABLE.filter((k) => spec[k] !== undefined);
-    if (editable.length === 0) {
-      writeError(
-        "Provide at least one field to update (--name, --model, --instructions, --description, --toolsets, --ibmi-tools, --skills, --knowledge, --learning, --db, --stage, --options).",
-      );
-      process.exitCode = 1;
-      return;
-    }
-
-    if (isDryRun(cmd)) {
-      const compiled = await compileManifest(client, { ...spec, id: agentId });
-      emitDryRunPlan({
-        action: "agents.update",
-        target: agentId,
-        payload: compiled as unknown as Record<string, unknown>,
-      });
-      return;
-    }
-    try {
-      reportApply(cmd, await updateComponent(client, agentId, spec));
+      const runnable = result.bindings.every((row) => row.effective !== null);
+      printLines([`Bound ${agentId} on ${instanceLabel(cmd)}`, ""]);
+      // Only the agent's owner or an admin gets this far: they manage the binding.
+      await writeTable(profileRows(result.bindings, true), PROFILE_TABLE, isWideOutput(cmd));
+      const after = [
+        ...formatFindings(result.findings, slotConnections(result.bindings)),
+        ...result.notes.map((note) => `  note  ${note}`),
+        ...formatReadiness(agentId, result.bindings, runnable),
+      ];
+      if (after.length > 0) printLines(["", ...after]);
     } catch (err) {
-      if (err instanceof APIError && err.status === 404) {
-        writeError(
-          `Agent '${agentId}' not found. Run \`ixora agents list\` to see available IDs.`,
-        );
+      if (isPromptCancellation(err)) throw err;
+      // The server names what is wrong (unknown slot, a connection that is
+      // missing or not yours, an agent with no slots): say exactly that.
+      if (err instanceof APIError && BIND_REFUSALS.has(err.errorId ?? "")) {
+        writeError(sanitizeServerMessage(err.message));
         process.exitCode = 1;
         return;
       }
-      throw err;
+      handleManifestError(err, cmd, { resource: "Agent", identifier: agentId });
     }
-  } catch (err) {
-    handleManifestError(err, cmd, {
-      resource: "Agent",
-      identifier: agentId,
-      listCommand: "ixora agents list",
-    });
-  }
-});
+  });
 
 agentsCommand
-  .command("set-model")
+  .command("versions")
   .argument("<agent_id>", "Agent ID")
-  .argument(
-    "[model]",
-    "Model in provider:model-id form (interactive picker when omitted)",
+  .description(
+    "List an agent's versions and the git source of each; CURRENT marks the one that runs (-o wide adds each version's models)",
   )
-  .description("Switch a live agent's model (applies until restart)")
-  .action(async (agentId: string, model: string | undefined, _options, cmd) => {
+  .action(async (agentId: string, _options, cmd) => {
     try {
       const client = getClient(cmd);
-      const chosen = await resolveModelChoice(client, model);
-      if (chosen === null) return;
-
-      try {
-        const response = await client.request<SetModelResponse>(
-          "PATCH",
-          `/agents/${encodeURIComponent(agentId)}/model`,
-          {
-            // Raw object — the SDK's request() stringifies the body itself
-            // (passing a string double-encodes → server 422; see evals.ts).
-            body: { model: chosen } as unknown as BodyInit,
-            headers: { "Content-Type": "application/json" },
-          },
-        );
-        reportMutation(
-          cmd,
-          response as unknown as Record<string, unknown>,
-          `Agent '${agentId}' model set to ${chosen} (until restart; persist defaults with \`ixora stack models set\`)`,
-        );
-      } catch (err) {
-        if (err instanceof APIError && err.status === 404) {
-          writeError(
-            `Agent '${agentId}' not found among code-defined agents. Run \`ixora agents list\` for IDs; for builder-created agents use \`ixora agents update ${agentId} --model <model>\`.`,
-          );
-          process.exitCode = 1;
-          return;
-        }
-        throw err;
-      }
+      const versions = await client.request<AgentVersion[]>(
+        "GET",
+        `/agents/${encodeURIComponent(agentId)}/versions`,
+      );
+      const rows =
+        getOutputFormat(cmd) === "table"
+          ? versions.map((v) => ({
+              ...v,
+              source: sourceLabel({ ref: v.ref, commit: v.commit, dirty: Boolean(v.dirty) }) ?? "",
+              created_at: formatTimestamp(v.created_at),
+              current: v.current ? "*" : "",
+            }))
+          : versions;
+      // `-o wide` adds the model preferences the version's manifest named.
+      const spec: TableSpec = isWideOutput(cmd)
+        ? {
+            columns: ["VERSION", "STAGE", "SOURCE", "CREATED", "CURRENT", "MODEL", "REASONING", "FOLLOWUP"],
+            keys: [
+              "version",
+              "stage",
+              "source",
+              "created_at",
+              "current",
+              "model",
+              "reasoning_model",
+              "followup_model",
+            ],
+          }
+        : {
+            columns: ["VERSION", "STAGE", "SOURCE", "CREATED", "CURRENT"],
+            keys: ["version", "stage", "source", "created_at", "current"],
+          };
+      await outputList(cmd, rows as unknown as Record<string, unknown>[], spec);
     } catch (err) {
       handleError(err, {
         resource: "Agent",
@@ -925,10 +1113,250 @@ agentsCommand
   });
 
 agentsCommand
+  .command("rollback")
+  .argument("<agent_id>", "Agent ID")
+  .argument("<version>", "Version to make current (see `ixora agents versions`)", parsePositiveInt)
+  .description("Make an earlier version the one that runs")
+  .action(async (agentId: string, version: number, _options, cmd) => {
+    try {
+      const client = getClient(cmd);
+      const result = await client.request<RollbackResult>(
+        "POST",
+        `/agents/${encodeURIComponent(agentId)}/versions/${version}/current`,
+      );
+      const source = sourceLabel(result.source);
+      const label = source ? ` (${source})` : "";
+      reportMutation(
+        cmd,
+        result as unknown as Record<string, unknown>,
+        `Agent '${agentId}' now runs version ${result.version}${label} on ${instanceLabel(cmd)}.`,
+      );
+    } catch (err) {
+      if (err instanceof APIError && err.errorId === "version_not_found") {
+        writeError(
+          `Agent '${agentId}' has no version ${version}. Run \`ixora agents versions ${agentId}\` to see them.`,
+        );
+        process.exitCode = 1;
+        return;
+      }
+      handleError(err, {
+        resource: "Agent",
+        identifier: agentId,
+        listCommand: "ixora agents list",
+        ...urlContext(cmd),
+      });
+    }
+  });
+
+agentsCommand
+  .command("set-model")
+  .argument("[agent_id]", "Agent ID; omit it to choose in a terminal")
+  .argument(
+    "[model]",
+    "Model in provider:model-id form; omit it to choose in a terminal",
+  )
+  .option(
+    "--clear",
+    "Remove the override: the manifest preference or the instance default applies again",
+  )
+  .description(
+    "Set an agent's default model (kept across applies and restarts; the agent's owner or an admin)",
+  )
+  .action(
+    async (agentArg: string | undefined, model: string | undefined, options: { clear?: boolean }, cmd) => {
+      if (options.clear && model !== undefined) {
+        writeError("Pass a model or --clear, not both.");
+        process.exitCode = 1;
+        return;
+      }
+      let agentId = agentArg ?? "";
+      try {
+        const client = getClient(cmd);
+        agentId = agentArg ?? (await chooseAgent(cmd, client));
+        const path = `/agents/${encodeURIComponent(agentId)}/model`;
+        let wiring: ModelWiring;
+        if (options.clear) {
+          wiring = await client.request<ModelWiring>("PUT", path, jsonBody({ model: null }));
+        } else {
+          const chosen = await resolveModelChoice(cmd, client, model);
+          if (chosen === null) return;
+          wiring = await client.request<ModelWiring>("PUT", path, jsonBody({ model: chosen }));
+        }
+        const verb = options.clear ? "override cleared; it runs" : "set to";
+        reportMutation(
+          cmd,
+          { agent_id: agentId, ...wiring },
+          `Agent '${agentId}' model ${verb} ${wiring.model ?? "(none)"} (${modelRuleLabel(wiring.rule)}) on ${instanceLabel(cmd)}.`,
+        );
+      } catch (err) {
+        if (isPromptCancellation(err)) throw err;
+        if (isNotFoundError(err)) {
+          writeError(
+            `Agent '${agentId}' not found. Run \`ixora agents list\` to see available IDs.`,
+          );
+          process.exitCode = 1;
+          return;
+        }
+        // A model outside the catalog or unavailable: the server says which.
+        if (err instanceof APIError && MODEL_REFUSALS.has(err.errorId ?? "")) {
+          writeError(sanitizeServerMessage(err.message));
+          process.exitCode = 1;
+          return;
+        }
+        handleError(err, {
+          resource: "Agent",
+          identifier: agentId,
+          listCommand: "ixora agents list",
+          ...urlContext(cmd),
+        });
+      }
+    },
+  );
+
+agentsCommand
+  .command("set-approval")
+  .argument("[agent_id]", "Agent ID (with --default, the mode); omit it to choose in a terminal")
+  .argument("[mode]", "confirm or bypass; omit it to choose in a terminal (with --default, to show the default otherwise)")
+  .option("--clear", "Remove the setting: the instance default (with --default, confirm) applies again")
+  .option("--default", "Set the instance default for agents without their own setting (admin)")
+  .description(
+    "Set whether an agent's confirmation-required tools pause for approval (the agent's owner or an admin), or the instance default",
+  )
+  .addHelpText(
+    "after",
+    `\n${BYPASS_HELP}\n\nAn admin sets any agent and the instance default; the owner of a stored agent\nsets their own. The next run uses the new mode; nothing restarts.\n\nExamples:\n  ixora agents set-approval ibmi-agent bypass\n  ixora agents set-approval --default bypass\n  ixora agents set-approval --default --clear\n`,
+  )
+  .action(
+    async (
+      agentArg: string | undefined,
+      modeArg: string | undefined,
+      options: { clear?: boolean; default?: boolean },
+      cmd,
+    ) => {
+      if (options.default) {
+        if (modeArg !== undefined) {
+          writeError("With --default, pass only the mode.");
+          process.exitCode = 1;
+          return;
+        }
+        await setDefaultApproval(cmd, agentArg, options.clear === true);
+        return;
+      }
+      if (options.clear && modeArg !== undefined) {
+        writeError("Pass a mode or --clear, not both.");
+        process.exitCode = 1;
+        return;
+      }
+      if (modeArg !== undefined && !isApprovalMode(modeArg)) {
+        writeError(`Invalid mode '${modeArg}'. Expected ${APPROVAL_MODES.join(" or ")}.`);
+        process.exitCode = 1;
+        return;
+      }
+      let agentId = agentArg ?? "";
+      try {
+        const client = getClient(cmd);
+        agentId = agentArg ?? (await chooseAgent(cmd, client));
+        const mode: ApprovalMode | null = options.clear ? null : (modeArg ?? (await chooseApprovalMode(cmd)));
+        const view = await client.request<ApprovalView>(
+          "PUT",
+          `/agents/${encodeURIComponent(agentId)}/approval-mode`,
+          jsonBody({ mode }),
+        );
+        const verb = options.clear ? "setting cleared; it uses" : "set to";
+        reportMutation(
+          cmd,
+          { agent_id: agentId, ...view },
+          `Agent '${agentId}' approval mode ${verb} ${view.mode} (${approvalRuleLabel(view.rule)}) on ${instanceLabel(cmd)}.`,
+        );
+        if (view.mode === "bypass" && getOutputFormat(cmd) === "table") {
+          process.stderr.write(
+            `${chalk.yellow("!")} Its confirmation-required tools now run without asking. Set by its owner, this covers the owner's runs; set by an admin, everyone's.\n`,
+          );
+        }
+      } catch (err) {
+        if (isPromptCancellation(err)) throw err;
+        if (isNotFoundError(err)) {
+          writeError(
+            `Agent '${agentId}' not found. Run \`ixora agents list\` to see available IDs.`,
+          );
+          process.exitCode = 1;
+          return;
+        }
+        handleError(err, {
+          resource: "Agent",
+          identifier: agentId,
+          listCommand: "ixora agents list",
+          ...urlContext(cmd),
+        });
+      }
+    },
+  );
+
+/** `PUT /approval-mode`: the new default and the one it replaced. */
+interface DefaultApprovalSet extends DefaultApproval {
+  previous: ApprovalMode;
+}
+
+/** `set-approval --default [mode] | --clear`: the instance default (admin). */
+async function setDefaultApproval(cmd: Command, modeArg: string | undefined, clear: boolean): Promise<void> {
+  if (clear && modeArg !== undefined) {
+    writeError("Pass a mode or --clear, not both.");
+    process.exitCode = 1;
+    return;
+  }
+  if (modeArg !== undefined && !isApprovalMode(modeArg)) {
+    writeError(`Invalid mode '${modeArg}'. Expected ${APPROVAL_MODES.join(" or ")}.`);
+    process.exitCode = 1;
+    return;
+  }
+  try {
+    const client = getClient(cmd);
+    const instance = instanceLabel(cmd);
+    if (clear) {
+      await client.request("DELETE", "/approval-mode");
+      const current = await client.request<DefaultApproval>("GET", "/approval-mode");
+      reportMutation(
+        cmd,
+        { ...current },
+        `Default approval mode on ${instance} cleared; it is ${current.mode}. Agents without their own setting use it on their next run.`,
+      );
+      return;
+    }
+    if (modeArg === undefined && !canPick(cmd)) {
+      // No mode and nothing to choose with: show the default.
+      const current = await client.request<DefaultApproval>("GET", "/approval-mode");
+      if (getOutputFormat(cmd) !== "table") {
+        printJson(current);
+        return;
+      }
+      process.stdout.write(
+        `Default approval mode on ${instance}: ${current.mode} (${current.source === "api" ? "set by an admin" : "nothing set"})\n`,
+      );
+      return;
+    }
+    const mode = (modeArg as ApprovalMode | undefined) ?? (await chooseApprovalMode(cmd));
+    const result = await client.request<DefaultApprovalSet>("PUT", "/approval-mode", jsonBody({ mode }));
+    reportMutation(
+      cmd,
+      { ...result },
+      `Default approval mode on ${instance} is now ${result.mode} (was ${result.previous}). Agents without their own setting use it on their next run.`,
+    );
+    if (result.mode === "bypass" && getOutputFormat(cmd) === "table") {
+      process.stderr.write(
+        `${chalk.yellow("!")} Confirmation-required tools of those agents now run without asking, on the caller's IBM i profile.\n`,
+      );
+    }
+  } catch (err) {
+    if (isPromptCancellation(err)) throw err;
+    handleError(err, urlContext(cmd));
+  }
+}
+
+agentsCommand
   .command("delete")
   .argument("<agent_id>", "Agent ID to archive")
   .description(
-    "Archive an agent (the id stays reserved; undo with `components restore`)",
+    "Archive an agent (the id stays reserved; undo with `components restore`). A team or workflow is archived with `components delete`",
   )
   .option("--dry-run", "Verify the agent exists and emit the plan as JSON")
   .action(async (agentId: string, _options, cmd) => {
@@ -941,22 +1369,11 @@ agentsCommand
         return;
       }
 
-      try {
-        await client.agents.get(agentId);
-      } catch (err) {
-        if (err instanceof APIError && err.status === 404) {
-          writeError(
-            `Agent '${agentId}' not found. Run \`ixora agents list\` to see available IDs.`,
-          );
-          process.exitCode = 1;
-          return;
-        }
-        throw err;
-      }
-
+      await client.agents.get(agentId);
       // The builder route archives (agno 3.0 component semantics): the id
       // stays reserved and `POST /components/{id}/restore` brings the agent
       // back; the schedules the archive disabled stay disabled until resumed.
+      // It archives agents only: a team or workflow id is 404.
       await client.request("DELETE", `/agents/${agentId}`);
       reportMutation(
         cmd,
@@ -964,6 +1381,13 @@ agentsCommand
         `Agent ${agentId} archived (restore with \`ixora components restore ${agentId}\`).`,
       );
     } catch (err) {
+      if (err instanceof APIError && err.status === 404) {
+        writeError(
+          `Agent '${agentId}' not found. \`agents delete\` archives agents only: archive a team or workflow with \`ixora components delete ${agentId}\`. Run \`ixora agents list\` to see agent IDs.`,
+        );
+        process.exitCode = 1;
+        return;
+      }
       handleError(err, {
         resource: "Agent",
         identifier: agentId,
@@ -974,18 +1398,23 @@ agentsCommand
   });
 
 // `agents skills ...` — platform skills: SKILL.md bundles uploaded to the
-// stack's /skills store and referenced from a manifest's `skills:` list.
+// instance's /skills store and referenced from a manifest's `skills:` list.
 // (Top-level `ixora skills` is the coding-agent skill-bundle installer.)
 const skillsSubCommand = new Command("skills").description(
   "Manage platform skills (SKILL.md bundles) agents can reference from a manifest",
 );
 
+const OWNER_OPTION_TEXT = "A person's personal skill, by user name (implies --scope personal)";
+
 skillsSubCommand
   .command("push")
   .argument("<dir>", "Skill folder: SKILL.md plus optional references/ and scripts/")
   .description("Upload a skill folder as the next version (no-op when unchanged)")
+  .addOption(
+    scopeOption("personal (yours; the default) or instance (everyone's; admin only)", WRITE_SCOPES),
+  )
   .option("--dry-run", "List the files that would be uploaded without contacting the server")
-  .action(async (dir: string, _options, cmd) => {
+  .action(async (dir: string, options: { scope?: Scope }, cmd) => {
     try {
       const client = getClient(cmd);
       if (isDryRun(cmd)) {
@@ -994,11 +1423,15 @@ skillsSubCommand
         emitDryRunPlan({
           action: "agents.skills.push",
           target: bundle.name,
-          payload: { name: bundle.name, files: Object.keys(bundle.files) },
+          payload: {
+            name: bundle.name,
+            ...(options.scope ? { scope: options.scope } : {}),
+            files: Object.keys(bundle.files),
+          },
         });
         return;
       }
-      const result = await pushSkill(client, dir);
+      const result = await pushSkill(client, dir, options.scope);
       reportMutation(cmd, result as unknown as Record<string, unknown>, skillPushLine(result));
       const stale = stalePinsWarning(result);
       if (stale) writeWarning(stale);
@@ -1009,24 +1442,29 @@ skillsSubCommand
 
 skillsSubCommand
   .command("list")
-  .description("List platform skills visible to you (latest version per name)")
-  .action(async (_options, cmd) => {
+  .description("List every skill: builtin, instance, and everyone's personal ones (latest version per name)")
+  .addOption(scopeOption("Only this scope"))
+  .option("--owner <user>", "Only this person's personal skills")
+  .action(async (options: { scope?: string; owner?: string }, cmd) => {
     try {
       const client = getClient(cmd);
-      const skills = await listSkills(client);
-      outputList(
+      const skills = await listSkills(client, options);
+      await outputList(
         cmd,
-        skills.map((s) => ({
-          name: s.name,
-          version: s.version,
-          owner: s.builtin ? "builtin" : (s.user_id ?? "shared"),
-          description: s.description,
-          scripts: s.scripts.length,
-          references: s.references.length,
-        })),
+        getOutputFormat(cmd) === "table"
+          ? skills.map((s) => ({
+              name: s.name,
+              version: s.version,
+              scope: s.scope,
+              owner: s.owner ?? "",
+              description: s.description,
+              scripts: s.scripts.length,
+              references: s.references.length,
+            }))
+          : (skills as unknown as Record<string, unknown>[]),
         {
-          columns: ["NAME", "VERSION", "OWNER", "DESCRIPTION", "SCRIPTS", "REFERENCES"],
-          keys: ["name", "version", "owner", "description", "scripts", "references"],
+          columns: ["NAME", "VERSION", "SCOPE", "OWNER", "DESCRIPTION", "SCRIPTS", "REFERENCES"],
+          keys: ["name", "version", "scope", "owner", "description", "scripts", "references"],
         },
       );
     } catch (err) {
@@ -1036,14 +1474,25 @@ skillsSubCommand
 
 skillsSubCommand
   .command("get")
-  .argument("<name>", "Skill name")
+  .argument("[name]", "Skill name (yours first, then instance, then builtin); omit it to choose in a terminal")
   .description("Show a skill (latest version unless --version) and its version list")
+  .addOption(scopeOption("Look in this scope only"))
+  .option("--owner <user>", OWNER_OPTION_TEXT)
   .option("--version <n>", "A specific version", parsePositiveInt)
   .option("--files", "Include file contents")
-  .action(async (name: string, options, cmd) => {
+  .action(async (name: string | undefined, options, cmd) => {
     try {
       const client = getClient(cmd);
+      let scope = options.scope as string | undefined;
+      let owner = options.owner as string | undefined;
+      if (name === undefined) {
+        // The chosen skill's own scope and owner, so a personal and an
+        // instance skill of one name stay apart.
+        ({ name, scope, owner } = await chooseSkill(cmd, client, { scope, owner }));
+      }
       const skill = await getSkill(client, name, {
+        scope,
+        owner,
         version: options.version as number | undefined,
         files: Boolean(options.files),
       });
@@ -1051,24 +1500,32 @@ skillsSubCommand
         printJson(skill);
         return;
       }
+      const labels = ["Name", "Version", "Versions", "Scope"];
+      const keys = ["name", "version", "versions", "scope"];
+      if (skill.owner) {
+        labels.push("Owner");
+        keys.push("owner");
+      }
       outputDetail(
         cmd,
         {
           name: skill.name,
           version: skill.version,
           versions: skill.versions.join(", "),
-          owner: skill.builtin ? "builtin" : (skill.user_id ?? "shared"),
+          scope: skill.scope,
+          owner: skill.owner,
           description: skill.description,
           references: skill.references.join(", ") || "(none)",
           scripts: skill.scripts.join(", ") || "(none)",
           content_hash: skill.content_hash,
         },
         {
-          labels: ["Name", "Version", "Versions", "Owner", "Description", "References", "Scripts", "Hash"],
-          keys: ["name", "version", "versions", "owner", "description", "references", "scripts", "content_hash"],
+          labels: [...labels, "Description", "References", "Scripts", "Hash"],
+          keys: [...keys, "description", "references", "scripts", "content_hash"],
         },
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, {
         resource: "Skill",
         identifier: name,
@@ -1080,22 +1537,29 @@ skillsSubCommand
 
 skillsSubCommand
   .command("delete")
-  .argument("<name>", "Skill name")
-  .description("Delete every version of a skill you own (refused while an agent references it)")
+  .argument("<name>", "Skill name (yours first, then instance, then builtin)")
+  .description("Delete every version of a skill (personal: its owner or an admin; instance: an admin)")
+  .addOption(scopeOption("Look in this scope only"))
+  .option("--owner <user>", OWNER_OPTION_TEXT)
   .option("--dry-run", "Check the skill exists and print the plan without deleting")
-  .action(async (name: string, _options, cmd) => {
+  .action(async (name: string, options: { scope?: string; owner?: string }, cmd) => {
     try {
       const client = getClient(cmd);
+      const flags = { scope: options.scope, owner: options.owner };
       if (isDryRun(cmd)) {
-        await getSkill(client, name);
-        emitDryRunPlan({ action: "agents.skills.delete", target: name });
+        const skill = await getSkill(client, name, flags);
+        emitDryRunPlan({
+          action: "agents.skills.delete",
+          target: name,
+          payload: { scope: skill.scope, owner: skill.owner },
+        });
         return;
       }
-      await deleteSkill(client, name);
+      await deleteSkill(client, name, flags);
       reportMutation(cmd, { skill: name, action: "deleted" }, `Skill '${name}' deleted.`);
     } catch (err) {
       if (err instanceof APIError && err.status === 409) {
-        writeError(err.message);
+        writeError(sanitizeServerMessage(err.message));
         process.exitCode = 1;
         return;
       }
@@ -1111,7 +1575,7 @@ skillsSubCommand
 agentsCommand.addCommand(skillsSubCommand);
 
 // `agents toolsets ...` — browse the curated IBM i toolset catalog used by
-// `--toolsets` / the `toolsets:` manifest key. Always emits raw JSON.
+// a manifest's `tools.toolsets` key. Always emits raw JSON.
 const toolsetsSubCommand = new Command("toolsets").description(
   "Browse the curated IBM i toolset catalog (always outputs JSON)",
 );
@@ -1130,15 +1594,29 @@ toolsetsSubCommand
 
 toolsetsSubCommand
   .command("get")
-  .argument("<name>", "Toolset name")
-  .description("Show a toolset's tools, descriptions, and parameters (always JSON)")
-  .action(async (name: string, _options, cmd) => {
+  .argument("[name]", "Toolset name; omit it to choose in a terminal")
+  .description("Show a toolset's tools: descriptions, parameters, and SQL statements (always JSON)")
+  .action(async (name: string | undefined, _options, cmd) => {
     try {
       const client = getClient(cmd);
+      name ??= await pickArgument(cmd, {
+        what: "a toolset name",
+        listCommand: "ixora agents toolsets list",
+        message: "Toolset",
+        empty: `No toolsets on ${instanceLabel(cmd)}.`,
+        load: async () => ({
+          choices: rowChoices(
+            await client.request<Array<Record<string, unknown>>>("GET", "/toolsets"),
+            "name",
+            (t) => ({ label: t.name, details: [t.title, t.tool_count === undefined ? "" : `${t.tool_count} tools`] }),
+          ),
+        }),
+      });
       printJson(
         await client.request("GET", `/toolsets/${encodeURIComponent(name)}`),
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, {
         resource: "Toolset",
         identifier: name,
@@ -1150,43 +1628,278 @@ toolsetsSubCommand
 
 agentsCommand.addCommand(toolsetsSubCommand);
 
-/**
- * Collector for repeatable `--ibmi-tools <path>` flags.
- */
-function collectPaths(value: string, previous: string[]): string[] {
-  return [...previous, value];
-}
+type AgentRun = Awaited<ReturnType<AgentOSClient["agents"]["run"]>>;
 
-/**
- * Read all of stdin to a string. Returns "" when stdin is a TTY (interactive).
- */
-async function readStdin(): Promise<string> {
-  if (process.stdin.isTTY) return "";
-  const chunks: Buffer[] = [];
-  for await (const chunk of process.stdin) {
-    chunks.push(Buffer.from(chunk));
+/** `agents run --model`: a provider:model-id; the instance checks it against its catalog. */
+function parseRunModel(value: string): string {
+  if (!parseModelId(value)) {
+    throw new InvalidArgumentError("Expected provider:model-id (e.g. anthropic:claude-sonnet-4-6).");
   }
-  return Buffer.concat(chunks).toString("utf8");
+  return value;
 }
 
-const MANIFEST_KEYS_EDITABLE = [
-  "name",
-  "description",
-  "model",
-  "instructions",
-  "tools",
-  "skills",
-  "knowledge",
-  "learning",
-  "db",
-  "stage",
-  "options",
-  "metadata",
-] as const;
+// The SDK's run() / runStream() send no `model` field, so a run with a
+// per-run model posts the same form itself.
+
+function runAgent(client: AgentOSClient, agentId: string, input: StartBackgroundRunInput): Promise<AgentRun> {
+  if (!input.model) return client.agents.run(agentId, input);
+  return client.request<AgentRun>("POST", `/agents/${encodeURIComponent(agentId)}/runs`, {
+    body: buildRunForm(input, { stream: false }),
+  });
+}
+
+async function runAgentStream(
+  client: AgentOSClient,
+  agentId: string,
+  input: StartBackgroundRunInput,
+): Promise<AgentStream> {
+  if (!input.model) return client.agents.runStream(agentId, input);
+  const controller = new AbortController();
+  const response = await client.requestStream("POST", `/agents/${encodeURIComponent(agentId)}/runs`, {
+    body: buildRunForm(input, { stream: true }),
+    signal: controller.signal,
+  });
+  return AgentStream.fromSSEResponse(response, controller);
+}
+
+/** `PUT /agents/{id}/bindings` refusals (`error_id`) whose message says what to fix. */
+const BIND_REFUSALS: ReadonlySet<string> = new Set([
+  "unknown_slot",
+  "connection_not_owned",
+  "connection_not_found",
+  "agent_not_found",
+  "not_an_ibmi_agent",
+  "override_personal_toolkit",
+]);
+
+function printLines(lines: string[]): void {
+  process.stdout.write(`${lines.join("\n")}\n`);
+}
+
+/** Slot → name of the connection bound to it. */
+function slotConnections(rows: BindingRow[]): Map<string, string> {
+  return new Map(rows.flatMap((row) => (row.connection ? [[row.slot, row.connection.name] as const] : [])));
+}
+
+/**
+ * `apply` / `diff`: load the manifest and the files it references, record
+ * where it came from in git, push local skill folders (apply only), then let
+ * the server compile, classify and (for apply) write a version.
+ */
+async function manifestAction(
+  cmd: Command,
+  pathArg: string,
+  mode: "apply" | "diff",
+  expectVersion?: number,
+): Promise<void> {
+  try {
+    const client = getClient(cmd);
+    const loaded = loadManifest(pathArg);
+    const source = readGitSource(loaded.baseDir, bundlePaths(loaded));
+    let manifest: AgentManifest;
+    if (mode === "apply") {
+      manifest = await pushSkillPaths(cmd, client, loaded);
+    } else {
+      manifest = withSkillNames(loaded);
+      if (loaded.skills.length > 0) {
+        writeWarning(
+          `diff does not push local skills; it compares ${loaded.skills.map((s) => `'${s.name}'`).join(", ")} as last pushed.`,
+        );
+      }
+    }
+    const result = await submitBundle(
+      client,
+      {
+        manifest,
+        files: loaded.files,
+        source,
+        ...(expectVersion === undefined ? {} : { expected_version: expectVersion }),
+      },
+      mode,
+    );
+    if (getOutputFormat(cmd) !== "table") {
+      printJson(result);
+      return;
+    }
+    for (const warning of result.warnings) writeWarning(warning);
+    const connections = result.findings.some((f) => f.status !== "ok")
+      ? await slotConnectionNames(client, result)
+      : new Map<string, string>();
+    printLines(
+      formatManifestReport(result, { mode, instance: instanceLabel(cmd), connections }),
+    );
+  } catch (err) {
+    handleManifestError(err, cmd, { resource: "Agent" });
+  }
+}
+
+/**
+ * Slot → connection name (bound, else the applier's default for a defaulted
+ * slot), so a missing authority names the connection that lacks it.
+ * Cosmetic: when the bindings cannot be read the report names the slot.
+ */
+async function slotConnectionNames(
+  client: AgentOSClient,
+  result: ApplyResponse,
+): Promise<Map<string, string>> {
+  let names = new Map<string, string>();
+  try {
+    const rows = await client.request<BindingRow[]>(
+      "GET",
+      `/agents/${encodeURIComponent(result.agent_id)}/bindings`,
+    );
+    names = slotConnections(rows);
+  } catch {
+    // A diff of a new agent has no bindings to read.
+  }
+  if (result.default_connection) {
+    for (const slot of result.defaulted) names.set(slot, result.default_connection);
+  }
+  return names;
+}
+
+/**
+ * `set-model` and `inspect` with no agent_id: choose from the instance's
+ * agents in a terminal with table output; otherwise the argument is required.
+ */
+async function chooseAgent(cmd: Command, client: AgentOSClient): Promise<string> {
+  if (!canPick(cmd)) throw needArgument("an agent ID", "ixora agents list");
+  return pickOne("Agent", componentChoices(await client.agents.list()), {
+    empty: `No agents on ${instanceLabel(cmd)}. Create one first: ixora agents init <dir>, then ixora agents apply <dir>`,
+  });
+}
+
+/** `set-approval` with no mode: choose in a terminal with table output; otherwise it is required. */
+async function chooseApprovalMode(cmd: Command): Promise<ApprovalMode> {
+  if (!canPick(cmd)) throw needArgument("a mode: confirm or bypass");
+  return pickOne<ApprovalMode>(
+    "Approval mode",
+    [
+      { name: `confirm  ${chalk.dim("each confirmation-required call pauses for approval")}`, value: "confirm" },
+      { name: `bypass   ${chalk.dim("those calls run without asking, on the caller's IBM i profile")}`, value: "bypass" },
+    ],
+    { empty: "No modes" },
+  );
+}
+
+/**
+ * `skills get` with no name: choose from the skills `--scope` / `--owner`
+ * list. Returns the chosen skill's name with its own scope and owner.
+ */
+async function chooseSkill(
+  cmd: Command,
+  client: AgentOSClient,
+  flags: { scope?: string; owner?: string },
+): Promise<{ name: string; scope: string; owner: string | undefined }> {
+  if (!canPick(cmd)) throw needArgument("a skill name", "ixora agents skills list");
+  const skills = await listSkills(client, flags);
+  const skill = await pickOne(
+    "Skill",
+    skills.map((s) => ({
+      name: `${s.name}  ${chalk.dim([s.owner ? `${s.scope}: ${s.owner}` : s.scope, `v${s.version}`].join(" · "))}`,
+      value: s,
+    })),
+    { empty: `No skills on ${instanceLabel(cmd)}. Add one first: ixora agents skills push <dir>` },
+  );
+  return { name: skill.name, scope: skill.scope, owner: skill.owner ?? undefined };
+}
+
+/**
+ * `bind` with no agent_id: choose from the instance's agents that have a
+ * profile slot (each one's `GET /agents/{id}/bindings`) in a terminal with
+ * table output; otherwise the argument is required. Returns the chosen
+ * agent's slots with its id.
+ */
+async function chooseBindableAgent(
+  cmd: Command,
+  client: AgentOSClient,
+): Promise<{ agentId: string; slots: BindingRow[] }> {
+  if (!canPick(cmd)) throw needArgument("an agent ID", "ixora agents list");
+  const choices = componentChoices(await client.agents.list());
+  const slotted = new Map<string, BindingRow[]>();
+  await Promise.all(
+    choices.map(async ({ value: id }) => {
+      try {
+        const slots = await client.request<BindingRow[]>("GET", `/agents/${encodeURIComponent(id)}/bindings`);
+        if (slots.length > 0) slotted.set(id, slots);
+      } catch (err) {
+        // An agent the instance does not wire, or an instance with no /bindings.
+        if (!isNotFoundError(err)) throw err;
+      }
+    }),
+  );
+  const agentId = await pickOne(
+    "Agent",
+    choices.filter((choice) => slotted.has(choice.value)),
+    {
+      empty: `No agents on ${instanceLabel(cmd)} have profile slots to bind; only agents with IBM i tools have them. Create one: ixora agents init <dir>, then ixora agents apply <dir>`,
+    },
+  );
+  return { agentId, slots: slotted.get(agentId) ?? [] };
+}
+
+/**
+ * `bind` with no bindings: one prompt per slot over the caller's
+ * connections (system, user, special authorities), defaulting to the
+ * current binding, then whether to allow override (unless `--allow-override`
+ * was passed). `known` holds the agent's slots when the picker read them.
+ * Throws `needArgument` when it cannot ask: no terminal, or -o json /
+ * -o compact. Returns null (error written, exit 1) when there is nothing to
+ * bind.
+ */
+async function promptBindings(
+  cmd: Command,
+  client: AgentOSClient,
+  agentId: string,
+  allowOverride: boolean | undefined,
+  known?: BindingRow[],
+): Promise<{ bindings: Record<string, string>; allowOverride: boolean } | null> {
+  if (!canPick(cmd)) {
+    throw needArgument(`[<slot>=]<connection>... bindings for '${agentId}'`, `ixora agents get ${agentId}`);
+  }
+  const slots =
+    known ??
+    (await client.request<BindingRow[]>("GET", `/agents/${encodeURIComponent(agentId)}/bindings`));
+  if (slots.length === 0) {
+    writeError(`Agent '${agentId}' has no profile slots to bind.`);
+    process.exitCode = 1;
+    return null;
+  }
+  const connections = await client.request<Connection[]>("GET", "/connections");
+  if (connections.length === 0) {
+    writeError("No connections to bind. Add one: ixora connections add --host <host> --user <USER>");
+    process.exitCode = 1;
+    return null;
+  }
+  const choices = connectionChoices(connections);
+  const bindings: Record<string, string> = {};
+  for (const slot of slots) {
+    bindings[slot.slot] = await select<string>(
+      {
+        message: slot.description ? `${slot.slot} — ${slot.description}` : slot.slot,
+        choices,
+        default: slot.connection?.name,
+      },
+      { output: process.stderr },
+    );
+  }
+  return {
+    bindings,
+    allowOverride:
+      allowOverride ||
+      (await confirm(
+        {
+          message: "Allow override (people with a default connection run on it instead of this binding)?",
+          default: slots.some((slot) => slot.allow_override),
+        },
+        { output: process.stderr },
+      )),
+  };
+}
 
 function skillPushLine(result: PushSkillResult): string {
   const verb = result.action === "created" ? "Pushed" : "Unchanged";
-  return `${verb} skill '${result.name}' version ${result.version}`;
+  return `${verb} skill '${result.name}' version ${result.version} (${result.scope})`;
 }
 
 /**
@@ -1208,243 +1921,41 @@ function stalePinsWarning(result: PushSkillResult, exclude?: string): string | u
 }
 
 /**
- * Push every `skills: [{path}]` entry (relative to the manifest, or cwd for
- * stdin/flags) and rewrite it to `{name, version}` before compiling. Pushes
- * are reported on stderr so JSON stdout stays clean.
+ * Push every `skills: [{path}]` folder and rewrite the entry to
+ * `{name, version}` before applying. Pushes are reported on stderr so JSON
+ * stdout stays clean.
  */
 async function pushSkillPaths(
   cmd: Command,
-  client: ReturnType<typeof getClient>,
-  spec: AgentManifest,
-  options: Record<string, unknown>,
-  targetId: string = spec.id ?? slugify(String(spec.name ?? "")),
+  client: AgentOSClient,
+  loaded: LoadedManifest,
 ): Promise<AgentManifest> {
-  const { spec: pushed, pushed: results } = await pushManifestSkillPaths(
-    client,
-    spec,
-    manifestBaseDir(options.file as string | undefined),
-  );
-  for (const result of results) {
-    if (getOutputFormat(cmd) !== "json") writeSuccess(skillPushLine(result));
-    const stale = stalePinsWarning(result, targetId);
+  const { spec, pushed } = await pushManifestSkillPaths(client, loaded.manifest, loaded.baseDir);
+  for (const result of pushed) {
+    if (getOutputFormat(cmd) === "table") writeSuccess(skillPushLine(result));
+    const stale = stalePinsWarning(result, loaded.manifest.id);
     if (stale) writeWarning(stale);
-  }
-  return pushed;
-}
-
-/**
- * `apply` needs a stable id to diff against: when the manifest has none, use
- * agno's own mint (a slug of the name) as an explicit id and say so, so the
- * next apply finds the same component. Pin `id:` in the file to silence it.
- */
-function withApplyId(spec: AgentManifest): AgentManifest {
-  if (typeof spec.id === "string" && spec.id.trim() !== "") return spec;
-  const id = slugify(String(spec.name ?? ""));
-  writeWarning(`No id in manifest for '${spec.name}'; using '${id}'. Pin \`id: ${id}\` in the file.`);
-  return { ...spec, id };
-}
-
-/**
- * Resolve an AgentManifest from `-f`/stdin/flags, then overlay flag overrides
- * (flags win), resolve local file references, and validate client-side. On a
- * validation failure it writes the error, sets exit code 1, and returns null.
- */
-async function resolveSpec(
-  cmd: Command,
-  options: Record<string, unknown>,
-  opts: { allowFlagsOnly: boolean; skipIdNameValidation?: boolean },
-): Promise<AgentManifest | null> {
-  let spec: AgentManifest = {};
-
-  const ibmiToolsPaths = (options.ibmiTools as string[] | undefined) ?? [];
-  // Any manifest-defining flag present? If so, this is a flags-only (or
-  // file+flag-override) invocation and we must NOT block on stdin — reading an
-  // empty, inherited stdin in a non-TTY context (CI, scripts) would hang.
-  const hasManifestFlags =
-    options.name !== undefined ||
-    options.id !== undefined ||
-    options.model !== undefined ||
-    options.instructions !== undefined ||
-    options.description !== undefined ||
-    options.toolsets !== undefined ||
-    options.skills !== undefined ||
-    options.db !== undefined ||
-    options.knowledge !== undefined ||
-    options.learning !== undefined ||
-    options.stage !== undefined ||
-    options.kind !== undefined ||
-    options.options !== undefined ||
-    ibmiToolsPaths.length > 0;
-
-  const filePath = options.file as string | undefined;
-  try {
-    if (filePath && filePath !== "-") {
-      spec = readManifestFile(filePath);
-    } else if (filePath === "-" || (!filePath && !hasManifestFlags && !process.stdin.isTTY)) {
-      // Explicit `-f -`, or implicit stdin only when no flags were given (a piped
-      // manifest). Never read stdin in flags-only mode → no hang in automation.
-      const raw = await readStdin();
-      if (raw.trim()) spec = parseManifestYaml(raw, "stdin");
-    } else if (!filePath && !hasManifestFlags && !opts.allowFlagsOnly) {
-      throw new ManifestError(
-        "Provide a manifest via -f <file>, stdin, or flags (--name, --model, ...).",
-      );
-    }
-
-    // Overlay flag overrides (flags win over file fields).
-    if (options.kind !== undefined) spec.kind = String(options.kind);
-    if (options.id !== undefined) spec.id = String(options.id);
-    if (options.name !== undefined) spec.name = String(options.name);
-    if (options.description !== undefined) spec.description = String(options.description);
-    if (options.model !== undefined) spec.model = String(options.model);
-    if (options.instructions !== undefined) spec.instructions = String(options.instructions);
-    if (options.db !== undefined) spec.db = String(options.db);
-    if (options.knowledge !== undefined) spec.knowledge = String(options.knowledge);
-    if (options.stage !== undefined) spec.stage = String(options.stage) as AgentManifest["stage"];
-    if (options.learning !== undefined) spec.learning = parseLearningFlag(String(options.learning));
-    if (options.toolsets !== undefined || ibmiToolsPaths.length > 0) {
-      const tools = { ...(spec.tools ?? {}) };
-      if (options.toolsets !== undefined) tools.toolsets = splitList(String(options.toolsets));
-      if (ibmiToolsPaths.length > 0) {
-        const merged = { ...(tools.ibmi ?? {}) };
-        for (const path of ibmiToolsPaths) {
-          for (const [name, def] of Object.entries(readIbmiToolsFile(path))) {
-            merged[name] = def;
-          }
-        }
-        tools.ibmi = merged;
-      }
-      spec.tools = tools;
-    }
-    if (options.skills !== undefined) spec.skills = splitList(String(options.skills));
-    if (options.options !== undefined) {
-      const parsed = parseOptionsFlag(String(options.options));
-      if (parsed === null) return null;
-      // Merge over any options from the file (flag keys win, file keys kept).
-      spec.options = { ...(spec.options ?? {}), ...parsed };
-    }
-
-    spec = resolveManifestFiles(spec, manifestBaseDir(filePath));
-    validateManifest(spec, { requireIdOrName: !opts.skipIdNameValidation });
-  } catch (err) {
-    if (err instanceof ManifestError) {
-      writeError(err.message);
-      process.exitCode = 1;
-      return null;
-    }
-    throw err;
   }
   return spec;
 }
 
-function splitList(raw: string): string[] {
-  return raw
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
-function parseLearningFlag(raw: string): boolean | string {
-  const v = raw.trim().toLowerCase();
-  if (v === "true" || v === "on" || v === "yes") return true;
-  if (v === "false" || v === "off" || v === "no") return false;
-  return raw.trim();
-}
-
 /**
- * Parse the `--options <json>` flag into a config object for agno Agent config
- * passthrough. Must be a JSON object. Returns null (after writing an error and
- * setting exit code 1) on invalid JSON or a non-object value.
- */
-function parseOptionsFlag(raw: string): Record<string, unknown> | null {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    writeError("Invalid JSON for --options.");
-    process.exitCode = 1;
-    return null;
-  }
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-    writeError('--options must be a JSON object, e.g. \'{"markdown": true}\'.');
-    process.exitCode = 1;
-    return null;
-  }
-  return parsed as Record<string, unknown>;
-}
-
-/**
- * Collect `*.agent.yaml` manifests under a directory, sorted. Recurses into
- * subdirectories when `recursive` is set.
- */
-function listAgentManifests(dir: string, recursive: boolean): string[] {
-  const found: string[] = [];
-  const walk = (current: string): void => {
-    const entries = readdirSync(current, { withFileTypes: true });
-    for (const entry of entries) {
-      const full = join(current, entry.name);
-      if (entry.isDirectory()) {
-        if (recursive) walk(full);
-      } else if (entry.isFile() && entry.name.endsWith(".agent.yaml")) {
-        found.push(full);
-      }
-    }
-  };
-  walk(dir);
-  return found.sort();
-}
-
-function applyLine(result: ApplyResult): string {
-  const verb =
-    result.action === "created"
-      ? "Created"
-      : result.action === "updated"
-        ? "Updated"
-        : "Unchanged";
-  const ver = result.version != null ? `, version=${result.version}` : "";
-  const parts: string[] = [];
-  if (result.resolved.ibmi_tools > 0) parts.push(`${result.resolved.ibmi_tools} IBM i tool(s)`);
-  if (result.resolved.skills.length > 0) {
-    parts.push(`skills: ${result.resolved.skills.map((s) => `${s.name}@${s.version}`).join(", ")}`);
-  }
-  const extra = parts.length > 0 ? ` (${parts.join("; ")})` : "";
-  return `${verb} agent '${result.component_id}' (stage=${result.stage}${ver})${extra}`;
-}
-
-/**
- * Surface compile warnings (e.g. protected override keys the server ignored)
- * so the user isn't left thinking they took effect. stderr-only via
- * writeWarning, so JSON output stays clean.
- */
-function warnCompile(result: ApplyResult): void {
-  for (const warning of result.warnings) writeWarning(warning);
-}
-
-function reportApply(cmd: Command, result: ApplyResult): void {
-  if (getOutputFormat(cmd) === "json") {
-    printJson(result);
-    return;
-  }
-  warnCompile(result);
-  writeSuccess(applyLine(result));
-}
-
-/**
- * Manifest-flow error mapping: client-side manifest errors and guard
- * conflicts are user errors with their own wording; everything else goes to
- * the shared handler.
+ * Definition-flow error mapping: manifest and argument errors, a manifest the
+ * server refuses (`manifest_invalid`), and 409s (an apply that landed first,
+ * an id another component holds) are user errors worded by whoever raised
+ * them; everything else goes to the shared handler.
  */
 function handleManifestError(
   err: unknown,
   cmd: Command,
-  ctx: { resource: string; identifier?: string; listCommand: string },
+  ctx: { resource: string; identifier?: string; listCommand?: string },
 ): void {
   if (
     err instanceof ManifestError ||
-    err instanceof ConflictError ||
-    err instanceof AlreadyExistsError
+    err instanceof BindError ||
+    (err instanceof APIError && (err.status === 409 || err.errorId === "manifest_invalid"))
   ) {
-    writeError(err.message);
+    writeError(err instanceof APIError ? sanitizeServerMessage(err.message) : err.message);
     process.exitCode = 1;
     return;
   }

@@ -7,7 +7,7 @@
 // steps/groups). All timestamps are unix MILLISECONDS (wire `created_at` is
 // unix seconds; the reducer multiplies by 1000).
 
-import type { Metrics, ToolCallData } from "@worksofadam/agentos-sdk";
+import type { Metrics, ToolCallData } from "@ibm/agentos-sdk";
 
 // ---------------------------------------------------------------------------
 // HITL wire shapes (RunPaused). The SDK types RunPaused.tools as

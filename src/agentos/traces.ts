@@ -1,16 +1,24 @@
 import { parsePositiveInt } from "../lib/agentos-options.js";
 import { Command } from "commander";
-import {
-  getClient,
-  urlContext,
-} from "../lib/agentos-client.js";
+import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
 import {
+  fmt,
   getOutputFormat,
   outputDetail,
   outputList,
   writeError,
 } from "../lib/agentos-output.js";
+import { isPromptCancellation } from "../lib/agentos-admin.js";
+import type { AgentOSClient } from "@ibm/agentos-sdk";
+import { ago, PICK_LIMIT, pageChoices, pickArgument } from "../lib/agentos-pick.js";
+
+type PageMeta = {
+  page: number;
+  limit: number;
+  total_pages: number;
+  total_count: number;
+};
 
 export const tracesCommand = new Command("traces").description(
   "Manage traces",
@@ -60,9 +68,13 @@ tracesCommand
           }
         | undefined;
 
-      outputList(cmd, data, {
+      await outputList(cmd, data, {
         columns: ["TRACE_ID", "NAME", "STATUS", "DURATION", "START_TIME"],
         keys: ["trace_id", "name", "status", "duration", "start_time"],
+        hints: {
+          trace_id: { protected: true },
+          start_time: { format: fmt.relativeTime },
+        },
         meta,
       });
     } catch (err) {
@@ -72,13 +84,14 @@ tracesCommand
 
 tracesCommand
   .command("get")
-  .argument("<trace_id>", "Trace ID")
+  .argument("[trace_id]", "Trace ID; omit it to choose in a terminal")
   .description("Get trace details")
   .option("--db-id <id>", "Database ID")
-  .action(async (traceId: string, _options, cmd) => {
+  .action(async (traceId: string | undefined, _options, cmd) => {
     try {
       const opts = cmd.optsWithGlobals();
       const client = getClient(cmd);
+      traceId ??= await chooseTrace(cmd, client, opts.dbId);
       const result = await client.traces.get(traceId, { dbId: opts.dbId });
 
       const format = getOutputFormat(cmd);
@@ -124,6 +137,7 @@ tracesCommand
         },
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, {
         resource: "Trace",
         identifier: traceId,
@@ -163,8 +177,10 @@ tracesCommand
       });
 
       const r = result as Record<string, unknown>;
+      const meta = r.meta as PageMeta | undefined;
       if (Array.isArray(r.data)) {
-        outputList(cmd, r.data as Record<string, unknown>[], {
+        await outputList(cmd, r.data as Record<string, unknown>[], {
+          meta,
           columns: [
             "SESSION_ID",
             "USER_ID",
@@ -228,11 +244,13 @@ tracesCommand
       });
 
       const r = result as Record<string, unknown>;
+      const meta = r.meta as PageMeta | undefined;
       if (Array.isArray(r.data)) {
         // `--group-by session` returns TraceSessionStats rows, not traces —
         // shaped like `traces stats`, so reuse those columns.
         if (opts.groupBy === "session") {
-          outputList(cmd, r.data as Record<string, unknown>[], {
+          await outputList(cmd, r.data as Record<string, unknown>[], {
+            meta,
             columns: [
               "SESSION_ID",
               "USER_ID",
@@ -251,7 +269,8 @@ tracesCommand
             ],
           });
         } else {
-          outputList(cmd, r.data as Record<string, unknown>[], {
+          await outputList(cmd, r.data as Record<string, unknown>[], {
+            meta,
             columns: ["TRACE_ID", "NAME", "STATUS", "DURATION"],
             keys: ["trace_id", "name", "status", "duration"],
           });
@@ -263,3 +282,45 @@ tracesCommand
       handleError(err, urlContext(cmd));
     }
   });
+
+tracesCommand
+  .command("browse")
+  .description("Browse traces and their spans interactively (terminal only)")
+  .option("--run-id <id>", "Filter by run ID")
+  .option("--session-id <id>", "Filter by session ID")
+  .option("--user-id <id>", "Filter by user ID")
+  .option("--agent-id <id>", "Filter by agent ID")
+  .option("--status <status>", "Filter by status")
+  .option("--limit <n>", "Rows fetched per page", parsePositiveInt, 20)
+  .option("--db-id <id>", "Database ID")
+  .action(async (_options, cmd) => {
+    const opts = cmd.optsWithGlobals();
+    const { runBrowse } = await import("../tui/browse.js");
+    await runBrowse(cmd, {
+      kind: "traces",
+      query: {
+        runId: opts.runId,
+        sessionId: opts.sessionId,
+        userId: opts.userId,
+        agentId: opts.agentId,
+        status: opts.status,
+        limit: opts.limit,
+        dbId: opts.dbId,
+      },
+    });
+  });
+
+/** `get` with no trace_id: choose from the latest traces. */
+function chooseTrace(cmd: Command, client: AgentOSClient, dbId?: string): Promise<string> {
+  return pickArgument(cmd, {
+    what: "a trace ID",
+    listCommand: "ixora traces list",
+    message: "Trace",
+    empty: `No traces on ${instanceLabel(cmd)} yet.`,
+    load: async () =>
+      pageChoices(await client.traces.list({ limit: PICK_LIMIT, dbId }), "trace_id", (t) => ({
+        label: t.name,
+        details: [t.status, ago(t.start_time)],
+      })),
+  });
+}

@@ -1,5 +1,6 @@
-import { AgentStream, type AgentOSClient } from "@worksofadam/agentos-sdk";
+import { AgentStream, type AgentOSClient } from "@ibm/agentos-sdk";
 import { PATH_PREFIX } from "./agentos-background.js";
+import { type ErrorContext, isNotFoundError } from "./agentos-errors.js";
 import type { ResourceType } from "./agentos-stream.js";
 
 // PATH_PREFIX maps a ResourceType to its REST path segment — shared with the
@@ -44,4 +45,31 @@ export async function requestResumeStream(
     signal: controller.signal,
   });
   return AgentStream.fromSSEResponse(response, controller);
+}
+
+const RESOURCE_LABEL: Record<ResourceType, string> = {
+  agent: "Agent",
+  team: "Team",
+  workflow: "Workflow",
+};
+
+/**
+ * Error context for a failed resume. The route answers 404 for a missing
+ * agent, team or workflow and also for a run it cannot find ("Run not
+ * found", which covers another user's run); the second names the run.
+ */
+export function resumeErrorContext(
+  err: unknown,
+  kind: ResourceType,
+  resourceId: string,
+  runId: string,
+): ErrorContext {
+  if (isNotFoundError(err) && /\brun not found\b/i.test((err as Error).message)) {
+    return { resource: "Run", identifier: runId };
+  }
+  return {
+    resource: RESOURCE_LABEL[kind],
+    identifier: resourceId,
+    listCommand: `ixora ${PATH_PREFIX[kind]} list`,
+  };
 }

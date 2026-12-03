@@ -12,7 +12,7 @@ const getFn = vi.fn();
 const refreshFn = vi.fn();
 const refreshStatusFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     metrics = {
       get: getFn,

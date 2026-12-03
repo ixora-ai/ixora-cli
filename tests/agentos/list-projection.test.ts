@@ -22,7 +22,7 @@ const BARE_ARRAY = [
   { id: "b", extra: "y" },
 ];
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     agents = {
       list: vi.fn().mockResolvedValue(BARE_ARRAY),
@@ -33,9 +33,11 @@ vi.mock("@worksofadam/agentos-sdk", () => {
     workflows = {
       list: vi.fn().mockResolvedValue(BARE_ARRAY),
     };
-    models = {
-      list: vi.fn().mockResolvedValue(BARE_ARRAY),
-    };
+    // `models list` reads GET /models through client.request.
+    request = vi.fn(async (_method: string, path: string) => {
+      if (path === "/models") return BARE_ARRAY;
+      throw new Error(`unmocked request ${path}`);
+    });
     components = {
       list: vi.fn().mockResolvedValue(ARRAY_PAYLOAD),
     };

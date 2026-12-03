@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { CLI_NAME } from "../../src/lib/flavor.js";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -7,58 +8,7 @@ import { createProgram } from "../../src/cli.js";
 describe("CLI program", () => {
   it("creates a program with correct name", () => {
     const program = createProgram();
-    expect(program.name()).toBe("ixora");
-  });
-
-  it("exposes the stack group at top level", () => {
-    const program = createProgram();
-    const topNames = program.commands.map((c) => c.name());
-    expect(topNames).toContain("stack");
-  });
-
-  it("stack group contains every relocated command", () => {
-    const program = createProgram();
-    const stackCmd = program.commands.find((c) => c.name() === "stack");
-    expect(stackCmd).toBeDefined();
-    const stackSubNames = stackCmd!.commands.map((c) => c.name());
-
-    expect(stackSubNames).toContain("install");
-    expect(stackSubNames).toContain("register");
-    expect(stackSubNames).toContain("start");
-    expect(stackSubNames).toContain("stop");
-    expect(stackSubNames).toContain("restart");
-    expect(stackSubNames).toContain("status");
-    expect(stackSubNames).toContain("upgrade");
-    expect(stackSubNames).toContain("uninstall");
-    expect(stackSubNames).toContain("logs");
-    expect(stackSubNames).toContain("version");
-    expect(stackSubNames).toContain("config");
-    expect(stackSubNames).toContain("packs");
-    expect(stackSubNames).toContain("add");
-    expect(stackSubNames).toContain("remove");
-    expect(stackSubNames).toContain("list");
-    expect(stackSubNames).toContain("models");
-  });
-
-  it("stack packs has list and select subcommands", () => {
-    const program = createProgram();
-    const stackCmd = program.commands.find((c) => c.name() === "stack");
-    const packsCmd = stackCmd!.commands.find((c) => c.name() === "packs");
-    expect(packsCmd).toBeDefined();
-    const subNames = packsCmd!.commands.map((c) => c.name());
-    expect(subNames).toContain("list");
-    expect(subNames).toContain("select");
-  });
-
-  it("stack config has subcommands", () => {
-    const program = createProgram();
-    const stackCmd = program.commands.find((c) => c.name() === "stack");
-    const configCmd = stackCmd!.commands.find((c) => c.name() === "config");
-    expect(configCmd).toBeDefined();
-    const subNames = configCmd!.commands.map((c) => c.name());
-    expect(subNames).toContain("show");
-    expect(subNames).toContain("set");
-    expect(subNames).toContain("edit");
+    expect(program.name()).toBe(CLI_NAME);
   });
 
   it("exposes the instances group at top level with its subcommands", () => {
@@ -75,81 +25,23 @@ describe("CLI program", () => {
     expect(subNames).toContain("default");
   });
 
-  it("exposes stack deployment options on the stack group, not at top level", () => {
+  it("has no stack or workspace command", () => {
     const program = createProgram();
-    const topLevelNames = program.options.map((o) => o.long);
-    const stackCmd = program.commands.find((c) => c.name() === "stack")!;
-    const stackOptionNames = stackCmd.options.map((o) => o.long);
-
-    for (const flag of [
-      "--profile",
-      "--image-version",
-      "--no-pull",
-      "--purge",
-      "--runtime",
-    ]) {
-      expect(stackOptionNames).toContain(flag);
-      expect(topLevelNames).not.toContain(flag);
-    }
-
-    // --packs is a leaf option on `install` and `packs select`, not the group.
-    const installCmd = stackCmd.commands.find((c) => c.name() === "install")!;
-    expect(installCmd.options.map((o) => o.long)).toContain("--packs");
-    expect(stackOptionNames).not.toContain("--packs");
+    const topNames = program.commands.map((c) => c.name());
+    expect(topNames).not.toContain("stack");
+    expect(topNames).not.toContain("workspace");
+    expect(topNames).not.toContain("infra");
   });
 
-  it("registers hidden top-level hints for stack-only commands", () => {
+  it("help text matches v1: -o compact scope, instances list", () => {
     const program = createProgram();
-    const hintNames = [
-      "install",
-      "register",
-      "start",
-      "stop",
-      "restart",
-      "upgrade",
-      "uninstall",
-      "logs",
-      "config",
-      "system",
-      "version",
-    ];
-    for (const name of hintNames) {
-      const cmd = program.commands.find((c) => c.name() === name);
-      expect(cmd, `top-level hint for '${name}' must exist`).toBeDefined();
-      // Hidden so they don't pollute `--help`.
-      // commander exposes the hidden flag via the internal `_hidden` property.
-      expect(
-        (cmd as unknown as { _hidden: boolean })._hidden,
-        `hint '${name}' must be hidden`,
-      ).toBe(true);
-    }
-  });
-
-  it("hint shim points at the stack subcommand and exits non-zero", async () => {
-    const program = createProgram();
-    const errSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
-    // The shim calls process.exit(1) directly. Throw from the mock so the
-    // shim aborts cleanly without killing vitest.
-    const exitSpy = vi
-      .spyOn(process, "exit")
-      .mockImplementation((() => {
-        throw new Error("__exit__");
-      }) as never);
-    let exitCode: number | undefined;
-    try {
-      await program.parseAsync(["node", "test", "restart"]);
-    } catch (e) {
-      if ((e as Error).message !== "__exit__") throw e;
-      exitCode = exitSpy.mock.calls[0]?.[0] as number;
-    }
-    expect(exitCode).toBe(1);
-    const stderr = errSpy.mock.calls.map((c) => c.join(" ")).join("\n");
-    expect(stderr).toContain("ixora stack restart");
-    expect(stderr).toContain("ixora stack --help");
-    errSpy.mockRestore();
-    exitSpy.mockRestore();
+    const output = program.options.find((o) => o.long === "--output")!;
+    expect(output.description).toContain(
+      "compact applies to run, continue, resume and runs of agents, teams and workflows",
+    );
+    const instances = program.commands.find((c) => c.name() === "instances")!;
+    const list = instances.commands.find((c) => c.name() === "list")!;
+    expect(list.description()).toContain("local or remote");
   });
 
   it("normalizes Commander's own parser errors to the Error: prefix and exits 1", async () => {
@@ -185,12 +77,28 @@ describe("CLI program", () => {
     const groupOf = (name: string) =>
       program.commands.find((c) => c.name() === name)?.helpGroup();
 
-    for (const name of ["instances", "stack", "features", "help"]) {
+    for (const name of [
+      "instances",
+      "whoami",
+      "login",
+      "logout",
+      "ui",
+      "users",
+      "roles",
+      "service-accounts",
+      "mcp",
+      "connections",
+      "toolkits",
+      "secrets",
+      "audit",
+      "features",
+      "help",
+    ]) {
       expect(groupOf(name), `'${name}' should be in Management`).toBe(
         "Management:",
       );
     }
-    for (const name of ["workspace", "skills"]) {
+    for (const name of ["skills", "explore"]) {
       expect(groupOf(name), `'${name}' should be in Development`).toBe(
         "Development:",
       );
@@ -210,8 +118,8 @@ describe("CLI program", () => {
   });
 
   it("orders the visible sections and leads Runtime with chat", () => {
-    // Point at a config that doesn't exist so gated features (workspace)
-    // resolve to their defaults regardless of the developer's ~/.ixora.
+    // Point at a config that doesn't exist so gated features resolve to
+    // their defaults regardless of the developer's ~/.ixora.
     const noCfg = join(tmpdir(), "ixora-cli-test-no-config", "config.yaml");
     const visibleIn = (
       program: ReturnType<typeof createProgram>,
@@ -225,29 +133,26 @@ describe("CLI program", () => {
         )
         .map((c) => c.name());
 
-    delete process.env.IXORA_FEATURE_WORKSPACE;
     const dflt = createProgram({ featureConfigPath: noCfg });
     expect(visibleIn(dflt, "Management:")).toEqual([
       "instances",
-      "stack",
+      "whoami",
+      "login",
+      "logout",
+      "ui",
+      "users",
+      "roles",
+      "service-accounts",
+      "mcp",
+      "connections",
+      "toolkits",
+      "secrets",
+      "audit",
       "features",
       "help",
     ]);
-    // workspace is gated off by default, leaving skills alone in Development.
-    expect(visibleIn(dflt, "Development:")).toEqual(["skills"]);
+    expect(visibleIn(dflt, "Development:")).toEqual(["skills", "explore"]);
     expect(visibleIn(dflt, "Runtime:")[0]).toBe("chat");
-
-    // Enabling the workspace feature restores it at the head of Development.
-    process.env.IXORA_FEATURE_WORKSPACE = "1";
-    try {
-      const withWs = createProgram({ featureConfigPath: noCfg });
-      expect(visibleIn(withWs, "Development:")).toEqual([
-        "workspace",
-        "skills",
-      ]);
-    } finally {
-      delete process.env.IXORA_FEATURE_WORKSPACE;
-    }
   });
 
   it("renders help sections in Management → Development → Runtime order", () => {
@@ -294,7 +199,7 @@ describe("CLI program", () => {
 });
 
 describe("CLI feature gating", () => {
-  const GATED = ["workflows", "evals", "approvals", "schedules", "workspace"];
+  const GATED = ["workflows", "evals", "approvals", "schedules"];
   const ENV_KEYS = [
     "IXORA_FEATURE_WORKFLOWS",
     "IXORA_FEATURE_EVALS",
@@ -411,22 +316,6 @@ describe("CLI feature gating", () => {
     const wf = program.commands.find((c) => c.name() === "workflows");
     expect(isHidden(wf)).toBe(false);
     expect(wf!.commands.map((c) => c.name())).toContain("run");
-  });
-
-  it("the disabled workspace stub answers to the deprecated `infra` alias", async () => {
-    const { exitCode, stderr } = await runCli(["infra", "create"]);
-    expect(exitCode).toBe(1);
-    expect(stderr).toContain("ixora features enable workspace");
-  });
-
-  it("enabling workspace mounts the real command with its subcommands", () => {
-    process.env.IXORA_FEATURE_WORKSPACE = "1";
-    const program = createProgram({ featureConfigPath: cfg });
-    const ws = program.commands.find((c) => c.name() === "workspace");
-    expect(ws).toBeDefined();
-    expect(isHidden(ws)).toBe(false);
-    expect(ws!.commands.map((c) => c.name())).toContain("create");
-    expect(ws!.aliases()).toContain("infra");
   });
 
   it("env override outranks the config file in both directions", () => {

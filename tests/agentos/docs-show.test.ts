@@ -60,7 +60,7 @@ const FIXTURE_SPEC = {
 
 const requestFn = vi.fn().mockResolvedValue(FIXTURE_SPEC);
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
   }
@@ -205,6 +205,26 @@ describe("docs show", () => {
     expect(stdout).toContain("http://test/eval-runs");
     expect(stdout).toContain("Authorization: Bearer $AGENTOS_KEY");
     expect(stdout).toContain("Content-Type: application/json");
+  });
+
+  it("curl example for a body-less endpoint continues each line once", async () => {
+    const program = createProgram();
+    await program.parseAsync([
+      "node",
+      "ixora",
+      "docs",
+      "show",
+      "list_agents",
+      ...BASE,
+    ]);
+    const stdout = stdoutSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(JSON.parse(stdout).curl_example).toBe(
+      [
+        "curl -X GET \\",
+        '  "http://test/agents" \\',
+        '  -H "Authorization: Bearer $AGENTOS_KEY"',
+      ].join("\n"),
+    );
   });
 
   it("inlines $ref from components.schemas", async () => {

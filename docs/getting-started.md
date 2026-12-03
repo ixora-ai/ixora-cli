@@ -1,168 +1,165 @@
-# Getting Started
+# Getting started
 
-This page takes you from zero to a running ixora stack and your first agent run. For the deep walkthrough of every install prompt, see [`stack/install.md`](stack/install.md).
+Install the CLI, connect it to an Ixora instance, give the instance a model and an IBM i connection, and run an agent.
+
+The CLI talks to an instance over HTTP. It never starts or stops one. An instance either runs on your machine from a release's compose file (a **local** instance) or somewhere else, such as OpenShift (a **remote** instance). `ixora instances list` shows which is which.
+
+> **Ran the 0.x preview?** Read the [preview-to-v1 cutover guide](https://github.com/ixora-ai/ixora/blob/main/docs/release-notes/v1.md) before you install the 1.x CLI. There is no in-place upgrade.
 
 ---
 
-## Prerequisites
+## What you need
 
-| Requirement | Verify with |
-|---|---|
-| Node.js >= 22 | `node --version` |
-| Docker Desktop or Podman | `docker compose version` or `podman compose version` |
-| Container runtime running | `docker info` (must not error) |
-| IBM i with Mapepire service on port 8076 | reachable from your workstation |
-| Model provider API key | Anthropic, OpenAI, Google — or Ollama (no key) |
+- **Node.js 22 or later.** Check: `node --version`.
+- **An Ixora instance**, or Docker or Podman to run one locally ([local-instance.md](local-instance.md)).
+- **A model provider API key.** Anthropic, OpenAI, Google, or a custom API provider such as DeepSeek. An OpenAI-compatible server may need none.
+- **An IBM i running the Mapepire server** (default port `8076`), reachable from the instance, and a user profile and password for agents to run as.
 
 ---
 
 ## 1. Install the CLI
 
-Global install:
+Install it globally:
 
 ```bash
 npm install -g @ibm/ixora
 ixora --cli-version
 ```
 
-Or one-shot via `npx`:
-
-```bash
-npx @ibm/ixora stack install
-```
+The second command prints the CLI version.
 
 ---
 
-## 2. Run the interactive installer
+## 2. Connect to an instance
+
+For a **local** instance, follow [local-instance.md](local-instance.md): download the release, start it with Docker or Podman, and register it with an invite code. Come back here when `ixora instances list` shows it.
+
+For a **remote** instance, ask its admin for an invite code (`ixc_…`) and register it:
 
 ```bash
-ixora stack install
+ixora instances add --id prod --agentos-url https://ixora.example.com --invite
 ```
 
-The installer collects:
+Paste the code and choose a password. Then confirm who you are:
 
-1. Container runtime (auto-detected — `docker compose`, `podman compose`, or legacy `docker-compose`).
-2. Model provider (Anthropic recommended) and API key.
-3. IBM i hostname, username, password, and Mapepire port (default `8076`).
-4. A human-readable instance display name.
-5. An image version tag.
-6. A **pack selection** — an interactive picker over the packs the image declares (bundles of agents/teams/workflows/knowledge, pre-checked all-on). Keep all for everything, or uncheck to trim the footprint.
-
-Everything is written to `~/.ixora/`:
-
-```
-~/.ixora/
-  .env                  # secrets + settings (mode 0600)
-  ixora-systems.yaml    # configured instances (stack + external)
-  docker-compose.yml    # auto-generated; do not edit
-  user_tools/           # custom tool definitions (mounted into the API container)
+```bash
+ixora whoami
 ```
 
-When the health check passes, you see:
-
-```
- ixora is running!
-
-  Stack:   full
-  UI:      http://localhost:13000
-  API:     http://localhost:18000
-  MCP:     http://localhost:18000/mcp
-```
+It shows your user and role. In a terminal, every command also ends with a dim line naming the instance, user and role. See [runtime/access.md](runtime/access.md).
 
 ---
 
-## 3. Day-to-day stack lifecycle
+## 3. Choose a model
+
+An admin stores a model provider once per instance. Store your provider's key (the CLI prompts for it, masked):
 
 ```bash
-ixora stack status        # what's running, on which profile
-ixora stack stop          # stop everything
-ixora stack start         # start everything (uses the persisted --profile)
-ixora stack logs api-default
-ixora stack restart api-default
-ixora stack upgrade       # pull latest images and restart
+ixora models providers add anthropic
 ```
 
-See [`stack/lifecycle.md`](stack/lifecycle.md) for details.
+The CLI tests the key, then stores it in the instance's vault. Make one of its models the default:
+
+```bash
+ixora models default anthropic:claude-sonnet-4-6
+```
+
+Agents now run on that model. See [runtime/models.md](runtime/models.md).
 
 ---
 
-## 4. Talk to a running AgentOS
+## 4. Add an IBM i connection
 
-Once an instance is up, the runtime commands target it implicitly:
+A connection is an IBM i sign-on stored on the instance: host, user profile, password, and the pinned TLS certificate of the Mapepire server.
 
 ```bash
-ixora status              # AgentOS overview: agents, teams, knowledge, databases
+ixora connections add --host acmedev.example.com --user DEVUSER
+```
+
+```text
+Certificate presented by acmedev.example.com:8076
+  Subject      CN=acmedev.example.com
+  Issuer       CN=acmedev.example.com (self-signed)
+  Fingerprint  sha256:3f9c2e1d…
+? Trust this certificate for acmedev.example.com? Yes
+? Password for DEVUSER on acmedev.example.com: ********
+Signed on to ACMEDEV (7.4) as DEVUSER
+Added connection devuser@acmedev on local
+Default connection: devuser@acmedev
+```
+
+- Your first connection becomes your default. Built-in agents, and agents you apply, run on it for your own runs.
+- By default a connection allows only queries and procedure calls (`access=read call`).
+
+See [runtime/connections.md](runtime/connections.md).
+
+---
+
+## 5. Run an agent
+
+List the agents:
+
+```bash
 ixora agents list
-ixora agents run sql-agent "Show the 10 largest tables in QSYS2"
-ixora traces list
-ixora knowledge search "DB2 for i indexing"
 ```
 
-Use `--stream` to follow long-running agents in real time:
+Run the built-in IBM i agent:
 
 ```bash
-ixora agents run sql-agent "audit job log volumes" --stream
+ixora agents run ibmi-agent 'What OS version is this IBM i running?'
 ```
+
+Before the agent runs SQL it wrote, a CL command, or a tool that changes data, the run pauses and exits with code `4`:
+
+```text
+[Run Paused -- Tool requires confirmation]
+
+  Tool:  run_cl
+  Args:  {"command":"DSPSYSVAL SYSVAL(QOSVRLS)"}
+
+To confirm: ixora agents continue 5b3321d3-229f-4901-883a-0303e32c5445 --confirm --stream
+To reject:  ixora agents continue 5b3321d3-229f-4901-883a-0303e32c5445 --reject --stream
+```
+
+Approve it, and repeat for each pause until the agent answers:
+
+```bash
+ixora agents continue 5b3321d3-229f-4901-883a-0303e32c5445 --confirm
+```
+
+Add `--stream` to approve or reject inline in a terminal. Look at what the run did with `ixora traces list` and `ixora sessions list`, or open the web UI signed in as you with `ixora ui`. See [runtime/agents.md](runtime/agents.md).
 
 ---
 
-## 5. Multiple instances — stack and external
+## 6. More instances
 
-ixora can manage more than one IBM i system, and also register **external** AgentOS endpoints (any AgentOS-compatible URL) that it does not lifecycle-manage.
-
-```bash
-# Add another stack instance (interactive — prompts for hostname/credentials)
-ixora stack add
-
-# Register an external AgentOS endpoint
-ixora instances add --id personal \
-  --agentos-url http://localhost:8080 [--agentos-key sk-xxx]
-
-ixora instances list                # shows KIND + URL columns; default marked with *
-```
-
-Target a specific instance per-call, or set a persistent default:
+Register as many instances as you like, local or remote:
 
 ```bash
-ixora --instance prod agents list           # one-off override
-ixora instances default prod                # persistent default
-ixora agents list                         # now uses prod
-ixora --instance dev agents list            # flag still wins
-ixora instances default --clear             # require --instance again
+ixora instances add --id lab --agentos-url https://lab.example.com --invite
+ixora instances list
 ```
 
-See [`stack/systems.md`](stack/systems.md) and [`runtime/README.md`](runtime/README.md) for the full rules.
+With two or more, pass `--instance <id>`, or set a default with `ixora instances default <id>`. Connections and default connections are per instance: add them on each one. See [runtime/README.md](runtime/README.md).
 
 ---
 
-## 6. Use with Claude Code
+## 7. Skills for coding agents
 
-This repo doubles as a [Claude Code plugin marketplace](https://docs.anthropic.com/en/docs/claude-code/plugins) exposing the `use-ixora` skill, which teaches Claude how to drive the CLI for you.
-
-The skills ship inside the `@ibm/ixora` package, so the CLI installs them from your
-local install (via the [`skills`](https://github.com/vercel-labs/skills) installer) —
-**no GitHub or repo access required**:
+The package includes the `use-ixora` and `build-ibmi-agent` skills. Install them into your coding agent:
 
 ```bash
-ixora skills install          # add --global to install to your user directory
-ixora skills install --agent claude-code cursor   # target specific coding agents
-ixora skills update           # re-sync installed skills from your @ibm/ixora (--yes updates all)
+ixora skills install                              # this project; --global for your user directory
+ixora skills install --agent claude-code cursor   # specific coding agents
 ```
 
-Or via the Claude Code marketplace (requires access to the private `ibmi-agi/ixora-cli` repo):
-
-```bash
-claude plugin marketplace add ibmi-agi/ixora-cli
-claude plugin install use-ixora@ixora-cli
-```
-
-Claude activates the skill automatically (e.g. "install ixora", "run an agent on prod") or you can call it explicitly as `/ixora-cli:use-ixora`.
+See [skills.md](skills.md).
 
 ---
 
-## Where to go next
+## Next steps
 
-- Detailed install walkthrough → [`stack/install.md`](stack/install.md)
-- Choose a stack shape → [`stack/profiles.md`](stack/profiles.md)
-- Every global flag → [`global-options.md`](global-options.md)
-- Run your first agent → [`runtime/agents.md`](runtime/agents.md)
+- Run and manage a local instance: [local-instance.md](local-instance.md)
+- Sign-in, users and service accounts: [runtime/access.md](runtime/access.md)
+- Build your own agent: [runtime/agents.md](runtime/agents.md) and [runtime/explore.md](runtime/explore.md)
+- Global flags: [global-options.md](global-options.md)

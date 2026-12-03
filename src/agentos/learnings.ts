@@ -1,12 +1,13 @@
 import { readFileSync } from "node:fs";
 import { Command, Option } from "commander";
 import {
+  type AgentOSClient,
   APIError,
   type LearningResponse,
   type LearningUserStats,
-} from "@worksofadam/agentos-sdk";
+} from "@ibm/agentos-sdk";
 import { parsePositiveInt } from "../lib/agentos-options.js";
-import { getClient, urlContext } from "../lib/agentos-client.js";
+import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
@@ -19,13 +20,15 @@ import {
   writeSuccess,
   writeWarning,
 } from "../lib/agentos-output.js";
+import { isPromptCancellation } from "../lib/agentos-admin.js";
+import { ago, PICK_LIMIT, pageChoices, pickArgument } from "../lib/agentos-pick.js";
 
 // `ixora learnings` — agno 3.0's LearningMachine stores (`/learnings`).
 // Modelled on memories.ts; SDK option keys mirror `client.memories.*`
 // (camelCase: userId, agentId, sortBy, dbId, …).
 
 const NAMESPACE_HELP =
-  "Namespace the agents read from: 'ibmi' on a local stack, or the connection's scope key under per-system connections; 'global' is not read by Ixora agents";
+  "Namespace the agents read from: 'ibmi' (every Ixora agent and team shares it); 'global' is not read by Ixora agents";
 
 /** Learning types that keep one record per identity (agno upserts them). */
 const IDENTITY_KEYED_TYPES = [
@@ -133,7 +136,7 @@ function paginationMeta(result: unknown): PaginationMeta | undefined {
   return (result as { meta?: PaginationMeta }).meta;
 }
 
-function errorContext(cmd: Command, learningId: string) {
+function errorContext(cmd: Command, learningId: string | undefined) {
   return {
     resource: "Learning",
     identifier: learningId,
@@ -205,7 +208,7 @@ learningsCommand
             }))
           : (data as unknown as JsonObject[]);
 
-      outputList(cmd, rows, {
+      await outputList(cmd, rows, {
         columns: ["ID", "TYPE", "NAMESPACE", "USER", "AGENT", "SUMMARY", "UPDATED"],
         keys: [
           "learning_id",
@@ -225,13 +228,14 @@ learningsCommand
 
 learningsCommand
   .command("get")
-  .argument("<learning_id>", "Learning ID")
+  .argument("[learning_id]", "Learning ID; omit it to choose in a terminal")
   .description("Show a learning, including its content and metadata")
   .option("--db-id <id>", "Database ID")
-  .action(async (learningId: string, _options, cmd) => {
+  .action(async (learningId: string | undefined, _options, cmd) => {
     try {
       const opts = cmd.optsWithGlobals();
       const client = getClient(cmd);
+      learningId ??= await chooseLearning(cmd, client, opts.dbId);
       const learning = await client.learnings.get(learningId, {
         dbId: opts.dbId,
       });
@@ -295,6 +299,7 @@ learningsCommand
         `\nMetadata:\n${JSON.stringify(learning.metadata ?? {}, null, 2)}\n`,
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, errorContext(cmd, learningId));
     }
   });
@@ -425,7 +430,7 @@ learningsCommand
         writeWarning(
           "learned_knowledge records created here are not returned by agents' search_learnings on Ixora " +
             "(the store reads the knowledge base). Use --type entity_memory for system facts; " +
-            "see ibmi-agi/ixora#282.",
+            "see ixora-ai/ixora#282.",
         );
       }
     } catch (err) {
@@ -544,7 +549,7 @@ learningsCommand
             }))
           : (data as unknown as JsonObject[]);
 
-      outputList(cmd, rows, {
+      await outputList(cmd, rows, {
         columns: ["USER", "LAST UPDATED"],
         keys: ["user_id", "last_updated"],
         meta: paginationMeta(result),
@@ -614,3 +619,18 @@ learningsCommand
       });
     }
   });
+
+/** `get` with no learning_id: choose from the latest learnings. */
+function chooseLearning(cmd: Command, client: AgentOSClient, dbId?: string): Promise<string> {
+  return pickArgument(cmd, {
+    what: "a learning ID",
+    listCommand: "ixora learnings list",
+    message: "Learning",
+    empty: `No learnings on ${instanceLabel(cmd)} yet.`,
+    load: async () =>
+      pageChoices(await client.learnings.list({ limit: PICK_LIMIT, dbId }), "learning_id", (l) => ({
+        label: summarizeContent(l.content as LearningResponse["content"]),
+        details: [l.learning_type, ago(l.updated_at)],
+      })),
+  });
+}

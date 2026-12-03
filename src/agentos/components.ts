@@ -1,8 +1,9 @@
 import { parsePositiveInt } from "../lib/agentos-options.js";
 import { Command } from "commander";
-import { getBaseUrl, getClient, urlContext } from "../lib/agentos-client.js";
+import { getBaseUrl, getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
 import {
+  fmt,
   getOutputFormat,
   outputDetail,
   outputList,
@@ -11,6 +12,9 @@ import {
   writeError,
   writeSuccess,
 } from "../lib/agentos-output.js";
+import { isPromptCancellation } from "../lib/agentos-admin.js";
+import type { AgentOSClient } from "@ibm/agentos-sdk";
+import { ago, PICK_LIMIT, pageChoices, pickArgument } from "../lib/agentos-pick.js";
 
 export const componentsCommand = new Command("components").description(
   "Manage components",
@@ -59,7 +63,15 @@ componentsCommand
         columns.push("DELETED_AT");
         keys.push("deleted_at");
       }
-      outputList(cmd, data, { columns, keys, meta });
+      await outputList(cmd, data, {
+        columns,
+        keys,
+        hints: {
+          component_id: { protected: true },
+          deleted_at: { format: fmt.relativeTime },
+        },
+        meta,
+      });
     } catch (err) {
       handleError(err, urlContext(cmd));
     }
@@ -67,16 +79,17 @@ componentsCommand
 
 componentsCommand
   .command("get")
-  .argument("<component_id>", "Component ID")
+  .argument("[component_id]", "Component ID; omit it to choose in a terminal")
   .description("Get component details")
   .option(
     "--include-deleted",
     "Also return the component if it is archived (adds a Deleted row)",
   )
-  .action(async (componentId: string, _options, cmd) => {
+  .action(async (componentId: string | undefined, _options, cmd) => {
     try {
       const opts = cmd.optsWithGlobals();
       const client = getClient(cmd);
+      componentId ??= await chooseComponent(cmd, client, opts.includeDeleted);
       const result = await client.components.get(componentId, {
         includeDeleted: opts.includeDeleted,
       });
@@ -96,17 +109,18 @@ componentsCommand
         name: c.name ?? "",
         component_type: c.component_type ?? "",
         description: c.description ?? "",
-        created_at: c.created_at ?? "",
+        created_at: fmt.relativeTime(c.created_at, c, { wide: true }),
       };
       const labels = ["ID", "Name", "Type", "Description", "Created"];
       const keys = ["id", "name", "component_type", "description", "created_at"];
       if (c.deleted_at != null) {
-        detail.deleted_at = c.deleted_at;
+        detail.deleted_at = fmt.relativeTime(c.deleted_at, c, { wide: true });
         labels.push("Deleted");
         keys.push("deleted_at");
       }
       outputDetail(cmd, detail, { labels, keys });
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, { resource: "Component", ...urlContext(cmd) });
     }
   });
@@ -178,30 +192,15 @@ componentsCommand
   .option("--name <name>", "Component name")
   .option("--type <type>", "Component type")
   .option("--description <desc>", "Component description")
-  .option("--config <json>", "Configuration as JSON")
-  .option("--stage <stage>", "Stage (draft, published)")
   .action(async (componentId: string, _options, cmd) => {
     try {
       const opts = cmd.optsWithGlobals();
       const client = getClient(cmd);
 
-      let config: Record<string, unknown> | undefined;
-      if (opts.config) {
-        try {
-          config = JSON.parse(opts.config);
-        } catch {
-          writeError("Invalid JSON for --config");
-          process.exitCode = 1;
-          return;
-        }
-      }
-
       const updateOpts: Record<string, unknown> = {};
       if (opts.name) updateOpts.name = opts.name;
       if (opts.type) updateOpts.componentType = opts.type;
       if (opts.description) updateOpts.description = opts.description;
-      if (config) updateOpts.config = config;
-      if (opts.stage) updateOpts.stage = opts.stage;
 
       const result = await client.components.update(componentId, updateOpts);
 
@@ -292,16 +291,13 @@ configSubCommand
         return;
       }
 
-      outputList(
+      await outputList(
         cmd,
-        data.map((c) => ({
-          version: c.version ?? "",
-          status: c.status ?? "",
-          created_at: c.created_at ?? "",
-        })),
+        data,
         {
-          columns: ["VERSION", "STATUS", "CREATED_AT"],
-          keys: ["version", "status", "created_at"],
+          columns: ["VERSION", "STAGE", "CREATED_AT"],
+          keys: ["version", "stage", "created_at"],
+          hints: { created_at: { format: fmt.relativeTime } },
         },
       );
     } catch (err) {
@@ -343,12 +339,12 @@ configSubCommand
         cmd,
         {
           version: c.version ?? "",
-          status: c.status ?? "",
-          created_at: c.created_at ?? "",
+          stage: c.stage ?? "",
+          created_at: fmt.relativeTime(c.created_at, c, { wide: true }),
         },
         {
-          labels: ["Version", "Status", "Created"],
-          keys: ["version", "status", "created_at"],
+          labels: ["Version", "Stage", "Created"],
+          keys: ["version", "stage", "created_at"],
         },
       );
       writeSuccess("Configuration created.");
@@ -394,11 +390,11 @@ configSubCommand
         cmd,
         {
           version: c.version ?? "",
-          status: c.status ?? "",
+          stage: c.stage ?? "",
         },
         {
-          labels: ["Version", "Status"],
-          keys: ["version", "status"],
+          labels: ["Version", "Stage"],
+          keys: ["version", "stage"],
         },
       );
       writeSuccess("Configuration updated.");
@@ -434,3 +430,18 @@ configSubCommand
   });
 
 componentsCommand.addCommand(configSubCommand);
+
+/** `get` with no component_id: choose from the components. */
+function chooseComponent(cmd: Command, client: AgentOSClient, includeDeleted?: boolean): Promise<string> {
+  return pickArgument(cmd, {
+    what: "a component ID",
+    listCommand: "ixora components list",
+    message: "Component",
+    empty: `No components on ${instanceLabel(cmd)}.`,
+    load: async () =>
+      pageChoices(await client.components.list({ limit: PICK_LIMIT, includeDeleted }), "component_id", (c) => ({
+        label: c.name,
+        details: [c.component_type],
+      })),
+  });
+}

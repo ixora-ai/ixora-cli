@@ -1,12 +1,21 @@
 import { parseNonNegativeInt, parsePositiveInt } from "../lib/agentos-options.js";
-import { APIError } from "@worksofadam/agentos-sdk";
-import type { AgentStream } from "@worksofadam/agentos-sdk";
+import { APIError } from "@ibm/agentos-sdk";
+import type { AgentOSClient } from "@ibm/agentos-sdk";
 import { Command } from "commander";
+import { isPromptCancellation } from "../lib/agentos-admin.js";
 import {
   getClient,
+  getRunClient,
+  instanceLabel,
   urlContext,
 } from "../lib/agentos-client.js";
-import { handleError } from "../lib/agentos-errors.js";
+import {
+  continueErrorContext,
+  handleError,
+  isTimeoutError,
+  sanitizeServerMessage,
+} from "../lib/agentos-errors.js";
+import { canPick, needArgument, pickOne } from "../lib/agentos-pick.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
   getOutputFormat,
@@ -16,10 +25,12 @@ import {
   writeError,
 } from "../lib/agentos-output.js";
 import {
+  componentChoices,
+  MODEL_REFUSALS,
   resolveModelChoice,
   type SetModelResponse,
 } from "../lib/agentos-set-model.js";
-import { requestResumeStream } from "../lib/agentos-resume.js";
+import { requestResumeStream, resumeErrorContext } from "../lib/agentos-resume.js";
 import {
   handleNonStreamRun,
   handleStreamRun,
@@ -30,12 +41,15 @@ import { writeBackgroundRun } from "../lib/agentos-background-runs.js";
 import {
   type ContinuePayload,
   isJsonArray,
+  isRunStream,
   sendContinue,
 } from "../lib/agentos-continue.js";
 import {
   cancelRun,
   emitBackgroundStart,
+  emitQueuedContinue,
   pausedSummary,
+  reportRunTimeout,
   runsAction,
   watchRun,
 } from "../lib/agentos-runs-command.js";
@@ -69,7 +83,7 @@ teamsCommand
         total_count: teams.length,
       };
 
-      outputList(cmd, paged as unknown as Record<string, unknown>[], {
+      await outputList(cmd, paged as unknown as Record<string, unknown>[], {
         columns: ["ID", "NAME", "MODE", "DESCRIPTION"],
         keys: ["id", "name", "mode", "description"],
         meta,
@@ -79,13 +93,27 @@ teamsCommand
     }
   });
 
+/** Member ids, nested teams' members included — the ids `set-model
+ *  --member` accepts (agno derives them from the member name, so they can
+ *  differ from the agent's own id). */
+function memberIds(team: Record<string, unknown>): string[] {
+  const members = Array.isArray(team.members)
+    ? (team.members as Record<string, unknown>[])
+    : [];
+  return members.flatMap((m) => [
+    ...(m.id ? [String(m.id)] : []),
+    ...memberIds(m),
+  ]);
+}
+
 teamsCommand
   .command("get")
-  .argument("<team_id>", "Team ID")
+  .argument("[team_id]", "Team ID; omit it to choose in a terminal")
   .description("Get team details")
-  .action(async (teamId: string, _options, cmd) => {
+  .action(async (teamId: string | undefined, _options, cmd) => {
     try {
       const client = getClient(cmd);
+      teamId ??= await chooseTeam(cmd, client);
       const team = await client.teams.get(teamId);
 
       const format = getOutputFormat(cmd);
@@ -107,13 +135,15 @@ teamsCommand
           mode: team.mode ?? "",
           description: team.description ?? "",
           model: modelDisplay,
+          members: memberIds(team as Record<string, unknown>).join(", "),
         },
         {
-          labels: ["ID", "Name", "Mode", "Description", "Model"],
-          keys: ["id", "name", "mode", "description", "model"],
+          labels: ["ID", "Name", "Mode", "Description", "Model", "Members"],
+          keys: ["id", "name", "mode", "description", "model", "members"],
         },
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, {
         resource: "Team",
         identifier: teamId,
@@ -125,35 +155,37 @@ teamsCommand
 
 teamsCommand
   .command("set-model")
-  .argument("<team_id>", "Team ID")
+  .argument("[team_id]", "Team ID; omit it to choose in a terminal")
   .argument(
     "[model]",
-    "Model in provider:model-id form (interactive picker when omitted)",
+    "Model in provider:model-id form; omit it to choose in a terminal",
   )
   .option(
-    "--member <agent_id>",
-    "Retarget a team member instead of the leader",
+    "--member <member_id>",
+    "Retarget a team member instead of the leader (member IDs: `ixora teams get <team>`)",
   )
   .description(
     "Switch a live team's (or member's) model (applies until restart)",
   )
   .action(
     async (
-      teamId: string,
+      teamArg: string | undefined,
       model: string | undefined,
       options: { member?: string },
       cmd,
     ) => {
+      let teamId = teamArg ?? "";
       try {
         if (options.member !== undefined && !options.member.trim()) {
           writeError(
-            "--member requires a non-empty agent ID (an empty value would retarget the leader).",
+            "--member requires a non-empty member ID (an empty value would retarget the leader).",
           );
           process.exitCode = 1;
           return;
         }
         const client = getClient(cmd);
-        const chosen = await resolveModelChoice(client, model);
+        teamId = teamArg ?? (await chooseTeam(cmd, client));
+        const chosen = await resolveModelChoice(cmd, client, model);
         if (chosen === null) return;
 
         const body: Record<string, string> = { model: chosen };
@@ -170,30 +202,36 @@ teamsCommand
               headers: { "Content-Type": "application/json" },
             },
           );
-          // Bare set-model targets the leader; --member targets a member. The
-          // persist path differs per target: --team-leader vs --team-member.
+          // Bare set-model targets the leader; --member targets a member.
           const target = options.member
             ? `Team '${teamId}' member '${options.member}'`
             : `Team '${teamId}'`;
-          const persistFlag = options.member ? "--team-member" : "--team-leader";
           reportMutation(
             cmd,
             response as unknown as Record<string, unknown>,
-            `${target} model set to ${chosen} (until restart; persist defaults with \`ixora stack models set ${persistFlag}\`)`,
+            `${target} model set to ${chosen} (until restart; \`ixora models default\` changes the default model for good)`,
           );
         } catch (err) {
           if (err instanceof APIError && err.status === 404) {
             writeError(
               options.member
-                ? `Team '${teamId}' or member '${options.member}' not found. Run \`ixora teams get ${teamId}\` to see members.`
+                ? `Team '${teamId}' or member '${options.member}' not found. Run \`ixora teams get ${teamId}\` to see member IDs.`
                 : `Team '${teamId}' not found. Run \`ixora teams list\` to see available IDs.`,
             );
+            process.exitCode = 1;
+            return;
+          }
+          // A model outside the catalog, or one that cannot be built: the
+          // server's message says which, and names `ixora models add`.
+          if (err instanceof APIError && MODEL_REFUSALS.has(err.errorId ?? "")) {
+            writeError(sanitizeServerMessage(err.message));
             process.exitCode = 1;
             return;
           }
           throw err;
         }
       } catch (err) {
+        if (isPromptCancellation(err)) throw err;
         handleError(err, {
           resource: "Team",
           identifier: teamId,
@@ -211,7 +249,10 @@ teamsCommand
   .description("Run a team with a message")
   .option("--stream", "Stream the response via SSE")
   .option("--session-id <id>", "Session ID for conversation context")
-  .option("--user-id <id>", "User ID for personalization")
+  .option(
+    "--user-id <id>",
+    "User ID for the run; ignored on a signed-in instance, which always runs as your identity (honoured only without auth, e.g. IXORA_AUTH=none)",
+  )
   .option(
     "--background",
     "Dispatch the run server-side and return immediately (requires a database)",
@@ -225,6 +266,9 @@ teamsCommand
     "Verify the team exists and emit the request payload as JSON without running",
   )
   .action(async (teamId: string, message: string, options, cmd) => {
+    // Set once a run request that waits for the run to finish is sent, so a
+    // timeout on it is reported as a run that may still be going.
+    let runSent = false;
     try {
       if (options.background && options.stream) {
         writeError(
@@ -286,11 +330,13 @@ teamsCommand
           resourceId: teamId,
         });
       } else if (options.bypassConfirmations) {
-        const runResult = await client.teams.run(teamId, {
+        runSent = true;
+        const runResult = await getRunClient(cmd).teams.run(teamId, {
           message,
           sessionId: options.sessionId,
           userId: options.userId,
         });
+        runSent = false;
         await handleNonStreamRun(
           cmd,
           { result: runResult },
@@ -298,21 +344,25 @@ teamsCommand
         );
         result = pausedSummary(runResult as Record<string, unknown>);
       } else {
+        runSent = true;
+        const runClient = getRunClient(cmd);
         await handleNonStreamRun(
           cmd,
           () =>
-            client.teams.run(teamId, {
+            runClient.teams.run(teamId, {
               message,
               sessionId: options.sessionId,
               userId: options.userId,
             }),
           { resourceType: "team", resourceId: teamId },
         );
+        runSent = false;
       }
 
       if (result?.paused && result.runId && options.bypassConfirmations) {
+        // Its continue waits for the run, like the run request itself.
         await watchRun(
-          client,
+          getRunClient(cmd),
           cmd,
           "team",
           {
@@ -324,6 +374,10 @@ teamsCommand
         );
       }
     } catch (err) {
+      if (runSent && isTimeoutError(err)) {
+        reportRunTimeout("team", teamId, options.sessionId);
+        return;
+      }
       handleError(err, {
         resource: "Team",
         identifier: teamId,
@@ -371,7 +425,10 @@ teamsCommand
   )
   .option("--stream", "Stream the response via SSE")
   .option("--session-id <id>", "Session ID")
-  .option("--user-id <id>", "User ID")
+  .option(
+    "--user-id <id>",
+    "User ID for the run; ignored on a signed-in instance, which always runs as your identity (honoured only without auth, e.g. IXORA_AUTH=none)",
+  )
   .action(
     async (
       teamId: string,
@@ -380,6 +437,8 @@ teamsCommand
       options,
       cmd,
     ) => {
+      // Set while the continue request waits for the run.
+      let continueSent = false;
       try {
         const requirements = options.requirements as string | undefined;
         if (message === undefined && requirements === undefined) {
@@ -396,27 +455,28 @@ teamsCommand
           process.exitCode = 1;
           return;
         }
-        const client = getClient(cmd);
         const payload: ContinuePayload = {
           kind: "team",
           ...(requirements !== undefined ? { requirements } : {}),
           ...(message !== undefined ? { input: message } : {}),
         };
-        if (options.stream) {
-          const stream = await sendContinue(client, teamId, runId, payload, {
-            sessionId: options.sessionId,
-            userId: options.userId,
-            stream: true,
-          });
-          await handleStreamRun(cmd, stream as AgentStream, "team", {
+        continueSent = true;
+        const result = await sendContinue(getRunClient(cmd), teamId, runId, payload, {
+          sessionId: options.sessionId,
+          userId: options.userId,
+          stream: Boolean(options.stream),
+        });
+        continueSent = false;
+        if (isRunStream(result)) {
+          await handleStreamRun(cmd, result, "team", {
             resourceId: teamId,
           });
-        } else {
-          const result = await sendContinue(client, teamId, runId, payload, {
+        } else if (
+          !emitQueuedContinue(cmd, "team", teamId, runId, result, {
             sessionId: options.sessionId,
-            userId: options.userId,
-            stream: false,
-          });
+            resolved: requirements,
+          })
+        ) {
           await handleNonStreamRun(
             cmd,
             { result },
@@ -424,10 +484,12 @@ teamsCommand
           );
         }
       } catch (err) {
+        if (continueSent && isTimeoutError(err)) {
+          reportRunTimeout("team", teamId, options.sessionId);
+          return;
+        }
         handleError(err, {
-          resource: "Team",
-          identifier: teamId,
-          listCommand: "ixora teams list",
+          ...continueErrorContext(err, "Team", teamId, "ixora teams list", runId),
           ...urlContext(cmd),
         });
       }
@@ -460,9 +522,7 @@ teamsCommand
       await handleStreamRun(cmd, stream, "team", { resourceId: teamId });
     } catch (err) {
       handleError(err, {
-        resource: "Team",
-        identifier: teamId,
-        listCommand: "ixora teams list",
+        ...resumeErrorContext(err, "team", teamId, runId),
         ...urlContext(cmd),
       });
     }
@@ -510,3 +570,11 @@ teamsCommand
       }
     },
   );
+
+/** `set-model` with no team_id: choose in a terminal with table output; otherwise it is required. */
+async function chooseTeam(cmd: Command, client: AgentOSClient): Promise<string> {
+  if (!canPick(cmd)) throw needArgument("a team ID", "ixora teams list");
+  return pickOne("Team", componentChoices(await client.teams.list()), {
+    empty: `No teams on ${instanceLabel(cmd)}. Create one first: ixora components create --name <name> --type team`,
+  });
+}

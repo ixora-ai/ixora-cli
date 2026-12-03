@@ -16,7 +16,7 @@ const ctorFn = vi.fn();
 const getFn = vi.fn();
 const triggerFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     schedules = { get: getFn, trigger: triggerFn };
     constructor(options: unknown) {
@@ -44,7 +44,7 @@ vi.mock("@worksofadam/agentos-sdk", () => {
   };
 });
 
-const { APIError } = await import("@worksofadam/agentos-sdk");
+const { APIError } = await import("@ibm/agentos-sdk");
 const { createProgram } = await import("../../src/cli.js");
 const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import(
@@ -78,9 +78,12 @@ async function run(args: string[]): Promise<void> {
 }
 
 function timeoutsPassedToClients(): number[] {
-  return ctorFn.mock.calls.map(
-    (c) => (c[0] as { timeout: number }).timeout,
-  );
+  // Each client also builds a non-retrying twin (maxRetries 0) for requests
+  // other than GET; count the clients the command asked for.
+  return ctorFn.mock.calls
+    .map((c) => c[0] as { timeout: number; maxRetries?: number })
+    .filter((options) => options.maxRetries !== 0)
+    .map((options) => options.timeout);
 }
 
 describe("schedules trigger", () => {
@@ -133,6 +136,26 @@ describe("schedules trigger", () => {
     );
     expect(stderr).toMatch(/^Success: Schedule triggered\.$/m);
     expect(process.exitCode).toBe(0);
+  });
+
+  it("exits 1 when the fire is refused, in a table and in JSON", async () => {
+    const refused = {
+      ...RUN,
+      status: "failed",
+      status_code: 409,
+      run_id: null,
+      error: JSON.stringify({ detail: "Run refused: x has 1 profile unbound (default).", error_id: "bindings_required" }),
+    };
+    triggerFn.mockResolvedValue(refused);
+    for (const format of ["table", "json"]) {
+      process.exitCode = 0;
+      stderrSpy.mockClear();
+      await run(["trigger", "sch-1", "-o", format]);
+      const stderr = stripAnsi(stderrSpy.mock.calls.map((c) => String(c[0])).join(""));
+      expect(stderr).toContain("Error: Schedule run failed (HTTP 409): Run refused: x has 1 profile unbound (default).");
+      expect(stderr).not.toContain("Schedule triggered");
+      expect(process.exitCode).toBe(1);
+    }
   });
 
   it("keeps an explicit --timeout as the bound", async () => {

@@ -1,12 +1,13 @@
 import { existsSync } from "node:fs";
 import readline from "node:readline";
-import { checkbox } from "@inquirer/prompts";
+import { checkbox } from "../lib/lazy-deps.js";
 import { Command } from "commander";
-import { execa } from "execa";
-import { outputList } from "../lib/agentos-output.js";
+import { execa } from "../lib/lazy-deps.js";
+import { fmt, outputList } from "../lib/agentos-output.js";
 import {
   bundledSkillsDir,
   IXORA_SKILLS,
+  PACKAGE_NAME,
   SKILLS_CLI_VERSION,
 } from "../lib/constants.js";
 import { die, dim, error, info, success } from "../lib/ui.js";
@@ -72,8 +73,8 @@ export function buildSkillsUpdateArgv(
 }
 
 /**
- * Verify `npx` is on PATH before shelling out, mirroring the runtime probe in
- * src/lib/platform.ts (detectComposeCmd). Throws an actionable error otherwise.
+ * Verify `npx` is on PATH before shelling out. Throws an actionable error
+ * otherwise.
  */
 async function ensureNpx(): Promise<void> {
   try {
@@ -96,18 +97,17 @@ async function runSkillsInstall(opts: SkillsInstallOptions): Promise<void> {
   if (!existsSync(skillsDir)) {
     die(
       `Bundled Ixora skills not found at ${skillsDir}. ` +
-        "Reinstall @ibm/ixora and try again.",
+        `Reinstall ${PACKAGE_NAME} and try again.`,
     );
   }
 
-  info("Installing Ixora skills from the bundled @ibm/ixora package …");
+  info(`Installing Ixora skills from the bundled ${PACKAGE_NAME} package …`);
 
   try {
     await execa("npx", buildSkillsArgv(opts), { stdio: "inherit" });
   } catch (err: unknown) {
     // execa throws with the child's exit code on a non-zero exit; recover it
-    // defensively and propagate so callers/CI see the real failure code
-    // (same idiom as runCompose in src/lib/compose.ts).
+    // defensively and propagate so callers/CI see the real failure code.
     const exitCode =
       err && typeof err === "object" && "exitCode" in err
         ? (err as { exitCode: number }).exitCode
@@ -207,7 +207,7 @@ async function runSkillsUpdate(opts: SkillsUpdateOptions): Promise<void> {
   if (!existsSync(skillsDir)) {
     die(
       `Bundled Ixora skills not found at ${skillsDir}. ` +
-        "Reinstall @ibm/ixora and try again.",
+        `Reinstall ${PACKAGE_NAME} and try again.`,
     );
   }
 
@@ -288,18 +288,22 @@ skillsCommand
   .command("list")
   .description("List the skills in the Ixora bundle")
   .allowExcessArguments(false)
-  .action((_opts: unknown, cmd: Command) => {
-    outputList(
+  .action(async (_opts: unknown, cmd: Command) => {
+    await outputList(
       cmd,
       IXORA_SKILLS.map((skill) => ({ ...skill })),
-      { columns: ["Skill", "Description"], keys: ["name", "description"] },
+      {
+        columns: ["Skill", "Description"],
+        keys: ["name", "description"],
+        hints: { name: { protected: true }, description: { format: fmt.firstLine } },
+      },
     );
   });
 
 skillsCommand
   .command("update")
   .alias("upgrade")
-  .description("Re-sync installed Ixora skills from the bundled @ibm/ixora package")
+  .description(`Re-sync installed Ixora skills from the bundled ${PACKAGE_NAME} package`)
   .option(
     "-g, --global",
     "Update skills in your user directory instead of the current project",

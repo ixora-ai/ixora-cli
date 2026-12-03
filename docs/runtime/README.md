@@ -1,135 +1,80 @@
-# Runtime Commands
+# Runtime commands
 
-Talk directly to the AgentOS server running on the targeted instance. Every command in this section is a top-level group on the `ixora` binary (no `stack` prefix).
-
-```bash
-ixora agents list
-ixora traces get <id>
-ixora knowledge search "..."
-ixora sessions list
-```
+Runtime commands talk to the AgentOS server of one instance. Each is a top-level group, such as `ixora agents list`.
 
 ---
 
 ## Targeting an instance
 
-Every runtime command picks one AgentOS endpoint to talk to. Resolution order:
+- When one instance is configured, commands use it.
+- When several are, commands use the default set with `ixora instances default <id>`. With no default among them, a command run in a terminal asks which instance to use. Without a terminal, or with `-o json` or `-o compact`, pass `-i, --instance <id>`.
+- `--url <url>` targets an endpoint directly. `--key-stdin` (or the `IXORA_KEY` variable, or `--key <key>`) sends a credential for one command: a service-account token (`agno_pat_…`) or a sign-in key (`ixp_…`).
 
-1. `--url <url>` → use it directly (skip all instance lookup).
-2. `--instance <id>` → resolve that instance from `~/.ixora/ixora-systems.yaml`.
-3. Configured default (`ixora instances default <id>`) — if it's in the available set.
-4. Exactly one available instance → use it.
-5. Otherwise → error asking for `--instance`.
+The full resolution order is in [`global-options.md`](../global-options.md).
 
-Externals always count as "available" (no container check).
+## Signing in
 
-```bash
-ixora agents list                              # implicit — uses the only available, or the default
-ixora --instance prod agents list                # one-off override
-ixora instances default prod                     # persistent default
-ixora --url http://localhost:18099 agents list # ad-hoc endpoint
-ixora --key sk-xxx --url http://… agents list  # ad-hoc endpoint with key
-```
-
-See [`../global-options.md`](../global-options.md) and [`../stack/systems.md`](../stack/systems.md) for the rules in full.
+An instance requires sign-in by default (`IXORA_AUTH=token`). Sign in with `ixora login` and check who you are with `ixora whoami`. Every user and service account holds a role, a named set of scopes: `admin`, `member`, or a role an admin creates with `ixora roles`. Members see only their own sessions, memories, traces, and schedules; admins see everything. See [Access](access.md) and [Roles](roles.md).
 
 ---
 
 ## Pages
 
-### Agent execution
+Groups marked *gated* are hidden until you run `ixora features enable <group>`. See [`features.md`](../features.md).
 
-- [`chat`](chat.md) — interactive chat TUI: streamed runs, entity picker, slash commands, inline tool confirmations (TTY only)
-- [`agents`](agents.md) — list, get, run, continue (with `--confirm`/`--reject`), resume SSE, cancel; set-model (live model switch); plus create / apply / update / delete (manage the agent definition itself; `delete` archives — undo with `components restore`)
-- [`teams`](teams.md) — list, get, run, continue, resume, cancel, set-model (leader or `--member`)
-- [`workflows`](workflows.md) — list, get, run, continue, resume, cancel — experimental; enable with `ixora features enable workflows`
+### Run agents
 
-### Observability
+- [`chat`](chat.md): full-screen chat with an agent, team, or workflow (terminal only).
+- [`agents`](agents.md): run agents and manage their runs; define agents with `init`, `diff`, and `apply`; `inspect` their effective settings; `bind` profile slots; `versions`, `rollback`, `set-model`, `set-approval`, `delete`; `skills` and `toolsets`.
+- [`teams`](teams.md): run teams and manage their runs; `set-model` (admin).
+- [`workflows`](workflows.md): run workflows and manage their runs. *Gated.*
 
-- [`status`](status.md) — overall AgentOS resources (databases, agents, knowledge, interfaces)
-- [`health`](health.md) — ping `/health`, report uptime + latency (exits non-zero when unhealthy)
-- [`traces`](traces.md) — list, get, stats, search
-- [`metrics`](metrics.md) — get aggregated metrics, refresh, refresh-status
+### Connections and access
 
-### State & data
+- [`connections`](connections.md): the stored IBM i sign-ons agents run under, and your default connection.
+- [`toolkits`](toolkits.md): the external MCP servers agents call, and the header values they send.
+- [`explore`](explore.md): read the IBM i as one of your connections, read-only.
+- [Access](access.md): `login`, `logout`, `whoami`, `ui`; `users` (admin); `service-accounts` (`sa`).
+- [`roles`](roles.md): the named scope sets users and service accounts hold; `create`, `edit`, `delete`, and `reset` are admin-only.
+- [`mcp`](mcp.md): `mcp add` connects an MCP client with a role-bound service account.
+- [`audit`](audit.md): role and assignment changes, and what each request was allowed or denied (admin).
+- [`secrets`](secrets.md): instance secrets such as integration API keys (admin; applied at restart). Model provider keys go to `models providers`.
 
-- [`sessions`](sessions.md) — list, get, create, update, delete, runs
-- [`memories`](memories.md) — list, get, create, update, delete, topics, stats, optimize
-- [`learnings`](learnings.md) — list, get, create, update, delete, users, delete-user (agno 3.0 learning stores)
-- [`knowledge`](knowledge.md) — upload, list, get, search, status, delete, config
+### Observe
 
-### Governance
+- [`status`](status.md): who you are, what you can run and as whom, and what needs attention.
+- [`health`](health.md): ping `/health`; exits non-zero when unhealthy.
+- [`traces`](traces.md): list, get, search, and browse run traces.
+- [`metrics`](metrics.md): aggregated daily metrics.
 
-- [`approvals`](approvals.md) — list, get, resolve (approve/reject) — experimental; enable with `ixora features enable approvals`
-- [`evals`](evals.md) — list, get, run, delete — experimental; enable with `ixora features enable evals`
+### State and data
 
-### Scheduling
+- [`sessions`](sessions.md): conversation sessions and their runs.
+- [`memories`](memories.md): long-term memories.
+- [`learnings`](learnings.md): the learning stores agents write to.
+- [`knowledge`](knowledge.md): upload and search knowledge base content.
 
-- [`schedules`](schedules.md) — list, get, create, update, pause, resume, runs, get-run, trigger — experimental; enable with `ixora features enable schedules`
+### Governance and scheduling
 
-### Infrastructure
+- [`approvals`](approvals.md): resolve approval requests. *Gated.*
+- [`evals`](evals.md): run and review evals. *Gated.*
+- [`schedules`](schedules.md): run agents, teams, and workflows on a cron schedule. *Gated.*
+- [`company`](company.md): Company OS: the company details, Products, their Sources, Routines, Projects and Tasks, and setup from a file.
 
-- [`components`](components.md) — list, get, create, update, delete (archive), restore, config (agents/teams/workflows as data)
-- [`models`](models.md) — list available models in AgentOS (agents, team members, configured catalog)
-- [`databases`](databases.md) — migrate (`--all` or one `<db_id>`)
-- [`registries`](registries.md) — list registry items
-- [`docs`](docs.md) — inspect the raw HTTP API via `/openapi.json`
+### Platform
 
----
-
-## Common conventions
-
-All list commands accept:
-
-| Flag | Default | Purpose |
-|---|---|---|
-| `--limit <n>` | `20` | Page size |
-| `--page <n>` | `1` | Page number |
-| `--sort-by <field>` | — | Sort field (where supported) |
-| `--sort-order asc\|desc` | — | Sort direction |
-
-All commands respect the [output flags](../output-formats.md) `--json [fields]` and `-o table|json|compact`. Examples assume a TTY (table output) — pipe to anything else and the CLI auto-switches to JSON.
-
-`run` / `continue` commands support:
-
-| Flag | Effect |
-|---|---|
-| `--stream` | Stream the response as SSE events |
-| `--session-id <id>` | Use a specific session for conversation context |
-| `--user-id <id>` | Tag the run with a user ID |
-
-If an SSE stream drops, reconnect with the corresponding `resume` subcommand on `agents` / `teams` / `workflows`.
+- [`components`](components.md): agents, teams, and workflows stored as data; archive and restore.
+- [`models`](models.md): the model catalog, and the model providers its models run on (`add`, `remove` and `providers`: admin; applied with no restart).
+- [`databases`](databases.md): re-run schema migrations.
+- [`registries`](registries.md): registry items.
+- [`docs`](docs.md): the server's raw HTTP API from `/openapi.json`.
 
 ---
 
-## Worked examples
+## Conventions
 
-### Run an agent and follow its trace
-
-```bash
-RUN_JSON=$(ixora agents run sql-agent "list largest tables" --json)
-RUN_ID=$(echo "$RUN_JSON" | jq -r '.run_id')
-ixora traces get "$RUN_ID"
-```
-
-### Approve a paused tool call
-
-```bash
-ixora agents run sql-agent "drop temp table" --stream
-# ... agent pauses on a destructive tool call
-ixora agents continue sql-agent <run_id> --confirm
-# Or reject with a note:
-ixora agents continue sql-agent <run_id> --reject "use a soft delete instead"
-```
-
-### Search knowledge with hybrid search
-
-```bash
-ixora knowledge search "DB2 indexing" --search-type hybrid --max-results 10
-```
-
-### Daily metrics for the last week
-
-```bash
-ixora metrics get --start-date 2026-05-08 --end-date 2026-05-15
-```
+- **Output.** A table in a terminal, fitted to its width; `-o wide` shows every column in full. JSON when stdout is not a terminal. `--json [fields]` and `-o json|table|wide|compact` choose explicitly. See [`output-formats.md`](../output-formats.md).
+- **Omitted arguments.** Commands mark an argument `[x]` when a terminal can supply it. In a terminal with table output, omit it: something that exists on the instance (a connection, user, role, service account, agent, team, model, provider, secret, or toolkit, and the ID of every `get` command) is chosen from a list, and a new value is typed. A list of sessions, traces, or other paged records shows the first 50 and says so (`Trace (50 of 53)`); pass the ID for an older one. A removal chosen from the list asks to confirm (default no); a removal by name does not. An empty list names the command that creates the first item. Without a terminal, or with `-o json` or `-o compact`, the argument is required and the command exits `1` with `Error: Give <argument>, or run in a terminal to be asked`. Prompts write to stderr, so stdin and stderr must both be a terminal. Each page lists what its commands ask for.
+- **Identity line.** Under table output in a terminal, a dim `<instance> · <user> · <role>` line prints on stderr. Set `IXORA_NO_IDENTITY=1` to hide it.
+- **Paging.** Most list commands take `--limit <n>` (default `20`) and `--page <n>` (default `1`); some also take `--sort-by` and `--sort-order`. The `connections`, `toolkits`, `users`, `roles`, `service-accounts`, and `secrets` lists are not paged. `audit` pages. Each page lists its flags.
+- **Runs.** `run` takes `--stream`, `--background`, and `--session-id <id>`. Reconnect a dropped stream with the group's `resume`.

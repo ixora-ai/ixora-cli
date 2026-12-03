@@ -1,9 +1,23 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
+  APIError,
+  AuthenticationError,
+  BadRequestError,
+  ConflictError,
   InternalServerError,
+  NotFoundError,
+  RateLimitError,
   RemoteServerUnavailableError,
-} from "@worksofadam/agentos-sdk";
-import { handleError } from "../../src/lib/agentos-errors.js";
+  UnprocessableEntityError,
+} from "@ibm/agentos-sdk";
+import { AuthRequestError } from "../../src/lib/agentos-auth.js";
+import {
+  continueErrorContext,
+  describeError,
+  handleError,
+  sanitizeServerMessage,
+} from "../../src/lib/agentos-errors.js";
+import { CLI_NAME } from "../../src/lib/constants.js";
 
 // Regression: a 503 from AgentOS carries an actionable backend detail (e.g.
 // "`croniter` not installed ...") in err.message. handleError must surface it
@@ -57,10 +71,9 @@ describe("handleError — RemoteServerUnavailableError (503)", () => {
   });
 });
 
-// Connection-error hints must match what the user is targeting: `ixora stack
-// status` only diagnoses stack instances, so external/workspace targets get
-// their own hint instead of a misleading stack-diagnostics suggestion.
-describe("handleError — connection errors branch the hint on instanceKind", () => {
+// Connection-error hints match what the user is targeting: a local instance
+// (run from the release compose file) or a remote one, by the URL host.
+describe("handleError — connection errors branch the hint on the instance location", () => {
   let stderrSpy: ReturnType<typeof vi.spyOn>;
   const savedExitCode = process.exitCode;
 
@@ -87,47 +100,28 @@ describe("handleError — connection errors branch the hint on instanceKind", ()
     return err;
   };
 
-  it("suggests `ixora stack status` for a stack instance", () => {
+  it("asks whether a local instance is running, for Docker and Podman alike", () => {
     expect(() =>
-      handleError(connRefused(), {
-        url: "http://localhost:18000",
-        instanceKind: "stack",
-      }),
+      handleError(connRefused(), { url: "http://localhost:8000" }),
     ).toThrow("__exit__");
     const out = stderr();
-    expect(out).toContain("is the instance running?");
-    expect(out).toContain("ixora stack status");
+    expect(out).toContain("is the local instance running?");
+    expect(out).toContain("docker compose ps");
+    expect(out).toContain("podman compose ps");
     expect(process.exitCode).toBe(2);
   });
 
-  it("does not suggest `ixora stack status` for an external instance", () => {
+  it("points a remote instance at a reachability check", () => {
     expect(() =>
-      handleError(connRefused(), {
-        url: "http://localhost:8001",
-        instanceKind: "external",
-      }),
+      handleError(connRefused(), { url: "https://ixora.example.com" }),
     ).toThrow("__exit__");
     const out = stderr();
-    expect(out).not.toContain("ixora stack status");
-    expect(out).toContain("external");
-    expect(out).toContain("curl http://localhost:8001/health");
+    expect(out).not.toContain("compose ps");
+    expect(out).toContain("curl https://ixora.example.com/health");
     expect(process.exitCode).toBe(2);
   });
 
-  it("points workspace instances at `ixora workspace up`", () => {
-    expect(() =>
-      handleError(connRefused(), {
-        url: "http://localhost:8000",
-        instanceKind: "workspace",
-      }),
-    ).toThrow("__exit__");
-    const out = stderr();
-    expect(out).not.toContain("ixora stack status");
-    expect(out).toContain("ixora workspace up");
-    expect(process.exitCode).toBe(2);
-  });
-
-  it("keeps the curl hint for a --url override regardless of kind", () => {
+  it("keeps the curl hint for a --url override", () => {
     expect(() =>
       handleError(connRefused(), {
         url: "http://example.com:9999",
@@ -135,7 +129,6 @@ describe("handleError — connection errors branch the hint on instanceKind", ()
       }),
     ).toThrow("__exit__");
     const out = stderr();
-    expect(out).not.toContain("ixora stack status");
     expect(out).toContain("curl http://example.com:9999/health");
     expect(process.exitCode).toBe(2);
   });
@@ -146,8 +139,8 @@ describe("handleError — connection errors branch the hint on instanceKind", ()
 // `POST /databases/all/migrate` when the route wraps it (`GET /metrics`), or
 // whose body carries error_id "migration_required_error" when it escapes the
 // route and the server's handlers emit agno's error identity (ixora:
-// ibmi-agi/ixora#244; older images answer a plain-text `Internal Server Error`
-// instead). Classifying it as a generic "Server error ... ixora stack status"
+// ixora-ai/ixora#244; older images answer a plain-text `Internal Server Error`
+// instead). Classifying it as a generic "Server error ... ixora status"
 // neither explains nor fixes anything; the CLI must point at
 // `ixora databases migrate --all` instead. Its non-migratable sibling
 // schema_mismatch_error must stay generic.
@@ -198,7 +191,7 @@ describe("handleError — migration_required_error (agno 3.0 stale schema)", () 
     expect(out).toContain("Database schema is behind this AgentOS version");
     expect(out).toContain("agno_metrics");
     expect(out).toContain("ixora databases migrate --all");
-    expect(out).not.toContain("ixora stack status");
+    expect(out).not.toContain(`${CLI_NAME} status`);
     expect(out).not.toContain("MigrationManager"); // no Python advice leaks
     expect(process.exitCode).toBe(2);
   });
@@ -216,7 +209,7 @@ describe("handleError — migration_required_error (agno 3.0 stale schema)", () 
     const out = stderr();
     expect(out).toContain("Database schema is behind this AgentOS version");
     expect(out).toContain("ixora databases migrate --all");
-    expect(out).not.toContain("ixora stack status");
+    expect(out).not.toContain(`${CLI_NAME} status`);
     expect(process.exitCode).toBe(2);
   });
 
@@ -230,7 +223,7 @@ describe("handleError — migration_required_error (agno 3.0 stale schema)", () 
 
     const out = stderr();
     expect(out).toContain("Server error: Internal Server Error");
-    expect(out).toContain("ixora stack status");
+    expect(out).toContain(`${CLI_NAME} status`);
     expect(out).not.toContain("ixora databases migrate");
     expect(process.exitCode).toBe(2);
   });
@@ -245,8 +238,275 @@ describe("handleError — migration_required_error (agno 3.0 stale schema)", () 
 
     const out = stderr();
     expect(out).toContain("Server error:");
-    expect(out).toContain("ixora stack status");
+    expect(out).toContain(`${CLI_NAME} status`);
     expect(out).not.toContain("ixora databases migrate");
     expect(process.exitCode).toBe(2);
+  });
+});
+
+// Auth refusals print as the server words them with the status and id; agno's
+// {detail}-only 401/403 print verbatim with the status. The run guard's and the
+// definition guard's 409s print the server's message, which names the command
+// to run, without an HTTP prefix.
+describe("handleError — auth and the instance's guards", () => {
+  let stderrSpy: ReturnType<typeof vi.spyOn>;
+  const savedExitCode = process.exitCode;
+
+  beforeEach(() => {
+    stderrSpy = vi
+      .spyOn(process.stderr, "write")
+      .mockImplementation(() => true);
+    vi.spyOn(process, "exit").mockImplementation((() => {
+      throw new Error("__exit__");
+    }) as never);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    process.exitCode = savedExitCode;
+  });
+
+  const stderr = () =>
+    stderrSpy.mock.calls.map((c) => String(c[0])).join("");
+
+  it.each([
+    [new AuthenticationError("Token has expired"), "Token has expired (401)"],
+    [
+      new AuthenticationError("Invalid or expired service account token"),
+      "Invalid or expired service account token (401)",
+    ],
+    [
+      new APIError(403, "Insufficient permissions. Required scope(s): registry:read"),
+      "Insufficient permissions. Required scope(s): registry:read (403)",
+    ],
+  ])("prints agno's {detail}-only refusal verbatim with its status", (err, line) => {
+    expect(() => handleError(err)).toThrow("__exit__");
+    expect(stderr()).toBe(`Error: ${line}\n`);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it.each([
+    [403, "insufficient_scope", "Insufficient permissions. Required scope(s): users:write", "(403)"],
+    [409, "last_admin", "alice is the last active admin. Promote another user first.", "(409 last_admin)"],
+    [
+      409,
+      "service_account_name_taken",
+      "The name 'ci' belongs to another user's service account. Choose another name.",
+      "(409 service_account_name_taken)",
+    ],
+    [401, "service_account_owner_disabled", "The account's owner is disabled.", "(401 service_account_owner_disabled)"],
+  ])("prints an auth refusal (%i %s) with its status and id", (status, errorId, detail, suffix) => {
+    const err = new APIError(status, detail, undefined, undefined, { errorId });
+    expect(() => handleError(err)).toThrow("__exit__");
+    expect(stderr()).toBe(`Error: ${detail} ${suffix}\n`);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it.each([
+    [404, "role_not_found", "No role 'nope'. List roles with `ixora roles list`."],
+    [409, "role_exists", "Role 'ops' exists. Change it with `ixora roles edit ops`."],
+    [400, "invalid_role_name", "Invalid role name 'Ops': 1-32 characters of a-z, 0-9, '_' and '-', starting with a letter."],
+    [400, "invalid_scope", "Unknown scope(s): agnets:run. List the scopes with `ixora roles scopes`."],
+    [400, "scope_reserved", "users:write belong to the admin role only."],
+    [409, "role_locked", "The admin role is locked: it always holds agent_os:admin."],
+    [409, "role_default", "'member' is the default role for invites."],
+    [409, "role_in_use", "Role 'ops' is held by 2 user(s) and 1 service account(s)."],
+    [409, "role_not_builtin", "Only the built-in roles admin and member can be reset."],
+    [400, "role_required", "No default role is set. Pass a role."],
+    [403, "role_exceeds_owner", "Role 'ops' grants scopes devuser's role does not: sessions:delete."],
+  ])("prints a role refusal (%i %s) with its status and id", (status, errorId, detail) => {
+    const err = new APIError(status, detail, undefined, undefined, { errorId });
+    expect(() => handleError(err)).toThrow("__exit__");
+    expect(stderr()).toBe(`Error: ${detail} (${status} ${errorId})\n`);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it.each([
+    [400, "privileged_scopes", "Role 'member' grants privileged scope(s): agents:delete. Pass allow_privileged (`--allow-privileged`)."],
+    [409, "service_account_exists", "An active service account named 'ci' exists. Rotate it with `ixora sa rotate ci`, or revoke it first."],
+    [404, "service_account_not_found", "No active service account 'ci' of yours. Run `ixora sa list`."],
+    [403, "service_account_lifetime", "A member's service account must expire within 90 days."],
+    [403, "service_account_mint_moved", "Mint service accounts with a role: POST /auth/service-accounts (`ixora sa create <name> --role <role>`)."],
+    [401, "service_account_exceeds_role", "Service account 'ci' holds scopes its owner's role or its own role no longer grants."],
+    [403, "schedule_owner_denied", "Schedule owner 'devuser' no longer holds agents:run for POST /agents/x/runs."],
+    [403, "authz_read_only", "agno's /authz API is read-only here. Change roles with `ixora roles`."],
+    [403, "no_role", "`devuser` holds no role. An admin sets one: `ixora users role devuser <role>`."],
+  ])("prints a service-account or role-plane refusal (%i %s) with its status and id", (status, errorId, detail) => {
+    const err = new APIError(status, detail, undefined, undefined, { errorId });
+    expect(() => handleError(err)).toThrow("__exit__");
+    expect(stderr()).toBe(`Error: ${detail} (${status} ${errorId})\n`);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("service_account_exceeds_owner is no longer an auth id: its detail prints bare", () => {
+    const detail = "Service account 'ci' holds scopes its owner no longer has.";
+    const err = new APIError(401, detail, undefined, undefined, { errorId: "service_account_exceeds_owner" });
+    expect(describeError(err).message).toBe(detail);
+  });
+
+  it("session_revoked names the instance and the sign-in command", () => {
+    const err = new AuthenticationError("Session revoked", undefined, undefined, {
+      errorId: "session_revoked",
+    });
+    expect(() => handleError(err, { instanceId: "prod" })).toThrow("__exit__");
+    expect(stderr()).toBe(
+      "Error: Your sign-in on prod was revoked. Sign in again with `ixora login -i prod`. (401 session_revoked)\n",
+    );
+  });
+
+  it("invalid_code passes the server's message through", () => {
+    const err = new AuthRequestError(400, "invalid_code", "Invalid code", {});
+    expect(() => handleError(err)).toThrow("__exit__");
+    expect(stderr()).toBe(
+      "Error: Invalid code (400 invalid_code)\n",
+    );
+  });
+
+  it("authentication_required points at ixora login", () => {
+    const err = new AuthenticationError("Authentication required.", undefined, undefined, {
+      errorId: "authentication_required",
+    });
+    expect(() => handleError(err, { instanceId: "prod" })).toThrow("__exit__");
+    expect(stderr()).toContain("Sign in with `ixora login -i prod`");
+    expect(stderr()).toContain("(401 authentication_required)");
+  });
+
+  it("agno's missing-credential 401 points at ixora login", () => {
+    const err = new AuthenticationError("Authorization header missing");
+    expect(() => handleError(err, { instanceId: "prod" })).toThrow("__exit__");
+    expect(stderr()).toBe(
+      "Error: Authorization header missing. Sign in with `ixora login -i prod`, or pass a service-account token with --key-stdin or IXORA_KEY. (401)\n",
+    );
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("a 401 with a non-auth error_id prints the server's detail, not a sign-in hint", () => {
+    const detail = "Invalid API key for the model provider";
+    const err = new AuthenticationError(detail, undefined, undefined, {
+      errorId: "model_authentication_error",
+    });
+    expect(() => handleError(err, { instanceId: "prod" })).toThrow("__exit__");
+    expect(stderr()).toBe(`Error: ${detail}\n`);
+  });
+
+  it("a 403 with another error_id prints the server's detail bare", () => {
+    const detail = "Only the agent's owner or an admin can change its default model.";
+    const err = new APIError(403, detail, undefined, undefined, { errorId: "not_agent_owner" });
+    expect(() => handleError(err)).toThrow("__exit__");
+    expect(stderr()).toBe(`Error: ${detail}\n`);
+  });
+
+  it("profile_unbound prints the server's bind command as is", () => {
+    const detail =
+      "order-holds is not runnable: 1 profile unbound (release). Run: ixora agents bind order-holds release=<connection>";
+    const err = new ConflictError(detail, undefined, undefined, { errorId: "profile_unbound" });
+
+    expect(() => handleError(err)).toThrow("__exit__");
+
+    expect(stderr()).toContain(`Error: ${detail}\n`);
+    expect(stderr()).not.toContain("API error");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("definition_managed prints the definition guard's message as is", () => {
+    const detail = "'order-holds' is defined by a manifest; change it with ixora agents apply.";
+    const err = new ConflictError(detail, undefined, undefined, { errorId: "definition_managed" });
+
+    expect(() => handleError(err)).toThrow("__exit__");
+
+    expect(stderr()).toBe(`Error: ${detail}\n`);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("any other refusal with an error_id prints its detail as is", () => {
+    // e.g. `connections check` on a stored password that no longer decrypts.
+    const detail = "The stored password of alice@acmedev cannot be decrypted.";
+    const err = new ConflictError(detail, undefined, undefined, { errorId: "credential_unreadable" });
+
+    expect(() => handleError(err)).toThrow("__exit__");
+
+    expect(stderr()).toBe(`Error: ${detail}\n`);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("a 4xx without an error_id keeps the API error prefix", () => {
+    expect(() => handleError(new ConflictError("Skill 'x' is referenced"))).toThrow("__exit__");
+
+    expect(stderr()).toBe("Error: API error (409): Skill 'x' is referenced\n");
+    expect(process.exitCode).toBe(1);
+  });
+});
+
+// Every 4xx/5xx body the CLI prints goes through one formatter: a JSON body is
+// reduced to its detail (validation items to field and message, never the
+// echoed `input` or `ctx`), and the text is capped.
+describe("sanitizeServerMessage and the error paths that use it", () => {
+  const PASSWORD = "correct-horse-battery-staple";
+  const validationBody = JSON.stringify({
+    detail: [
+      { loc: ["body", "password"], msg: "String too long", input: PASSWORD, ctx: { value: PASSWORD } },
+    ],
+  });
+
+  it("keeps only field and message of a validation list", () => {
+    expect(sanitizeServerMessage(validationBody)).toBe("password: String too long");
+  });
+
+  it("drops a JSON body without a detail and caps long text", () => {
+    expect(sanitizeServerMessage(JSON.stringify({ input: PASSWORD }))).toBe("(the response had no detail)");
+    const long = sanitizeServerMessage("x".repeat(1000));
+    expect(long).toHaveLength(301);
+    expect(long.endsWith("…")).toBe(true);
+  });
+
+  it.each([
+    ["422", new UnprocessableEntityError(validationBody)],
+    ["400", new BadRequestError(validationBody)],
+    ["500", new InternalServerError(validationBody)],
+    ["418", new APIError(418, validationBody)],
+  ])("a %s never prints the echoed input", (_what, err) => {
+    const { message } = describeError(err);
+    expect(message).not.toContain(PASSWORD);
+    expect(message).toContain("password");
+  });
+});
+
+// A continue on a run the caller cannot see (another user's run, or a wrong
+// run or session id) answers 404 "No runs found for run ID <id>". It must
+// name the run and the owner rule, not report the agent as missing.
+describe("continueErrorContext", () => {
+  const ctx = (err: unknown) =>
+    continueErrorContext(err, "Agent", "ibmi-agent", "ixora agents list", "run-1");
+
+  it("names the run, keeps the server's words and states the owner rule", () => {
+    const err = new NotFoundError("No runs found for run ID run-1");
+    const { message, exitCode } = describeError(err, ctx(err));
+    expect(message).toContain("Run 'run-1' not found.");
+    expect(message).toContain("No runs found for run ID run-1");
+    expect(message).toContain("Only the user a run belongs to can continue it");
+    expect(message).not.toContain("Agent 'ibmi-agent'");
+    expect(exitCode).toBe(1);
+  });
+
+  it("still reports a missing agent as the agent", () => {
+    const err = new NotFoundError("Agent not found");
+    const { message } = describeError(err, ctx(err));
+    expect(message).toBe(
+      "Agent 'ibmi-agent' not found. Run `ixora agents list` to see available IDs.",
+    );
+  });
+});
+
+describe("describeError — 429", () => {
+  it("keeps the message of a 429 that carries an error_id (run_continue_limit)", () => {
+    const detail =
+      "You are continuing 8 runs at once, the most one person can. Retry when one of them finishes: nothing of this run was continued.";
+    const err = new RateLimitError(detail, undefined, undefined, { errorId: "run_continue_limit" });
+    expect(describeError(err)).toEqual({ message: `${detail} (429 run_continue_limit)`, exitCode: 2 });
+  });
+
+  it("keeps the generic text for a 429 without an error_id", () => {
+    const err = new RateLimitError("Too Many Requests");
+    expect(describeError(err)).toEqual({ message: "Rate limited. Wait and retry.", exitCode: 2 });
   });
 });

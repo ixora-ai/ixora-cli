@@ -1,4 +1,6 @@
-import { InvalidArgumentError } from "commander";
+import { InvalidArgumentError, Option } from "commander";
+import type { Scope } from "./agent-manifest.js";
+import { ConfigError } from "./agentos-errors.js";
 
 // Shared option coercers for the ported agno command tree. Commander renders
 // an InvalidArgumentError as `error: option '--limit <n>' argument 'abc' is
@@ -32,4 +34,49 @@ export function parseNonNegativeInt(value: string): number {
     throw new InvalidArgumentError("Must be zero or a positive integer.");
   }
   return n;
+}
+
+// ── Skill and toolkit scopes ─────────────────────────────────────────────
+// Every skill and toolkit lives in one scope; a bare name resolves for the
+// caller, most specific first: personal → instance → builtin.
+
+/** Every scope, for the flags that address or filter an existing item. */
+export const SCOPES: readonly Scope[] = ["personal", "instance", "builtin"];
+/** The scopes a push or add writes to (builtin comes with the image). */
+export const WRITE_SCOPES: readonly Scope[] = ["personal", "instance"];
+
+export function scopeOption(description: string, choices: readonly Scope[] = SCOPES): Option {
+  return new Option("--scope <scope>", description).choices(choices);
+}
+
+export interface ScopeFlags {
+  scope?: string;
+  owner?: string;
+  all?: boolean;
+}
+
+/**
+ * `scope`, `owner` and `all` query parameters for `/skills` and `/toolkits`.
+ * `--owner` names a person's personal item (any member for skills, admins
+ * for toolkits), so it sends `scope=personal` and refuses any other `--scope`.
+ */
+export function scopeParams(flags: ScopeFlags): URLSearchParams {
+  const params = new URLSearchParams();
+  if (flags.owner !== undefined) {
+    if (flags.scope !== undefined && flags.scope !== "personal") {
+      throw new ConfigError(`--owner names a personal item; drop --scope ${flags.scope}.`);
+    }
+    params.set("scope", "personal");
+    params.set("owner", flags.owner);
+  } else if (flags.scope !== undefined) {
+    params.set("scope", flags.scope);
+  }
+  if (flags.all) params.set("all", "true");
+  return params;
+}
+
+/** `path` with the scope query string, if any. */
+export function withScope(path: string, flags: ScopeFlags): string {
+  const query = scopeParams(flags).toString();
+  return query ? `${path}?${query}` : path;
 }

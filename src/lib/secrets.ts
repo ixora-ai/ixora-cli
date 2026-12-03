@@ -1,5 +1,6 @@
-import { execaSync } from "execa";
+import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { CLI_NAME, IXORA_DIR_DISPLAY, KEYRING_SERVICE } from "./flavor.js";
 
 // Native modules can't be static-imported from bundled ESM without making the
 // dependency load-bearing for every command; createRequire keeps it lazy.
@@ -12,18 +13,18 @@ const requireNative = createRequire(import.meta.url);
  * Backends:
  *   ref+keyring://<account>   OS credential store (macOS Keychain, Windows
  *                             Credential Manager, Linux Secret Service) via
- *                             @napi-rs/keyring. Service is always "ixora";
+ *                             @napi-rs/keyring. Service is KEYRING_SERVICE;
  *                             the account is conventionally the env key name.
  *   ref+cmd://<command>       Run <command> via the shell; trimmed stdout is
  *                             the secret. NOT URI-parsed — everything after
  *                             the scheme is the raw command line. Covers
  *                             1Password (`op read`), Vault, SOPS, etc.
  *
- * This module is import-free within lib/ (no env.ts dependency) so env.ts
- * can depend on it without a cycle.
+ * Within lib/ this module imports only flavor.ts (no env.ts dependency) so
+ * env.ts can depend on it without a cycle.
  */
 
-export const KEYRING_SERVICE = "ixora";
+export { KEYRING_SERVICE };
 
 const REF_PREFIX = "ref+";
 
@@ -134,7 +135,7 @@ function keyringGet(account: string): string {
   const Entry = loadKeyring();
   if (!Entry) {
     throw new Error(
-      `keyring backend unavailable (${loadError}). Revert to plaintext with: ixora stack config set ${account} '<value>'`,
+      `keyring backend unavailable (${loadError}). Sign in again with ${CLI_NAME} login (the key is then kept in .env as plaintext)`,
     );
   }
   let value: string | undefined | null;
@@ -147,8 +148,8 @@ function keyringGet(account: string): string {
   }
   if (value == null) {
     throw new Error(
-      `entry '${account}' not found in the OS keyring — was ~/.ixora copied from another machine? ` +
-        `Re-store with: ixora stack config set ${account} '<value>' --secret`,
+      `entry '${account}' not found in the OS keyring — was ${IXORA_DIR_DISPLAY} copied from another machine? ` +
+        `Sign in again with: ${CLI_NAME} login`,
     );
   }
   return value;
@@ -182,55 +183,27 @@ export function resolveRef(value: string): string {
       return keyringGet(path);
     case "cmd": {
       if (!path.trim()) throw new Error("ref+cmd:// has an empty command");
-      try {
-        const result = execaSync(path, { shell: true, stdio: "pipe" });
-        return String(result.stdout ?? "").replace(/\n+$/, "");
-      } catch (err) {
-        const e = err as { exitCode?: number; stderr?: string; message?: string };
-        const detail =
-          e.stderr?.toString().trim().split("\n")[0] ||
-          e.message?.split("\n")[0] ||
-          "unknown error";
+      // node:child_process, not execa: this module is on every command's
+      // startup path, and execa costs ~25 ms to import.
+      const result = spawnSync(path, { shell: true, encoding: "utf8" });
+      if (result.error || result.status !== 0) {
+        // Only the exit code: the command's own output (stderr) can carry the
+        // secret or a token of its tool.
         throw new Error(
-          `command exited ${e.exitCode ?? "?"}: ${detail}`,
+          result.error || result.status === null
+            ? "the command did not run to completion; run it yourself to see why"
+            : `the command exited ${result.status}; run it yourself to see why`,
         );
       }
+      // execa stripped one final (CR)LF before this trim; keep that for
+      // Windows shells.
+      return result.stdout.replace(/\r?\n$/, "").replace(/\n+$/, "");
     }
     default:
       throw new Error(
         `unknown secret backend '${backend}' (supported: keyring, cmd)`,
       );
   }
-}
-
-export interface ResolveFailure {
-  key: string;
-  ref: string;
-  message: string;
-}
-
-/**
- * Resolve every ref-valued entry. Never throws — failures are collected so
- * callers can report all of them at once instead of one per run.
- */
-export function resolveEnvSecrets(refs: Record<string, string>): {
-  resolved: Record<string, string>;
-  failures: ResolveFailure[];
-} {
-  const resolved: Record<string, string> = {};
-  const failures: ResolveFailure[] = [];
-  for (const [key, ref] of Object.entries(refs)) {
-    try {
-      resolved[key] = resolveRef(ref);
-    } catch (err) {
-      failures.push({
-        key,
-        ref,
-        message: err instanceof Error ? err.message : String(err),
-      });
-    }
-  }
-  return { resolved, failures };
 }
 
 // --- write helpers ---------------------------------------------------------
@@ -243,8 +216,8 @@ export function sealSecret(account: string, value: string): string {
 
 /**
  * Store in the keyring when available, else return the value unchanged
- * (plaintext fallback — today's behavior). Write paths use this so a missing
- * keyring never blocks install/system-add flows.
+ * (plaintext fallback). Write paths use this so a missing keyring never
+ * blocks them.
  */
 export function sealIfAvailable(account: string, value: string): string {
   if (!value || isRef(value) || !keyringAvailable()) return value;

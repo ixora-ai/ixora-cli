@@ -1,6 +1,6 @@
 {
   "name": "ixora-cli",
-  "owner": { "name": "ibmi-agi" },
+  "owner": { "name": "ixora-ai" },
   "metadata": {
     "description": "Skill bundle for operating the Ixora platform via the ixora CLI",
     "version": "0.1.1"
@@ -9,10 +9,10 @@
     {
       "name": "use-ixora",
       "source": "./plugins/use-ixora",
-      "description": "Operate the Ixora platform (local stack + AgentOS runtime) from the command line with the ixora CLI — stack install/start/stop, multi-instance management (stack and external), agents, teams, workflows, traces, sessions, memories, knowledge.",
-      "version": "0.1.1",
-      "author": { "name": "ibmi-agi" },
-      "license": "MIT",
+      "description": "Operate the Ixora platform from the command line with the ixora CLI — local instances with Docker or Podman, instances (local and remote), agents, teams, workflows, traces, sessions, memories, knowledge.",
+      "version": "0.1.2",
+      "author": { "name": "ixora-ai" },
+      "license": "Apache-2.0",
       "keywords": ["ixora", "ibm-i", "agentos", "cli", "agent", "trace", "session", "knowledge"],
       "category": "development"
     }

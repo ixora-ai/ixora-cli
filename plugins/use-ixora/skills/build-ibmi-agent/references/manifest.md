@@ -1,83 +1,213 @@
-# The agent manifest — `.agent.yaml` (v1)
+# The agent manifest: `agent.yaml` (v2)
 
-> The three definition verbs that take a manifest (`create` / `apply` / `update`) read the same **v1 manifest**: a YAML mapping (`-f <file>`, `-f -` for stdin, or a piped file) or `--flag` overrides. The CLI validates it client-side and resolves local file references, sends it to `POST /components:compile`, and writes the compiled result through AgentOS's native `/components` routes. (`delete` just takes an id.) Treat the CLI as source of truth — `ixora agents create --help`, and `ixora agents init` for a starter file.
+`ixora agents apply <file|dir>` and `ixora agents diff <file|dir>` read one manifest: a file, or a folder holding `agent.yaml`. The CLI checks the top-level keys, then sends the manifest, the files it references (`instructions: {file}`, `tools.ibmi_files`), and its git source (tag or branch, commit, dirty) to the instance, which validates, compiles, and versions it. `ixora agents init <dir>` writes a starter folder.
 
-## The full manifest
+Contents: [Every key](#every-key) · [Agent profiles and `requires`](#agent-profiles-and-requires) · [Toolkits](#toolkits) · [Skills](#skills) · [Versions](#versions) · [Versions and bindings](#versions-and-bindings) · [`options`](#options) · [Errors and their fixes](#errors-and-their-fixes)
+
+## Every key
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/ibmi-agi/ixora/main/docs/schemas/agent-manifest.v1.schema.json
-apiVersion: ixora/v1                 # optional; only ixora/v1 today
-kind: Agent                          # optional; only "Agent" today
-id: active-jobs-monitor              # stable id — pin it (apply needs one; create may omit it and let AgentOS mint a slug)
-name: Active Jobs Monitor
-description: Monitors active jobs and long-running SQL on IBM i
-model: anthropic:claude-sonnet-4-6   # ALWAYS "provider:id" — never a bare name
-instructions: |                      # or {file: ./instructions.md} — resolved relative to the manifest
-  You are an IBM i operations assistant. Prefer named SQL tools; fall back to
-  validate_and_run_sql only when no named tool fits.
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ixora-ai/ixora/main/docs/schemas/agent-manifest.v2.schema.json
+apiVersion: ixora/v2                 # optional
+kind: Agent                          # required
+id: order-holds                      # required: the stable id every apply finds
+name: Order Holds                    # required
+description: Reports orders stuck on hold and releases credit holds that qualify
+model: anthropic:claude-sonnet-4-6   # a preference: used only if the instance catalog has it
+# reasoning_model: openai:o3         # optional: plans before answering; off unless the catalog has it
+# followup_model: anthropic:claude-haiku-4-5   # optional: suggests follow-up prompts; off unless the catalog has it
+instructions: { file: instructions.md }   # or an inline string; paths are relative to the manifest
+profiles:                            # agent profiles, optional; none means one, `default`
+  inspect:
+    description: Read orders and holds
+    requires:                        # guidance: reported with fixes, never enforced
+      objects:
+        - { object: ORDLIB, type: "*LIB", authority: "*EXECUTE" }
+        - { object: ORDLIB/ORDHDR, type: "*FILE", authority: "*USE" }
+  release:
+    description: Release a credit hold
+    requires:
+      sql_privileges:
+        - { privilege: EXECUTE, on: PROCEDURE ORDLIB.RELEASE_HOLD }
 tools:
-  toolsets: [daily_health, db_performance]   # curated bundles — `ixora agents toolsets list`
-  ibmi:                              # optional custom SQL tools, a MAPPING keyed by tool name (see tool-yaml.md)
-    long_running_sql:
-      source: default
-      description: SQL running longer than :seconds seconds
-      statement: |
-        SELECT JOB_NAME, ELAPSED_TIME FROM TABLE(QSYS2.ACTIVE_JOB_INFO()) X
-        WHERE ELAPSED_TIME > :seconds FETCH FIRST :limit ROWS ONLY
+  profile: inspect                   # agent profile for the built-in IBM i tools, the toolsets, and tools without `profile:`
+  toolsets: [daily_health]           # curated bundles: ixora agents toolsets list
+  ibmi:                              # custom SQL tools, a mapping keyed by tool name (tool-yaml.md)
+    held_orders:
+      description: Orders on hold, newest first
+      statement: SELECT ORDNO, HOLD_REASON FROM ORDLIB.ORDHDR WHERE HOLD_CODE <> '' FETCH FIRST :limit ROWS ONLY
       parameters:
-        - { name: seconds, type: integer, default: 5,  min: 1 }
-        - { name: limit,   type: integer, default: 25, min: 1, max: 200 }
+        - { name: limit, type: integer, default: 25, min: 1, max: 200 }
       security: { readOnly: true }
-  ibmi_files: [./tools/jobs.yaml]    # optional; each file's `tools:` block is merged into `ibmi` by the CLI
-skills: [ibmi, {name: ops-runbook, version: 3}, {path: ./skills/my-skill}]   # platform skills — `ixora agents skills list`; a {path} is pushed first
-knowledge: "User Documents"          # optional; attach a knowledge base by DISPLAY name (`ixora knowledge bases`)
-learning: true                       # optional; true | false | "<machine name>" — the shared learning machine
-db: agentos-db                       # optional; defaults to the primary database
-stage: published                     # published (served) or draft (saved, not served). default: published
-options:                             # optional raw agno Agent fields, agno's own names (see below)
+  ibmi_files: [tools/release.yaml]   # each file's `tools:` mapping joins `ibmi`
+  toolkits:                          # external MCP servers: ixora toolkits list (see Toolkits)
+    - web
+    - { name: tracker, include_tools: [search_issues, create_issue], confirm: [create_issue] }
+skills: [ibmi, {name: ops-runbook, scope: instance, version: 3}, {path: ./skills/my-skill}]   # platform skills (see Skills); apply pushes a {path} first
+knowledge: "User Documents"          # optional: a knowledge base by display name (ixora knowledge bases)
+learning: true                       # optional: wires the shared learning machine
+# company: false                     # optional: leave the Company tools off (on by default: read Products, Projects and Tasks, propose a Project or Task)
+options:                             # optional: raw agno Agent fields, under agno's names
   num_history_runs: 3
   add_history_to_context: true
-metadata: { owner: ops-team }        # optional free-form
+metadata: { owner: ops-team }        # optional, free-form except the reserved key `ixora`
 ```
 
-Valid top-level keys: **`apiVersion, kind, id, name, description, model, instructions, tools, skills, knowledge, learning, db, stage, options, metadata`**. Any other key is **rejected** (a typo like `instructionz` errors with the valid list — not silently dropped). Keys are **snake_case**; `tools` groups `toolsets`, `ibmi`, `ibmi_files`.
+The valid top-level keys are `apiVersion, kind, id, name, description, instructions, model, reasoning_model, followup_model, profiles, tools, skills, knowledge, learning, company, options, metadata`. Keys are snake_case. `tools` groups `profile`, `toolsets`, `ibmi`, `ibmi_files`, and `toolkits`. Any other key is rejected with the list of valid ones.
 
-## Canonical schema
+`reasoning_model` and `followup_model` name a model for one job each, in the same `provider:model-id` form as `model`. A role runs only while the instance catalog (`ixora models list`) has its model. Otherwise the role is off, and `agents diff` and `agents apply` print a warning; it never runs on another model.
 
-The manifest has a JSON Schema: `docs/schemas/agent-manifest.v1.schema.json` in the Ixora platform repo, served live at `GET /manifests/schema` on any stack, and vendored into the CLI (the client-side key check reads it). Put the `# yaml-language-server: $schema=…` line above at the top of every manifest for editor completion and inline errors. The server validates the same schema with `extra: forbid` (unknown key → 422) and then checks the platform catalogs (toolset, model, knowledge base, learning machine, skill names → 400 naming the fix).
+Any instance serves the manifest's JSON Schema at `GET /manifests/schema`, and the `$schema` line gives editors completion. Read it with a YAML 1.2 parser: YAML 1.1 reads the `on:` key of `sql_privileges` as boolean `true`.
 
-## What the manifest is — and is not
+## Agent profiles and `requires`
 
-The manifest is an **input format**. `POST /components:compile` turns it into the AgentOS component config that is actually stored (the same config the in-app Studio agent produces), and `ixora agents … --dry-run` prints exactly that compiled body. Only the compiled config is persisted, so a future manifest schema change never needs a data migration. `apply` compares the compiled config with the component's current version and writes a new version only on a real change, guarded so a concurrent write is a clean error rather than a silent overwrite.
+Each tool runs under one agent profile: its own `profile:`, else `tools.profile`, else the only agent profile. The manifest never names a connection; the instance supplies one (SKILL.md, "How an agent reaches a system").
 
-## `options` — agno knobs (history / memory / session)
+- **No `profiles:`**: one agent profile, `default`. Tools need no `profile:`.
+- **One declared agent profile**: every tool uses it, and `ixora agents bind <id> <connection>` binds it without naming it. Declare one to give the agent `requires`.
+- **Several agent profiles**: each tool needs a `profile:` naming a declared agent profile, or `tools.profile`. Without `tools.profile` the agent has no built-in IBM i tools, and `tools.toolsets` is refused.
 
-`options` is an object passed through to the agno `Agent` **under agno's own field names** — agno's docs are the docs. Set only the keys you need; omit to inherit defaults. Common ones:
+`requires` lists what the user profile behind the agent profile needs:
+
+| Key | Form | Fix the report prints |
+|---|---|---|
+| `objects` | `{object, type, authority}`, in CL system names (`QSYS2/SYS_STATUS`, not the SQL view name `SYSTEM_STATUS_INFO`) | `GRTOBJAUT` |
+| `sql_privileges` | `{privilege, on}` | `GRANT <privilege> ON <on>` |
+| `special_authorities` | `["*JOBCTL"]` | `CHGUSRPRF` |
+| `function_usage` | `[QIBM_DB_SQLADM]` | `CHGFCNUSG` |
+
+Diff, apply, and bind check it against that user profile: the bound connection's, or your default connection's for an unbound agent profile. When an agent profile declares `requires`, diff also warns about objects and IBM service authorities its tools use that it does not declare. Diff's `suggested_requires` lists what each agent profile's tools use either way; [profiles.md](profiles.md) turns it into `requires`.
+
+## Toolkits
+
+`tools.toolsets` and `tools.toolkits` name different things:
+
+| Key | What it names | Where its tools run |
+|---|---|---|
+| `tools.toolsets` | Curated IBM i SQL bundles that ship with the platform (`ixora agents toolsets list`) | On the system, through the agent profile's connection |
+| `tools.toolkits` | External MCP servers stored on the instance (`ixora toolkits list`) | On the toolkit's host, outside the instance |
+
+Use a toolkit when the agent needs a service outside the system: the built-in `web` (web search that answers with citations), the built-in `slack` (see [Slack](#slack)), or a server a user added, such as a ticket tracker. Keep IBM i work in toolsets and custom SQL tools. Toolkit tools use no connection, so they need no agent profile and no binding.
+
+An entry is a toolkit's name, or a mapping that narrows it:
+
+```yaml
+tools:
+  toolkits:
+    - web                                            # built in; takes no options
+    - name: tracker
+      include_tools: [search_issues, create_issue]   # only these; each must be a tool the toolkit offers
+      exclude_tools: [delete_issue]                  # added to the toolkit's own exclusions
+      confirm: [create_issue]                        # pause the run for approval; added to the toolkit's own
+    - {name: jira, scope: instance}                  # this scope only
+```
+
+A manifest can narrow a toolkit, never widen it, and never change its URL or header values. Filters take the server's tool names (`name` in `ixora toolkits test <toolkit> --json`). The agent sees each tool as `<prefix>_<tool>` (`agent_name`), where the prefix defaults to the toolkit's name.
+
+Which toolkit a name means, and which ones an agent may use (`ixora toolkits list --json` shows each toolkit's `scope` and `owner`):
+
+- Each toolkit lives in a scope: `personal` (one person's), `instance` (shared; admins add it), or `builtin` (`web`, and `slack` when the instance has a Slack token). Names are unique within a scope, so you and the instance can each have a `tracker`.
+- A name resolves as the person who applies: their personal toolkit, then the instance's, then the built-in one. `scope:` in an entry picks one. Apply pins the result, so nobody else's personal toolkits change the agent.
+- An agent may use its applier's personal toolkits, instance toolkits, and the built-in ones. Another person's personal toolkit is unknown to the apply.
+- `ixora toolkits add` makes a personal toolkit; an admin adds one every agent may use with `--scope instance`. An admin can stop members adding personal toolkits (`IXORA_MEMBER_TOOLKITS=false`).
+- **Every run sends the toolkit's header values (API keys, tokens), whoever runs the agent**: a personal toolkit's owner's, an instance toolkit's own. Other users and schedules that run the agent use that credential, as they use a connection bound to the agent. Tell the user whose credential the agent will use.
+- A member's personal toolkit may use only an `https` URL whose host resolves to public addresses. A server on a private network, or on the instance's own network, needs an admin's personal toolkit or an instance toolkit.
+- Stdio MCP servers are not supported. Run one as a sidecar that serves it over HTTP, and add the sidecar's URL. A sidecar on a private address needs an admin to add it.
+
+When the agent needs a toolkit that does not exist yet, the user adds it and you test it:
+
+```bash
+ixora toolkits list --json
+ixora toolkits add tracker https://tracker.example.com/mcp --header Authorization   # the user runs this; it prompts for the value
+ixora toolkits test tracker --json     # connects as a run would; lists the tools agents get after its filters
+```
+
+The server URL is `add`'s second argument: `--url` is the global option that picks the instance. `test` warns when the toolkit's own filters name a tool the server does not offer. It does not check the manifest's filters, and nothing before a run does: check each name in the manifest's `include_tools` and `exclude_tools` against `test`'s list, because a name the server does not offer leaves the toolkit out of every run.
+
+Diff and apply print one line per skill and per toolkit, with the scope each name resolved to, after the changes and before any findings, checks, and bind lines, even when nothing changed. Relay the toolkit lines to the user, and check that each name resolved to the scope you meant. JSON output lists them as `skills[]` (`{name, version, scope, owner}`) and `toolkits[]` (`{name, scope, owner, host, builtin}`).
+
+```text
+  skill      ibmi (builtin) v1
+  toolkit    tracker (personal: devuser) sends data to tracker.example.com, outside this instance
+  toolkit    jira (instance) sends data to jira.example.com, outside this instance
+```
+
+At run time the instance checks the URL again. It leaves a toolkit out of the run, with a warning in the API log, when it cannot connect, when an `include_tools` or `exclude_tools` name (the toolkit's or the manifest's) is a tool the server does not offer, or when it is a personal toolkit whose owner did not apply the running version or is disabled. The agent still runs, without those tools. In the verify run, check that the toolkit's tools ran: `ixora sessions runs <session-id> --json | jq -r '.data[].tools[]?.tool_name'` lists every call.
+
+### Slack
+
+`slack` exists only when the instance has a Slack token; `ixora toolkits list` shows it then. It reads and posts as the instance's Slack bot for every agent that uses it, so the agent's messages come from that bot whoever runs it. Its tools are `send_message`, `send_message_thread`, `list_channels`, `get_channel_history`, `upload_file`, and `download_file`; an entry may narrow them, and apply refuses a name outside that list.
+
+```yaml
+tools:
+  toolkits:
+    - name: slack
+      include_tools: [send_message, list_channels]
+      confirm: [send_message]        # each post waits for approval
+```
+
+The manifest has no channel setting. Name the channel in the agent's instructions, for example "Post the summary to #ops". The `channel` argument accepts a name like `#ops` or an ID, and the model can find IDs with `list_channels`. The bot reads and posts only in channels Slack lets it reach, usually the ones it was invited to.
+
+## Skills
+
+A skill's name is `name` in its SKILL.md frontmatter, else the folder name. Each skill lives in a scope: `builtin` (seeded at boot: `ibmi`, `sysadmin`, …), `instance` (shared; admins push with `--scope instance`), or `personal` (yours; the default for `ixora agents skills push`). Names are unique within a scope. `ixora agents skills list --json` shows every skill, other members' personal ones included, with its `scope` and `owner`.
+
+A name resolves as the person who applies: their personal skill, then the instance's, then the builtin. An instance skill with a builtin's name (an `ibmi` tailored to the shop) therefore replaces the builtin for everyone without a personal one.
+
+- A name pins the latest version of the skill it resolves to when you apply.
+- `{name, scope}` resolves in that scope only; `{name, version}` pins that version.
+- `owner/name` (or `{name, owner}`) pins another member's personal skill; a bare name never reaches it. Their later pushes reach the agent only when you apply again.
+- `{path}` pushes the folder to your personal scope first, then pins what it pushed.
+
+A push is refused when a line looks like a secret, such as a private key, an API key, or a token; the error names each file and line, never the value.
+
+## Versions
+
+Apply compares the new definition with the current version. When nothing differs it reports `unchanged`; otherwise it writes a version labelled `<tag or branch>@<commit>` (`, dirty` when bundle files have uncommitted changes) and classifies each change:
+
+- `content`: instructions, statements, skills, knowledge, options.
+- `surface`: tools added, removed, or moved between agent profiles; parameters; toolsets; toolkits added or removed, or their filters changed.
+- `authority`: agent profiles added or removed; `requires`.
+
+## Versions and bindings
+
+Read this when a run is refused although you applied or bound the agent, a verify run shows `via default` where you expected `binding`, or someone else applies to or rolls back your agent.
+
+- **Your default connection runs the version you applied.** Precisely, it runs an agent's unbound agent profiles when the agent is built in or when you applied the version that runs. When an admin applies a new version of your agent, your default connection stops running it. Applying the same definition again yourself does not help: it is `unchanged`, keeps the admin as the version's author, and warns `the running version was applied by <name>, so your default connection does not run its unbound profiles`. Bind the agent instead.
+- **A binding holds for the tools it was made for**: the tools, statements, parameters, toolsets, toolkits, and the agent profile each runs under. Toolkits count because through one the agent can send what it read on the bound connection to another host. Your own applies and rollbacks carry your bindings forward. An apply or rollback by anyone else that changes those (a tool added, removed, or moved to another agent profile, a statement or parameter edited, a toolset changed, a toolkit added, removed, or refiltered) leaves that agent profile unbound until the connection's owner binds it again, even when diff calls the change `content`. Apply warns `profile '<profile>': <owner>'s connection <connection> was bound to other tools; <owner> must bind it again`.
+- **A binding on a disabled user's connection** refuses each tool call (`connection_owner_disabled`) until the agent profile is bound to another connection.
+- **A binding that allows override** (`bind --allow-override`) runs each person on their own default connection (`via default`); people without one, service accounts, and schedules run on the binding. It lapses with the binding, and bind refuses it while the agent uses a personal toolkit.
+
+## `options`
+
+`options` passes through to the agno `Agent` under agno's own field names, so agno's documentation is the reference. Set only the keys you need. `ixora agents inspect <id>` shows every setting the applied agent runs with and agno's default for each; `--changed` lists only the ones that differ.
 
 | Concern | Keys |
 |---|---|
 | History | `num_history_runs`, `add_history_to_context` |
-| Session state | `session_state` (object), `add_session_state_to_context`, `enable_agentic_state` |
-| Memory (legacy) | `enable_agentic_memory` **XOR** `update_memory_on_run` — and neither together with top-level `learning` |
+| Session state | `session_state` (an object), `add_session_state_to_context`, `enable_agentic_state` |
+| Memory (legacy) | `enable_agentic_memory` or `update_memory_on_run`, not both, and neither with top-level `learning` |
 | Output | `markdown`, `cache_session` |
 
-From flags, pass `--options '{"num_history_runs":5,"add_history_to_context":true}'` (a JSON object). **Never** put `tools` / `dependencies` / a `db` config-object in `options` — those are server-managed and get ignored with a warning. Learning is the top-level `learning:` key (or `--learning true|false|<name>`), not an option.
+`options` refuses `tools`, `dependencies`, and `db` (the compiler sets them), every key that has a top-level field of its own (`name`, `description`, `model`, `instructions`, `knowledge`, `learning`, `metadata`), `learning_name` and `enable_learning` (use top-level `learning`), and `filesystem`, `offload_tool_results`, and `save_response_to_file` (no stored agent can set them). It is an error that names the key, not a silent strip. In `metadata`, the key `ixora` is reserved: the instance stamps each version there.
 
-## Flags vs. file
+## Errors and their fixes
 
-Every top-level field has a flag (`--name`, `--id`, `--model`, `--instructions`, `--description`, `--toolsets a,b`, `--skills a,b`, `--knowledge`, `--learning`, `--db`, `--stage`, `--options <json>`); custom tools attach via the repeatable `--ibmi-tools <file>` (merged into `tools.ibmi`). Flags **win** over file fields, so a file + a flag override is a clean way to tweak one value. `update` is a **sparse** merge — only the fields you pass change; it requires at least one.
-
-## Mistakes the CLI / server catch
-
-- `model` must be `provider:id` with both halves non-empty → `Invalid model …`.
-- A bad toolset name → `tools.toolsets: unknown toolsets … Available: …`.
-- An unknown skill name → `skills: unknown skill '…'; push it with ixora agents skills push <dir>`.
-- `update` on a missing id → `not found` (create it first); `create` on an existing id → `already exists. Use apply/update.`; an archived id → `restore it with ixora components restore <id>`.
-- `apply` with no `id:` uses a slug of the name and warns — pin `id:` in the file so every apply finds the same component.
-- An unknown `knowledge` name → rejected with the list of available bases (`ixora knowledge bases`).
-- **Stage:** default `published` (served immediately). `--stage draft` saves without serving — a draft is absent from `ixora agents list` (served only) though present in `ixora components list`; re-apply `--stage published` to serve it.
-
-## See also
-- [`tool-yaml.md`](tool-yaml.md) — author the custom SQL tools
-- [`introspection.md`](introspection.md) — introspect the schema first, with the container `ibmi`
-- [`hardening.md`](hardening.md) — probe-test after creating
+| Error | Fix |
+|---|---|
+| Missing `kind`, `id`, or `name`, or an unknown key | Refused by the CLI before anything is sent. Fix the key. |
+| A reference that leaves the manifest's folder (`..`, an absolute path) | Refused by the CLI. Move the file into the folder. |
+| A tool `profile:` that names no declared agent profile, or a tool with neither `profile:` nor `tools.profile` on an agent with several | Declare the agent profile, or set `tools.profile`. |
+| `tools.toolsets: unknown toolsets … Available: …` | Use a name from `ixora agents toolsets list`. |
+| `skills: unknown skill …` | Push it with `ixora agents skills push <dir>`, or reference it as `{path}`. With `scope:`, it must exist in that scope. |
+| `admin_required` on `skills push --scope instance` or `toolkits add --scope instance` | Only an admin shares a skill or toolkit. Keep it personal, or ask an admin. |
+| `Skill <dir> rejected: <file>:<line> (<kind>)` | That line looks like a secret. Remove it and push again; a skill never holds a credential. |
+| `toolkits: unknown toolkit …` | Use a name from `ixora toolkits list` (another person's personal toolkit is not yours to use), or have the user add it with `ixora toolkits add`. |
+| `toolkits: '<name>' does not offer '<tool>' (include_tools may only narrow)` | Name only tools the toolkit allows: `ixora toolkits get <name>` shows its Include and Exclude lists. |
+| `toolkits: 'web' is built in and takes no options.` | List `web` by name alone. |
+| `toolkits: Toolkit 'slack' is not configured on this instance: …` | The instance has no Slack token. An admin stores one with `ixora secrets set SLACK_TOKEN` and restarts the instance; until then, leave `slack` out. |
+| `toolkits: 'slack' does not offer '<tool>'; it offers …` | Use tool names from that list. |
+| `knowledge: unknown knowledge base …` | Use a display name from `ixora knowledge bases`. |
+| An id held by an archived, built-in, or Studio-built agent | Pick another id. An archived agent's owner or an admin can restore it with `ixora components restore <id>`. |
+| `not_agent_owner` | Only the agent's owner or an admin can apply to it. |
+| A `model` missing from the instance catalog | A warning only: the instance default runs unless `ixora agents set-model` overrides it, or an admin adds it with `ixora models add`. |

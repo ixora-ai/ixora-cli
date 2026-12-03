@@ -1,4 +1,4 @@
-import { MigrationFailedError, type MigrateResult } from "@worksofadam/agentos-sdk";
+import { MigrationFailedError, type MigrateResult } from "@ibm/agentos-sdk";
 import { Command } from "commander";
 import { getClient, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // Verifies pollBackgroundRun (GET path + query params) and the pure
 // exitCodeForStatus / isFinishedStatus status helpers.
 
-vi.mock("@worksofadam/agentos-sdk", () => ({ AgentOSClient: class {} }));
+vi.mock("@ibm/agentos-sdk", () => ({ AgentOSClient: class {} }));
 
 const { pollBackgroundRun, exitCodeForStatus, isFinishedStatus } = await import(
   "../../src/lib/agentos-background.js"

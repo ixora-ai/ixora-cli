@@ -6,30 +6,28 @@
 
 import { readFile } from "node:fs/promises";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentStream, type StreamEvent } from "@worksofadam/agentos-sdk";
+import { AgentStream, type StreamEvent } from "@ibm/agentos-sdk";
 import type { Component, TUI } from "@earendil-works/pi-tui";
 
 const fakeClient = {
+  request: vi.fn(),
   agents: {
     list: vi.fn(),
     get: vi.fn(),
     runStream: vi.fn(),
     continue: vi.fn(),
-    cancel: vi.fn(),
   },
   teams: {
     list: vi.fn(),
     get: vi.fn(),
     runStream: vi.fn(),
     continue: vi.fn(),
-    cancel: vi.fn(),
   },
   workflows: {
     list: vi.fn(),
     get: vi.fn(),
     runStream: vi.fn(),
     continue: vi.fn(),
-    cancel: vi.fn(),
   },
   sessions: { list: vi.fn(), getRuns: vi.fn() },
 };
@@ -278,7 +276,7 @@ describe("ChatController", () => {
       } as unknown as StreamEvent,
     ]);
     fakeClient.agents.runStream.mockResolvedValue(stream);
-    fakeClient.agents.cancel.mockResolvedValue(undefined);
+    fakeClient.request.mockResolvedValue(undefined);
 
     await controller.start({ entity: { kind: "agent", id: "demo-agent" } });
     const turn = shell.onSubmit("never finishes") as Promise<void>;
@@ -286,9 +284,11 @@ describe("ChatController", () => {
     controller.interrupt();
     await turn;
 
-    expect(fakeClient.agents.cancel).toHaveBeenCalledWith(
-      "demo-agent",
-      "run-X1",
+    // The REST cancel names the run's session (required for a member under
+    // user isolation).
+    expect(fakeClient.request).toHaveBeenCalledWith(
+      "POST",
+      "/agents/demo-agent/runs/run-X1/cancel?session_id=sess-X1",
     );
     const rendered = shell.rendered();
     expect(rendered).toContain("partial");
@@ -323,7 +323,7 @@ describe("ChatController", () => {
     const turn = shell.onSubmit("pauses then hangs") as Promise<void>;
     await new Promise((resolve) => setTimeout(resolve, 20));
     controller.interrupt();
-    expect(fakeClient.agents.cancel).not.toHaveBeenCalled();
+    expect(fakeClient.request).not.toHaveBeenCalled();
     expect(shell.rendered()).not.toContain("cancelled");
     stream.abort(); // release the hanging stream so the turn resolves
     await turn;
@@ -338,7 +338,7 @@ describe("ChatController", () => {
     await controller.start({ entity: { kind: "agent", id: "demo-agent" } });
     await shell.onSubmit("quick run");
     controller.interrupt(); // nothing in flight — must be a no-op
-    expect(fakeClient.agents.cancel).not.toHaveBeenCalled();
+    expect(fakeClient.request).not.toHaveBeenCalled();
   });
 
   it("leaves a zero-gated pause paused with a resume hint instead of looping promptlessly", async () => {
@@ -367,6 +367,12 @@ describe("ChatController", () => {
     const rendered = shell.rendered();
     expect(rendered).toContain("remains paused");
     expect(rendered).toContain("run-U1");
+    // The hint is a command that exists: the agent, the run, the resolved
+    // requirements and the session.
+    expect(rendered.replace(/\s+/g, " ")).toContain(
+      "agents continue demo-agent run-U1 '<tool_results JSON>' --session-id sess-U1",
+    );
+    expect(rendered).not.toContain("approvals list");
   });
 
   it("onBeforeExit aborts and REST-cancels a live run", async () => {
@@ -382,7 +388,7 @@ describe("ChatController", () => {
       } as unknown as StreamEvent,
     ]);
     fakeClient.agents.runStream.mockResolvedValue(stream);
-    fakeClient.agents.cancel.mockResolvedValue(undefined);
+    fakeClient.request.mockResolvedValue(undefined);
 
     await controller.start({ entity: { kind: "agent", id: "demo-agent" } });
     const turn = shell.onSubmit("about to exit") as Promise<void>;
@@ -390,10 +396,66 @@ describe("ChatController", () => {
     await shell.onBeforeExit();
     await turn;
 
-    expect(fakeClient.agents.cancel).toHaveBeenCalledWith(
-      "demo-agent",
-      "run-Y1",
+    expect(fakeClient.request).toHaveBeenCalledWith(
+      "POST",
+      "/agents/demo-agent/runs/run-Y1/cancel?session_id=sess-Y1",
     );
+  });
+
+  describe("start without an entity", () => {
+    /** A shell that answers the entity picker with Enter (the first row of its open tab). */
+    class PickingShell extends FakeShell {
+      presented = 0;
+      override presentSelector(component: Component): void {
+        this.presented += 1;
+        queueMicrotask(() => (component as unknown as { handleInput(d: string): void }).handleInput("\r"));
+      }
+    }
+
+    const SUPER_AGENT = { id: "superagent", name: "Ixora Assistant", description: "Company manager" };
+    const OPS_TEAM = { id: "ops-team", name: "Ops Team", description: "ops" };
+
+    it("opens Ixora Assistant when the instance serves it, with no picker", async () => {
+      fakeClient.teams.list.mockResolvedValue([OPS_TEAM, SUPER_AGENT]);
+      const shell = new PickingShell();
+      await makeController(shell).start({});
+      expect(shell.presented).toBe(0);
+      expect(shell.rendered()).toContain("Chatting with team Ixora Assistant (superagent).");
+    });
+
+    it("falls back to the agent picker when the instance does not serve Ixora Assistant", async () => {
+      fakeClient.teams.list.mockResolvedValue([OPS_TEAM]);
+      const shell = new PickingShell();
+      await makeController(shell).start({});
+      expect(shell.presented).toBe(1);
+      expect(shell.rendered()).toContain("Chatting with agent Demo Agent (demo-agent).");
+    });
+
+    it("opens the picker on the flagged kind even when Ixora Assistant is served", async () => {
+      fakeClient.teams.list.mockResolvedValue([OPS_TEAM, SUPER_AGENT]);
+      const shell = new PickingShell();
+      await makeController(shell).start({ pick: "team" });
+      expect(shell.presented).toBe(1);
+      expect(shell.rendered()).toContain("Chatting with team Ops Team (ops-team).");
+    });
+
+    it("opens the picker for --session alone even when Ixora Assistant is served", async () => {
+      fakeClient.teams.list.mockResolvedValue([OPS_TEAM, SUPER_AGENT]);
+      fakeClient.sessions.getRuns.mockResolvedValue([]);
+      const shell = new PickingShell();
+      await makeController(shell).start({ sessionId: "sess-agent-1" });
+      expect(shell.presented).toBe(1);
+      expect(shell.rendered()).toContain("Chatting with agent Demo Agent (demo-agent).");
+      expect(shell.rendered()).not.toContain("Ixora Assistant");
+    });
+
+    it("an explicit entity still wins over Ixora Assistant", async () => {
+      fakeClient.teams.list.mockResolvedValue([SUPER_AGENT]);
+      const shell = new PickingShell();
+      await makeController(shell).start({ entity: { kind: "agent", id: "demo-agent" } });
+      expect(shell.presented).toBe(0);
+      expect(shell.header).toContain("demo-agent");
+    });
   });
 
   it("renders per-message errors in-transcript without killing the session", async () => {

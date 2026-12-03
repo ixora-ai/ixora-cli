@@ -1,4 +1,4 @@
-import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import type { AgentOSClient } from "@ibm/agentos-sdk";
 import chalk from "chalk";
 import type { Command } from "commander";
 import { urlContext } from "./agentos-client.js";
@@ -9,21 +9,29 @@ import {
   buildConfirmPayload,
   exitCodeForStatus,
   isFinishedStatus,
+  issueCancel,
   pollBackgroundRun,
+  waitingOn,
 } from "./agentos-background.js";
 import {
+  type BackgroundRunState,
+  awaitsQueuedContinue,
   listBackgroundRuns,
+  markContinued,
   readBackgroundRun,
+  trackBackgroundRun,
   updateBackgroundRunStatus,
 } from "./agentos-background-runs.js";
 import {
   type ContinuePayload,
   buildConfirmRequirementsPayload,
   buildConfirmStepRequirementsPayload,
+  isContinueInFlight,
   recordArray,
   sendContinue,
 } from "./agentos-continue.js";
-import { handleError, isNotFoundError } from "./agentos-errors.js";
+import { CLI_NAME } from "./constants.js";
+import { handleError, isNotFoundError, isTimeoutError } from "./agentos-errors.js";
 import {
   getOutputFormat,
   outputList,
@@ -46,6 +54,22 @@ import {
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * A run request that timed out on the client: the server does not cancel the
+ * run when the client goes away, so say where to find it instead of the
+ * generic `API error (0)`. Exit 1.
+ */
+export function reportRunTimeout(kind: ResourceType, id: string, sessionId?: string): void {
+  const find = sessionId
+    ? `\`${CLI_NAME} sessions runs ${sessionId}\``
+    : `\`${CLI_NAME} sessions list --type ${kind} --component-id ${id}\`, then \`${CLI_NAME} sessions runs <session_id>\``;
+  writeError(
+    `Timed out waiting for the run to finish; it may still be running on the server. Check it with ${find}. ` +
+      `To wait longer, pass a larger --timeout <seconds>, or re-run with --stream or --background.`,
+  );
+  process.exitCode = 1;
+}
 
 function resourceLabel(kind: ResourceType): string {
   return kind.charAt(0).toUpperCase() + kind.slice(1);
@@ -139,6 +163,8 @@ function emitRunResult(cmd: Command, run: Record<string, unknown>): void {
     return;
   }
   process.stdout.write(`status: ${String(run.status ?? "unknown")}\n`);
+  const blocker = waitingOn(run);
+  if (blocker) process.stdout.write(`waiting on run: ${blocker}\n`);
   const content = run.content;
   if (content != null && content !== "") {
     process.stdout.write(
@@ -183,6 +209,66 @@ export function emitBackgroundStart(
 }
 
 /**
+ * Report a continue that went through the durable queue. Its answer is the
+ * `202` `{run_id, session_id, status: "PENDING"}`, not the run's result, so
+ * the run is indexed in the background-run cache (a Routine run, or one whose
+ * paused-run cache the continue just cleared, has no entry), its status is
+ * printed, and the poll command is named. Returns false, printing nothing,
+ * for any other continue answer.
+ */
+export function emitQueuedContinue(
+  cmd: Command,
+  kind: ResourceType,
+  resourceId: string,
+  runId: string,
+  result: unknown,
+  ctx: { sessionId?: string; prompt?: string; resolved?: string },
+): boolean {
+  const body = result as Record<string, unknown> | null;
+  if (typeof body?.status !== "string" || body.status.toUpperCase() !== "PENDING") {
+    return false;
+  }
+  const sessionId =
+    typeof body.session_id === "string" ? body.session_id : (ctx.sessionId ?? null);
+  trackBackgroundRun(kind, resourceId, runId, sessionId, body.status, ctx.prompt ?? "");
+  if (ctx.resolved !== undefined) markContinued(runId, toolCallIds(ctx.resolved));
+  const format = getOutputFormat(cmd);
+  if (format === "json") printJson(body);
+  else if (format === "compact") printJson(projectCompact(body, []));
+  else process.stdout.write(`status: ${body.status}\n`);
+  process.stderr.write(
+    chalk.dim(`  Poll:   ixora ${PATH_PREFIX[kind]} runs ${runId}\n`),
+  );
+  return true;
+}
+
+/**
+ * The tool call ids in a continue's `tools` (agents) or `requirements`
+ * (teams) JSON array; none when it does not parse.
+ */
+function toolCallIds(json: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(json);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map((entry) => {
+        const item = entry as { tool_call_id?: unknown; tool_execution?: { tool_call_id?: unknown } };
+        return item?.tool_call_id ?? item?.tool_execution?.tool_call_id;
+      })
+      .filter((id): id is string => typeof id === "string");
+  } catch {
+    return [];
+  }
+}
+
+/** The tool call ids a PAUSED run still waits on. */
+function pendingIds(run: Record<string, unknown>): string[] {
+  return extractPendingTools(run)
+    .map((tool) => tool.tool_call_id)
+    .filter((id): id is string => typeof id === "string");
+}
+
+/**
  * Poll a run until it reaches a terminal status. With `bypass`, auto-approves
  * every pause and continues; without it, stops at the first pause (exit 4).
  * Used by `runs --watch` and by foreground `run --bypass-confirmations`.
@@ -196,6 +282,10 @@ export async function watchRun(
 ): Promise<void> {
   const { resourceId, runId } = ctx;
   let sessionId = ctx.sessionId;
+  // The last approval sent. A continue that went through the durable queue
+  // returns before the worker picks it up, so the run can still read PAUSED
+  // on the same pending calls; those are already approved, not a new pause.
+  let sentApproval: string | undefined;
 
   for (;;) {
     const run = await pollBackgroundRun(
@@ -219,14 +309,40 @@ export async function watchRun(
 
     if (status.toUpperCase() === "PAUSED") {
       const approval = opts.bypass ? autoApproval(kind, run) : null;
+      if (approval && JSON.stringify(approval.payload) === sentApproval) {
+        process.stderr.write(chalk.dim("[poll] status=PAUSED  (approval queued)\n"));
+        await sleep(opts.intervalMs);
+        continue;
+      }
       if (approval) {
         process.stderr.write(
           chalk.dim(`[poll] status=PAUSED  ->  ${approval.summary}\n`),
         );
-        await sendContinue(client, resourceId, runId, approval.payload, {
-          sessionId,
-          stream: false,
-        });
+        try {
+          await sendContinue(client, resourceId, runId, approval.payload, {
+            sessionId,
+            stream: false,
+          });
+        } catch (err) {
+          // An inline continue waits for the run; when that wait runs out,
+          // the run may still be going on the server.
+          if (isTimeoutError(err)) {
+            reportRunTimeout(kind, resourceId, sessionId);
+            return;
+          }
+          // The queue is still settling the previous leg: the row reads
+          // PAUSED while its ticket runs. Poll again and approve then.
+          if (!isContinueInFlight(err)) throw err;
+          process.stderr.write(chalk.dim("[poll] run is settling; retrying\n"));
+          await sleep(opts.intervalMs);
+          continue;
+        }
+        sentApproval = JSON.stringify(approval.payload);
+        continue;
+      }
+      if (awaitsQueuedContinue(runId, pendingIds(run))) {
+        process.stderr.write(chalk.dim("[poll] status=PAUSED  (continuation queued)\n"));
+        await sleep(opts.intervalMs);
         continue;
       }
       surfacePausedRun(kind, resourceId, runId, sessionId ?? null, run, ctx.prompt);
@@ -236,9 +352,49 @@ export async function watchRun(
     }
 
     // RUNNING / PENDING
-    process.stderr.write(chalk.dim(`[poll] status=${status}\n`));
+    const blocker = waitingOn(run);
+    process.stderr.write(
+      chalk.dim(
+        `[poll] status=${status}${blocker ? `  (waiting on run ${blocker})` : ""}\n`,
+      ),
+    );
     await sleep(opts.intervalMs);
   }
+}
+
+/**
+ * The cached runs of `kind`, each unfinished one re-read from the server so
+ * the list shows its current status (and the cache keeps it). A run the
+ * server does not answer for, such as one from another instance, keeps its
+ * cached status.
+ */
+async function refreshUnfinished(
+  cmd: Command,
+  kind: ResourceType,
+  cached: BackgroundRunState[],
+): Promise<BackgroundRunState[]> {
+  const runs = cached.filter((r) => r.resource_type === kind);
+  const stale = runs.filter((r) => !isFinishedStatus(r.status));
+  if (stale.length === 0) return runs;
+  let client: AgentOSClient;
+  try {
+    client = getClient(cmd);
+  } catch {
+    return runs; // no instance to ask: the cached statuses stand
+  }
+  await Promise.all(
+    stale.map(async (r) => {
+      try {
+        const run = await pollBackgroundRun(client, kind, r.resource_id, r.run_id, r.session_id);
+        if (typeof run.status !== "string") return;
+        r.status = run.status;
+        updateBackgroundRunStatus(r.run_id, run.status);
+      } catch {
+        // Keep the cached status.
+      }
+    }),
+  );
+  return runs;
 }
 
 /**
@@ -260,12 +416,11 @@ export function runsAction(
           typeof options.status === "string"
             ? options.status.toUpperCase()
             : undefined;
-        const runs = listBackgroundRuns()
-          .filter((r) => r.resource_type === kind)
+        const runs = (await refreshUnfinished(cmd, kind, listBackgroundRuns()))
           .filter(
             (r) => !statusFilter || r.status.toUpperCase() === statusFilter,
           );
-        outputList(
+        await outputList(
           cmd,
           runs.map((r) => ({
             run_id: r.run_id,
@@ -294,7 +449,7 @@ export function runsAction(
       const cached = readBackgroundRun(runId);
       if (!cached) {
         writeError(
-          `No cached background run for ${runId}. It may have expired (7-day cache) or been started on another machine.`,
+          `No cached background run for ${runId}. It may have expired (7-day cache) or been started elsewhere, such as by a Company Task or Ixora Assistant.${kind === "agent" ? ` To approve or reject its pause: ixora agents continue <agent_id> ${runId} --confirm|--reject --session-id <session_id>` : ""}`,
         );
         process.exitCode = 1;
         return;
@@ -349,6 +504,17 @@ export function runsAction(
         status,
         typeof run.session_id === "string" ? run.session_id : undefined,
       );
+      if (status.toUpperCase() === "PAUSED" && awaitsQueuedContinue(runId, pendingIds(run))) {
+        // The calls are already resolved: the continuation waits for the
+        // worker. Not a pause to act on.
+        process.stderr.write(
+          chalk.dim(
+            `The continue is queued; the run reads PAUSED until the worker picks it up. Poll again, or watch it: ixora ${PATH_PREFIX[kind]} runs ${runId} --watch\n`,
+          ),
+        );
+        emitRunResult(cmd, run);
+        return;
+      }
       if (status.toUpperCase() === "PAUSED") {
         surfacePausedRun(
           kind,
@@ -372,18 +538,6 @@ export function runsAction(
       });
     }
   };
-}
-
-/** Issue the SDK cancel for the given resource kind. */
-async function issueCancel(
-  client: AgentOSClient,
-  kind: ResourceType,
-  resourceId: string,
-  runId: string,
-): Promise<void> {
-  if (kind === "agent") await client.agents.cancel(resourceId, runId);
-  else if (kind === "team") await client.teams.cancel(resourceId, runId);
-  else await client.workflows.cancel(resourceId, runId);
 }
 
 /**
@@ -453,6 +607,6 @@ export async function cancelRun(
     return;
   }
 
-  await issueCancel(client, kind, resourceId, runId);
+  await issueCancel(client, kind, resourceId, runId, sessionId);
   writeSuccess(`Cancelled run ${runId} for ${kind} ${resourceId}`);
 }

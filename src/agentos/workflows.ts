@@ -1,11 +1,8 @@
 import { parseNonNegativeInt, parsePositiveInt } from "../lib/agentos-options.js";
-import type { AgentStream } from "@worksofadam/agentos-sdk";
+import type { AgentOSClient } from "@ibm/agentos-sdk";
 import { Command } from "commander";
-import {
-  getClient,
-  urlContext,
-} from "../lib/agentos-client.js";
-import { handleError } from "../lib/agentos-errors.js";
+import { getClient, getRunClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
+import { continueErrorContext, handleError, isTimeoutError } from "../lib/agentos-errors.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
   getOutputFormat,
@@ -13,7 +10,7 @@ import {
   outputList,
   writeError,
 } from "../lib/agentos-output.js";
-import { requestResumeStream } from "../lib/agentos-resume.js";
+import { requestResumeStream, resumeErrorContext } from "../lib/agentos-resume.js";
 import {
   handleNonStreamRun,
   handleStreamRun,
@@ -21,14 +18,19 @@ import {
 } from "../lib/agentos-stream.js";
 import { startBackgroundRun } from "../lib/agentos-background.js";
 import { writeBackgroundRun } from "../lib/agentos-background-runs.js";
-import { isJsonArray, sendContinue } from "../lib/agentos-continue.js";
+import { isJsonArray, isRunStream, sendContinue } from "../lib/agentos-continue.js";
 import {
   cancelRun,
   emitBackgroundStart,
+  emitQueuedContinue,
   pausedSummary,
+  reportRunTimeout,
   runsAction,
   watchRun,
 } from "../lib/agentos-runs-command.js";
+import { isPromptCancellation } from "../lib/agentos-admin.js";
+import { pickArgument } from "../lib/agentos-pick.js";
+import { componentChoices } from "../lib/agentos-set-model.js";
 
 export const workflowsCommand = new Command("workflows").description(
   "Manage workflows",
@@ -61,7 +63,7 @@ workflowsCommand
         total_count: workflows.length,
       };
 
-      outputList(cmd, paged as unknown as Record<string, unknown>[], {
+      await outputList(cmd, paged as unknown as Record<string, unknown>[], {
         columns: ["ID", "NAME", "DESCRIPTION"],
         keys: ["id", "name", "description"],
         meta,
@@ -73,11 +75,12 @@ workflowsCommand
 
 workflowsCommand
   .command("get")
-  .argument("<workflow_id>", "Workflow ID")
+  .argument("[workflow_id]", "Workflow ID; omit it to choose in a terminal")
   .description("Get workflow details")
-  .action(async (workflowId: string, _options, cmd) => {
+  .action(async (workflowId: string | undefined, _options, cmd) => {
     try {
       const client = getClient(cmd);
+      workflowId ??= await chooseWorkflow(cmd, client);
       const workflow = await client.workflows.get(workflowId);
 
       const format = getOutputFormat(cmd);
@@ -104,6 +107,7 @@ workflowsCommand
         },
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, {
         resource: "Workflow",
         identifier: workflowId,
@@ -120,7 +124,10 @@ workflowsCommand
   .description("Run a workflow with a message")
   .option("--stream", "Stream the response via SSE")
   .option("--session-id <id>", "Session ID for conversation context")
-  .option("--user-id <id>", "User ID for personalization")
+  .option(
+    "--user-id <id>",
+    "User ID for the run; ignored on a signed-in instance, which always runs as your identity (honoured only without auth, e.g. IXORA_AUTH=none)",
+  )
   .option(
     "--background",
     "Dispatch the run server-side and return immediately (requires a database)",
@@ -134,6 +141,9 @@ workflowsCommand
     "Verify the workflow exists and emit the request payload as JSON without running",
   )
   .action(async (workflowId: string, message: string, options, cmd) => {
+    // Set once a run request that waits for the run to finish is sent, so a
+    // timeout on it is reported as a run that may still be going.
+    let runSent = false;
     try {
       if (options.background && options.stream) {
         writeError(
@@ -197,11 +207,13 @@ workflowsCommand
           resourceId: workflowId,
         });
       } else if (options.bypassConfirmations) {
-        const runResult = await client.workflows.run(workflowId, {
+        runSent = true;
+        const runResult = await getRunClient(cmd).workflows.run(workflowId, {
           message,
           sessionId: options.sessionId,
           userId: options.userId,
         });
+        runSent = false;
         await handleNonStreamRun(
           cmd,
           { result: runResult },
@@ -209,21 +221,25 @@ workflowsCommand
         );
         result = pausedSummary(runResult as Record<string, unknown>);
       } else {
+        runSent = true;
+        const runClient = getRunClient(cmd);
         await handleNonStreamRun(
           cmd,
           () =>
-            client.workflows.run(workflowId, {
+            runClient.workflows.run(workflowId, {
               message,
               sessionId: options.sessionId,
               userId: options.userId,
             }),
           { resourceType: "workflow", resourceId: workflowId },
         );
+        runSent = false;
       }
 
       if (result?.paused && result.runId && options.bypassConfirmations) {
+        // Its continue waits for the run, like the run request itself.
         await watchRun(
-          client,
+          getRunClient(cmd),
           cmd,
           "workflow",
           {
@@ -235,6 +251,10 @@ workflowsCommand
         );
       }
     } catch (err) {
+      if (runSent && isTimeoutError(err)) {
+        reportRunTimeout("workflow", workflowId, options.sessionId);
+        return;
+      }
       handleError(err, {
         resource: "Workflow",
         identifier: workflowId,
@@ -276,7 +296,10 @@ workflowsCommand
   .description("Continue a paused workflow run with its resolved step requirements")
   .option("--stream", "Stream the response via SSE")
   .option("--session-id <id>", "Session ID")
-  .option("--user-id <id>", "User ID")
+  .option(
+    "--user-id <id>",
+    "User ID for the run; ignored on a signed-in instance, which always runs as your identity (honoured only without auth, e.g. IXORA_AUTH=none)",
+  )
   .action(
     async (
       workflowId: string,
@@ -285,6 +308,8 @@ workflowsCommand
       options,
       cmd,
     ) => {
+      // Set while the continue request waits for the run.
+      let continueSent = false;
       try {
         if (!isJsonArray(stepRequirements)) {
           writeError(
@@ -293,23 +318,23 @@ workflowsCommand
           process.exitCode = 1;
           return;
         }
-        const client = getClient(cmd);
         const payload = { kind: "workflow", stepRequirements } as const;
-        if (options.stream) {
-          const stream = await sendContinue(client, workflowId, runId, payload, {
-            sessionId: options.sessionId,
-            userId: options.userId,
-            stream: true,
-          });
-          await handleStreamRun(cmd, stream as AgentStream, "workflow", {
+        continueSent = true;
+        const result = await sendContinue(getRunClient(cmd), workflowId, runId, payload, {
+          sessionId: options.sessionId,
+          userId: options.userId,
+          stream: Boolean(options.stream),
+        });
+        continueSent = false;
+        if (isRunStream(result)) {
+          await handleStreamRun(cmd, result, "workflow", {
             resourceId: workflowId,
           });
-        } else {
-          const result = await sendContinue(client, workflowId, runId, payload, {
+        } else if (
+          !emitQueuedContinue(cmd, "workflow", workflowId, runId, result, {
             sessionId: options.sessionId,
-            userId: options.userId,
-            stream: false,
-          });
+          })
+        ) {
           await handleNonStreamRun(
             cmd,
             { result },
@@ -317,10 +342,12 @@ workflowsCommand
           );
         }
       } catch (err) {
+        if (continueSent && isTimeoutError(err)) {
+          reportRunTimeout("workflow", workflowId, options.sessionId);
+          return;
+        }
         handleError(err, {
-          resource: "Workflow",
-          identifier: workflowId,
-          listCommand: "ixora workflows list",
+          ...continueErrorContext(err, "Workflow", workflowId, "ixora workflows list", runId),
           ...urlContext(cmd),
         });
       }
@@ -361,9 +388,7 @@ workflowsCommand
       });
     } catch (err) {
       handleError(err, {
-        resource: "Workflow",
-        identifier: workflowId,
-        listCommand: "ixora workflows list",
+        ...resumeErrorContext(err, "workflow", workflowId, runId),
         ...urlContext(cmd),
       });
     }
@@ -418,3 +443,14 @@ workflowsCommand
       }
     },
   );
+
+/** `get` with no workflow_id: choose from the instance's workflows. */
+function chooseWorkflow(cmd: Command, client: AgentOSClient): Promise<string> {
+  return pickArgument(cmd, {
+    what: "a workflow ID",
+    listCommand: "ixora workflows list",
+    message: "Workflow",
+    empty: `No workflows on ${instanceLabel(cmd)}.`,
+    load: async () => ({ choices: componentChoices(await client.workflows.list()) }),
+  });
+}

@@ -1,10 +1,13 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+
+// The real module (tests/setup.ts mocks it): the live tests below use the OS store.
+vi.unmock("../../src/lib/secrets.js");
+
 import {
   isRef,
   parseRef,
   refBackend,
   resolveRef,
-  resolveEnvSecrets,
   keyringAvailable,
   keyringSet,
   keyringDelete,
@@ -50,10 +53,14 @@ describe("secrets", () => {
       expect(resolveRef("ref+cmd://printf 'a b\\n'")).toBe("a b");
     });
 
-    it("throws with exit code and stderr detail on failure", () => {
-      expect(() =>
-        resolveRef("ref+cmd://sh -c 'echo broken >&2; exit 3'"),
-      ).toThrow(/exited 3.*broken/s);
+    it("throws with the exit code only, never the command's output", () => {
+      let message = "";
+      try {
+        resolveRef("ref+cmd://sh -c 'echo s3cret-in-stderr >&2; exit 3'");
+      } catch (err) {
+        message = (err as Error).message;
+      }
+      expect(message).toBe("the command exited 3; run it yourself to see why");
     });
 
     it("rejects an empty command", () => {
@@ -66,23 +73,6 @@ describe("secrets", () => {
       expect(() => resolveRef("ref+vault://path")).toThrow(
         /unknown secret backend 'vault'/,
       );
-    });
-  });
-
-  describe("resolveEnvSecrets", () => {
-    it("collects all failures instead of throwing on the first", () => {
-      const { resolved, failures } = resolveEnvSecrets({
-        GOOD: "ref+cmd://echo ok",
-        BAD_ONE: "ref+cmd://exit 1",
-        BAD_TWO: "ref+nope://x",
-      });
-      expect(resolved).toEqual({ GOOD: "ok" });
-      expect(failures.map((f) => f.key).sort()).toEqual(["BAD_ONE", "BAD_TWO"]);
-      expect(failures.every((f) => f.message.length > 0)).toBe(true);
-    });
-
-    it("returns empty results for empty input", () => {
-      expect(resolveEnvSecrets({})).toEqual({ resolved: {}, failures: [] });
     });
   });
 

@@ -12,7 +12,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 const migrateFn = vi.fn();
 const migrateAllFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     database = { migrate: migrateFn, migrateAll: migrateAllFn };
   }
@@ -25,7 +25,7 @@ vi.mock("@worksofadam/agentos-sdk", () => {
     }
   }
   // Own classes: handleError branches on instanceof, so the 500 must not
-  // alias the AuthenticationError stub.
+  // alias the other error stubs.
   class InternalServerError extends APIError {
     constructor(message = "") {
       super(500, message);
@@ -64,7 +64,7 @@ const { clearAgentOSContext } = await import(
   "../../src/lib/agentos-context.js"
 );
 const { InternalServerError, MigrationFailedError } = await import(
-  "@worksofadam/agentos-sdk"
+  "@ibm/agentos-sdk"
 );
 
 const BASE = ["--url", "http://test"];

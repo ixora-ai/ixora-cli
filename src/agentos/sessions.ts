@@ -1,12 +1,10 @@
 import { parsePositiveInt } from "../lib/agentos-options.js";
 import { Command, Option } from "commander";
-import {
-  getClient,
-  urlContext,
-} from "../lib/agentos-client.js";
-import { handleError } from "../lib/agentos-errors.js";
+import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
+import { handleError, isNotFoundError, sanitizeServerMessage } from "../lib/agentos-errors.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
+  fmt,
   getOutputFormat,
   outputDetail,
   outputList,
@@ -15,10 +13,24 @@ import {
   writeError,
   writeSuccess,
 } from "../lib/agentos-output.js";
+import { isPromptCancellation } from "../lib/agentos-admin.js";
+import type { AgentOSClient } from "@ibm/agentos-sdk";
+import { ago, PICK_LIMIT, pageChoices, pickArgument } from "../lib/agentos-pick.js";
 
 export const sessionsCommand = new Command("sessions").description(
   "Manage sessions",
 );
+
+/**
+ * A session detail's type. agno's detail responses carry no type field (only
+ * the list rows have session_type); each type has its own id key instead.
+ */
+function detailSessionType(s: Record<string, unknown>): string {
+  if ("agent_session_id" in s) return "agent";
+  if ("team_id" in s) return "team";
+  if ("workflow_id" in s) return "workflow";
+  return "";
+}
 
 sessionsCommand
   .command("list")
@@ -66,9 +78,15 @@ sessionsCommand
           }
         | undefined;
 
-      outputList(cmd, data, {
+      await outputList(cmd, data, {
         columns: ["SESSION_ID", "NAME", "TYPE", "CREATED_AT"],
         keys: ["session_id", "session_name", "session_type", "created_at"],
+        hints: {
+          session_id: { protected: true },
+          session_name: { format: fmt.firstLine, overflow: "truncate-end" },
+          session_type: { priority: 1 },
+          created_at: { format: fmt.relativeTime },
+        },
         meta,
       });
     } catch (err) {
@@ -78,13 +96,14 @@ sessionsCommand
 
 sessionsCommand
   .command("get")
-  .argument("<session_id>", "Session ID")
+  .argument("[session_id]", "Session ID; omit it to choose in a terminal")
   .description("Get session details")
   .option("--db-id <id>", "Database ID")
-  .action(async (sessionId: string, _options, cmd) => {
+  .action(async (sessionId: string | undefined, _options, cmd) => {
     try {
       const opts = cmd.optsWithGlobals();
       const client = getClient(cmd);
+      sessionId ??= await chooseSession(cmd, client, opts.dbId);
       const session = await client.sessions.get(sessionId, {
         dbId: opts.dbId,
       });
@@ -104,7 +123,7 @@ sessionsCommand
         {
           session_id: s.session_id ?? "",
           name: s.session_name ?? "",
-          type: s.type ?? "",
+          type: detailSessionType(s),
           state: s.session_state ? JSON.stringify(s.session_state) : "",
           created_at: s.created_at ?? "",
           updated_at: s.updated_at ?? "",
@@ -129,6 +148,7 @@ sessionsCommand
         },
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       handleError(err, {
         resource: "Session",
         identifier: sessionId,
@@ -173,7 +193,7 @@ sessionsCommand
         {
           session_id: s.session_id ?? "",
           name: s.session_name ?? "",
-          type: s.type ?? "",
+          type: opts.type,
           created_at: s.created_at ?? "",
         },
         {
@@ -333,7 +353,7 @@ sessionsCommand
         dbId: opts.dbId,
       });
 
-      outputList(cmd, runs as unknown as Record<string, unknown>[], {
+      await outputList(cmd, runs as unknown as Record<string, unknown>[], {
         columns: ["RUN_ID", "STATUS", "CREATED_AT"],
         keys: ["run_id", "status", "created_at"],
       });
@@ -346,3 +366,98 @@ sessionsCommand
       });
     }
   });
+
+sessionsCommand
+  .command("compactions")
+  .argument("[session_id]", "Session ID; omit it to choose in a terminal")
+  .description("List a session's context compactions, newest first")
+  .addOption(
+    new Option("--type <type>", "Session type").choices(["agent", "team", "workflow"]),
+  )
+  .option("--user-id <id>", "User ID")
+  .option("--db-id <id>", "Database ID")
+  .action(async (sessionId: string | undefined, _options, cmd) => {
+    try {
+      const opts = cmd.optsWithGlobals();
+      const client = getClient(cmd);
+      sessionId ??= await chooseSession(cmd, client, opts.dbId);
+      const params = new URLSearchParams();
+      if (opts.type) params.set("type", opts.type);
+      if (opts.userId) params.set("user_id", opts.userId);
+      if (opts.dbId) params.set("db_id", opts.dbId);
+      const qs = params.toString();
+      // No SDK method yet: agno 3.2.1 added the route.
+      const compactions = await client.request<Record<string, unknown>[]>(
+        "GET",
+        `/sessions/${encodeURIComponent(sessionId)}/compactions${qs ? `?${qs}` : ""}`,
+      );
+
+      await outputList(cmd, compactions, {
+        columns: ["ID", "RUN_ID", "MESSAGES", "TOKENS_BEFORE", "TOKENS_AFTER", "ARCHIVED", "CREATED_AT"],
+        keys: ["id", "run_id", "messages_compacted", "tokens_before", "tokens_after", "archived", "created_at"],
+        hints: {
+          id: { format: fmt.shortId },
+          run_id: { format: fmt.shortId },
+          created_at: { format: fmt.relativeTime },
+        },
+      });
+    } catch (err) {
+      if (isPromptCancellation(err)) throw err;
+      // A bare "Not Found" is FastAPI's answer for a route the server lacks.
+      if (isNotFoundError(err) && sanitizeServerMessage((err as Error).message).trim() === "Not Found") {
+        writeError(`${instanceLabel(cmd)} does not list compactions: its AgentOS needs agno 3.2.1 or later.`);
+        process.exitCode = 1;
+        return;
+      }
+      handleError(err, {
+        resource: "Session",
+        identifier: sessionId,
+        listCommand: "ixora sessions list",
+        ...urlContext(cmd),
+      });
+    }
+  });
+
+sessionsCommand
+  .command("browse")
+  .description("Browse sessions and their runs interactively (terminal only)")
+  .option("--type <type>", "Filter by type (agent, team, workflow)")
+  .option("--component-id <id>", "Filter by component ID")
+  .option("--user-id <id>", "Filter by user ID")
+  .option("--limit <n>", "Rows fetched per page", parsePositiveInt, 20)
+  .option("--sort-by <field>", "Sort field")
+  .addOption(
+    new Option("--sort-order <order>", "Sort order").choices(["asc", "desc"]),
+  )
+  .option("--db-id <id>", "Database ID")
+  .action(async (_options, cmd) => {
+    const opts = cmd.optsWithGlobals();
+    const { runBrowse } = await import("../tui/browse.js");
+    await runBrowse(cmd, {
+      kind: "sessions",
+      query: {
+        type: opts.type,
+        componentId: opts.componentId,
+        userId: opts.userId,
+        limit: opts.limit,
+        sortBy: opts.sortBy,
+        sortOrder: opts.sortOrder,
+        dbId: opts.dbId,
+      },
+    });
+  });
+
+/** `get` with no session_id: choose from the newest sessions. */
+function chooseSession(cmd: Command, client: AgentOSClient, dbId?: string): Promise<string> {
+  return pickArgument(cmd, {
+    what: "a session ID",
+    listCommand: "ixora sessions list",
+    message: "Session",
+    empty: `No sessions on ${instanceLabel(cmd)} yet.`,
+    load: async () =>
+      pageChoices(await client.sessions.list({ limit: PICK_LIMIT, dbId }), "session_id", (s) => ({
+        label: s.session_name,
+        details: [s.session_type, ago(s.created_at)],
+      })),
+  });
+}

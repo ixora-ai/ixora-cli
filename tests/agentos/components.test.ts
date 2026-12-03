@@ -14,8 +14,10 @@ const getFn = vi.fn();
 const createFn = vi.fn();
 const deleteFn = vi.fn();
 const restoreFn = vi.fn();
+const updateFn = vi.fn();
+const listConfigsFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     components = {
       list: listFn,
@@ -23,6 +25,8 @@ vi.mock("@worksofadam/agentos-sdk", () => {
       create: createFn,
       delete: deleteFn,
       restore: restoreFn,
+      update: updateFn,
+      listConfigs: listConfigsFn,
     };
   }
   class StubError extends Error {}
@@ -51,7 +55,7 @@ const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import(
   "../../src/lib/agentos-context.js"
 );
-const { APIError } = await import("@worksofadam/agentos-sdk");
+const { APIError } = await import("@ibm/agentos-sdk");
 
 const BASE = ["--url", "http://test"];
 const LIVE = {
@@ -152,10 +156,17 @@ describe("components commands", () => {
     expect(stdout()).not.toContain("DELETED_AT");
 
     outSpy.mockClear();
+    // Three days after the fixture's deleted_at (2025-09-04 15:35 UTC).
+    vi.setSystemTime(new Date("2025-09-07T15:35:00Z"));
     await run(["components", "list", "--include-deleted", "-o", "table"]);
+    vi.useRealTimers();
     expect(listFn.mock.calls[1]?.[0].includeDeleted).toBe(true);
     expect(stdout()).toContain("DELETED_AT");
-    expect(stdout()).toContain("1757000100");
+    expect(stdout()).toContain("3d ago");
+
+    outSpy.mockClear();
+    await run(["components", "list", "--include-deleted", "-o", "wide"]);
+    expect(stdout()).toContain("2025-09-04T15:35:00Z");
   });
 
   it("get prints component_id in the ID row and no Stage row", async () => {
@@ -169,6 +180,7 @@ describe("components commands", () => {
     expect(stdout()).toMatch(/ID:\s+cli-122-agent/);
     expect(stdout()).not.toContain("Stage");
     expect(stdout()).not.toContain("Deleted");
+    expect(stdout()).toMatch(/Created:\s+2025-09-04T15:33:20Z/);
   });
 
   it("get --include-deleted forwards the flag and shows the Deleted row", async () => {
@@ -187,7 +199,7 @@ describe("components commands", () => {
       includeDeleted: true,
     });
     expect(stdout()).toMatch(/ID:\s+cli-122-agent/);
-    expect(stdout()).toMatch(/Deleted:\s+1757000100/);
+    expect(stdout()).toMatch(/Deleted:\s+2025-09-04T15:35:00Z/);
   });
 
   it("create prints component_id in the ID row", async () => {
@@ -207,5 +219,67 @@ describe("components commands", () => {
     expect(stdout()).toMatch(/ID:\s+cli-122-agent/);
     expect(stdout()).not.toContain("Stage");
     expect(process.exitCode).toBe(0);
+  });
+
+  it("update no longer accepts --config or --stage (the SDK never sent them)", async () => {
+    await run([
+      "components",
+      "update",
+      "cli-122-agent",
+      "--config",
+      "{}",
+      "-o",
+      "table",
+    ]).catch(() => undefined);
+    expect(updateFn).not.toHaveBeenCalled();
+    expect(stderr()).toContain("unknown option '--config'");
+
+    errSpy.mockClear();
+    await run([
+      "components",
+      "update",
+      "cli-122-agent",
+      "--stage",
+      "published",
+    ]).catch(() => undefined);
+    expect(updateFn).not.toHaveBeenCalled();
+    expect(stderr()).toContain("unknown option '--stage'");
+  });
+
+  it("update sends only the fields it supports", async () => {
+    updateFn.mockResolvedValueOnce({ ...LIVE, name: "renamed" });
+
+    await run([
+      "components",
+      "update",
+      "cli-122-agent",
+      "--name",
+      "renamed",
+      "-o",
+      "table",
+    ]);
+
+    expect(updateFn).toHaveBeenCalledWith("cli-122-agent", { name: "renamed" });
+    expect(stderr()).toContain("Component updated.");
+  });
+
+  it("config list shows the stage and a readable CREATED_AT", async () => {
+    listConfigsFn.mockResolvedValueOnce([
+      {
+        component_id: "cli-122-agent",
+        version: 1,
+        stage: "published",
+        config: {},
+        created_at: 1757000000,
+      },
+    ]);
+
+    await run(["components", "config", "list", "cli-122-agent", "-o", "wide"]);
+
+    expect(stdout()).toContain("STAGE");
+    expect(stdout()).not.toContain("STATUS");
+    expect(stdout()).toContain("published");
+    expect(stdout()).toContain("2025-09-04T15:33:20Z");
+    expect(stdout()).not.toContain("1757000000");
   });
 });

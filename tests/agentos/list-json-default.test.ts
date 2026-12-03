@@ -11,7 +11,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 //
 // v0.4.14 wrongly projected default JSON rows to the table columns; this
 // suite exists so that regression cannot ship again. Commands that pre-map
-// rows for display (evals, approvals, schedules, registries, knowledge
+// rows for display (approvals, schedules, registries, knowledge
 // search) are intentionally not asserted here — their mapping is per-command
 // display logic, not the outputList chokepoint contract.
 
@@ -24,7 +24,7 @@ const BARE_ARRAY = [
   { id: "b", extra: "y" },
 ];
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     agents = {
       list: vi.fn().mockResolvedValue(BARE_ARRAY),
@@ -35,9 +35,11 @@ vi.mock("@worksofadam/agentos-sdk", () => {
     workflows = {
       list: vi.fn().mockResolvedValue(BARE_ARRAY),
     };
-    models = {
-      list: vi.fn().mockResolvedValue(BARE_ARRAY),
-    };
+    // `models list` reads GET /models through client.request.
+    request = vi.fn(async (_method: string, path: string) => {
+      if (path === "/models") return BARE_ARRAY;
+      throw new Error(`unmocked request ${path}`);
+    });
     components = {
       list: vi.fn().mockResolvedValue(ARRAY_PAYLOAD),
     };
@@ -49,6 +51,9 @@ vi.mock("@worksofadam/agentos-sdk", () => {
       list: vi.fn().mockResolvedValue(ARRAY_PAYLOAD),
     };
     knowledge = {
+      list: vi.fn().mockResolvedValue(ARRAY_PAYLOAD),
+    };
+    evals = {
       list: vi.fn().mockResolvedValue(ARRAY_PAYLOAD),
     };
     traces = {
@@ -77,6 +82,7 @@ const CASES: ReadonlyArray<readonly [string, readonly string[]]> = [
   ["sessions runs", ["sessions", "runs", "sess-1"]],
   ["memories list", ["memories", "list"]],
   ["knowledge list", ["knowledge", "list"]],
+  ["evals list", ["evals", "list"]],
   ["traces list", ["traces", "list"]],
   ["traces stats", ["traces", "stats"]],
   ["traces search", ["traces", "search"]],
@@ -87,6 +93,9 @@ describe("`-o json` on list verbs passes raw rows through (full payload)", () =>
 
   beforeEach(() => {
     process.env.IXORA_FEATURE_WORKFLOWS = "1";
+    // Gated like workflows; the env override keeps the test off the
+    // developer's own features config.
+    process.env.IXORA_FEATURE_EVALS = "1";
     resetClient();
     clearAgentOSContext();
     stdoutSpy = vi
@@ -96,6 +105,7 @@ describe("`-o json` on list verbs passes raw rows through (full payload)", () =>
 
   afterEach(() => {
     delete process.env.IXORA_FEATURE_WORKFLOWS;
+    delete process.env.IXORA_FEATURE_EVALS;
   });
 
   it.each(CASES)(

@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const requestFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
     agents = { continue: vi.fn() };
@@ -80,9 +80,9 @@ describe("agents runs command", () => {
     vi.restoreAllMocks();
   });
 
-  it("list mode reads the local cache and makes no server call", async () => {
-    seed({ run_id: "run-a" });
-    seed({ run_id: "run-b" });
+  it("list mode reads finished runs from the local cache and makes no server call", async () => {
+    seed({ run_id: "run-a", status: "COMPLETED" });
+    seed({ run_id: "run-b", status: "ERROR" });
     seed({ run_id: "run-team", resource_type: "team", resource_id: "t1" });
 
     await createProgram().parseAsync([
@@ -98,6 +98,26 @@ describe("agents runs command", () => {
     const ids = (out.data as Array<{ run_id: string }>).map((r) => r.run_id);
     expect(ids.sort()).toEqual(["run-a", "run-b"]); // team run excluded
     expect(requestFn).not.toHaveBeenCalled();
+  });
+
+  it("list mode re-reads an unfinished run so it shows its current status", async () => {
+    seed({ run_id: "run-a", status: "PENDING" });
+    seed({ run_id: "run-b", status: "COMPLETED" });
+    seed({ run_id: "run-c", status: "RUNNING", resource_id: "gone" });
+    requestFn.mockImplementation(async (_method: string, path: string) => {
+      if (path.includes("/gone/")) throw new Error("not found");
+      return { run_id: "run-a", status: "COMPLETED" };
+    });
+
+    await createProgram().parseAsync(["node", "ixora", "agents", "runs", "--url", "http://test"]);
+
+    const out = JSON.parse(stdout.join(""));
+    const status = Object.fromEntries(
+      (out.data as Array<{ run_id: string; status: string }>).map((r) => [r.run_id, r.status]),
+    );
+    expect(status).toEqual({ "run-a": "COMPLETED", "run-b": "COMPLETED", "run-c": "RUNNING" });
+    expect(requestFn).toHaveBeenCalledTimes(2); // run-b is finished
+    expect(readBackgroundRun("run-a")?.status).toBe("COMPLETED");
   });
 
   it("poll mode hits the server, refreshes the cache, and exits 0 when COMPLETED", async () => {

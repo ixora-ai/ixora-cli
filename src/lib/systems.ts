@@ -2,167 +2,103 @@ import {
   readFileSync,
   writeFileSync,
   existsSync,
-  mkdirSync,
   chmodSync,
 } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { SYSTEMS_CONFIG } from "./constants.js";
-import { readEnvEntries, updateEnvKey } from "./env.js";
+import { dirname } from "node:path";
+import { Document, Scalar, isMap, isScalar, isSeq, parse, parseDocument } from "yaml";
+import { CLI_NAME, SYSTEMS_CONFIG, UPGRADE_GUIDE_URL } from "./constants.js";
 import { ENV_FILE } from "./constants.js";
-import { isRef, keyringDelete, parseRef } from "./secrets.js";
-
-export type SystemKind = "stack" | "external" | "workspace";
-
-/** The container port the AgentOS API binds inside a workspace. */
-export const DEFAULT_WORKSPACE_PORT = 8000;
-
-/**
- * A `stack` instance is an ixora-provisioned docker compose stack — the
- * runtime targets `http://localhost:<port>` where the port is computed from
- * the entry's index among the stack instances. (On disk the legacy value
- * `managed` is still accepted and normalized to `stack` on read.)
- */
-export interface ManagedSystemConfig {
-  id: string;
-  name: string;
-  kind: "stack";
-}
+import { envGet, removeEnvKey } from "./env.js";
+import {
+  legacyStackKeys,
+  removeInstanceKey,
+  removeStoredKey,
+  storeInstanceKey,
+} from "./instance-keys.js";
+import { ensurePrivateDir } from "./private-file.js";
 
 /**
- * An `external` system is any AgentOS-compatible endpoint ixora does NOT
- * lifecycle-manage — typically another locally-running AgentOS instance on
- * `http://localhost:<other-port>`, but the URL can be remote.
+ * One configured AgentOS instance: an id, a display name and its URL. The CLI
+ * never starts or stops an instance; a local one runs from the release compose
+ * file with Docker or Podman.
  */
-export interface ExternalSystemConfig {
+export interface SystemConfig {
   id: string;
   name: string;
-  kind: "external";
   url: string;
 }
 
+/** Where an instance runs, from its URL host: this machine, or anywhere else. */
+export type InstanceLocation = "local" | "remote";
+
 /**
- * A `workspace` system is a cloned AgentOS workspace (`ixora workspace create`) that
- * ixora lifecycle-manages via the workspace's own docker compose. Unlike
- * `external` it stores a workspace path, not a URL: the URL and running-state
- * are derived live from the workspace compose (name-independently), so a
- * stopped workspace is correctly reported as "not running".
+ * `local` when the URL host is this machine (`localhost`, a `*.localhost`
+ * name, `127.0.0.0/8` or `::1`), else `remote`. Worked out from the URL each
+ * time, never stored. An unparsable URL counts as remote.
  */
-export interface WorkspaceSystemConfig {
-  id: string;
-  name: string;
-  kind: "workspace";
-  /** Absolute path to the cloned workspace root. */
-  workspace: string;
-  /** AgentOS container port to match when discovering the host port. */
-  port?: number;
+export function instanceLocation(url: string): InstanceLocation {
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return "remote";
+  }
+  if (host.startsWith("[") && host.endsWith("]")) host = host.slice(1, -1);
+  if (host === "localhost" || host.endsWith(".localhost")) return "local";
+  if (host === "::1") return "local";
+  if (/^127(\.\d{1,3}){3}$/.test(host)) return "local";
+  return "remote";
 }
 
-export type SystemConfig =
-  | ManagedSystemConfig
-  | ExternalSystemConfig
-  | WorkspaceSystemConfig;
+/** One entry under `systems:` as the file holds it; a 0.x entry has no URL. */
+interface SystemEntry {
+  id: string;
+  name?: string;
+  url?: string;
+}
 
+function scalarText(value: unknown): string | undefined {
+  return value === undefined || value === null ? undefined : String(value);
+}
+
+/**
+ * Every entry under `systems:`, read as YAML (the file may be edited by
+ * hand). Empty when the file is missing or has no entries. Throws when the
+ * file is not valid YAML, so a broken file never reads as "no instances".
+ */
+function readEntries(configFile: string): SystemEntry[] {
+  if (!existsSync(configFile)) return [];
+  let doc: unknown;
+  try {
+    doc = parse(readFileSync(configFile, "utf-8"));
+  } catch (err) {
+    throw new Error(
+      `${configFile} is not valid YAML: ${err instanceof Error ? err.message.split("\n")[0] : String(err)}`,
+    );
+  }
+  const list = (doc as { systems?: unknown } | null)?.systems;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((item): SystemEntry[] => {
+    if (item === null || typeof item !== "object") return [];
+    const fields = item as Record<string, unknown>;
+    const id = scalarText(fields.id);
+    if (!id) return [];
+    return [{ id, name: scalarText(fields.name), url: scalarText(fields.url) }];
+  });
+}
+
+/**
+ * The configured instances. An entry without a URL (a 0.x `kind: stack` or
+ * `kind: workspace` entry) is not an instance the CLI can reach: it is
+ * skipped, and `invalidSystemIds` names it. 0.x `kind:`, `mode:`,
+ * `workspace:` and `port:` fields are ignored.
+ */
 export function readSystems(
   configFile: string = SYSTEMS_CONFIG,
 ): SystemConfig[] {
-  if (!existsSync(configFile)) return [];
-
-  const content = readFileSync(configFile, "utf-8");
-  const systems: SystemConfig[] = [];
-  let current: {
-    id?: string;
-    name?: string;
-    kind?: SystemKind;
-    url?: string;
-    workspace?: string;
-    port?: number;
-  } | null = null;
-
-  const commit = (): void => {
-    if (!current?.id) return;
-    const kind: SystemKind = current.kind ?? "stack";
-    if (kind === "external") {
-      // Skip malformed external entries (no URL) rather than crashing.
-      if (!current.url) return;
-      systems.push({
-        id: current.id,
-        name: current.name ?? current.id,
-        kind: "external",
-        url: current.url,
-      });
-    } else if (kind === "workspace") {
-      // Skip malformed workspace entries (no workspace) rather than crashing.
-      if (!current.workspace) return;
-      systems.push({
-        id: current.id,
-        name: current.name ?? current.id,
-        kind: "workspace",
-        workspace: current.workspace,
-        ...(current.port != null ? { port: current.port } : {}),
-      });
-    } else {
-      systems.push({
-        id: current.id,
-        name: current.name ?? current.id,
-        kind: "stack",
-      });
-    }
-  };
-
-  for (const line of content.split("\n")) {
-    const idMatch = line.match(/^ {2}- id: (.+)$/);
-    if (idMatch) {
-      commit();
-      current = { id: idMatch[1] };
-      continue;
-    }
-
-    if (!current) continue;
-
-    const nameMatch = line.match(/^ {4}name: *'?([^']*)'?/);
-    if (nameMatch) {
-      current.name = nameMatch[1];
-      continue;
-    }
-
-    // Legacy on-disk aliases accepted on read so existing ixora-systems.yaml
-    // files keep loading: `template` → `workspace`, `managed` → `stack`.
-    const kindMatch = line.match(
-      /^ {4}kind: *'?(managed|stack|external|template|workspace)'?/,
-    );
-    if (kindMatch) {
-      const raw = kindMatch[1];
-      current.kind = (raw === "template"
-        ? "workspace"
-        : raw === "managed"
-          ? "stack"
-          : raw) as SystemKind;
-      continue;
-    }
-
-    // A stale `mode:` line from a pre-pack install is ignored (no match here).
-    const urlMatch = line.match(/^ {4}url: *'?([^']*)'?/);
-    if (urlMatch) {
-      current.url = urlMatch[1];
-      continue;
-    }
-
-    const wsMatch = line.match(/^ {4}workspace: *'?([^']*)'?/);
-    if (wsMatch) {
-      current.workspace = wsMatch[1];
-      continue;
-    }
-
-    const portMatch = line.match(/^ {4}port: *'?(\d+)'?/);
-    if (portMatch) {
-      current.port = Number(portMatch[1]);
-      continue;
-    }
-  }
-
-  commit();
-
-  return systems;
+  return readEntries(configFile).flatMap((entry) =>
+    entry.url ? [{ id: entry.id, name: entry.name ?? entry.id, url: entry.url }] : [],
+  );
 }
 
 export function systemCount(configFile: string = SYSTEMS_CONFIG): number {
@@ -176,221 +112,127 @@ export function systemIdExists(
   return readSystems(configFile).some((s) => s.id === id);
 }
 
-export function totalSystemCount(
-  envFile: string = ENV_FILE,
-  configFile: string = SYSTEMS_CONFIG,
-): number {
-  return readSystems(configFile).length;
+/**
+ * Ids of entries in the file that `readSystems` skips because they have no
+ * URL: 0.x `stack` and `workspace` entries. Empty when the file is missing.
+ */
+export function invalidSystemIds(configFile: string = SYSTEMS_CONFIG): string[] {
+  return readEntries(configFile)
+    .filter((entry) => !entry.url)
+    .map((entry) => entry.id);
 }
 
 /**
- * Filter to ixora-managed entries only. Used by the resolver and the
- * compose-file generator so external entries don't consume port slots.
+ * What to tell a user whose file still holds 0.x entries, or null when it
+ * holds none: which ids, how to remove them, and the cutover guide.
  */
-export function getManagedSystems(
-  systems: SystemConfig[],
-): ManagedSystemConfig[] {
-  return systems.filter((s): s is ManagedSystemConfig => s.kind === "stack");
-}
-
-/**
- * Position of `target` in the managed-only subset. Returns -1 if `target`
- * is not a managed system. The resolver and `multi-compose.ts` both call
- * this so external entries can be inserted anywhere in the YAML without
- * shifting managed port assignments.
- */
-export function indexAmongManaged(
-  systems: SystemConfig[],
-  target: SystemConfig,
-): number {
-  if (target.kind !== "stack") return -1;
-  return getManagedSystems(systems).findIndex((s) => s.id === target.id);
-}
-
-/** Filter to workspace (cloned-workspace) entries only. */
-export function getWorkspaceSystems(
-  systems: SystemConfig[],
-): WorkspaceSystemConfig[] {
-  return systems.filter(
-    (s): s is WorkspaceSystemConfig => s.kind === "workspace",
+export function legacyEntriesMessage(configFile: string = SYSTEMS_CONFIG): string | null {
+  const ids = invalidSystemIds(configFile);
+  if (ids.length === 0) return null;
+  const one = ids.length === 1;
+  return (
+    `${ids.join(", ")} in ${configFile} ${one ? "is a 0.x stack entry" : "are 0.x stack entries"} this CLI cannot use. ` +
+    `Remove ${one ? "it" : "them"} with \`${CLI_NAME} instances remove <id>\`, then add the instance by URL with \`${CLI_NAME} instances add\`. ` +
+    `See ${UPGRADE_GUIDE_URL}`
   );
 }
 
-/**
- * Find the workspace system whose workspace path matches `workspace` (compared
- * after `resolve()` on both sides, so trailing slashes / relative inputs match).
- * Used by `workspace delete` to drop the right entry without a stored back-reference.
- */
-export function findWorkspaceSystem(
-  workspace: string,
-  configFile: string = SYSTEMS_CONFIG,
-): WorkspaceSystemConfig | undefined {
-  const target = resolve(workspace);
-  return getWorkspaceSystems(readSystems(configFile)).find(
-    (s) => resolve(s.workspace) === target,
-  );
+/** The file as YAML to change; throws when it is not valid YAML. */
+function readDocument(configFile: string): Document {
+  const content = existsSync(configFile) ? readFileSync(configFile, "utf-8") : "";
+  const doc = parseDocument(content.trim() ? content : FILE_HEADER);
+  if (doc.errors.length > 0) {
+    throw new Error(`${configFile} is not valid YAML: ${doc.errors[0]!.message.split("\n")[0]}`);
+  }
+  return doc;
 }
 
-export type AddManagedSystemInput = {
-  id: string;
-  name: string;
-  kind?: "stack";
-  host: string;
-  port: string;
-  user: string;
-  pass: string;
-};
+function writeDocument(doc: Document, configFile: string): void {
+  ensurePrivateDir(dirname(configFile));
+  writeFileSync(configFile, doc.toString({ lineWidth: 0 }), "utf-8");
+  chmodSync(configFile, 0o600);
+}
 
-export type AddExternalSystemInput = {
+const FILE_HEADER = `# yaml-language-server: $schema=
+# Ixora Systems Configuration
+# Manage with: ${CLI_NAME} instances (list/add/remove/default)
+# AgentOS keys stored in .env (SYSTEM_<ID>_AGENTOS_KEY)
+`;
+
+export type AddSystemInput = {
   id: string;
   name: string;
-  kind: "external";
   url: string;
   key?: string;
 };
-
-export type AddWorkspaceSystemInput = {
-  id: string;
-  name: string;
-  kind: "workspace";
-  workspace: string;
-  port?: number;
-  key?: string;
-};
-
-export type AddSystemInput =
-  | AddManagedSystemInput
-  | AddExternalSystemInput
-  | AddWorkspaceSystemInput;
 
 export function addSystem(
   system: AddSystemInput,
   envFile: string = ENV_FILE,
   configFile: string = SYSTEMS_CONFIG,
 ): void {
-  const idUpper = system.id.toUpperCase().replace(/-/g, "_");
-  const escapedName = system.name.replace(/'/g, "'\\''");
-
-  let entry: string;
-  if (system.kind === "external") {
-    entry = `  - id: ${system.id}\n    name: '${escapedName}'\n    kind: external\n    url: '${system.url.replace(/'/g, "'\\''")}'\n`;
-    if (system.key && system.key.length > 0) {
-      updateEnvKey(`SYSTEM_${idUpper}_AGENTOS_KEY`, system.key, envFile);
-    }
-  } else if (system.kind === "workspace") {
-    // Anchored to a workspace path (single-quoted YAML scalar; internal
-    // quotes doubled per YAML — registration rejects quoted paths anyway).
-    // The `port:` line is emitted only when it differs from the default so
-    // the common entry stays clean.
-    const escapedWs = system.workspace.replace(/'/g, "''");
-    const portLine =
-      system.port != null && system.port !== DEFAULT_WORKSPACE_PORT
-        ? `    port: ${system.port}\n`
-        : "";
-    entry = `  - id: ${system.id}\n    name: '${escapedName}'\n    kind: workspace\n    workspace: '${escapedWs}'\n${portLine}`;
-    if (system.key && system.key.length > 0) {
-      updateEnvKey(`SYSTEM_${idUpper}_AGENTOS_KEY`, system.key, envFile);
-    }
-  } else {
-    // Stack instance (default). Store IBM i credentials in .env.
-    updateEnvKey(`SYSTEM_${idUpper}_HOST`, system.host, envFile);
-    updateEnvKey(`SYSTEM_${idUpper}_PORT`, system.port, envFile);
-    updateEnvKey(`SYSTEM_${idUpper}_USER`, system.user, envFile);
-    updateEnvKey(`SYSTEM_${idUpper}_PASS`, system.pass, envFile);
-
-    entry = `  - id: ${system.id}\n    name: '${escapedName}'\n    kind: stack\n`;
+  const doc = readDocument(configFile);
+  let list = doc.get("systems", true);
+  if (list === undefined || list === null || (isScalar(list) && list.value === null)) {
+    if (!isMap(doc.contents)) doc.contents = doc.createNode({});
+    list = doc.createNode([]);
+    doc.set("systems", list);
   }
-
-  mkdirSync(dirname(configFile), { recursive: true });
-
-  if (!existsSync(configFile) || systemCount(configFile) === 0) {
-    const content = `# yaml-language-server: $schema=
-# Ixora Systems Configuration
-# Manage with: ixora instances (list/add/remove/default) · ixora stack add (stack) · ixora workspace (templates)
-# Credentials stored in .env (SYSTEM_<ID>_USER, SYSTEM_<ID>_PASS, SYSTEM_<ID>_AGENTOS_KEY)
-systems:
-${entry}`;
-    writeFileSync(configFile, content, "utf-8");
-  } else {
-    const existing = readFileSync(configFile, "utf-8");
-    // Ensure the existing content ends with a newline before appending — a
-    // file left without a trailing newline (hand-edit, or a remove that
-    // dropped it) would otherwise concatenate the new entry onto the last line.
-    const sep = existing.length === 0 || existing.endsWith("\n") ? "" : "\n";
-    writeFileSync(configFile, `${existing}${sep}${entry}`, "utf-8");
+  if (!isSeq(list)) {
+    throw new Error(`${configFile}: \`systems\` must be a list.`);
   }
+  // A list emptied by `remove` is written as `[]`: add entries in block style.
+  list.flow = false;
+  const entry = doc.createNode({ id: system.id, name: system.name, url: system.url });
+  for (const field of ["name", "url"]) {
+    (entry.get(field, true) as Scalar).type = Scalar.QUOTE_SINGLE;
+  }
+  list.add(entry);
 
-  chmodSync(configFile, 0o600);
+  if (system.key && system.key.length > 0) {
+    storeInstanceKey(system.id, system.key, envFile);
+  }
+  writeDocument(doc, configFile);
 }
 
 export function removeSystem(
   id: string,
   envFile: string = ENV_FILE,
   configFile: string = SYSTEMS_CONFIG,
+  { keepKey = false }: { keepKey?: boolean } = {},
 ): void {
   if (!existsSync(configFile)) {
     throw new Error("No instances configured");
   }
 
-  if (!systemIdExists(id, configFile)) {
+  // An entry `readSystems` skips (no URL) can be removed too: the instance
+  // list tells the user to.
+  const legacy = invalidSystemIds(configFile).includes(id);
+  if (!systemIdExists(id, configFile) && !legacy) {
     const known = readSystems(configFile)
       .map((s) => s.id)
       .join(", ");
     throw new Error(`Instance '${id}' not found. Configured: ${known}`);
   }
 
-  const content = readFileSync(configFile, "utf-8");
-  const lines = content.split("\n");
-  const output: string[] = [];
-  let skip = false;
-
-  for (const line of lines) {
-    if (line === `  - id: ${id}`) {
-      skip = true;
-      continue;
-    }
-    if (line.match(/^ {2}- id: /)) {
-      skip = false;
-    }
-    if (!skip) {
-      output.push(line);
-    }
+  const doc = readDocument(configFile);
+  const list = doc.get("systems", true);
+  if (isSeq(list)) {
+    list.items = list.items.filter((item) => !(isMap(item) && String(item.get("id")) === id));
   }
+  writeDocument(doc, configFile);
 
-  // Preserve a single trailing newline. Removing the LAST entry skips the
-  // split's trailing "" element, so join() would leave the file without a
-  // terminating newline and the next append would concatenate onto it.
-  const rebuilt = output.join("\n");
-  writeFileSync(
-    configFile,
-    rebuilt.endsWith("\n") ? rebuilt : `${rebuilt}\n`,
-    "utf-8",
-  );
-  chmodSync(configFile, 0o600);
-
-  // Remove credentials from .env (works for both managed and external —
-  // external entries only have SYSTEM_<ID>_AGENTOS_KEY, which this filter
-  // covers along with the managed HOST/PORT/USER/PASS quad). Ref-valued
-  // credentials also get their OS-keyring entry deleted — checked before
-  // filtering so the ref is still readable.
-  if (existsSync(envFile)) {
-    const idUpper = id.toUpperCase().replace(/-/g, "_");
-    for (const entry of readEnvEntries(envFile)) {
-      if (entry.key.startsWith(`SYSTEM_${idUpper}_`) && isRef(entry.value)) {
-        try {
-          keyringDelete(parseRef(entry.value).path);
-        } catch {
-          // Malformed ref — nothing to delete.
-        }
-      }
-    }
-    const envContent = readFileSync(envFile, "utf-8");
-    const filtered = envContent
-      .split("\n")
-      .filter((line) => !line.startsWith(`SYSTEM_${idUpper}_`))
-      .join("\n");
-    writeFileSync(envFile, filtered, "utf-8");
-    chmodSync(envFile, 0o600);
+  // Remove the instance's AgentOS key (SYSTEM_<ID>_AGENTOS_KEY) by exact
+  // name, unless `keepKey` (the entry is being replaced): a SYSTEM_<ID>_
+  // prefix would also match instance `<id>-x`'s key. A keyring reference
+  // also gets its entry deleted. A 0.x entry also leaves its IBM i sign-on
+  // keys, removed the same way.
+  if (keepKey) return;
+  removeInstanceKey(id, envFile);
+  if (legacy) {
+    for (const key of legacyStackKeys(id)) removeStoredKey(key, envFile);
+  }
+  for (const key of ["IXORA_DEFAULT_INSTANCE", "IXORA_DEFAULT_SYSTEM"]) {
+    if (envGet(key, envFile).trim() === id) removeEnvKey(key, envFile);
   }
 }
-

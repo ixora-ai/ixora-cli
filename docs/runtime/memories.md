@@ -1,20 +1,29 @@
 # `ixora memories`
 
-Long-term memory store — distinct from session state. Memories survive across sessions and are typically scoped to a user.
+Memories are short facts about a user that last across sessions, stored in agno's user memory store. Ixora's built-in agents do not write here: they keep what they learn about a person in the learnings `user_memory` store (see [`learnings.md`](learnings.md)). This store fills only when you add memories with `create`, or when a custom agent's manifest turns on agno memory with `options.enable_agentic_memory` or `options.update_memory_on_run`.
 
 ```bash
-ixora memories list
-ixora memories get <memory_id>
-ixora memories create --memory "..." [--topics a,b] [--user-id ...]
-ixora memories update <memory_id> [--memory "..."] [--topics ...]
-ixora memories delete <memory_id>
-ixora memories delete-all --ids id1,id2
+ixora memories list [--user-id <id>] [--search <text>] [--topics <csv>]
+ixora memories get [memory_id]
+ixora memories create --memory <text> [--topics <csv>] [--user-id <id>]
+ixora memories update <memory_id> [--memory <text>] [--topics <csv>] [--user-id <id>]
+ixora memories delete <memory_id> [--dry-run]
+ixora memories delete-all --ids <csv>
 ixora memories topics
 ixora memories stats
-ixora memories optimize --user-id <id> [--apply]
+ixora memories optimize --user-id <id> [--model <provider:model_id>] [--apply]
 ```
 
-All subcommands accept `--db-id <id>` to scope to a specific database.
+Every subcommand takes `--db-id <id>` to pick a database when the instance has more than one. Without it, the instance uses its first database.
+
+## Who sees which memories
+
+- A member sees and changes only their own memories. The instance ignores a member's `--user-id` and uses the member's own.
+- An admin sees every user's memories. `--user-id <name>` filters by user, and `create` needs it.
+- A service account works as `sa:<name>` and sees only its own memories.
+- With `IXORA_AUTH=none` (local development), every caller is the admin `local`.
+
+See [`access.md`](access.md) for roles and service accounts.
 
 ---
 
@@ -22,151 +31,134 @@ All subcommands accept `--db-id <id>` to scope to a specific database.
 
 ```bash
 ixora memories list
-ixora memories list --user-id alice
-ixora memories list --search "indexing"
-ixora memories list --topics "db2,performance"
+ixora memories list --user-id devuser
+ixora memories list --search 'indexing'
+ixora memories list --topics db2,performance
 ixora memories list --json memory_id,memory
 ```
 
-| Flag | Purpose |
-|---|---|
-| `--user-id <id>` | Filter by user |
-| `--team-id <id>` | Filter by team |
-| `--agent-id <id>` | Filter by agent |
-| `--search <text>` | Substring search within memory content |
-| `--topics <csv>` | Filter by one or more topics |
-| `--limit <n>` | Default `20` |
-| `--page <n>` | Default `1` |
-| `--sort-by <field>` | Sort field |
-| `--sort-order asc\|desc` | Sort direction |
-| `--db-id <id>` | Database ID |
+| Flag | Default | Purpose |
+|---|---|---|
+| `--user-id <id>` | — | Filter by user (admins only; see above) |
+| `--team-id <id>` | — | Filter by team ID |
+| `--agent-id <id>` | — | Filter by agent ID |
+| `--search <text>` | — | Search within memory text |
+| `--topics <csv>` | — | Filter by topics |
+| `--limit <n>` | `20` | Results per page |
+| `--page <n>` | `1` | Page number |
+| `--sort-by <field>` | `updated_at` (server) | Sort field |
+| `--sort-order <order>` | `desc` (server) | `asc` or `desc` |
 
-Output columns: `ID`, `MEMORY`, `TOPICS`, `USER_ID`.
+Columns: `ID`, `MEMORY`, `TOPICS`, `USER_ID`.
 
 ---
 
 ## `get <memory_id>`
 
 ```bash
-ixora memories get mem_abc
-ixora memories get mem_abc --json
+ixora memories get 03b35952-a725-4c7e-b1f5-9564444ca47b
 ```
 
-Default fields: `Memory ID`, `Memory`, `Topics`, `Agent ID`, `Team ID`, `User ID`, `Updated At`.
+The table shows `Memory ID`, `Memory`, `Topics`, `Agent ID`, `Team ID`, `User ID`, and `Updated At`. `-o json` returns the full record.
 
 ---
 
 ## `create`
 
 ```bash
-ixora memories create --memory "Alice prefers SQL output as Markdown tables." --user-id alice --topics formatting,preferences
+ixora memories create --user-id devuser \
+  --memory 'Prefers SQL results as Markdown tables.' --topics formatting,preferences
 ```
 
 | Flag | Required | Purpose |
 |---|---|---|
-| `--memory <content>` | yes | Memory text |
+| `--memory <text>` | yes | The memory |
 | `--topics <csv>` | no | Comma-separated topics |
-| `--user-id <id>` | no | Owner |
-| `--db-id <id>` | no | Database ID |
+| `--user-id <id>` | admins: yes | Owner. The instance answers `User ID is required` without it. A member's memory is always their own |
 
-Returns the new memory's ID, content, topics, and user ID.
+Prints the new memory's ID, text, topics, and user ID, then `Memory created.`
 
 ---
 
 ## `update <memory_id>`
 
 ```bash
-ixora memories update mem_abc --memory "Updated text"
-ixora memories update mem_abc --topics formatting,preferences,sql
+ixora memories update 03b35952-a725-4c7e-b1f5-9564444ca47b \
+  --memory 'Prefers compact JSON output.' --topics formatting,preferences
 ```
 
 | Flag | Purpose |
 |---|---|
-| `--memory <content>` | New content |
-| `--topics <csv>` | Replace topics |
-| `--db-id <id>` | Database ID |
+| `--memory <text>` | New text |
+| `--topics <csv>` | New topics. They replace the current ones |
+| `--user-id <id>` | Owner. Default: the memory's current owner |
+
+Pass `--memory`, `--topics`, or both. With neither, `update` prints `Nothing to update: pass --memory and/or --topics.` and exits `1`. A field you leave out keeps its stored value. An unknown memory ID is a `404`.
 
 ---
 
 ## `delete <memory_id>` and `delete-all`
 
 ```bash
-ixora memories delete mem_abc
-
-ixora memories delete-all --ids mem_a,mem_b,mem_c
-ixora memories delete-all --ids mem_a,mem_b --user-id alice
+ixora memories delete 03b35952-a725-4c7e-b1f5-9564444ca47b
+ixora memories delete 03b35952-a725-4c7e-b1f5-9564444ca47b --dry-run
+ixora memories delete-all --ids 03b35952-a725-4c7e-b1f5-9564444ca47b,7a1d2c3e-0f4b-4c5d-9e8f-1a2b3c4d5e6f
 ```
 
-`delete-all` options:
-
-| Flag | Required | Purpose |
-|---|---|---|
-| `--ids <csv>` | yes | Comma-separated memory IDs |
-| `--user-id <id>` | no | Scope to a user |
-| `--db-id <id>` | no | Database ID |
+- `delete --dry-run` checks that the memory exists and prints the plan as JSON without deleting.
+- `delete-all` takes `--ids <csv>` (required) and `--user-id <id>` (delete only memories this user owns). It has no `--dry-run`.
 
 ---
 
 ## `topics`
 
-List the set of topics across memories.
+Lists the topics used across memories.
 
 ```bash
 ixora memories topics
-ixora memories topics --user-id alice
+ixora memories topics --user-id devuser
 ```
 
-| Flag | Purpose |
-|---|---|
-| `--user-id <id>` | Filter by user |
-| `--db-id <id>` | Database ID |
-
-Output column: `TOPIC`.
+Column: `TOPIC`. JSON output is a plain array of strings.
 
 ---
 
 ## `stats`
 
-Per-user memory counts.
+Memory counts per user.
 
 ```bash
 ixora memories stats
-ixora memories stats --user-id alice
+ixora memories stats --user-id devuser
 ```
 
-| Flag | Purpose |
-|---|---|
-| `--user-id <id>` | Scope to a user |
-| `--limit <n>` | Page size |
-| `--page <n>` | Page number |
-| `--db-id <id>` | Database ID |
-
-Output columns: `USER_ID`, `TOTAL_MEMORIES`, `LAST_UPDATED`.
+Flags: `--user-id <id>`, `--limit <n>`, `--page <n>`. Columns: `USER_ID`, `TOTAL_MEMORIES`, `LAST_UPDATED` (from `last_memory_updated_at`). `-o json` prints `{"data": [...], "meta": {...}}`, with `user_id`, `total_memories`, and `last_memory_updated_at` for each user; `--json <fields>` projects them.
 
 ---
 
 ## `optimize`
 
-Run the memory optimizer for a user — deduplicates, summarizes, and clusters memories.
+Merges all of a user's memories into one summary memory, to cut the tokens they add to a prompt.
 
 ```bash
-ixora memories optimize --user-id alice                  # preview only
-ixora memories optimize --user-id alice --apply          # apply changes
-ixora memories optimize --user-id alice --model anthropic:claude-haiku-4-5
+ixora memories optimize --user-id devuser --model anthropic:claude-sonnet-4-6 --apply
 ```
 
 | Flag | Required | Purpose |
 |---|---|---|
-| `--user-id <id>` | yes | User to optimize |
-| `--model <m>` | no | Provider:model string for the optimizer |
-| `--apply` | no | Apply the optimization (default is preview / dry-run) |
+| `--user-id <id>` | yes | The user. For a member, always the member's own |
+| `--model <model>` | no | Model in `provider:model_id` form. List IDs with `ixora models list` |
+| `--apply` | no | Save the result. Without it, the command only previews |
 | `--db-id <id>` | no | Database ID |
 
-Returns a JSON diff with proposed changes. Re-run with `--apply` once you've reviewed.
+Without `--model`, the instance uses agno's default optimizer model, an OpenAI model. Pass `--model` on an instance without OpenAI credentials.
+
+The result is JSON: the new `memories`, plus `memories_before`, `memories_after`, `tokens_before`, `tokens_after`, `tokens_saved`, and `reduction_percentage`. A user with no memories gets `No memories found for user <id>`.
 
 ---
 
 ## See also
 
-- [`sessions.md`](sessions.md) — short-term conversation state
-- [`knowledge.md`](knowledge.md) — long-form documents and search
+- [`learnings.md`](learnings.md): the learning stores built-in agents write
+- [`sessions.md`](sessions.md): conversation state within a session
+- [`knowledge.md`](knowledge.md): documents agents search

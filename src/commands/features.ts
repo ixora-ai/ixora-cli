@@ -14,7 +14,7 @@ import { die, success, warn, bold } from "../lib/ui.js";
  * `ixora features list` — every gated feature with its enabled state + source.
  * `path` is the config-file seam (undefined ⇒ the default ~/.ixora/config.yaml).
  */
-export function cmdFeaturesList(cmd: Command, path?: string): void {
+export async function cmdFeaturesList(cmd: Command, path?: string): Promise<void> {
   handleNoColorFlag(cmd);
   const rows = FEATURE_NAMES.map((name) => {
     const { enabled, source } = resolveFeature(name, path);
@@ -22,7 +22,7 @@ export function cmdFeaturesList(cmd: Command, path?: string): void {
     // renders it as true/false.
     return { feature: name, enabled, source };
   });
-  outputList(cmd, rows, {
+  await outputList(cmd, rows, {
     columns: ["FEATURE", "ENABLED", "SOURCE"],
     keys: ["feature", "enabled", "source"],
   });

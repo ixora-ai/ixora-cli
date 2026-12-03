@@ -1,4 +1,4 @@
-import type { AgentStream, StreamEvent } from "@worksofadam/agentos-sdk";
+import type { AgentStream, StreamEvent } from "@ibm/agentos-sdk";
 import chalk from "chalk";
 import type { Command } from "commander";
 import { recordArray } from "./agentos-continue.js";
@@ -36,7 +36,7 @@ const COMPLETED_EVENTS: Record<ResourceType, string> = {
 const ERROR_EVENTS: Record<ResourceType, string> = {
   agent: "RunError",
   team: "TeamRunError",
-  workflow: "WorkflowCancelled",
+  workflow: "WorkflowError",
 } as const;
 
 // Each kind pauses with its own event; all three carry the fields the
@@ -221,6 +221,12 @@ export function displayPausedToolInfo(
   );
 }
 
+/** ` --session-id <id>` for a continue hint: teams and workflows have no
+ *  paused-run cache, and their continue routes need the session. */
+function sessionFlag(sessionId: string | null): string {
+  return sessionId ? ` --session-id ${sessionId}` : "";
+}
+
 /**
  * Surface a paused run that won't be auto-confirmed, per kind: agents cache
  * the pending tools (`agents continue --confirm` reads that cache) and get
@@ -273,7 +279,7 @@ export function surfacePausedRun(
       `\n${chalk.yellow.bold(`[Run Paused -- step '${String(active.step_name ?? active.step_id)}' needs input]`)}\n`,
     );
     process.stderr.write(
-      `${chalk.dim(`Resolve with \`ixora workflows continue ${resourceId} ${runId} '<step_requirements JSON>'\`: take step_requirements[] from the paused run's JSON output (-o json), resolve the LAST entry (confirmed / user_input / selected_choices) and send the whole array.`)}\n`,
+      `${chalk.dim(`Resolve with \`ixora workflows continue ${resourceId} ${runId}${sessionFlag(sessionId)} '<step_requirements JSON>'\`: take step_requirements[] from the paused run's JSON output (-o json), resolve the LAST entry (confirmed / user_input / selected_choices) and send the whole array.`)}\n`,
     );
     return [];
   }
@@ -311,9 +317,10 @@ export function surfacePausedRun(
   );
   for (const tool of tools) {
     process.stderr.write(`  Tool: ${chalk.cyan(String(tool.tool_name))}\n`);
+    process.stderr.write(`  Args: ${JSON.stringify(tool.tool_args ?? {})}\n`);
   }
   process.stderr.write(
-    `${chalk.dim(`Resolve with \`ixora teams continue ${resourceId} ${runId} --requirements '<requirements JSON>'\`: take requirements[] from the paused run's JSON output (-o json), set tool_execution.confirmed true/false on each pending entry and send the array; or re-run the task with --bypass-confirmations to auto-approve.`)}\n`,
+    `${chalk.dim(`Resolve with \`ixora teams continue ${resourceId} ${runId}${sessionFlag(sessionId)} --requirements '<requirements JSON>'\`: take requirements[] from the paused run's JSON output (-o json), set tool_execution.confirmed true/false on each pending entry and send the array; or re-run the task with --bypass-confirmations to auto-approve.`)}\n`,
   );
   return tools;
 }
@@ -354,6 +361,7 @@ export async function handleStreamRun(
   const errorEvent = ERROR_EVENTS[resourceType];
   const pausedEvent = PAUSED_EVENTS[resourceType];
   const startedEvent = STARTED_EVENTS[resourceType];
+  const runEvents = new Set([contentEvent, completedEvent, errorEvent, pausedEvent]);
 
   /** Shared pause handling for both output branches: surface the pause
    *  (hint + agent cache) and publish the IDs the caller resumes with. */
@@ -396,6 +404,12 @@ export async function handleStreamRun(
       for await (const event of stream) {
         if (format === "json") events.push(event);
         const ev = event as Record<string, unknown>;
+        if (runEvents.has(event.event)) {
+          // A partial replay (`resume --last-event-index`) skips the started
+          // event; the run's own later events carry the same ids.
+          accSessionId ??= (ev.session_id as string | undefined) ?? null;
+          accRunId ??= (ev.run_id as string | undefined) ?? null;
+        }
         if (startedEvent && event.event === startedEvent) {
           accSessionId = (ev.session_id as string) ?? accSessionId;
           accRunId = (ev.run_id as string) ?? accRunId;
@@ -416,6 +430,7 @@ export async function handleStreamRun(
           }
         } else if (event.event === errorEvent) {
           accStatus = "ERROR";
+          process.exitCode = 2;
         } else if (event.event === pausedEvent) {
           accStatus = "PAUSED";
           accPendingTools = onPaused(ev, accRunId, accSessionId);
@@ -499,10 +514,12 @@ export async function handleStreamRun(
  * effectively 0ms and lie about a pending network call.
  *
  * Side effects beyond writing output:
- *   - When the run paused and `resourceType === "agent"`, write the pending
- *     tool calls to `~/.ixora/agentos-paused-runs/<run_id>.json` so a later
+ *   - When the run paused, surface it per kind (`surfacePausedRun`): agents
+ *     also cache the pending tool calls in
+ *     `~/.ixora/agentos-paused-runs/<run_id>.json` so a later
  *     `agents continue --confirm` can reconstruct the payload without
- *     re-running the agent.
+ *     re-running the agent. Exit code 4.
+ *   - When the run ended with status ERROR, exit code 2.
  */
 export async function handleNonStreamRun(
   cmd: Command,
@@ -533,42 +550,22 @@ export async function handleNonStreamRun(
   const statusStr =
     typeof resultObj?.status === "string" ? resultObj.status.toLowerCase() : "";
   const isPaused = resultObj?.is_paused === true || statusStr === "paused";
-  const pendingTools = isPaused ? extractPendingTools(resultObj) : [];
+  let pendingTools = isPaused ? extractPendingTools(resultObj) : [];
 
-  if (
-    isPaused &&
-    pendingTools.length > 0 &&
-    options?.resourceId &&
-    options?.resourceType === "agent"
-  ) {
-    const pausedRunId = (resultObj?.run_id as string) ?? "unknown";
-    const pausedSessionId = (resultObj?.session_id as string) ?? null;
-    mergePausedRun({
-      agent_id: options.resourceId,
-      run_id: pausedRunId,
-      session_id: pausedSessionId,
-      resource_type: options.resourceType,
-      paused_at: new Date().toISOString(),
-      prompt: options.prompt,
-      tools: pendingTools,
-    });
-    // Always show the pause hint on stderr — used to be table-only, but
-    // -o json/-o compact users were left without a next-step command.
-    displayPausedToolInfo(
-      pendingTools as unknown as Array<Record<string, unknown>>,
+  // Always show the pause hint on stderr so -o json / -o compact users get
+  // the next-step command too.
+  if (isPaused && options?.resourceType && options.resourceId) {
+    pendingTools = surfacePausedRun(
+      options.resourceType,
       options.resourceId,
-      pausedRunId,
-    );
-  } else if (
-    isPaused &&
-    pendingTools.length === 0 &&
-    options?.resourceType === "agent"
-  ) {
-    writeWarning(
-      "Run paused but no pending tool calls could be extracted from the response. --confirm will not work for this run.",
+      (resultObj?.run_id as string) ?? "unknown",
+      (resultObj?.session_id as string) ?? null,
+      resultObj,
+      options.prompt,
     );
   }
   if (isPaused) process.exitCode = EXIT_CODE_PAUSED;
+  else if (statusStr === "error") process.exitCode = 2;
 
   if (format === "compact") {
     process.stdout.write(

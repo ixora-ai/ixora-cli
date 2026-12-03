@@ -1,4 +1,4 @@
-import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import type { AgentOSClient } from "@ibm/agentos-sdk";
 import { EXIT_CODE_PAUSED } from "./agentos-stream.js";
 import type { ResourceType } from "./agentos-stream.js";
 
@@ -29,6 +29,26 @@ export interface StartBackgroundRunInput {
   message: string;
   sessionId?: string;
   userId?: string;
+  /** A catalog model (`provider:model-id`) for this run only; agents only. */
+  model?: string;
+}
+
+/**
+ * Build the multipart form for a run: the fields the SDK's `run()` /
+ * `runStream()` send, plus `background` and `model`, which they lack.
+ */
+export function buildRunForm(
+  input: StartBackgroundRunInput,
+  mode: { stream: boolean; background?: boolean },
+): FormData {
+  const form = new FormData();
+  form.append("message", input.message);
+  form.append("stream", String(mode.stream));
+  if (mode.background) form.append("background", "true");
+  if (input.sessionId) form.append("session_id", input.sessionId);
+  if (input.userId) form.append("user_id", input.userId);
+  if (input.model) form.append("model", input.model);
+  return form;
 }
 
 /**
@@ -36,13 +56,7 @@ export interface StartBackgroundRunInput {
  * `--dry-run` path and tests can inspect it without a network call.
  */
 export function buildBackgroundForm(input: StartBackgroundRunInput): FormData {
-  const form = new FormData();
-  form.append("message", input.message);
-  form.append("stream", "false");
-  form.append("background", "true");
-  if (input.sessionId) form.append("session_id", input.sessionId);
-  if (input.userId) form.append("user_id", input.userId);
-  return form;
+  return buildRunForm(input, { stream: false, background: true });
 }
 
 /**
@@ -58,9 +72,19 @@ export async function startBackgroundRun(
   input: StartBackgroundRunInput,
 ): Promise<BackgroundRunStart> {
   const path = `/${PATH_PREFIX[kind]}/${encodeURIComponent(resourceId)}/runs`;
-  const body = await client.request<Record<string, unknown>>("POST", path, {
-    body: buildBackgroundForm(input),
-  });
+  let body: Record<string, unknown>;
+  try {
+    body = await client.request<Record<string, unknown>>("POST", path, {
+      body: buildBackgroundForm(input),
+    });
+  } catch (err) {
+    if (isQueueFull(err)) {
+      throw new Error(
+        "The instance's job queue is full, so the run was not started. Wait for queued runs to finish, then retry.",
+      );
+    }
+    throw err;
+  }
   const runId = body?.run_id;
   if (typeof runId !== "string" || runId.length === 0) {
     throw new Error(
@@ -72,6 +96,25 @@ export async function startBackgroundRun(
     session_id: (body.session_id as string | undefined) ?? null,
     status: (body.status as string | undefined) ?? "PENDING",
   };
+}
+
+/** agno's durable queue answers a background start with 429 when it is at max_queue_depth. */
+function isQueueFull(err: unknown): boolean {
+  const e = err as { status?: unknown; message?: unknown } | null;
+  return (
+    e?.status === 429 &&
+    typeof e.message === "string" &&
+    e.message.includes("Job queue is full")
+  );
+}
+
+/**
+ * The run a PENDING run is queued behind: agno's durable queue runs one turn
+ * per session at a time and names the blocking run in `waiting_on`.
+ */
+export function waitingOn(run: Record<string, unknown>): string | undefined {
+  const value = run.waiting_on;
+  return typeof value === "string" && value !== "" ? value : undefined;
 }
 
 /**
@@ -89,6 +132,22 @@ export async function pollBackgroundRun(
   let path = `/${PATH_PREFIX[kind]}/${encodeURIComponent(resourceId)}/runs/${encodeURIComponent(runId)}`;
   if (sessionId) path += `?session_id=${encodeURIComponent(sessionId)}`;
   return client.request<Record<string, unknown>>("GET", path);
+}
+
+/**
+ * POST a run's cancel, naming its session: under user isolation AgentOS
+ * refuses a non-admin cancel without `session_id` (400).
+ */
+export async function issueCancel(
+  client: AgentOSClient,
+  kind: ResourceType,
+  resourceId: string,
+  runId: string,
+  sessionId: string | null | undefined,
+): Promise<void> {
+  let path = `/${PATH_PREFIX[kind]}/${encodeURIComponent(resourceId)}/runs/${encodeURIComponent(runId)}/cancel`;
+  if (sessionId) path += `?session_id=${encodeURIComponent(sessionId)}`;
+  await client.request("POST", path);
 }
 
 /** True when the run has reached a truly terminal state (done, not pausable). */

@@ -1,5 +1,15 @@
+import { chmodSync, existsSync } from "node:fs";
 import { createProgram } from "./cli.js";
+import { IXORA_DIR } from "./lib/constants.js";
 import { error } from "./lib/ui.js";
+
+// The config dir holds credentials: owner-only, including one an older build
+// created 0755. A dir this user does not own is left as it is.
+try {
+  if (existsSync(IXORA_DIR)) chmodSync(IXORA_DIR, 0o700);
+} catch {
+  // not ours to change
+}
 
 const program = createProgram();
 
