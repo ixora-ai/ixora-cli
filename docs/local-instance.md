@@ -1,10 +1,22 @@
 # Run Ixora locally
 
-At the end of this page you have an Ixora instance running on your machine and the `ixora` CLI signed in to it as admin. The release's install script does this in one command. The manual steps below it do the same in two parts: start the instance with Docker or Podman, then register it with the CLI.
+At the end of this page you have an Ixora instance running on your machine and the `ixora` CLI signed in to it as admin. A coding agent or the release's install script does this for you. The manual steps below them do the same in two parts: start the instance with Docker or Podman, then register it with the CLI.
 
 The CLI does not start, stop or configure a local instance. Each Ixora release ships a `compose.yaml` and an `example.env`, and you run them with your container tool. Every command on this page works with both Docker and Podman: where they differ, both are shown.
 
 > **Ran the 0.x preview?** Read the [preview-to-v1 cutover guide](https://github.com/ixora-ai/ixora/blob/main/docs/release-notes/v1.md) before you start. There is no in-place upgrade. Stop the preview stack, as the guide shows, before you start v1.
+
+## Install with a coding agent
+
+Paste this prompt into a coding agent, such as Claude Code, IBM Bob or Cursor:
+
+```text
+Set up Ixora on this machine. Download
+https://github.com/ixora-ai/ixora/releases/latest/download/setup.md
+with curl, read the whole file, and follow it exactly.
+```
+
+The agent follows [`setup.md`](https://github.com/ixora-ai/ixora/blob/main/deploy/setup.md): it installs this CLI, downloads the latest stable release into `~/ixora` and starts the instance. It then gives you the commands that create the admin and sign the CLI in. You type the admin password yourself.
 
 ## Install with one command
 
