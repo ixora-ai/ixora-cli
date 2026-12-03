@@ -35,6 +35,7 @@ import { registriesCommand } from "./agentos/registries.js";
 import { rolesCommand } from "./agentos/roles.js";
 import { schedulesCommand } from "./agentos/schedules.js";
 import { secretsCommand } from "./agentos/secrets.js";
+import { interfacesCommand } from "./agentos/interfaces.js";
 import { serviceAccountsCommand } from "./agentos/service-accounts.js";
 import { sessionsCommand } from "./agentos/sessions.js";
 import { statusCommand as agnoStatusCommand } from "./agentos/status.js";
@@ -503,7 +504,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   // Instance access, listed under Management: who you are on the target
   // instance, signing in and out, the users, roles and service accounts, the MCP
   // client setup, your IBM i sign-ons, the external MCP servers agents call,
-  // instance secrets, and the audit trail. They resolve a target through the
+  // instance secrets, interface bots, and the audit trail. They resolve a target through the
   // preAction hook like every AgentOS command — the help sections group by
   // job, not by whether a running AgentOS is needed.
   program.addCommand(whoamiCommand);
@@ -517,6 +518,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   program.addCommand(connectionsCommand);
   program.addCommand(toolkitsCommand);
   program.addCommand(secretsCommand);
+  program.addCommand(interfacesCommand);
   program.addCommand(auditCommand);
 
   // Development commands, mounted here (before the agno tree) so the
@@ -630,7 +632,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   // Split the top-level `--help` listing into three sections by job:
   // "Management:" (set up and administer — the instance registry, feature flags, and access to the target instance: whoami,
   // sign-in, users, roles, service accounts, MCP client setup, IBM i connections,
-  // toolkits, secrets, audit),
+  // toolkits, secrets, interfaces, audit),
   // "Development:" (build agents — skills bundle, explore), and
   // "Runtime:" (run and watch agents — chat plus
   // the resource commands ported from agno-cli). The grouping is cosmetic:
@@ -654,6 +656,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     "connections",
     "toolkits",
     "secrets",
+    "interfaces",
     "audit",
     "features",
     "help",

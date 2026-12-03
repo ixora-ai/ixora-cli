@@ -54,6 +54,7 @@ The CLI never asks for IBM i credentials up front. `ixora connections add` shows
 | `connections add\|list\|get\|check\|update\|remove\|default` | Stored IBM i sign-ons that agents run under; the TLS certificate is pinned and the password kept in the instance vault |
 | `toolkits add\|list\|get\|update\|remove\|test` | External MCP servers agents call (data leaves the instance), in personal or instance scope; header values kept in the instance vault |
 | `secrets set\|list\|remove` | Instance secrets such as integration API keys, stored in the vault (admin; applied at restart) |
+| `interfaces add slack\|list\|remove slack` | Slack bots that let people message an agent or team; credentials kept in the vault (admin; applied at restart) |
 | `audit [changes\|decisions]` | Read the instance's audit trail: role and assignment changes, and what each request was allowed or denied (admin) |
 | `features list\|enable\|disable` | Turn gated command groups on or off |
 
