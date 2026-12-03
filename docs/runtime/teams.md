@@ -214,6 +214,7 @@ ixora teams compact ibmi-team <session_id>
 
 - On success the CLI prints the server's message, such as `Compacted 18 messages (15864 -> 3981 tokens).`, and exits `0`.
 - The server can decline. Then the CLI prints the status and the server's reason, and exits `1`. The statuses are `not_worth_it`, `nothing_to_fold`, `already_compacted`, `no_history`, `not_enabled` (compaction is not configured on the team) and `summary_failed`.
+- No Ixora team configures compaction today, Ixora Assistant (`superagent`) included, and a stored team loses the setting when the instance loads it. So on Ixora the command answers `not_enabled`: `Error: Session <session_id> was not compacted (not_enabled): Compaction is not enabled on this team.`
 - `-o json` prints the server's response: `status`, `message`, `compacted`, and `record` with the token counts. A decline also exits `1` there.
 - It needs the `teams:run` scope.
 - A remote team is refused.
