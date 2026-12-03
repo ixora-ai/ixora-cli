@@ -53,7 +53,8 @@ Each route checks a scope; `ixora roles show <role>` lists what a role holds.
 | `tasks delete` | `tasks:read` and `tasks:delete` |
 | `tasks restore` | `tasks:delete` |
 | `tasks context list` | `tasks:read` |
-| `tasks context add`, `remove` | `tasks:write`. `add` also needs `wiki:read`, and `tasks:read` for a Task or a Task's file |
+| `tasks context add` | `tasks:read`, `tasks:write` and `wiki:read` |
+| `tasks context remove` | `tasks:write` |
 | `apply` | `goals:write`; `sources:write` when the file has Sources, and the admin role when one is read from the server's disk; `routines:write` and `schedules:write` when it has Routines. In a table, `apply` also reads `company-setup` first to report what it added; without `goals:read` it still applies and prints a shorter summary. |
 
 Company records are shared to read: every user with the read scope sees every Goal, Source, Routine, Project, and Task.
