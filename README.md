@@ -82,7 +82,7 @@ The CLI never asks for IBM i credentials up front. `ixora connections add` shows
 | `evals list\|get\|run\|delete` | Manage eval runs (**gated**) |
 | `approvals list\|get\|resolve` | Manage approvals (**gated**) |
 | `schedules list\|get\|create\|update\|delete\|pause\|resume\|runs\|get-run\|trigger` | Manage schedules (**gated**; scheduled runs need bindings) |
-| `company show\|set\|apply` / `company goals\|sources\|routines\|projects\|tasks\|notes` | Company OS: company details, Goals, their Sources and Routines, Projects, Tasks and the files agents write; `tasks start` runs a Task and waits for it; `apply` sets up a Goal from a file |
+| `company show\|set\|apply` / `company goals\|sources\|routines\|projects\|tasks\|notes` | Company OS: company details, Goals, their Sources and Routines, Projects, Tasks, the context a Task's run is given and the files agents write; `tasks start` runs a Task and waits for it; `apply` sets up a Goal from a file |
 | `metrics get\|refresh\|refresh-status` | View and refresh metrics |
 | `databases migrate` | Re-run schema migrations on every database (`--all`) or one |
 | `registries list` | List registry items |

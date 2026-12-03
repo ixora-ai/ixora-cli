@@ -1412,6 +1412,9 @@ function outputTask(cmd: Command, task: JsonObject): void {
       status: str(task.status),
       executor: executorLabel(task),
       brief: str(task.brief),
+      context: contextEntries(task)
+        .map((e) => `${str(e.id)}  ${str(e.kind)}  ${str(e.ref)}`)
+        .join("\n"),
       last_run: run
         ? [str(run.status), str(run.run_id) && `run ${str(run.run_id)}`, ago(run.triggered_at)]
             .filter((part) => part !== "")
@@ -1437,6 +1440,7 @@ function outputTask(cmd: Command, task: JsonObject): void {
         "Status",
         "Executor",
         "Brief",
+        "Context",
         "Last run",
         "Run error",
         "Result",
@@ -1457,6 +1461,7 @@ function outputTask(cmd: Command, task: JsonObject): void {
         "status",
         "executor",
         "brief",
+        "context",
         "last_run",
         "run_error",
         "result",
@@ -1950,6 +1955,145 @@ tasksCommand
   .option("--offset <n>", "Read one part from this character offset, not the whole file", parseNonNegativeInt)
   .action(async (id: string | undefined, filePath: string | undefined, _options, cmd: Command) => {
     await readFile(cmd, (client) => taskFolder(cmd, client, id), filePath, TASKS_LIST);
+  });
+
+// ── tasks context: what a Task's run is given beside its brief ────────────
+
+/** The references attached to a Task; each has id, kind, ref, added_by and added_at. */
+function contextEntries(task: JsonObject): JsonObject[] {
+  return Array.isArray(task.context) ? (task.context as JsonObject[]) : [];
+}
+
+/** One `context add` flag per reference kind agno accepts (ContextRef.kind). */
+const CONTEXT_FLAGS = [
+  { flag: "--wiki", key: "wiki", kind: "wiki" },
+  { flag: "--goal-page", key: "goalPage", kind: "goal" },
+  { flag: "--task", key: "task", kind: "task" },
+  { flag: "--task-file", key: "taskFile", kind: "file" },
+] as const;
+
+function contextRef(opts: Record<string, string | undefined>): JsonObject {
+  const given = CONTEXT_FLAGS.filter((f) => opts[f.key] !== undefined);
+  if (given.length === 0) {
+    throw new ConfigError("Name what to attach: pass one of --wiki, --goal-page, --task or --task-file.");
+  }
+  if (given.length > 1) {
+    throw new ConfigError(`Attach one reference per command: pass only one of ${given.map((f) => f.flag).join(", ")}.`);
+  }
+  const { flag, key, kind } = given[0]!;
+  const ref = (opts[key] ?? "").trim();
+  if (ref === "") throw new ConfigError(`${flag} must not be blank.`);
+  return { kind, ref };
+}
+
+/** Report a failed context change: the refusals agno and Ixora give, in the CLI's words. */
+function failContext(cmd: Command, err: unknown, id: string): never {
+  if (err instanceof APIError) {
+    const detail = sanitizeServerMessage(err.message).trim();
+    let message: string | null = null;
+    if (err.status === 403 && detail.startsWith("Only this Task's owner or an admin")) {
+      message = `Only Task ${id}'s owner or an admin may change its context.`;
+    } else if (err.status === 404) {
+      const entry = /^Context entry (.+) not found on this Task$/.exec(detail);
+      const ref = /^Task not found: (.+)$/.exec(detail);
+      if (entry) {
+        message = `Task ${id} has no context entry ${entry[1]}. Run \`ixora company tasks context list ${id}\` to see its entries.`;
+      } else if (ref) {
+        message = `Task ${ref[1]} does not exist, so it cannot be attached. Run \`${TASKS_LIST}\` to see available IDs.`;
+      }
+    } else if (err.status === 409) {
+      const closed = /^The context of a (done|cancelled) Task cannot change$/.exec(detail);
+      if (closed) message = `Task ${id} is ${closed[1]}, so its context cannot change.`;
+    } else if (err.status === 422) {
+      // A reference that names nothing, has the wrong shape, or would pass the 50-entry limit.
+      message = detail.endsWith("changed while its context was changing") ? `${detail}. Run the command again.` : detail;
+    }
+    if (message !== null) {
+      writeError(message);
+      process.exitCode = 1;
+      process.exit();
+    }
+  }
+  fail(cmd, err, TASKS_LIST);
+}
+
+const contextCommand = tasksCommand
+  .command("context")
+  .description("Manage a Task's context: the pages, Tasks and files its run is given beside its brief");
+
+contextCommand
+  .command("list")
+  .argument("<id>", "Task ID")
+  .description("List the references attached to a Task")
+  .action(async (id: string, _options, cmd: Command) => {
+    try {
+      const task = await getClient(cmd).request<JsonObject>("GET", idPath("tasks", id));
+      const entries = contextEntries(task);
+      const rows =
+        getOutputFormat(cmd) === "table"
+          ? entries.map((e) => ({
+              id: str(e.id),
+              kind: str(e.kind),
+              ref: str(e.ref),
+              added_by: str(e.added_by),
+              added_at: time(e.added_at),
+            }))
+          : entries;
+      await outputList(cmd, rows, {
+        columns: ["ENTRY ID", "KIND", "REFERENCE", "ADDED BY", "ADDED"],
+        keys: ["id", "kind", "ref", "added_by", "added_at"],
+      });
+    } catch (err) {
+      fail(cmd, err, TASKS_LIST);
+    }
+  });
+
+contextCommand
+  .command("add")
+  .argument("<id>", "Task ID")
+  .description("Attach one reference to a Task; its run reads it when it starts (not on a done or cancelled Task)")
+  .option("--wiki <path>", "A company wiki page, such as wiki/priorities.md")
+  .option("--goal-page <path>", "A page of a Goal, such as goals/<goal-id>/status.md")
+  .option("--task <task_id>", "Another Task: its title, status, result and files")
+  .option("--task-file <path>", "A file a Task wrote, such as tasks/<task-id>/report.md")
+  .action(async (id: string, _options, cmd: Command) => {
+    try {
+      const body = contextRef(cmd.opts());
+      const client = getClient(cmd);
+      // agno answers an attached reference with the Task unchanged; the ids tell the two apart.
+      const before = new Set(contextEntries(await client.request<JsonObject>("GET", idPath("tasks", id))).map((e) => e.id));
+      const task = await client.request<JsonObject>("POST", idPath("tasks", id, "/context"), jsonBody(body));
+      const added = contextEntries(task).find((e) => !before.has(e.id));
+      if (!added) {
+        if (getOutputFormat(cmd) !== "table") printJson(task);
+        process.stderr.write(`Task ${id} already holds this reference. Nothing changed.\n`);
+        return;
+      }
+      reportMutation(
+        cmd,
+        task,
+        `Attached ${str(added.kind)} ${str(added.ref)} to Task ${str(task.title)} (${id}) as entry ${str(added.id)}.`,
+      );
+    } catch (err) {
+      failContext(cmd, err, id);
+    }
+  });
+
+contextCommand
+  .command("remove")
+  .argument("<id>", "Task ID")
+  .argument("<entry_id>", "Entry ID, as `tasks context list` shows it")
+  .description("Remove one reference from a Task's context (not on a done or cancelled Task)")
+  .action(async (id: string, entryId: string, _options, cmd: Command) => {
+    try {
+      const task = await getClient(cmd).request<JsonObject>(
+        "DELETE",
+        idPath("tasks", id, `/context/${encodeURIComponent(entryId)}`),
+      );
+      reportMutation(cmd, task, `Removed context entry ${entryId} from Task ${str(task.title)} (${id}).`);
+    } catch (err) {
+      failContext(cmd, err, id);
+    }
   });
 
 tasksCommand

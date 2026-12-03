@@ -10,6 +10,7 @@ ixora company sources list | add | remove <id> | restore <id>
 ixora company routines list | get [id] | create | update <id> | trigger <id> | pause <id> | resume <id> | runs <id> | archive <id> | restore <id>
 ixora company projects list | get [id] | create | update <id> | approve <id> | complete <id> | cancel <id> | delete <id> | restore <id>
 ixora company tasks list | get [id] | create | update <id> | accept <id> | start <id> | revise <id> | review <id> | complete <id> | cancel <id> | backlog <id> | cancel-run <id> | runs <id> | files [id] | file [id] [path] | delete <id> | restore <id>
+ixora company tasks context list <id> | add <id> | remove <id> <entry_id>
 ixora company notes list | get [path]
 ixora company apply <file> [--dry-run]
 ```
@@ -51,6 +52,8 @@ Each route checks a scope; `ixora roles show <role>` lists what a role holds.
 | `tasks start` | `tasks:read`, `tasks:write` and `wiki:read`, plus permission to run the Task's executor |
 | `tasks delete` | `tasks:read` and `tasks:delete` |
 | `tasks restore` | `tasks:delete` |
+| `tasks context list` | `tasks:read` |
+| `tasks context add`, `remove` | `tasks:write`. `add` also needs `wiki:read`, and `tasks:read` for a Task or a Task's file |
 | `apply` | `goals:write`; `sources:write` when the file has Sources, and the admin role when one is read from the server's disk; `routines:write` and `schedules:write` when it has Routines. In a table, `apply` also reads `company-setup` first to report what it added; without `goals:read` it still applies and prints a shorter summary. |
 
 Company records are shared to read: every user with the read scope sees every Goal, Source, Routine, Project, and Task.
@@ -65,7 +68,7 @@ A record belongs to the user who created it (`Created by`, `Owner`). The member 
 | `apply` | No Goal exists yet, or they own the `company-setup` Goal |
 | Edit, pause, resume, trigger, or archive a Routine | They own the Routine |
 | Edit, approve, complete, cancel, archive, or restore a Project (restore: also every Task its archive took) | They own the Project |
-| Edit, accept, start, review, cancel, archive, or restore a Task | They own the Task |
+| Edit, accept, start, review, cancel, archive, or restore a Task; attach or remove its context | They own the Task |
 | Write the company wiki; delete a Routine for good | Never (admin) |
 | Add or restore a Source read from the server's disk (`markdown`, or `git` that is not an `https://` URL), also through `apply` | Never (admin) |
 
@@ -287,6 +290,36 @@ ixora company tasks restore <id>
 - `runs` lists the Task's runs, over every executor it had: `RUN ID`, `TYPE`, `EXECUTOR`, `STATUS`, `CREATED`, `UPDATED`.
 - `files` lists the files the Task's runs wrote: `PATH`, `BYTES`, `VERSION`, `UPDATED`. `--limit` is at most 200. `file` prints one of them; pass the path as `files` lists it. Without an id or path, both ask you to choose in a terminal. See [Files](#files).
 - `delete` archives the Task and asks first; `--yes` skips the prompt, which is required without a terminal. A Task whose run is live is refused with `Task <id> has a live run. Cancel it first with ixora company tasks cancel-run <id>.`, also under `--dry-run`. `restore` brings it back.
+
+### A Task's context
+
+A Task's run is given its brief and the context attached to the Task, and nothing else of the company. Each context entry is a reference that the run reads when it starts.
+
+```bash
+ixora company tasks context list <id>
+ixora company tasks context add <id> --wiki wiki/priorities.md
+ixora company tasks context add <id> --goal-page goals/<goal-id>/status.md
+ixora company tasks context add <id> --task <task_id>
+ixora company tasks context add <id> --task-file tasks/<task-id>/report.md
+ixora company tasks context remove <id> <entry_id>
+```
+
+| `add` flag | Attaches |
+|---|---|
+| `--wiki <path>` | A company wiki page. A path without `wiki/` gets it. |
+| `--goal-page <path>` | A page of a Goal, such as `goals/<goal-id>/status.md`. |
+| `--task <task_id>` | Another Task: its title, status, result and files. |
+| `--task-file <path>` | A file a Task wrote, such as `tasks/<task-id>/report.md`. |
+
+- `add` takes exactly one flag. No flag, or more than one, exits `1` before the CLI calls the server.
+- `list` columns: `ENTRY ID`, `KIND`, `REFERENCE`, `ADDED BY`, `ADDED`. `tasks get` shows the same entries in its `Context` row.
+- `remove` takes an entry id from `list`.
+- A reference the Task already holds is not added twice. `add` then prints `Task <id> already holds this reference. Nothing changed.` and exits `0`.
+- A Task holds at most 50 entries.
+- The context of a done or cancelled Task cannot change: `Task <id> is done, so its context cannot change.` (exit `1`).
+- A reference that names nothing is refused with the server's reason, for example `wiki/missing.md does not exist. Attach a file that exists.` (exit `1`).
+- Only the Task's owner or an admin changes its context: `Only Task <id>'s owner or an admin may change its context.` (exit `1`).
+- A Task's own run cannot change its context.
 
 ### Moving a Task
 

@@ -1869,6 +1869,115 @@ describe("ixora company", () => {
     });
   });
 
+  // ── tasks context ─────────────────────────────────────────────────────────
+
+  describe("tasks context", () => {
+    const WIKI_ENTRY = { id: "e-1", kind: "wiki", ref: "wiki/priorities.md", added_by: "devuser", added_at: T };
+    const TASK_ENTRY = { id: "e-2", kind: "task", ref: "t-0", added_by: "devuser", added_at: T };
+    const WITH_CONTEXT = { ...BACKLOG_TASK, context: [WIKI_ENTRY] };
+
+    it("tasks get shows the attached context", async () => {
+      serve({ "GET /company/tasks/t-1": WITH_CONTEXT });
+      await run("tasks", "get", "t-1", "-o", "table");
+      expect(stdout()).toMatch(/Context:\s+e-1  wiki  wiki\/priorities\.md/);
+    });
+
+    it("list prints one row per entry, and the stored entries as JSON", async () => {
+      serve({ "GET /company/tasks/t-1": WITH_CONTEXT });
+      await run("tasks", "context", "list", "t-1", "-o", "table");
+      expect(stdout()).toMatch(/ENTRY ID\s+KIND\s+REFERENCE\s+ADDED BY/);
+      expect(stdout()).toMatch(/e-1\s+wiki\s+wiki\/priorities\.md\s+devuser/);
+
+      outSpy.mockClear();
+      await run("tasks", "context", "list", "t-1", "-o", "json");
+      expect(JSON.parse(stdout()).data).toEqual([WIKI_ENTRY]);
+    });
+
+    it.each([
+      [["--wiki", "wiki/priorities.md"], { kind: "wiki", ref: "wiki/priorities.md" }],
+      [["--goal-page", `goals/${PID}/status.md`], { kind: "goal", ref: `goals/${PID}/status.md` }],
+      [["--task", "t-0"], { kind: "task", ref: "t-0" }],
+      [["--task-file", "tasks/t-0/report.md"], { kind: "file", ref: "tasks/t-0/report.md" }],
+    ])("add %j sends one ContextRef", async (flags, body) => {
+      serve({
+        "GET /company/tasks/t-1": WITH_CONTEXT,
+        "POST /company/tasks/t-1/context": { ...WITH_CONTEXT, context: [WIKI_ENTRY, { ...TASK_ENTRY, ...body }] },
+      });
+      await run("tasks", "context", "add", "t-1", ...flags, "-o", "table");
+      expect(sent("POST")).toEqual(body);
+      expect(stderr()).toContain(`Success: Attached ${body.kind} ${body.ref} to Task Clear QSYSOPR backlog (t-1) as entry e-2.`);
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("add refuses no reference, two references and a blank one before calling the server", async () => {
+      await run("tasks", "context", "add", "t-1");
+      expect(stderr()).toContain("Name what to attach: pass one of --wiki, --goal-page, --task or --task-file.");
+      errSpy.mockClear();
+      await run("tasks", "context", "add", "t-1", "--wiki", "wiki/a.md", "--task", "t-0");
+      expect(stderr()).toContain("Attach one reference per command: pass only one of --wiki, --task.");
+      errSpy.mockClear();
+      await run("tasks", "context", "add", "t-1", "--task", " ");
+      expect(stderr()).toContain("--task must not be blank.");
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("add of a reference the Task already holds reports no change", async () => {
+      serve({ "GET /company/tasks/t-1": WITH_CONTEXT, "POST /company/tasks/t-1/context": WITH_CONTEXT });
+      await run("tasks", "context", "add", "t-1", "--wiki", "priorities.md", "-o", "table");
+      expect(stderr()).toContain("Task t-1 already holds this reference. Nothing changed.");
+      expect(stderr()).not.toContain("Success");
+    });
+
+    it("remove deletes the entry by id", async () => {
+      serve({ "DELETE /company/tasks/t-1/context/e-1": { ...WITH_CONTEXT, context: [] } });
+      await run("tasks", "context", "remove", "t-1", "e-1", "-o", "table");
+      expect(calls()).toEqual([["DELETE", "/company/tasks/t-1/context/e-1"]]);
+      expect(stderr()).toContain("Success: Removed context entry e-1 from Task Clear QSYSOPR backlog (t-1).");
+    });
+
+    it.each([
+      [
+        "an entry the Task does not hold",
+        new APIError(404, '{"detail":"Context entry e-9 not found on this Task"}'),
+        "Task t-1 has no context entry e-9. Run `ixora company tasks context list t-1` to see its entries.",
+      ],
+      [
+        "a done Task",
+        new APIError(409, '{"detail":"The context of a done Task cannot change"}'),
+        "Task t-1 is done, so its context cannot change.",
+      ],
+      [
+        "a caller who does not own the Task",
+        new APIError(403, '{"detail":"Only this Task\'s owner or an admin may change it."}'),
+        "Only Task t-1's owner or an admin may change its context.",
+      ],
+    ])("remove on %s says so", async (_what, error, message) => {
+      serve({ "DELETE /company/tasks/t-1/context/e-9": error });
+      await run("tasks", "context", "remove", "t-1", "e-9");
+      expect(stderr()).toContain(`Error: ${message}`);
+      expect(process.exitCode).toBe(1);
+    });
+
+    it.each([
+      [
+        new APIError(404, '{"detail":"Task not found: t-9"}'),
+        ["--task", "t-9"],
+        "Task t-9 does not exist, so it cannot be attached. Run `ixora company tasks list` to see available IDs.",
+      ],
+      [
+        new APIError(422, '{"detail":"wiki/missing.md does not exist. Attach a file that exists."}'),
+        ["--wiki", "missing.md"],
+        "wiki/missing.md does not exist. Attach a file that exists.",
+      ],
+    ])("add names an unreadable reference: %s", async (error, flags, message) => {
+      serve({ "GET /company/tasks/t-1": WITH_CONTEXT, "POST /company/tasks/t-1/context": error });
+      await run("tasks", "context", "add", "t-1", ...flags);
+      expect(stderr()).toContain(`Error: ${message}`);
+      expect(process.exitCode).toBe(1);
+    });
+  });
+
   // ── tasks start ───────────────────────────────────────────────────────────
 
   describe("tasks start", () => {
