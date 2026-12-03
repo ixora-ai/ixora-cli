@@ -72,7 +72,7 @@ The CLI never asks for IBM i credentials up front. `ixora connections add` shows
 | `agents list\|get\|run\|runs\|continue\|pending\|resume\|cancel` | Run agents, continue paused runs, and manage background runs |
 | `agents init\|apply\|diff\|inspect\|bind\|versions\|rollback\|set-model\|set-approval\|delete` | Create, apply, and version manifest agents; inspect an agent's effective settings; bind profile slots to connections; set an agent's default model and approval mode, and the instance's default approval mode; archive an agent |
 | `agents skills push\|list\|get\|delete` / `agents toolsets list\|get` | Platform skills that manifests reference, in personal or instance scope; the curated IBM i toolset catalog |
-| `teams list\|get\|run\|runs\|continue\|resume\|cancel\|set-model` | Run and manage teams |
+| `teams list\|get\|run\|runs\|continue\|resume\|cancel\|compact\|set-model` | Run and manage teams |
 | `workflows list\|get\|run\|runs\|continue\|resume\|cancel` | Run and manage workflows (**gated**) |
 | `sessions list\|get\|create\|update\|delete\|delete-all\|runs\|compactions\|browse` | Manage sessions; `browse` is interactive |
 | `traces list\|get\|stats\|search\|browse` | Inspect traces; `browse` is interactive |

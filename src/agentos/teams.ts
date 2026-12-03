@@ -12,6 +12,7 @@ import {
 import {
   continueErrorContext,
   handleError,
+  isNotFoundError,
   isTimeoutError,
   sanitizeServerMessage,
 } from "../lib/agentos-errors.js";
@@ -21,6 +22,7 @@ import {
   getOutputFormat,
   outputDetail,
   outputList,
+  printJson,
   reportMutation,
   writeError,
 } from "../lib/agentos-output.js";
@@ -570,6 +572,50 @@ teamsCommand
       }
     },
   );
+
+interface CompactResult extends Record<string, unknown> {
+  status: string;
+  message: string;
+  compacted: boolean;
+}
+
+teamsCommand
+  .command("compact")
+  .argument("<team_id>", "Team ID")
+  .argument("<session_id>", "Session ID")
+  .description("Fold the older history of the team leader's conversation in a session into a summary now")
+  .action(async (teamId: string, sessionId: string, _options, cmd) => {
+    try {
+      // No SDK method yet: agno 3.3 added the route.
+      const result = await getClient(cmd).request<CompactResult>(
+        "POST",
+        `/teams/${encodeURIComponent(teamId)}/sessions/${encodeURIComponent(sessionId)}/compact`,
+      );
+      if (result.compacted) {
+        reportMutation(cmd, result, `Session ${sessionId} of team ${teamId}: ${result.message}`);
+        return;
+      }
+      // A decline is a 200 with compacted false: show the server's reason, and exit 1.
+      if (getOutputFormat(cmd) !== "table") printJson(result);
+      writeError(`Session ${sessionId} was not compacted (${result.status}): ${result.message}`);
+      process.exitCode = 1;
+    } catch (err) {
+      const detail = err instanceof Error ? sanitizeServerMessage(err.message).trim() : "";
+      // A bare "Not Found" is FastAPI's answer for a route the server lacks.
+      if (isNotFoundError(err) && detail === "Not Found") {
+        writeError(`${instanceLabel(cmd)} cannot compact a team session: its AgentOS needs agno 3.3 or later.`);
+        process.exitCode = 1;
+        return;
+      }
+      const session = isNotFoundError(err) && detail === "Session not found";
+      handleError(err, {
+        resource: session ? "Session" : "Team",
+        identifier: session ? sessionId : teamId,
+        listCommand: session ? "ixora sessions list --type team" : "ixora teams list",
+        ...urlContext(cmd),
+      });
+    }
+  });
 
 /** `set-model` with no team_id: choose in a terminal with table output; otherwise it is required. */
 async function chooseTeam(cmd: Command, client: AgentOSClient): Promise<string> {
