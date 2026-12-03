@@ -2,7 +2,7 @@
 
 `ixora` (npm package `@ibm/ixora`) drives a running Ixora instance. An *instance* is one AgentOS server: the API that hosts the agents. It runs on this machine from a release's compose file (local) or elsewhere (remote); the CLI never starts or stops it. The pages below follow the three sections of `ixora --help`:
 
-- **Management**: the instance list, sign-in and access, roles, MCP clients, IBM i connections, toolkits, secrets, the audit trail, feature flags.
+- **Management**: the instance list, sign-in and access, roles, MCP clients, IBM i connections, toolkits, secrets, interfaces, the audit trail, feature flags.
 - **Development**: building agents, and the skills bundle for your coding agent.
 - **Runtime**: running agents, teams and workflows, and reading what they did.
 
@@ -25,6 +25,7 @@
 - [Connections](runtime/connections.md): `connections` (`add`, `list`, `get`, `check`, `update`, `remove`, `default`), the stored IBM i sign-ons agents run under.
 - [Toolkits](runtime/toolkits.md): `toolkits` (`add`, `list`, `get`, `update`, `remove`, `test`), the external MCP servers agents call, in personal or instance scope; header values are kept in the instance's vault.
 - [Instance secrets](runtime/secrets.md): `secrets` (`set`, `list`, `remove`, admin), values such as integration API keys, stored in the instance's vault.
+- [Interfaces](runtime/interfaces.md): `interfaces` (`add slack`, `list`, `remove slack`, admin), the Slack bots that let people message an agent or team.
 - [Features](features.md): `features` (`list`, `enable`, `disable`) and the `IXORA_FEATURE_<NAME>` override for the gated groups.
 
 ## Development
