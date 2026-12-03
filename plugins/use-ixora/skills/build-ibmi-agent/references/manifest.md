@@ -46,7 +46,7 @@ tools:
 skills: [ibmi, {name: ops-runbook, scope: instance, version: 3}, {path: ./skills/my-skill}]   # platform skills (see Skills); apply pushes a {path} first
 knowledge: "User Documents"          # optional: a knowledge base by display name (ixora knowledge bases)
 learning: true                       # optional: wires the shared learning machine
-# company: false                     # optional: leave the Company tools off (on by default: read Products, Projects and Tasks, propose a Project or Task)
+# company: false                     # optional: leave the Company tools off (on by default: read Goals, Projects and Tasks, propose a Project or Task)
 options:                             # optional: raw agno Agent fields, under agno's names
   num_history_runs: 3
   add_history_to_context: true
