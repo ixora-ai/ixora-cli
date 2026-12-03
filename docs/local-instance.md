@@ -1,12 +1,52 @@
 # Run Ixora locally
 
-At the end of this page you have an Ixora instance running on your machine and the `ixora` CLI signed in to it as admin. We do it in two parts: start the instance with Docker or Podman, then register it with the CLI.
+At the end of this page you have an Ixora instance running on your machine and the `ixora` CLI signed in to it as admin. A coding agent or the release's install script does this for you. The manual steps below them do the same in two parts: start the instance with Docker or Podman, then register it with the CLI.
 
 The CLI does not start, stop or configure a local instance. Each Ixora release ships a `compose.yaml` and an `example.env`, and you run them with your container tool. Every command on this page works with both Docker and Podman: where they differ, both are shown.
 
 > **Ran the 0.x preview?** Read the [preview-to-v1 cutover guide](https://github.com/ixora-ai/ixora/blob/main/docs/release-notes/v1.md) before you start. There is no in-place upgrade. Stop the preview stack, as the guide shows, before you start v1.
 
-## What you need
+## Install with a coding agent
+
+Paste this prompt into a coding agent, such as Claude Code, IBM Bob or Cursor:
+
+```text
+Set up Ixora on this machine. Download
+https://github.com/ixora-ai/ixora/releases/latest/download/setup.md
+with curl, read the whole file, and follow it exactly.
+```
+
+The agent follows [`setup.md`](https://github.com/ixora-ai/ixora/blob/main/deploy/setup.md): it installs this CLI, downloads the latest stable release into `~/ixora` and starts the instance. It then gives you the commands that create the admin and sign the CLI in. You type the admin password yourself.
+
+## Install with one command
+
+You need Docker Desktop or Podman Desktop, installed and running, and Node.js 22 or later. On Linux, Docker Engine with the Compose plugin or Podman with `docker-compose` also works.
+
+Run the install script. It installs the latest stable release. To install another release, such as a prerelease, see [Ixora's configuration reference](https://github.com/ixora-ai/ixora/blob/main/docs/config.md#install-script).
+
+macOS and Linux:
+
+```bash
+curl -fsSL https://github.com/ixora-ai/ixora/releases/latest/download/install.sh | sh
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://github.com/ixora-ai/ixora/releases/latest/download/install.ps1 | iex
+```
+
+The script asks for one thing: a password for the admin user, of at least 12 characters. It checks the container tool and the ports, installs this CLI with npm, downloads the release's `compose.yaml` and `example.env` into `~/ixora`, writes `.env` with a random database password, starts the instance, creates the admin and signs the CLI in. It does not install Docker or Podman, and it never overwrites an existing `.env`.
+
+When it finishes, go to [Check it works](#check-it-works).
+
+The same script upgrades the instance (`--upgrade`) and removes it (`--uninstall`, with `--purge` to also delete the data). Every flag is in [Ixora's configuration reference](https://github.com/ixora-ai/ixora/blob/main/docs/config.md#install-script).
+
+## Manual setup
+
+The install script runs the steps below for you. Use them to run each step yourself.
+
+### What you need
 
 - **Docker or Podman, with Compose.** Check with `docker compose version`, or `podman compose version`.
   - Podman needs the `docker-compose` binary as its compose provider. On macOS: `brew install docker-compose`. On Linux, install the release binary and enable the Podman socket:
