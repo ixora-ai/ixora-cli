@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import type { AgentOSClient } from "@ibm/agentos-sdk";
 import type { Command } from "commander";
 import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { describeError } from "../lib/agentos-errors.js";

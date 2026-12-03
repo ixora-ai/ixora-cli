@@ -27,7 +27,7 @@ vi.mock("@inquirer/prompts", async () => {
   return { ...actual, select: selectFn, confirm: confirmFn };
 });
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
     agents = { get: agentsGetFn, list: agentsListFn };
@@ -65,7 +65,7 @@ vi.mock("@worksofadam/agentos-sdk", () => {
 const { createProgram } = await import("../../src/cli.js");
 const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js");
-const { APIError } = await import("@worksofadam/agentos-sdk");
+const { APIError } = await import("@ibm/agentos-sdk");
 /** A server refusal: `{"detail": message, "error_id": errorId}`. */
 const refusal = (status: number, message: string, errorId: string) =>
   new APIError(status, message, undefined, undefined, { errorId });
@@ -91,11 +91,14 @@ const ADAM = {
 };
 const OHINSPECT = { ...ADAM, name: "ohinspect@acmedev", user: "OHINSPECT", special_authorities: [] };
 const BOB = { ...ADAM, name: "bob@acmedev", user: "BOB", special_authorities: [] };
+/** Another person's connection, as the server shows it to a caller who may not read it. */
+const ADMINS = { owner: "admin", name: "ohinspect@acmedev" };
+type Conn = typeof ADAM | typeof ADMINS;
 
 /** A slot bound to `connection`; unbound, it runs on `fallback` (the caller's default) if given. */
 function slot(
   name: string,
-  connection: typeof ADAM | null,
+  connection: Conn | null,
   description: string | null = null,
   fallback?: typeof ADAM,
 ) {
@@ -108,7 +111,7 @@ function slot(
 }
 
 /** A slot bound to `connection` allowing override; the caller runs on `mine` (their default) if given. */
-function overridable(name: string, connection: typeof ADAM, mine?: typeof ADAM) {
+function overridable(name: string, connection: Conn, mine?: typeof ADAM) {
   const effective = mine ? { connection: mine, via: "default" } : { connection, via: "binding" };
   return { ...slot(name, connection), allow_override: true, effective };
 }
@@ -254,6 +257,24 @@ describe("agents bind/get/versions/rollback", () => {
       "",
       "PROFILE  CONNECTION  USER  SPECIAL AUTHORITIES",
       "default  ohinspect@acmedev (override allowed)  OHINSPECT  (none)",
+      "",
+    ]);
+  });
+
+  it("bind shows another person's connection in another slot by owner and name only", async () => {
+    requestFn.mockResolvedValueOnce({
+      bindings: [overridable("inspect", ADMINS), slot("release", ADAM)],
+      findings: [],
+      notes: [],
+    });
+    await run("bind", "order-holds", "release=adam@acmedev");
+    expect(process.exitCode).toBe(0);
+    expect(screen()).toEqual([
+      "Bound order-holds on test",
+      "",
+      "PROFILE  CONNECTION  USER  SPECIAL AUTHORITIES",
+      "inspect  ohinspect@acmedev (owner: admin, override allowed)",
+      "release  adam@acmedev  ADAM  *ALLOBJ *JOBCTL",
       "",
     ]);
   });
@@ -574,6 +595,19 @@ describe("agents bind/get/versions/rollback", () => {
     expect(table()).toEqual(["inspect  ohinspect@acmedev (override allowed)  OHINSPECT  (none)"]);
   });
 
+  it("get shows another person's connection by owner and name, with no user or special authorities", async () => {
+    agentsGetFn.mockResolvedValue({ id: "order-holds", name: "Order Holds" });
+    requestFn.mockResolvedValue({ ...RUNTIME, profiles: [slot("inspect", ADMINS)] });
+    await run("get", "order-holds");
+    expect(process.exitCode).toBe(0);
+    expect(stderr()).toBe("");
+    expect(screen().slice(-3)).toEqual([
+      "PROFILE  CONNECTION  USER  SPECIAL AUTHORITIES",
+      "inspect  ohinspect@acmedev (owner: admin)",
+      "",
+    ]);
+  });
+
   it("get says when a personal toolkit keeps everyone on the binding", async () => {
     agentsGetFn.mockResolvedValue({ id: "order-holds", name: "Order Holds" });
     requestFn.mockResolvedValue({
@@ -776,6 +810,16 @@ describe("agents bind/get/versions/rollback", () => {
     expect(out).toMatch(/4\s+published\s+v1\.1\.0@3f9c2e1\s+2026-09-22T14:03:11Z\s+\*/);
     expect(out).toMatch(/3\s+published\s+main@9a1b2c3, dirty\s/);
     expect(out).toMatch(/2\s+published\s+2026-09-20T08:00:00Z/);
+  });
+
+  it("versions -o wide adds each version's model preferences", async () => {
+    requestFn.mockResolvedValue([
+      { ...VERSIONS[0], model: "ollama:qwen3.5", reasoning_model: "ollama:gemma4", followup_model: null },
+    ]);
+    await run("versions", "order-holds", "-o", "wide");
+    const out = stdout();
+    expect(out).toMatch(/CURRENT\s+MODEL\s+REASONING\s+FOLLOWUP/);
+    expect(out).toMatch(/\*\s+ollama:qwen3\.5\s+ollama:gemma4/);
   });
 
   it("versions -o json keeps the server's rows", async () => {

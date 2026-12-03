@@ -47,6 +47,6 @@ describe("constants", () => {
   });
 
   it("points a local instance's UI at the release compose file's default port", () => {
-    expect(LOCAL_UI_URL).toBe("http://localhost:3000");
+    expect(LOCAL_UI_URL).toBe("http://localhost:13000");
   });
 });

@@ -4,8 +4,8 @@ import {
   parsePositiveInt,
   scopeOption,
 } from "../lib/agentos-options.js";
-import { AgentStream, APIError } from "@worksofadam/agentos-sdk";
-import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import { AgentStream, APIError } from "@ibm/agentos-sdk";
+import type { AgentOSClient } from "@ibm/agentos-sdk";
 import { confirm, select } from "../lib/lazy-deps.js";
 import chalk from "chalk";
 import { Command, InvalidArgumentError } from "commander";
@@ -100,6 +100,7 @@ import type { PausedRunState } from "../lib/agentos-paused-runs.js";
 import { requestResumeStream, resumeErrorContext } from "../lib/agentos-resume.js";
 import {
   componentChoices,
+  MODEL_REFUSALS,
   modelRuleLabel,
   resolveModelChoice,
   type ModelWiring,
@@ -1062,7 +1063,9 @@ agentsCommand
 agentsCommand
   .command("versions")
   .argument("<agent_id>", "Agent ID")
-  .description("List an agent's versions and the git source of each; CURRENT marks the one that runs")
+  .description(
+    "List an agent's versions and the git source of each; CURRENT marks the one that runs (-o wide adds each version's models)",
+  )
   .action(async (agentId: string, _options, cmd) => {
     try {
       const client = getClient(cmd);
@@ -1079,10 +1082,26 @@ agentsCommand
               current: v.current ? "*" : "",
             }))
           : versions;
-      await outputList(cmd, rows as unknown as Record<string, unknown>[], {
-        columns: ["VERSION", "STAGE", "SOURCE", "CREATED", "CURRENT"],
-        keys: ["version", "stage", "source", "created_at", "current"],
-      });
+      // `-o wide` adds the model preferences the version's manifest named.
+      const spec: TableSpec = isWideOutput(cmd)
+        ? {
+            columns: ["VERSION", "STAGE", "SOURCE", "CREATED", "CURRENT", "MODEL", "REASONING", "FOLLOWUP"],
+            keys: [
+              "version",
+              "stage",
+              "source",
+              "created_at",
+              "current",
+              "model",
+              "reasoning_model",
+              "followup_model",
+            ],
+          }
+        : {
+            columns: ["VERSION", "STAGE", "SOURCE", "CREATED", "CURRENT"],
+            keys: ["version", "stage", "source", "created_at", "current"],
+          };
+      await outputList(cmd, rows as unknown as Record<string, unknown>[], spec);
     } catch (err) {
       handleError(err, {
         resource: "Agent",
@@ -1337,7 +1356,7 @@ agentsCommand
   .command("delete")
   .argument("<agent_id>", "Agent ID to archive")
   .description(
-    "Archive an agent (the id stays reserved; undo with `components restore`)",
+    "Archive an agent (the id stays reserved; undo with `components restore`). A team or workflow is archived with `components delete`",
   )
   .option("--dry-run", "Verify the agent exists and emit the plan as JSON")
   .action(async (agentId: string, _options, cmd) => {
@@ -1350,22 +1369,11 @@ agentsCommand
         return;
       }
 
-      try {
-        await client.agents.get(agentId);
-      } catch (err) {
-        if (err instanceof APIError && err.status === 404) {
-          writeError(
-            `Agent '${agentId}' not found. Run \`ixora agents list\` to see available IDs.`,
-          );
-          process.exitCode = 1;
-          return;
-        }
-        throw err;
-      }
-
+      await client.agents.get(agentId);
       // The builder route archives (agno 3.0 component semantics): the id
       // stays reserved and `POST /components/{id}/restore` brings the agent
       // back; the schedules the archive disabled stay disabled until resumed.
+      // It archives agents only: a team or workflow id is 404.
       await client.request("DELETE", `/agents/${agentId}`);
       reportMutation(
         cmd,
@@ -1373,6 +1381,13 @@ agentsCommand
         `Agent ${agentId} archived (restore with \`ixora components restore ${agentId}\`).`,
       );
     } catch (err) {
+      if (err instanceof APIError && err.status === 404) {
+        writeError(
+          `Agent '${agentId}' not found. \`agents delete\` archives agents only: archive a team or workflow with \`ixora components delete ${agentId}\`. Run \`ixora agents list\` to see agent IDs.`,
+        );
+        process.exitCode = 1;
+        return;
+      }
       handleError(err, {
         resource: "Agent",
         identifier: agentId,
@@ -1646,16 +1661,6 @@ async function runAgentStream(
   });
   return AgentStream.fromSSEResponse(response, controller);
 }
-
-/**
- * `PUT /agents/{id}/model` 400 refusals (`error_id`) whose message says what
- * to fix. Its 409 (`model_not_overridable`) and 403 (`not_agent_owner`) print
- * bare through `handleError`.
- */
-const MODEL_REFUSALS: ReadonlySet<string> = new Set([
-  "model_not_in_catalog",
-  "model_unavailable",
-]);
 
 /** `PUT /agents/{id}/bindings` refusals (`error_id`) whose message says what to fix. */
 const BIND_REFUSALS: ReadonlySet<string> = new Set([

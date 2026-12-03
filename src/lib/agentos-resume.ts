@@ -1,4 +1,4 @@
-import { AgentStream, type AgentOSClient } from "@worksofadam/agentos-sdk";
+import { AgentStream, type AgentOSClient } from "@ibm/agentos-sdk";
 import { PATH_PREFIX } from "./agentos-background.js";
 import { type ErrorContext, isNotFoundError } from "./agentos-errors.js";
 import type { ResourceType } from "./agentos-stream.js";

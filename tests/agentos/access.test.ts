@@ -235,6 +235,15 @@ describe("access commands", () => {
       expect(stdout()).not.toContain("jwt-login");
     });
 
+    it("refuses a --label with a control character before any request", async () => {
+      stubFetch({ "POST /auth/login": () => reply(200, LOGIN) });
+
+      await run("login", "-i", "prod", "--user", "bob", "--password-stdin", "--label", "ci\tbox");
+
+      expect(calls).toHaveLength(0);
+      expect(stderr()).toContain("Use 1 to 64 characters, with no control characters.");
+    });
+
     it("redeems an invite code: password_required, then a chosen password", async () => {
       restoreTTY();
       restoreTTY = setTTY(true);

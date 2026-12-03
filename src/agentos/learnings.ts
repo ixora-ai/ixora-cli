@@ -5,7 +5,7 @@ import {
   APIError,
   type LearningResponse,
   type LearningUserStats,
-} from "@worksofadam/agentos-sdk";
+} from "@ibm/agentos-sdk";
 import { parsePositiveInt } from "../lib/agentos-options.js";
 import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
@@ -430,7 +430,7 @@ learningsCommand
         writeWarning(
           "learned_knowledge records created here are not returned by agents' search_learnings on Ixora " +
             "(the store reads the knowledge base). Use --type entity_memory for system facts; " +
-            "see ibmi-agi/ixora#282.",
+            "see ixora-ai/ixora#282.",
         );
       }
     } catch (err) {

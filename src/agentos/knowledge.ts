@@ -2,6 +2,8 @@ import { parsePositiveInt } from "../lib/agentos-options.js";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { Command, Option } from "commander";
+import { APIError } from "@ibm/agentos-sdk";
+import type { AgentOSClient } from "@ibm/agentos-sdk";
 import { getBaseUrl, getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
 import {
@@ -11,22 +13,106 @@ import {
   printJson,
   reportMutation,
   writeError,
+  writeWarning,
 } from "../lib/agentos-output.js";
-import { isPromptCancellation } from "../lib/agentos-admin.js";
-import type { AgentOSClient } from "@worksofadam/agentos-sdk";
-import { ago, PICK_LIMIT, pageChoices, pickArgument } from "../lib/agentos-pick.js";
+import { isPromptCancellation, jsonBody } from "../lib/agentos-admin.js";
+import { ago, canPick, needArgument, PICK_LIMIT, pageChoices, pickArgument, pickOne } from "../lib/agentos-pick.js";
+import { confirmed } from "./roles.js";
 
-/** A knowledge base as `GET /config` lists it. */
-interface KnowledgeInstance {
-  id?: string;
-  name?: string;
-  db_id?: string;
-  table?: string;
+/** A knowledge base as `GET /knowledge-bases` lists it. */
+export interface KnowledgeBase {
+  id: string;
+  name: string;
+  description: string;
+  embedder: string | null;
+  dimensions: number | null;
+  table_name: string;
+  builtin: boolean;
+  /** agno's id: the `knowledge_id` of the content, status and search routes. */
+  knowledge_id: string | null;
+  created_by: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+  available: boolean;
+  documents: number | null;
+  agents: string[];
 }
 
-/** `GET /config`, the part `knowledge bases` reads. */
-interface ConfigShape {
-  knowledge?: { knowledge_instances?: KnowledgeInstance[] };
+/** agno's knowledge ids look like a UUID: they need no lookup. */
+const AGNO_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+const basePath = (ref: string, suffix = "") => `/knowledge-bases/${encodeURIComponent(ref)}${suffix}`;
+
+/**
+ * The `knowledge_id` agno's knowledge routes take for `--knowledge-id`: a
+ * knowledge base's id or name becomes agno's id for it. An agno id, or a name
+ * the instance does not know, passes through unchanged (agno answers).
+ */
+export async function knowledgeIdOf(
+  client: AgentOSClient,
+  ref: string | undefined,
+): Promise<string | undefined> {
+  if (ref === undefined || AGNO_ID.test(ref)) return ref;
+  try {
+    const base = await client.request<KnowledgeBase>("GET", basePath(ref));
+    return base.knowledge_id ?? ref;
+  } catch (err) {
+    if (err instanceof APIError && err.status === 404) return ref;
+    throw err;
+  }
+}
+
+/** `a, b` or `(none)`. */
+function agentsText(agents: string[]): string {
+  return agents.length ? agents.join(", ") : "(none)";
+}
+
+/** The knowledge base `ref` names, chosen in a terminal when omitted. */
+async function chooseBase(
+  cmd: Command,
+  ref: string | undefined,
+  message: string,
+  customOnly: boolean,
+): Promise<string> {
+  if (ref !== undefined) return ref;
+  if (!canPick(cmd)) throw needArgument("a knowledge base id", "ixora knowledge bases");
+  const bases = await getClient(cmd).request<KnowledgeBase[]>("GET", "/knowledge-bases");
+  return pickOne(
+    message,
+    bases.map((b) => ({
+      name: `${b.id}  ${b.name}`,
+      value: b.id,
+      description: b.embedder ?? undefined,
+      disabled: customOnly && b.builtin ? "built-in" : false,
+    })),
+    { empty: `No knowledge bases on ${instanceLabel(cmd)}. Create one: ixora knowledge create "<name>"` },
+  );
+}
+
+/** One knowledge base, as `get`, `create` and `update` print it. */
+function printBase(cmd: Command, b: KnowledgeBase, extra: Record<string, unknown> = {}): void {
+  if (getOutputFormat(cmd) !== "table") {
+    outputDetail(cmd, { ...b, ...extra } as unknown as Record<string, unknown>, { labels: [], keys: [] });
+    return;
+  }
+  outputDetail(
+    cmd,
+    {
+      id: b.id,
+      name: b.name,
+      description: b.description || "(none)",
+      embedder: b.available ? (b.embedder ?? "") : `${b.embedder ?? ""} (unavailable)`,
+      dimensions: b.dimensions ?? "",
+      documents: b.documents ?? "",
+      created_by: b.builtin ? "(built-in)" : (b.created_by ?? ""),
+      knowledge_id: b.knowledge_id ?? "",
+      agents: agentsText(b.agents),
+    },
+    {
+      labels: ["ID", "Name", "Description", "Embedder", "Dimensions", "Documents", "Created by", "Knowledge ID", "Agents"],
+      keys: ["id", "name", "description", "embedder", "dimensions", "documents", "created_by", "knowledge_id", "agents"],
+    },
+  );
 }
 
 /**
@@ -80,7 +166,7 @@ knowledgeCommand
         name: opts.name,
         description: opts.description,
         dbId: opts.dbId,
-        knowledgeId: opts.knowledgeId,
+        knowledgeId: await knowledgeIdOf(client, opts.knowledgeId),
       };
 
       if (filePath) {
@@ -118,8 +204,9 @@ knowledgeCommand
           },
         );
       }
+      const scope = opts.knowledgeId ? ` --knowledge-id ${opts.knowledgeId}` : "";
       process.stderr.write(
-        `Check status: ixora knowledge status ${result.id}\n`,
+        `Check status: ixora knowledge status ${result.id}${scope}\n`,
       );
     } catch (err) {
       handleError(err, {
@@ -155,7 +242,7 @@ knowledgeCommand
         sortBy: opts.sortBy,
         sortOrder: opts.sortOrder,
         dbId: opts.dbId,
-        knowledgeId: opts.knowledgeId,
+        knowledgeId: await knowledgeIdOf(client, opts.knowledgeId),
       });
 
       const r = result as unknown as Record<string, unknown>;
@@ -181,18 +268,30 @@ knowledgeCommand
 
 knowledgeCommand
   .command("get")
-  .argument("[content_id]", "Content ID; omit it to choose in a terminal")
-  .description("Get knowledge content details")
-  .option("--db-id <id>", "Database ID")
-  .option("--knowledge-id <id>", "Knowledge base ID")
+  .argument("[id]", "Knowledge base id or name, or a content ID; omit it to choose content in a terminal")
+  .description(
+    "Show a knowledge base (embedder, documents, agents that use it), or knowledge content by its ID",
+  )
+  .option("--db-id <id>", "Database ID (content)")
+  .option("--knowledge-id <id>", "Knowledge base of the content: its id, name, or agno ID")
   .action(async (contentId: string | undefined, _options, cmd) => {
     const opts = cmd.optsWithGlobals();
     try {
       const client = getClient(cmd);
+      // A knowledge base first: content IDs never name one. --knowledge-id
+      // or --db-id say the argument is content.
+      if (contentId !== undefined && !opts.knowledgeId && !opts.dbId) {
+        try {
+          printBase(cmd, await client.request<KnowledgeBase>("GET", basePath(contentId)));
+          return;
+        } catch (err) {
+          if (!(err instanceof APIError && err.status === 404)) throw err;
+        }
+      }
       contentId ??= await chooseContent(cmd, client, opts);
       const result = await client.knowledge.get(contentId, {
         dbId: opts.dbId,
-        knowledgeId: opts.knowledgeId,
+        knowledgeId: await knowledgeIdOf(client, opts.knowledgeId),
       });
 
       const format = getOutputFormat(cmd);
@@ -260,7 +359,7 @@ knowledgeCommand
         searchType: opts.searchType,
         maxResults: opts.maxResults,
         dbId: opts.dbId,
-        knowledgeId: opts.knowledgeId,
+        knowledgeId: await knowledgeIdOf(client, opts.knowledgeId),
         page: opts.page,
         limit: opts.limit,
       });
@@ -317,7 +416,7 @@ knowledgeCommand
       const client = getClient(cmd);
       const result = await client.knowledge.getStatus(contentId, {
         dbId: opts.dbId,
-        knowledgeId: opts.knowledgeId,
+        knowledgeId: await knowledgeIdOf(client, opts.knowledgeId),
       });
 
       const s = result as Record<string, unknown>;
@@ -372,7 +471,7 @@ knowledgeCommand
       const client = getClient(cmd);
       await client.knowledge.delete(contentId, {
         dbId: opts.dbId,
-        knowledgeId: opts.knowledgeId,
+        knowledgeId: await knowledgeIdOf(client, opts.knowledgeId),
       });
       reportMutation(
         cmd,
@@ -395,7 +494,7 @@ knowledgeCommand
       const client = getClient(cmd);
       await client.knowledge.deleteAll({
         dbId: opts.dbId,
-        knowledgeId: opts.knowledgeId,
+        knowledgeId: await knowledgeIdOf(client, opts.knowledgeId),
       });
       reportMutation(
         cmd,
@@ -418,7 +517,7 @@ knowledgeCommand
       const client = getClient(cmd);
       const result = await client.knowledge.getConfig({
         dbId: opts.dbId,
-        knowledgeId: opts.knowledgeId,
+        knowledgeId: await knowledgeIdOf(client, opts.knowledgeId),
       });
 
       const format = getOutputFormat(cmd);
@@ -447,20 +546,147 @@ knowledgeCommand
 
 knowledgeCommand
   .command("bases")
-  .description("List available knowledge bases")
+  .description("List the knowledge bases: built-in and created, with embedder, creator and document count")
   .action(async (_options, cmd) => {
     try {
-      const client = getClient(cmd);
-      const config = (await client.getConfig()) as unknown as ConfigShape;
-      const instances: KnowledgeInstance[] =
-        config.knowledge?.knowledge_instances ?? [];
-
-      await outputList(cmd, instances as unknown as Record<string, unknown>[], {
-        columns: ["ID", "NAME", "DB", "TABLE"],
-        keys: ["id", "name", "db_id", "table"],
-      });
+      const bases = await getClient(cmd).request<KnowledgeBase[]>("GET", "/knowledge-bases");
+      const table = getOutputFormat(cmd) === "table";
+      await outputList(
+        cmd,
+        (table
+          ? bases.map((b) => ({
+              ...b,
+              embedder: b.available ? (b.embedder ?? "") : `${b.embedder ?? ""} (unavailable)`,
+              created_by: b.builtin ? "(built-in)" : (b.created_by ?? ""),
+              documents: b.documents ?? "",
+            }))
+          : bases) as unknown as Record<string, unknown>[],
+        {
+          columns: ["ID", "NAME", "EMBEDDER", "CREATED BY", "DOCUMENTS"],
+          keys: ["id", "name", "embedder", "created_by", "documents"],
+        },
+      );
     } catch (err) {
       handleError(err, { resource: "Knowledge base", ...urlContext(cmd) });
+    }
+  });
+
+knowledgeCommand
+  .command("create")
+  .argument("<name>", "Display name; its id (a slug) comes from it and never changes")
+  .description("Create a knowledge base: the server embeds one test string to check the embedder")
+  .option("--embedder <provider:model>", "Embedding model (default: the instance's IXORA_EMBEDDING_MODEL)")
+  .option("--description <text>", "What it holds")
+  .action(async (name: string, options: { embedder?: string; description?: string }, cmd) => {
+    try {
+      const body: Record<string, unknown> = { name };
+      if (options.embedder !== undefined) body.embedder = options.embedder;
+      if (options.description !== undefined) body.description = options.description;
+      const b = await getClient(cmd).request<KnowledgeBase>("POST", "/knowledge-bases", jsonBody(body));
+      printBase(cmd, b);
+      if (getOutputFormat(cmd) === "table") {
+        process.stderr.write(
+          `Created knowledge base ${b.id} on ${instanceLabel(cmd)}. Add content: ixora knowledge upload <file> --knowledge-id ${b.id}\n`,
+        );
+      }
+    } catch (err) {
+      handleError(err, urlContext(cmd));
+    }
+  });
+
+knowledgeCommand
+  .command("update")
+  .argument("[id]", "Knowledge base id or name; omit it to choose in a terminal")
+  .description("Change a knowledge base's display name or description (its id stays)")
+  .option("--name <name>", "New display name")
+  .option("--description <text>", "New description")
+  .action(async (ref: string | undefined, options: { name?: string; description?: string }, cmd) => {
+    try {
+      if (options.name === undefined && options.description === undefined) {
+        writeError("Nothing to update. Pass --name or --description.");
+        process.exitCode = 1;
+        return;
+      }
+      const id = await chooseBase(cmd, ref, "Knowledge base to update", true);
+      const body: Record<string, unknown> = {};
+      if (options.name !== undefined) body.name = options.name;
+      if (options.description !== undefined) body.description = options.description;
+      const b = await getClient(cmd).request<KnowledgeBase>("PATCH", basePath(id), jsonBody(body));
+      printBase(cmd, b);
+    } catch (err) {
+      if (isPromptCancellation(err)) throw err;
+      handleError(err, urlContext(cmd));
+    }
+  });
+
+knowledgeCommand
+  .command("set-embedder")
+  .argument("[id]", "Knowledge base id or name; omit it to choose in a terminal")
+  .argument("[embedder]", "New embedding model, provider:model")
+  .description("Re-embed every document of a knowledge base with another embedding model (no re-upload)")
+  .option("--yes", "Re-embed without the confirmation prompt")
+  .action(async (ref: string | undefined, embedder: string | undefined, options: { yes?: boolean }, cmd) => {
+    try {
+      const client = getClient(cmd);
+      const id = await chooseBase(cmd, ref, "Knowledge base to re-embed", true);
+      if (embedder === undefined) {
+        writeError("Give the new embedding model as provider:model, for example ollama:nomic-embed-text.");
+        process.exitCode = 1;
+        return;
+      }
+      const current = await client.request<KnowledgeBase>("GET", basePath(id));
+      const ok = await confirmed(
+        options.yes,
+        `Re-embed ${current.id} (${current.documents ?? 0} documents) with ${embedder}, replacing ${current.embedder}? ` +
+          `Search uses the new model from then on. Agents that use it: ${agentsText(current.agents)}.`,
+        "re-embed",
+      );
+      if (!ok) return;
+      const b = await client.request<KnowledgeBase & { reembedded: number }>(
+        "POST",
+        basePath(id, "/embedder"),
+        jsonBody({ embedder }),
+      );
+      printBase(cmd, b, { reembedded: b.reembedded });
+      if (getOutputFormat(cmd) === "table") {
+        process.stderr.write(`Re-embedded ${b.reembedded} chunks of ${b.id} with ${b.embedder}.\n`);
+      }
+    } catch (err) {
+      if (isPromptCancellation(err)) throw err;
+      handleError(err, urlContext(cmd));
+    }
+  });
+
+knowledgeCommand
+  .command("remove")
+  .argument("[id]", "Knowledge base id or name; omit it to choose in a terminal")
+  .description("Remove a knowledge base and all its content; agents that use it find it missing")
+  .option("--yes", "Remove without the confirmation prompt")
+  .action(async (ref: string | undefined, options: { yes?: boolean }, cmd) => {
+    try {
+      const client = getClient(cmd);
+      const id = await chooseBase(cmd, ref, "Knowledge base to remove", true);
+      const current = await client.request<KnowledgeBase>("GET", basePath(id));
+      const ok = await confirmed(
+        options.yes,
+        `Remove knowledge base ${current.id} and its ${current.documents ?? 0} documents on ${instanceLabel(cmd)}? ` +
+          `This cannot be undone. Agents that use it: ${agentsText(current.agents)}.`,
+        "remove",
+      );
+      if (!ok) return;
+      const result = await client.request<{ id: string; removed: boolean; agents: string[] }>(
+        "DELETE",
+        basePath(current.id),
+      );
+      reportMutation(cmd, result as unknown as Record<string, unknown>, `Removed knowledge base ${result.id}.`);
+      if (getOutputFormat(cmd) === "table" && result.agents.length) {
+        writeWarning(
+          `These agents name it and find it missing on their next run: ${result.agents.join(", ")}. Remove it from their manifests.`,
+        );
+      }
+    } catch (err) {
+      if (isPromptCancellation(err)) throw err;
+      handleError(err, urlContext(cmd));
     }
   });
 
@@ -477,7 +703,7 @@ function chooseContent(
     empty: `No knowledge contents on ${instanceLabel(cmd)}. Add one first: ixora knowledge upload`,
     load: async () =>
       pageChoices(
-        await client.knowledge.list({ limit: PICK_LIMIT, dbId: opts.dbId, knowledgeId: opts.knowledgeId }),
+        await client.knowledge.list({ limit: PICK_LIMIT, dbId: opts.dbId, knowledgeId: await knowledgeIdOf(client, opts.knowledgeId) }),
         "id",
         (k) => ({ label: k.name, details: [k.type, k.status] }),
       ),

@@ -52,19 +52,34 @@ export interface Connection {
 }
 
 /**
+ * A connection the caller may not read (`GET /connections/{ref}` is its
+ * owner's and admins'), as binding rows show it: whose it is and its name.
+ */
+export interface ConnectionRef {
+  owner: string;
+  name: string;
+}
+
+/** Whether a binding row carries the full connection, not only its owner and name. */
+export function isFullConnection(connection: Connection | ConnectionRef): connection is Connection {
+  return "special_authorities" in connection;
+}
+
+/**
  * `GET|PUT /agents/{id}/bindings` row: a profile slot, the connection bound to
  * it, and the one it runs on for the caller (`effective`): the binding in
  * force (the caller's default instead when it allows override), else the
- * caller's default connection, else none.
+ * caller's default connection, else none. Another person's connection comes
+ * as a {@link ConnectionRef}, unless the caller is an admin.
  */
 export interface BindingRow {
   slot: string;
   description: string | null;
   requires: Record<string, unknown>;
-  connection: Connection | null;
+  connection: Connection | ConnectionRef | null;
   /** The binding in force allows override: a person with a default connection runs the slot on it. */
   allow_override: boolean;
-  effective: { connection: Connection; via: "binding" | "default" } | null;
+  effective: { connection: Connection | ConnectionRef; via: "binding" | "default" } | null;
 }
 
 export interface BindResponse {
@@ -109,6 +124,10 @@ export interface AgentVersion {
   dirty: boolean | null;
   created_at: string;
   current: boolean;
+  /** The version's manifest model preferences; null when it names none. */
+  model?: string | null;
+  reasoning_model?: string | null;
+  followup_model?: string | null;
 }
 
 /** `POST /agents/{id}/versions/{version}/current`. */
@@ -206,23 +225,25 @@ export const PROFILE_TABLE: TableSpec = {
  * Each slot and the connection it runs on for the caller: bound, `(your
  * default)`, or `(unbound)`. Those who can bind the agent (`canBind`: its
  * owner or an admin) see a binding that allows override as the binding,
- * `(override allowed)`.
+ * `(override allowed)`. Another person's connection shows its owner
+ * (`owner: <name>`) and no user or special authorities, which the server
+ * does not send.
  */
 export function profileRows(rows: BindingRow[], canBind = false): Array<Record<string, string>> {
   return rows.map((row) => {
     if (!row.effective) return { profile: row.slot, connection: "(unbound)", user: "", special: "" };
     const override = canBind && row.allow_override ? row.connection : null;
     const connection = override ?? row.effective.connection;
-    const note = override
-      ? " (override allowed)"
-      : row.effective.via === "default"
-        ? " (your default)"
-        : "";
+    const full = isFullConnection(connection);
+    const notes = [
+      ...(full ? [] : [`owner: ${connection.owner}`]),
+      ...(override ? ["override allowed"] : row.effective.via === "default" ? ["your default"] : []),
+    ];
     return {
       profile: row.slot,
-      connection: `${connection.name}${note}`,
-      user: connection.user,
-      special: specialAuthorities(connection),
+      connection: notes.length > 0 ? `${connection.name} (${notes.join(", ")})` : connection.name,
+      user: full ? connection.user : "",
+      special: full ? specialAuthorities(connection) : "",
     };
   });
 }

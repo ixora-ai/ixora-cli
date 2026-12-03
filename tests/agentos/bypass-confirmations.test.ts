@@ -13,7 +13,7 @@ const teamContinueFn = vi.fn();
 const workflowContinueFn = vi.fn();
 const runFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
     agents = { run: runFn, continue: continueFn };
@@ -42,7 +42,7 @@ const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import(
   "../../src/lib/agentos-context.js"
 );
-const { AgentOSClient } = await import("@worksofadam/agentos-sdk");
+const { AgentOSClient } = await import("@ibm/agentos-sdk");
 const { Command } = await import("commander");
 const { writeBackgroundRun, listBackgroundRuns, deleteBackgroundRun } =
   await import("../../src/lib/agentos-background-runs.js");

@@ -158,6 +158,11 @@ How to read it:
   connection sees their default there, marked `(your default)`; anyone
   without one sees the binding. When the version uses a personal toolkit, the
   output adds `Override ignored: …`: everyone runs on the binding.
+- **`(owner: <name>)`.** You see only the connection's name and owner:
+  `USER` and `SPECIAL AUTHORITIES` stay empty. A connection shows in full only
+  to an admin, or to its owner holding `connections:read`. An owner without
+  that scope, such as a service account that holds only `agents:<id>:read`,
+  sees their own connection with the marker too.
 - **`Schedules`.** One per line; `(paused)` marks a paused one.
 - **`Schedulable`.** `yes` only when every slot is bound. A scheduled run never
   uses a default connection.
@@ -170,7 +175,9 @@ the owner or an admin), `override_ignored`, `model`, `approval`
 (`{mode, rule}`, `rule` is `override` or `default`), `schedules`. Each
 `profiles` row carries `connection` (the binding), `allow_override`, and
 `effective`: the connection the slot runs on for you and `via` (`binding`, or
-`default` for your default connection, override included), or `null`.
+`default` for your default connection, override included), or `null`. A
+connection is `{owner, name}` only, unless you are an admin or its owner
+holding `connections:read`.
 
 On an instance without `GET /agents/{id}/runtime`, such as a plain AgentOS, `get` shows the plain agent: `ID`, `Name`, `Description`, and
 `Model`. Its JSON is the agent payload with no `runtime` key.
@@ -442,6 +449,12 @@ A person continues only runs they started. Another person's run is refused as
 not found, for an admin too: the server loads the run under the caller's own
 user id.
 
+One person (with their service accounts) has at most 8 continues in flight at
+once, of agents, teams, and workflows (an Ixora Assistant approval counts as
+two). Another is refused with `429 run_continue_limit` before any
+of it runs: the CLI prints the server's message and exits `2`. Retry when one
+finishes.
+
 | Flag | Effect |
 |---|---|
 | `--confirm` | Build the approval from the paused-run cache, or with `agent_id` and no cache entry, from the run on the server. |
@@ -577,7 +590,7 @@ The usual loop:
 ### The manifest
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/ibmi-agi/ixora/main/docs/schemas/agent-manifest.v2.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ixora-ai/ixora/main/docs/schemas/agent-manifest.v2.schema.json
 apiVersion: ixora/v2                 # optional
 kind: Agent                          # required
 id: order-holds                      # required
@@ -585,6 +598,8 @@ name: Order Holds                    # required
 description: Reports orders stuck on hold and releases credit holds that qualify.
 instructions: { file: instructions.md }   # or an inline string
 model: anthropic:claude-sonnet-4-6   # a preference, used only if the instance catalog has it
+# reasoning_model: openai:o3         # plans before answering; off unless the catalog has it
+# followup_model: anthropic:claude-haiku-4-5   # suggests follow-up prompts; off unless the catalog has it
 profiles:                            # slots to bind; none declared means one slot, "default"
   inspect:
     description: Read orders, customers, and hold history in ORDLIB
@@ -618,10 +633,12 @@ skills: [ibmi]                       # a name, {name, scope, version}, or {path:
 | `description` | Description. |
 | `instructions` | System instructions: an inline string, or `{file: <path>}` relative to the manifest. |
 | `model` | Preferred `provider:model-id`. Used only when the instance catalog has it; otherwise the instance default runs. |
+| `reasoning_model` | `provider:model-id` that plans before each answer. Used only when the instance catalog has it; otherwise the agent runs with no reasoning step. |
+| `followup_model` | `provider:model-id` that suggests follow-up prompts after each answer. Used only when the instance catalog has it; otherwise the agent suggests none. |
 | `profiles` | Profile slots, each with a `description` and `requires` (`objects`, `sql_privileges`, `special_authorities`, `function_usage`). |
 | `tools` | `ibmi` (inline SQL tools keyed by name), `ibmi_files` (tool YAML files), `toolsets` (curated IBM i toolset names), `toolkits` (external MCP servers stored on the instance, see [toolkits](#toolkits-in-a-manifest)), `profile` (the default slot for tools). |
 | `skills` | Platform skills: a name (its latest version, resolved as in [Scopes](#scopes)), `{name, scope, version}` to pick a scope or pin a version, `owner/name` or `{name, owner}` for another member's personal skill, or `{path}` for a local folder `apply` pushes to your personal scope first. See [skills](#skills-push-dir--skills-list--skills-get-name--skills-delete-name). |
-| `knowledge` | A knowledge base by **display name**, for example `"User Documents"`. List names with [`ixora knowledge bases`](knowledge.md#bases). |
+| `knowledge` | A knowledge base by its ID or name, for example `field-notes` or `"User Documents"`. List them with [`ixora knowledge bases`](knowledge.md#bases). |
 | `learning` | `true` wires the shared learning machine. |
 | `company` | Company tools, on by default: the agent reads Products, Projects and Tasks and proposes a Project or a Task, and changes nothing else in Company. `false` leaves them off. See [Agents in Company](company.md#agents-in-company). |
 | `options` | Raw agno `Agent` fields under agno's names. A key that has its own top-level field is refused, as are `filesystem`, `offload_tool_results`, and `save_response_to_file`, which no stored agent can set (400). |
@@ -654,7 +671,8 @@ the instance.
 
 Tools are SQL and CL templates: inline under `tools.ibmi`, or in the files
 listed in `tools.ibmi_files` (each a `tools:` mapping). Tool files carry no
-host or credentials: no `sources:` block and no `source:` key.
+host or credentials: no `sources:` block and no `source:` key. They use no
+YAML anchors or aliases (`&name`, `*name`), and each is listed once.
 
 ### Toolkits in a manifest
 
@@ -754,7 +772,10 @@ ixora agents apply agents/order-holds --expect-version 4
 manifest plus the files it references (`instructions: {file}` and
 `tools.ibmi_files`), keyed by path relative to the manifest. No other file in
 the folder is sent. A reference must stay inside the manifest's folder: no
-`..`, no absolute path.
+`..`, no absolute path. Each file may hold 256 KiB, and the bundle's files
+1 MiB in all. The request may hold 4 MiB of JSON; a larger one is refused with
+`413 request_too_large`. Skills are not in it: `apply` pushes them to the skill
+store first (below), and the manifest names them.
 
 **The git source.** The bundle carries where it came from: the tag at `HEAD`
 (else the branch), the short commit, and whether any bundle file differs from
@@ -782,6 +803,36 @@ personal scope, and says so on stderr.
 definition edits through [`components`](components.md) or the UI
 (`409 definition_managed`). Change the manifest and apply it. Rollback and
 delete stay allowed.
+
+### Manifest limits
+
+Every list, map, and free-form field of a manifest has a maximum, far above
+real use. A manifest past one is refused before the instance compiles it, with
+`422 invalid_request` that names the field and the limit (`400
+manifest_invalid` for the tools of a `tools.ibmi_files` file). A 422 lists at
+most 20 errors.
+
+| Field | Limit |
+|---|---|
+| `profiles` | 32 |
+| `requires` entries, all kinds over all profiles | 2,000, and 2,000 per list |
+| SQL tools: `tools.ibmi` and the tools of `tools.ibmi_files` together | 1,000 |
+| One tool in `tools.ibmi` | 64 KiB as JSON |
+| JSON values of all SQL tools together (each mapping, list, and scalar) | 32,768 |
+| `tools.ibmi_files` | 256 |
+| `tools.toolsets`, `tools.toolkits`, `skills` | 256 each |
+| A toolkit's `include_tools`, `exclude_tools`, `confirm` | 1,024 each |
+| `metadata`, `options` | 64 KiB each, as JSON |
+| Bundle files | 256 files, 256 KiB each, 1 MiB in all |
+| A tool's name; toolset, toolkit, and skill names | 1,024 characters |
+| Each string of a `requires` entry | 1,024 characters |
+| `description` (the agent's and a profile's) | 2,048 characters |
+| `instructions` written inline | 256 KiB |
+| [`bind`](#bind-agent_id-slotconnection) | 32 slots; slot and connection names up to 1,024 characters |
+| [`explore tool`](explore.md#testing-a-tool-before-apply) `--param` values | 64 KiB as JSON |
+
+Skills are not part of the manifest request, so these limits do not count
+them: a skill push has its own (at most 64 files and 1 MiB).
 
 ### The apply and diff report
 
@@ -858,8 +909,29 @@ SQL, as `warning` or `note` lines:
 - a note when the checks ran through a profile with `*ALLOBJ`: they then prove
   nothing about least privilege.
 
+The checks and the diff are bounded. Past a bound, a note says what was not
+checked, and nothing is blocked:
+
+- A statement that names more than about 45 objects (a parse result over
+  128 KiB) is not checked.
+- One diff, apply, or bind checks at most 2,000 declared requirements, tools,
+  and objects, and at most 2,000 requirements against the user profile. One
+  note per profile says how many were left.
+- A check that waits more than 30 seconds for its turn is not run
+  (`not checked: timed out …`).
+- Your diffs, applies, and binds run their checks two at a time. A third goes
+  ahead unchecked (`not checked: 2 other diffs, applies or binds of yours are
+  running their checks …`).
+- A diff shows at most 5,000 lines in all line by line. Past that, a field
+  reads `changed (too large to show line by line)`.
+
 Instance warnings, such as a model preference missing from the catalog, go to
-stderr.
+stderr. A `reasoning_model` or `followup_model` the catalog does not have is
+switched off, never replaced by another model:
+
+```text
+Warning: reasoning_model 'openai:o3' is not in this instance's catalog; the agent runs with no reasoning step.
+```
 
 **JSON.** With `-o json` both commands print the instance's response:
 
@@ -1006,7 +1078,10 @@ ixora agents rollback order-holds 3
 `versions` columns: `VERSION`, `STAGE`, `SOURCE` (`<tag or branch>@<commit>`,
 plus `, dirty` for uncommitted changes), `CREATED`, `CURRENT` (`*` marks the
 version that runs). `-o json` prints the rows as the instance returns them:
-`{version, stage, ref, commit, dirty, created_at, current}`.
+`{version, stage, ref, commit, dirty, created_at, current, model,
+reasoning_model, followup_model}`. The last three are the model preferences
+the version's manifest named (`null` when it named none); `-o wide` adds them
+to the table as `MODEL`, `REASONING` and `FOLLOWUP`.
 
 `rollback` makes an earlier version current. It writes no new version.
 
@@ -1057,6 +1132,11 @@ ixora agents set-model order-holds --clear     # back to the manifest preference
 - A model outside the catalog is refused with `model_not_in_catalog` (an admin
   adds one with `ixora models add`), and one that cannot be built with
   `model_unavailable`. Both exit `1`.
+- An agent built in Studio must keep a model from the catalog too. Saving one
+  with another model is refused (`400 model_not_in_catalog`). One saved
+  earlier with a model the catalog no longer has stops loading: its runs and
+  `inspect` fail with `422`, and `list` leaves it out, until its model changes
+  or an admin adds the model back.
 - The output names the model, the rule, and the instance:
   `Success: Agent 'order-holds' model set to anthropic:claude-opus-4-6 (override) on prod.`
 - `-o json` prints `{agent_id, model, rule}`. `rule` is `override`,
@@ -1173,7 +1253,10 @@ CLI approves each pause for that one run.
 ## `delete <agent_id>`
 
 Archive an agent. Only its owner or an admin can archive it. Anyone else gets
-`403 not_agent_owner`.
+`403 not_agent_owner`. `delete` archives agents only: a team or workflow id is
+not found, and the CLI points to
+[`ixora components delete <id>`](components.md#delete-component_id), which
+archives those.
 
 ```bash
 ixora agents delete order-holds
@@ -1199,7 +1282,8 @@ To undo:
 3. `ixora schedules resume <schedule_id>` re-enables each schedule.
 
 A delete blocked by a live team that still includes the agent exits `1` with
-the server's `409`. `--dry-run` checks the agent exists and prints the plan.
+the server's `409`. For a member, only their own teams count, and the `409`
+names only teams they can see; another member's private draft never blocks it. `--dry-run` checks the agent exists and prints the plan.
 `-o json` prints `{"agent_id": "<id>", "action": "archived"}`.
 
 ---
@@ -1228,7 +1312,7 @@ coding-agent skill bundle into your editor.
 
 | Command | Behavior |
 |---|---|
-| `push <dir>` | Upload the folder as the next version of the skill. `--scope personal` (the default) or `instance` (admin only). Versions count per scope and name. The CLI sends `SKILL.md`, `references/**`, and `scripts/**`; other files in the folder are not sent. At most 64 files and 1 MiB. Reports `Pushed skill '<name>' version N (<scope>)`; an unchanged folder reports `Unchanged … version N`. The server validates the frontmatter and refuses content that looks like a secret such as a private key or an API token (naming each file, line, and kind of secret, never the value); each exits `1`. `--dry-run` lists the files without contacting the server. |
+| `push <dir>` | Upload the folder as the next version of the skill. `--scope personal` (the default) or `instance` (admin only). Versions count per scope and name. The CLI sends `SKILL.md`, `references/**`, and `scripts/**`; other files in the folder are not sent. At most 64 files and 1 MiB. Reports `Pushed skill '<name>' version N (<scope>)`; an unchanged folder reports `Unchanged … version N`. The server validates the frontmatter (no YAML anchors or aliases) and refuses content that looks like a secret such as a private key or an API token (naming each file, line, and kind of secret, never the value); each exits `1`. `--dry-run` lists the files without contacting the server. |
 | `list` | The latest version of every skill: builtin, instance, and everyone's personal ones. Columns: `NAME`, `VERSION`, `SCOPE`, `OWNER` (the person, for a personal skill), `DESCRIPTION`, `SCRIPTS`, `REFERENCES`. `--scope <scope>` shows one scope; `--owner <user>` one person's personal skills. `-o json` prints the records as served. |
 | `get <name>` | One skill, the name resolved for you: `Name`, `Version`, `Versions`, `Scope`, `Owner` (personal only), `Description`, `References`, `Scripts`, `Hash`. `--scope` picks a scope, and `--owner <user>` a person's personal skill. `--version <n>` picks a version. `--files` prints the record with every file's contents, as JSON. |
 | `delete <name>` | Delete every version of the skill the name resolves to. `--scope` and `--owner` as for `get`. Refused for another person's personal skill unless you are an admin (`403 not_skill_owner`), while any agent's current version references the skill (the error names the agents), and for built-in skills (`409 skill_builtin`). `--dry-run` prints the scope and owner of the skill it would delete. `-o json` prints `{"skill": "<name>", "action": "deleted"}`. |

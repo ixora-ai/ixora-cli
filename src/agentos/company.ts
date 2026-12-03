@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { type AgentOSClient, APIError } from "@worksofadam/agentos-sdk";
+import { type AgentOSClient, APIError } from "@ibm/agentos-sdk";
 import chalk from "chalk";
 import { Command, Option } from "commander";
 import { parse as parseYaml } from "yaml";
@@ -535,7 +535,7 @@ productsCommand
 productsCommand
   .command("restore")
   .argument("<id>", "Product ID")
-  .description("Restore an archived Product with the Projects and Tasks its archive took")
+  .description("Restore an archived Product with the Projects and Tasks its archive took (an admin, when that took other users' records)")
   .action(async (id: string, _options, cmd: Command) => {
     try {
       const product = await getClient(cmd).request<JsonObject>("POST", idPath("products", id, "/restore"));
@@ -600,7 +600,7 @@ sourcesCommand
   .addOption(new Option("--type <type>", "Source type (required)").choices(SOURCE_TYPES).makeOptionMandatory(true))
   .requiredOption(
     "--ref <reference>",
-    "What to read: a GitHub HTTPS URL or absolute path (git), a file path (markdown), an http(s) URL (website) (required)",
+    "What to read: a GitHub HTTPS URL or absolute path (git), a file path (markdown), an http(s) URL (website). A path on the server needs an admin (required)",
   )
   .option("--credential-ref <env>", "Name of the environment variable on the server that holds the credential")
   .option("--config <json>", 'Source config as a JSON object: {"paths": [...]}, plus "branch" for git')
@@ -1315,7 +1315,7 @@ projectsCommand
 projectsCommand
   .command("restore")
   .argument("<id>", "Project ID")
-  .description("Restore an archived Project with the Tasks its archive took")
+  .description("Restore an archived Project with the Tasks its archive took (an admin, when that took other users' records)")
   .action(async (id: string, _options, cmd: Command) => {
     try {
       const project = await getClient(cmd).request<JsonObject>("POST", idPath("projects", id, "/restore"));

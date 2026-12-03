@@ -1,5 +1,5 @@
 import { parseNonNegativeInt, parsePositiveInt } from "../lib/agentos-options.js";
-import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import type { AgentOSClient } from "@ibm/agentos-sdk";
 import { Command } from "commander";
 import { getClient, getRunClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { continueErrorContext, handleError, isTimeoutError } from "../lib/agentos-errors.js";

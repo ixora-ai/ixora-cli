@@ -10,7 +10,7 @@ const agentsListFn = vi.fn();
 const teamsListFn = vi.fn();
 const workflowsListFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
     agents = { list: agentsListFn };
@@ -41,7 +41,7 @@ vi.mock("@worksofadam/agentos-sdk", () => {
 const { createProgram } = await import("../../src/cli.js");
 const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js");
-const { APIError } = await import("@worksofadam/agentos-sdk");
+const { APIError } = await import("@ibm/agentos-sdk");
 
 const SVC = { name: "svc@acmedev", user: "SVC", special_authorities: [] };
 
@@ -69,12 +69,17 @@ function serve(
   me: Record<string, unknown>,
   runtimes: Record<string, unknown>,
   approval: Record<string, unknown> | null = { mode: "confirm", source: "builtin" },
+  embedder: Record<string, unknown> | null = { model: "ollama:nomic-embed-text", dimensions: 768 },
 ): void {
   requestFn.mockImplementation(async (_method: string, path: string) => {
     if (path === "/auth/me") return me;
     if (path === "/approval-mode") {
       if (!approval) throw new APIError(403, "Forbidden");
       return approval;
+    }
+    if (path === "/models/embedder") {
+      if (!embedder) throw new APIError(405, "Method Not Allowed");
+      return embedder;
     }
     if (path === "/connections") return [];
     if (path === "/model-providers") throw new APIError(403, "Forbidden");
@@ -136,7 +141,21 @@ describe("status", () => {
     expect(out).toContain("instance default confirm (nothing set; an agent's own setting wins)");
     expect(out).toMatch(/docs-agent\s+no IBM i/);
     expect(out).toContain("ops-team");
+    expect(out).toContain("Embedder ollama:nomic-embed-text (768 dimensions)");
     expect(out).toContain("Nothing needs attention.");
+  });
+
+  it("leaves out the embedder line on an older instance (405 on GET /models/embedder)", async () => {
+    serve(
+      { name: "devuser", kind: "user", role: "member", default_connection: "svc@acmedev" },
+      { "ibmi-agent": runtime("ibmi-agent", SVC) },
+      undefined,
+      null,
+    );
+    const out = await runStatus();
+
+    expect(out).not.toContain("Embedder");
+    expect(out).toContain("ibmi-agent");
   });
 
   it("names what needs attention with the command that fixes it", async () => {
@@ -185,6 +204,7 @@ describe("status", () => {
     expect(json.teams).toEqual(["ops-team"]);
     expect(json.attention).toEqual([]);
     expect(json.approval_default).toEqual({ mode: "confirm", source: "builtin" });
+    expect(json.embedder).toEqual({ model: "ollama:nomic-embed-text", dimensions: 768 });
     expect(json.agents[0].approval).toBe("confirm");
   });
 

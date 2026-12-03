@@ -11,7 +11,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const requestFn = vi.fn();
 const agentsListFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
     agents = { list: agentsListFn };
@@ -48,7 +48,7 @@ vi.mock("@worksofadam/agentos-sdk", () => {
 const { createProgram } = await import("../../src/cli.js");
 const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js");
-const { APIError } = await import("@worksofadam/agentos-sdk");
+const { APIError } = await import("@ibm/agentos-sdk");
 const { BYPASS_HELP } = await import("../../src/lib/approval-mode.js");
 
 const BASE = ["--url", "http://test"];

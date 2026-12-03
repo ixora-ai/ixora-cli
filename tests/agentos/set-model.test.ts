@@ -24,7 +24,7 @@ vi.mock("@inquirer/prompts", async () => {
   return { ...actual, select: selectFn };
 });
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
     agents = { list: agentsListFn };
@@ -65,7 +65,7 @@ const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import(
   "../../src/lib/agentos-context.js"
 );
-const { APIError } = await import("@worksofadam/agentos-sdk");
+const { APIError } = await import("@ibm/agentos-sdk");
 
 const BASE = ["--url", "http://test"];
 const RESULT = { model: "anthropic:claude-opus-4-6", rule: "override" };
@@ -293,6 +293,20 @@ describe("set-model commands", () => {
     const stderr = errSpy.mock.calls.map((c) => String(c[0])).join("");
     expect(stderr).toContain("ghost");
     expect(stderr).toContain("Run `ixora teams get ibmi-team` to see member IDs");
+  });
+
+  it("teams set-model prints a model_not_in_catalog refusal as is", async () => {
+    const detail =
+      "Model 'openai:gpt-9' is not in this instance's catalog. An admin can add it with 'ixora models add openai:gpt-9', or choose one of: anthropic:claude-opus-4-6";
+    requestFn.mockRejectedValueOnce(
+      new APIError(400, detail, undefined, undefined, { errorId: "model_not_in_catalog" }),
+    );
+
+    await run(["teams", "set-model", "ibmi-team", "openai:gpt-9"]);
+
+    expect(process.exitCode).toBe(1);
+    const stderr = errSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(stderr).toBe(`Error: ${detail}\n`);
   });
 
   it("teams set-model maps a leader 404 to an actionable error", async () => {

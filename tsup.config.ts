@@ -9,7 +9,7 @@ export default defineConfig({
   // to read and compile instead of ~130 resolved and loaded one by one.
   // Packages loaded on first use (prompts, execa, the TUI) stay external.
   noExternal: [
-    "@worksofadam/agentos-sdk",
+    "@ibm/agentos-sdk",
     "chalk",
     "cli-truncate",
     "commander",

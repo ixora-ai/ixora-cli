@@ -107,11 +107,14 @@ Success: Signed in to prod as devuser (member). Sign-in key SYSTEM_PROD_AGENTOS_
 | `--invite-stdin` | Read the code from stdin. With `--password-stdin`, stdin carries the code, a newline, then the new password |
 | `--user <name>` | User to sign in as; prompted in a terminal |
 | `--password-stdin` | Read the password from stdin (all of it, minus one trailing newline). With `--invite` or `--invite-stdin`, it is the new password |
-| `--label <label>` | Name of the sign-in key, 1 to 64 characters; default: the host name |
+| `--label <label>` | Name of the sign-in key, 1 to 64 characters with no control characters; default: the host name |
 
-- With `--invite`, the CLI first sends only the code. The instance answers that a new password is needed, and the CLI prompts for one. The code stays unused until the password is set.
+- With `--invite`, the CLI first sends only the code. The instance answers that a new password is needed, and the CLI prompts for one. The code stays unused until the password is set. Setting the password takes a password check slot, so a busy instance can answer `429 rate_limited`; the code stays unused, so try again.
 - Without `--invite`, the CLI signs in with a user name and password.
+- A user name that no user can have, such as one with a capital letter, is refused with `422 invalid_request` before any password check. User names are lower case.
+- The instance checks at most 4 passwords at once. A password sign-in waits up to 15 seconds for a turn, then fails with `429 rate_limited`. Try again.
 - Passwords are 12 to 1024 characters.
+- The sign-in request may hold 16 KiB. A larger one is refused with `413 request_too_large` before it is read.
 - `--url` is refused: the key must be stored under a configured instance. Register one with `ixora instances add`, which can also sign you in (below).
 - A used, expired, or unknown code fails with `The code is invalid, used, or expired. Ask an admin for a new one. (400 invalid_code)`.
 - `-o json` prints `{instance, user, sign_in_key_id, sign_in_key_expires_at, env_key}`. It never prints the key.
@@ -196,12 +199,12 @@ ixora ui -i prod --ui-url https://ixora.example.com
 ```
 
 ```text
-Success: Opened http://localhost:3000/login#code=ixc_…&endpoint=http%3A%2F%2F127.0.0.1%3A8000 (single use, expires in 60 s)
+Success: Opened http://localhost:13000/login#code=ixc_…&endpoint=http%3A%2F%2F127.0.0.1%3A18000 (single use, expires in 60 s)
 ```
 
 - The CLI asks the instance for a single-use sign-in code, valid for 60 seconds, and opens the UI with it.
 - The browser gets a 7-day browser sign-in key. After 7 days, run `ixora ui` again.
-- A local instance's UI is taken to be `http://localhost:3000`, the release compose file's default; pass `--ui-url` if you changed `IXORA_UI_PORT`. A remote instance needs `--ui-url`, over `https://` unless it is on this machine ([Transport security](../global-options.md#transport-security)).
+- A local instance's UI is taken to be `http://localhost:13000`, the release compose file's default; pass `--ui-url` if you changed `IXORA_UI_PORT`. A remote instance needs `--ui-url`, over `https://` unless it is on this machine ([Transport security](../global-options.md#transport-security)).
 - If no browser opens, the command prints the URL.
 - `--print-url` prints the URL, code included, instead of opening a browser. Without it, `-o json` shows the URL with the code replaced by `ixc_…`: `{url, expires_at, opened}`.
 - Only people get codes. A service-account token is refused with `403 people_only`.
@@ -515,7 +518,7 @@ The product's runs use your connections: the agent's bindings, or your default c
 |---|---|---|
 | ``Your sign-in on <instance> was revoked. Sign in again with `ixora login -i <instance>`.`` | `401 session_revoked` | You signed out, an admin disabled you, or your key expired. Sign in again |
 | `Your sign-in on <instance> is no longer valid. Sign in again: ixora login -i <instance>` | 401 from the key exchange | Same as above |
-| `<instance> runs a pre-v1 image, which this CLI cannot sign in to. See <guide>` | 404 from the key exchange | Move the instance to v1 with the [preview-to-v1 cutover guide](https://github.com/ibmi-agi/ixora/blob/main/docs/release-notes/v1.md) |
+| `<instance> runs a pre-v1 image, which this CLI cannot sign in to. See <guide>` | 404 from the key exchange | Move the instance to v1 with the [preview-to-v1 cutover guide](https://github.com/ixora-ai/ixora/blob/main/docs/release-notes/v1.md) |
 | ``Authorization header missing. Sign in with `ixora login -i <instance>`, or pass a service-account token with --key-stdin or IXORA_KEY.`` | `401` | The CLI has no credential for the instance. Sign in, or pass a token |
 | `Insufficient permissions. Required scope(s): …` | `403` | Your role or the token's scopes lack that scope |
 | `Invalid or expired service account token` | `401` | The token was revoked or expired, or its owner was disabled |
@@ -531,6 +534,6 @@ The product's runs use your connections: the agent's bindings, or your default c
 | `… (403 filesystem_disabled)` | `403` | The instance refuses agno's `/filesystem` routes for every caller, admins and service accounts included, because no agent has a filesystem. Nothing to fix. A request without a valid credential gets `401` first |
 | `… (403 people_only)` | `403` | A service account tried something only a person may do, such as minting an account or changing a role |
 | `… (409 last_admin)` | `409` | Promote another user first |
-| `… (429 rate_limited)` | `429` | Too many sign-in attempts. Wait, then try again |
+| `… (429 rate_limited)` | `429` | Signing in: too many attempts, or no password check was free for 15 seconds. `connections add`, `check`, or `update`: a [sign-on limit](connections.md#sign-on-limits). `explore`: you have 4 requests open. Wait, then try again |
 
 Role refusals (`role_not_found`, `role_in_use`, and the rest) are in [`roles`](roles.md#errors). The audit trail's are in [`audit`](audit.md#errors).

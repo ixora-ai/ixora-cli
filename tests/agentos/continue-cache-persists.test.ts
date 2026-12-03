@@ -67,7 +67,7 @@ const CACHED_FIRST_PAUSE = {
 
 const continueFn = vi.fn().mockResolvedValue(PAUSED_WITH_REQUIREMENTS);
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     agents = {
       continue: continueFn,

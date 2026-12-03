@@ -3,7 +3,7 @@
  * runs as, the model it resolves to, its approval mode, and whether it can run. `ixora status`
  * and `ixora agents list` print the rows; `ixora agents get` has the detail.
  */
-import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import type { AgentOSClient } from "@ibm/agentos-sdk";
 import chalk from "chalk";
 import { isNotFoundError } from "./agentos-errors.js";
 import { bindCommandFor, type AgentRuntime, type Connection } from "./agent-runtime.js";

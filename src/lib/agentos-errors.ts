@@ -6,7 +6,7 @@ import {
   RateLimitError,
   RemoteServerUnavailableError,
   UnprocessableEntityError,
-} from "@worksofadam/agentos-sdk";
+} from "@ibm/agentos-sdk";
 import chalk from "chalk";
 import { CLI_NAME } from "./constants.js";
 import { instanceLocation } from "./systems.js";
@@ -347,7 +347,7 @@ function reclassifyInternalServerError(
  * escape (`GET /sessions` and most others) answers
  * `Internal server error (MigrationRequiredError)` with
  * `error_id: "migration_required_error"` — but only when the server's
- * exception handlers emit agno's error identity (ixora: ibmi-agi/ixora#244;
+ * exception handlers emit agno's error identity (ixora: ixora-ai/ixora#244;
  * before that an escaped error is a plain-text `Internal Server Error` with
  * nothing to key on). Either signal means the fix is a migration.
  */
@@ -389,6 +389,14 @@ export function describeError(err: unknown, ctx?: ErrorContext): DescribedError 
     return { message: formatValidationError(err.message), exitCode: 1 };
   }
   if (err instanceof RateLimitError) {
+    // A 429 with an `error_id` (e.g. `run_continue_limit`: too many continues
+    // in flight) says when to retry; keep its message.
+    if (err.errorId) {
+      return {
+        message: `${sanitizeServerMessage(err.message)} (429 ${err.errorId})`,
+        exitCode: 2,
+      };
+    }
     return { message: "Rate limited. Wait and retry.", exitCode: 2 };
   }
   if (err instanceof InternalServerError) {

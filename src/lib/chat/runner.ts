@@ -11,7 +11,7 @@
 // Per-message errors render in-transcript — never through handleError (it
 // process.exits) — so one transient failure never kills the session.
 
-import type { AgentStream, StreamEvent } from "@worksofadam/agentos-sdk";
+import type { AgentStream, StreamEvent } from "@ibm/agentos-sdk";
 import type { Command } from "commander";
 import {
   getClient,

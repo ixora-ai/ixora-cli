@@ -62,7 +62,7 @@ const PAUSED_TWO = {
 
 const runFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     agents = {
       run: runFn,

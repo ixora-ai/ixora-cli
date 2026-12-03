@@ -1,4 +1,4 @@
-import type { AgentStream, StreamEvent } from "@worksofadam/agentos-sdk";
+import type { AgentStream, StreamEvent } from "@ibm/agentos-sdk";
 import chalk from "chalk";
 import type { Command } from "commander";
 import { recordArray } from "./agentos-continue.js";

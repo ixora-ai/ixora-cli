@@ -9,7 +9,7 @@ const getFn = vi.fn().mockResolvedValue({ id: "ag-1", name: "Agent" });
 const requestFn = vi.fn();
 const runFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
     agents = { get: getFn, run: runFn, continue: vi.fn() };

@@ -33,17 +33,17 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ibmi-agi/ixora-cli.git"
+    "url": "git+https://github.com/ixora-ai/ixora-cli.git"
   },
   "engines": {
     "node": ">=22"
   },
   "dependencies": {
     "@earendil-works/pi-tui": "0.79.1",
+    "@ibm/agentos-sdk": "^0.9.0",
     "@inkjs/ui": "^2.0.0",
     "@inquirer/prompts": "^7.0.0",
     "@napi-rs/keyring": "^1.3.0",
-    "@worksofadam/agentos-sdk": "^0.8.0",
     "chalk": "^5.4.0",
     "cli-truncate": "^4.0.0",
     "commander": "^14.0.3",
@@ -63,7 +63,7 @@
     "tsup": "^8.0.0",
     "tsx": "^4.0.0",
     "typescript": "^5.7.0",
-    "vitest": "^3.0.0"
+    "vitest": "^5.1.2"
   },
   "overrides": {
     "esbuild": "^0.28.1"

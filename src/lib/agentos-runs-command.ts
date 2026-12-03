@@ -1,4 +1,4 @@
-import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import type { AgentOSClient } from "@ibm/agentos-sdk";
 import chalk from "chalk";
 import type { Command } from "commander";
 import { urlContext } from "./agentos-client.js";

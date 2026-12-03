@@ -1,4 +1,4 @@
-import { type AgentOSClient, APIError } from "@worksofadam/agentos-sdk";
+import { type AgentOSClient, APIError } from "@ibm/agentos-sdk";
 import chalk from "chalk";
 import { Command, InvalidArgumentError } from "commander";
 import {
@@ -283,7 +283,7 @@ function reportRefusal(err: unknown, ref?: string): boolean {
 function warnIfWritable(options: Record<string, string> | undefined): void {
   if (options?.access === "all") {
     writeWarning(
-      "access=all opens writes on this connection: its SQL runs without the read-only gate, limited only by the user profile's authority.",
+      "access=all opens writes on this connection: validate_and_run_sql and run_write_tool run without the read-only gate, limited only by the user profile's authority. run_tool still runs only queries.",
     );
   }
 }

@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const listFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@worksofadam/agentos-sdk")>();
+vi.mock("@ibm/agentos-sdk", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@ibm/agentos-sdk")>();
   class AgentOSClient {
     request = vi.fn();
     registry = { list: listFn };

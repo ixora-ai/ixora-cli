@@ -1,6 +1,6 @@
 import { parseNonNegativeInt, parsePositiveInt } from "../lib/agentos-options.js";
-import { APIError } from "@worksofadam/agentos-sdk";
-import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import { APIError } from "@ibm/agentos-sdk";
+import type { AgentOSClient } from "@ibm/agentos-sdk";
 import { Command } from "commander";
 import { isPromptCancellation } from "../lib/agentos-admin.js";
 import {
@@ -9,7 +9,12 @@ import {
   instanceLabel,
   urlContext,
 } from "../lib/agentos-client.js";
-import { continueErrorContext, handleError, isTimeoutError } from "../lib/agentos-errors.js";
+import {
+  continueErrorContext,
+  handleError,
+  isTimeoutError,
+  sanitizeServerMessage,
+} from "../lib/agentos-errors.js";
 import { canPick, needArgument, pickOne } from "../lib/agentos-pick.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
@@ -21,6 +26,7 @@ import {
 } from "../lib/agentos-output.js";
 import {
   componentChoices,
+  MODEL_REFUSALS,
   resolveModelChoice,
   type SetModelResponse,
 } from "../lib/agentos-set-model.js";
@@ -212,6 +218,13 @@ teamsCommand
                 ? `Team '${teamId}' or member '${options.member}' not found. Run \`ixora teams get ${teamId}\` to see member IDs.`
                 : `Team '${teamId}' not found. Run \`ixora teams list\` to see available IDs.`,
             );
+            process.exitCode = 1;
+            return;
+          }
+          // A model outside the catalog, or one that cannot be built: the
+          // server's message says which, and names `ixora models add`.
+          if (err instanceof APIError && MODEL_REFUSALS.has(err.errorId ?? "")) {
+            writeError(sanitizeServerMessage(err.message));
             process.exitCode = 1;
             return;
           }

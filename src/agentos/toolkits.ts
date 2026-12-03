@@ -1,4 +1,4 @@
-import { APIError } from "@worksofadam/agentos-sdk";
+import { APIError } from "@ibm/agentos-sdk";
 import chalk from "chalk";
 import { Command, InvalidArgumentError, Option } from "commander";
 import {

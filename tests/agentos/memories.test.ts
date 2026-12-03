@@ -12,7 +12,7 @@ const getFn = vi.fn();
 const optimizeFn = vi.fn();
 const getStatsFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
     memories = { get: getFn, optimize: optimizeFn, getStats: getStatsFn };

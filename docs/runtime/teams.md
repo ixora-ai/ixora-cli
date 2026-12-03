@@ -68,7 +68,7 @@ ixora teams set-model                  # in a terminal: choose the team, then th
 - `[model]` is `provider:model-id`. Omit it in a terminal to choose from the instance's catalog (`ixora models list`).
 - Outside a terminal, or with `-o json` or `-o compact`, `set-model` never prompts: pass the team id and the model. A missing one is an error (exit `1`).
 - `--member <member_id>` targets a member, nested members included. Run `ixora teams get <team>` to see member IDs. They are not the ids `ixora agents list` shows. An empty value is rejected, and an unknown member fails with ``Team '<team>' or member '<member>' not found. Run `ixora teams get <team>` to see member IDs.``
-- A model the instance cannot build is refused with `Invalid request: Cannot resolve model '<model>'` (exit `1`).
+- A model outside the instance's catalog is refused with `400 model_not_in_catalog`, as with `agents set-model`: the message names `ixora models add`, which an admin runs to add it. A model the instance cannot build is refused with `model_unavailable`. Both print the server's message and exit `1`.
 - To change the model of every team leader and member that has no model of its own, set the instance default with [`ixora models default`](models.md), with no restart. `IXORA_LEADER_MODEL` and `IXORA_TEAM_MODEL`, when the instance environment sets them, pin team leaders and members instead; they change only with a restart.
 
 `teams run` has no `--model` flag. A per-run model choice exists only on `agents run --model`.

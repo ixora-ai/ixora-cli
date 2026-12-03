@@ -25,7 +25,7 @@ Requirements:
 Start a local instance with Docker or Podman ([Run Ixora locally](docs/local-instance.md)), or get an invite code for a remote one. Then:
 
 ```sh
-ixora instances add --id local --agentos-url http://127.0.0.1:8000 --invite   # register it and sign in
+ixora instances add --id local --agentos-url http://127.0.0.1:18000 --invite   # register it and sign in
 ixora models providers add anthropic                         # store a model provider key (admin)
 ixora models default anthropic:claude-sonnet-4-6             # the model agents run on
 ixora connections add --host acmedev.example.com --user DEVUSER   # store an IBM i sign-on; the first becomes your default
@@ -78,7 +78,7 @@ The CLI never asks for IBM i credentials up front. `ixora connections add` shows
 | `traces list\|get\|stats\|search\|browse` | Inspect traces; `browse` is interactive |
 | `memories list\|get\|create\|update\|delete\|delete-all\|topics\|stats\|optimize` | Manage memories |
 | `learnings list\|get\|create\|update\|delete\|users\|delete-user` | Manage learnings |
-| `knowledge bases\|upload\|list\|get\|search\|status\|delete\|delete-all\|config` | Manage knowledge bases |
+| `knowledge bases\|create\|get\|update\|set-embedder\|remove\|upload\|list\|search\|status\|delete\|delete-all\|config` | Create and manage knowledge bases and their content |
 | `evals list\|get\|run\|delete` | Manage eval runs (**gated**) |
 | `approvals list\|get\|resolve` | Manage approvals (**gated**) |
 | `schedules list\|get\|create\|update\|delete\|pause\|resume\|runs\|get-run\|trigger` | Manage schedules (**gated**; scheduled runs need bindings) |
@@ -146,17 +146,17 @@ ixora skills update                               # re-sync from the installed @
 
 No GitHub access is needed. Upgrade the CLI to get newer skills. See [docs/skills.md](docs/skills.md).
 
-With access to the private `ibmi-agi/ixora-cli` repository, you can also install from the Claude Code marketplace:
+With access to the private `ixora-ai/ixora-cli` repository, you can also install from the Claude Code marketplace:
 
 ```sh
-claude plugin marketplace add ibmi-agi/ixora-cli
+claude plugin marketplace add ixora-ai/ixora-cli
 claude plugin install use-ixora@ixora-cli
 ```
 
 ## Development
 
 ```sh
-git clone https://github.com/ibmi-agi/ixora-cli.git
+git clone https://github.com/ixora-ai/ixora-cli.git
 cd ixora-cli
 npm install
 npm run build

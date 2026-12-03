@@ -9,7 +9,7 @@ import { join } from "node:path";
 
 const requestFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
     agents = { get: vi.fn() };
@@ -45,7 +45,7 @@ vi.mock("@worksofadam/agentos-sdk", () => {
 const { createProgram } = await import("../../src/cli.js");
 const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js");
-const { APIError } = await import("@worksofadam/agentos-sdk");
+const { APIError } = await import("@ibm/agentos-sdk");
 
 const BASE = ["--url", "http://test"];
 const SKILL_MD = "---\nname: ops-runbook\ndescription: Ops triage.\n---\n# Runbook\n";
@@ -297,7 +297,7 @@ describe("agents skills", () => {
   });
 
   it("get on a missing skill errors with the list hint", async () => {
-    const { NotFoundError } = await import("@worksofadam/agentos-sdk");
+    const { NotFoundError } = await import("@ibm/agentos-sdk");
     requestFn.mockRejectedValue(new NotFoundError("Skill 'nope' not found"));
     // The shared handler exits the process on a not-found; the test harness
     // turns process.exit into a thrown "__exit__".

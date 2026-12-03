@@ -8,7 +8,7 @@
  * checks only what it must before it pushes local skill folders, and ships
  * file contents, never paths the server would read.
  */
-import type { AgentOSClient } from "@worksofadam/agentos-sdk";
+import type { AgentOSClient } from "@ibm/agentos-sdk";
 import { execFileSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, posix, resolve } from "node:path";
@@ -64,6 +64,10 @@ export interface AgentManifest {
   description?: string;
   instructions?: string | { file: string };
   model?: string;
+  /** Plans before answering; off unless the instance catalog has it. */
+  reasoning_model?: string;
+  /** Suggests follow-up prompts; off unless the instance catalog has it. */
+  followup_model?: string;
   profiles?: Record<string, unknown>;
   tools?: ManifestTools;
   /** A name, `owner/name` (another member's personal skill), or a {@link SkillRef}. */
@@ -525,7 +529,7 @@ export async function submitBundle(
 // ---------------------------------------------------------------------------
 
 export const SCHEMA_URL =
-  "https://raw.githubusercontent.com/ibmi-agi/ixora/main/docs/schemas/agent-manifest.v2.schema.json";
+  "https://raw.githubusercontent.com/ixora-ai/ixora/main/docs/schemas/agent-manifest.v2.schema.json";
 
 /**
  * The starter agent folder `ixora agents init <dir>` writes, keyed by path:

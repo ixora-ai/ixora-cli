@@ -1,4 +1,4 @@
-import type { AgentStream, StreamEvent } from "@worksofadam/agentos-sdk";
+import type { AgentStream, StreamEvent } from "@ibm/agentos-sdk";
 import {
   buildConfirmPayload,
   buildRejectPayload,

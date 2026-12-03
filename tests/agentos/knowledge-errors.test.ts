@@ -12,7 +12,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 const getFn = vi.fn();
 const getStatusFn = vi.fn();
 
-vi.mock("@worksofadam/agentos-sdk", () => {
+vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     knowledge = { get: getFn, getStatus: getStatusFn };
   }
@@ -46,7 +46,7 @@ const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import(
   "../../src/lib/agentos-context.js"
 );
-const { NotFoundError } = await import("@worksofadam/agentos-sdk");
+const { NotFoundError } = await import("@ibm/agentos-sdk");
 
 const BASE = ["--url", "http://test"];
 const KB = "90d16932-cf61-2b9b-cc41-447661071e4c";
