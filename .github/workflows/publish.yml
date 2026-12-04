@@ -57,20 +57,18 @@ jobs:
             npm version "$TAG_VERSION" --no-git-tag-version
           fi
 
-      # A tag push never moves npm `latest` to a new major or a prerelease:
-      # that release goes out on `next`, and `latest` moves at go-live with
-      # `npm dist-tag add`. A failed lookup of `latest` fails the run.
+      # A tag push publishes every release on npm `latest`. A prerelease
+      # (a `-` suffix, such as 1.1.0-rc.1) goes out on `next` instead.
       - name: Choose the npm dist-tag
         env:
           INPUT_DIST_TAG: ${{ inputs.dist-tag }}
         run: |
           DIST_TAG="${INPUT_DIST_TAG:-latest}"
           VERSION=$(node -p "require('./package.json').version")
-          LATEST=$(npm view @ibm/ixora dist-tags.latest)
-          if [ "$GITHUB_EVENT_NAME" = push ] && { [ "${VERSION%%.*}" -gt "${LATEST%%.*}" ] || [ "$VERSION" != "${VERSION%%-*}" ]; }; then
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$VERSION" != "${VERSION%%-*}" ]; then
             DIST_TAG=next
           fi
-          echo "Publishing $VERSION under npm dist-tag '$DIST_TAG' (latest is $LATEST)"
+          echo "Publishing $VERSION under npm dist-tag '$DIST_TAG'"
           echo "DIST_TAG=$DIST_TAG" >> "$GITHUB_ENV"
 
       - name: Install dependencies
