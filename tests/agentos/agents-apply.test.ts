@@ -193,7 +193,7 @@ describe("agents apply/diff (manifest v2)", () => {
   it("apply with a default connection: unbound slots run as the applier, findings name the default", async () => {
     const calls = routeRequests({
       response: applied({
-        default_connection: "ashedivy@common1",
+        default_connection: "devuser@acmedev",
         defaulted: ["inspect", "release"],
         findings: [
           {
@@ -220,8 +220,8 @@ describe("agents apply/diff (manifest v2)", () => {
     expect(stdout()).toBe(
       [
         "Applied order-holds version 1 on test:28000",
-        "  ashedivy@common1 lacks *JOBCTL.",
-        "  runs as you  inspect, release → your default ashedivy@common1",
+        "  devuser@acmedev lacks *JOBCTL.",
+        "  runs as you  inspect, release → your default devuser@acmedev",
         "  for other users and schedules: ixora agents bind order-holds inspect=<connection> release=<connection>",
         "",
       ].join("\n"),

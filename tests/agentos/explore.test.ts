@@ -67,7 +67,7 @@ const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js")
 
 const BASE = ["--url", "http://test:28000"];
 const CONN_ID = "5f0b8a52-6a3e-4a0c-9d5e-2f1c0d9e8a71";
-const META = { ran_as: "ADAM@COMMON1", connection: "adam@common1", via: "explore" };
+const META = { ran_as: "ADAM@ACMEDEV", connection: "adam@acmedev", via: "explore" };
 
 const tablesEnvelope = (patch: Record<string, unknown> = {}) => ({
   ok: true,
@@ -200,20 +200,20 @@ describe("explore commands", () => {
 
   describe("connection", () => {
     it.each([
-      [["explore", "-c", "adam@common1", "tables", "ORDLIB"]],
-      [["explore", "tables", "ORDLIB", "-c", "adam@common1"]],
-      [["-i", "local", "explore", "--connection", "adam@common1", "tables", "ORDLIB", "-o", "json"]],
+      [["explore", "-c", "adam@acmedev", "tables", "ORDLIB"]],
+      [["explore", "tables", "ORDLIB", "-c", "adam@acmedev"]],
+      [["-i", "local", "explore", "--connection", "adam@acmedev", "tables", "ORDLIB", "-o", "json"]],
     ])("takes -c before or after the leaf: %j", async (args) => {
       requestFn.mockResolvedValueOnce(tablesEnvelope());
       await run(args);
       expect(requestFn).toHaveBeenCalledTimes(1);
-      expect(call(0).slice(0, 2)).toEqual(["POST", "/connections/adam%40common1/explore"]);
+      expect(call(0).slice(0, 2)).toEqual(["POST", "/connections/adam%40acmedev/explore"]);
       expect(bodyOf(0)).toEqual({ op: "tables", schema_name: "ORDLIB" });
     });
 
     it("without -c, explores as the caller's default connection (by id)", async () => {
       requestFn
-        .mockResolvedValueOnce({ id: CONN_ID, name: "adam@common1" })
+        .mockResolvedValueOnce({ id: CONN_ID, name: "adam@acmedev" })
         .mockResolvedValueOnce(tablesEnvelope());
       await run(["explore", "tables", "ORDLIB", "-o", "json"]);
       expect(call(0).slice(0, 2)).toEqual(["GET", "/connections:default"]);
@@ -261,27 +261,27 @@ describe("explore commands", () => {
       [["services", "--filter", "ACTIVE_JOB%"], { op: "services", filter: "ACTIVE_JOB%" }],
     ])("%j", async (leaf, body) => {
       requestFn.mockResolvedValueOnce({ ok: true, command: "x", data: [], meta: META });
-      await run(["explore", "-c", "adam@common1", ...leaf, "-o", "json"]);
+      await run(["explore", "-c", "adam@acmedev", ...leaf, "-o", "json"]);
       expect(bodyOf(0)).toEqual(body);
     });
 
     it("sends a statement after -- unchanged", async () => {
       const statement = "-- note\nSELECT 1 FROM SYSIBM.SYSDUMMY1";
       requestFn.mockResolvedValue({ ok: true, command: "x", data: [], meta: META });
-      await run(["explore", "-c", "adam@common1", "sql", "--limit", "3", "--", statement]);
-      await run(["explore", "-c", "adam@common1", "validate", "--", statement]);
+      await run(["explore", "-c", "adam@acmedev", "sql", "--limit", "3", "--", statement]);
+      await run(["explore", "-c", "adam@acmedev", "validate", "--", statement]);
       expect(bodyOf(0)).toEqual({ op: "sql", statement, limit: 3 });
       expect(bodyOf(1)).toEqual({ op: "validate", statement });
     });
 
     it("without --, a statement that starts with - is Commander's unknown option; nothing is sent", async () => {
-      await run(["explore", "-c", "adam@common1", "sql", "-- note\nSELECT 1 FROM SYSIBM.SYSDUMMY1"]);
+      await run(["explore", "-c", "adam@acmedev", "sql", "-- note\nSELECT 1 FROM SYSIBM.SYSDUMMY1"]);
       expect(requestFn).not.toHaveBeenCalled();
       expect(stderr()).toContain("Error: unknown option '-- note");
     });
 
     it("refuses a bad --limit before any request", async () => {
-      await run(["explore", "-c", "adam@common1", "sql", "--limit", "0", "SELECT 1 FROM X"]);
+      await run(["explore", "-c", "adam@acmedev", "sql", "--limit", "0", "SELECT 1 FROM X"]);
       expect(requestFn).not.toHaveBeenCalled();
       expect(stderr()).toContain("Must be a positive integer.");
     });
@@ -290,7 +290,7 @@ describe("explore commands", () => {
   describe("tool", () => {
     const tool = async (args: string[]) => {
       requestFn.mockResolvedValueOnce({ ok: true, command: "run_tool", data: [], meta: META });
-      await run(["explore", "-c", "adam@common1", "tool", ...args, "-o", "json"]);
+      await run(["explore", "-c", "adam@acmedev", "tool", ...args, "-o", "json"]);
     };
 
     it("sends the manifest's tools block and only the ibmi_files texts", async () => {
@@ -359,7 +359,7 @@ describe("explore commands", () => {
       await run([
         "explore",
         "-c",
-        "adam@common1",
+        "adam@acmedev",
         "tool",
         "holds_by_customer",
         join(dir, "order-holds"),
@@ -379,7 +379,7 @@ describe("explore commands", () => {
       await run([
         "explore",
         "-c",
-        "adam@common1",
+        "adam@acmedev",
         "tool",
         "holds_by_customer",
         join(dir, "order-holds"),
@@ -391,7 +391,7 @@ describe("explore commands", () => {
     });
 
     it("reports a manifest that does not load and sends nothing", async () => {
-      await run(["explore", "-c", "adam@common1", "tool", "x", join(dir, "missing")]);
+      await run(["explore", "-c", "adam@acmedev", "tool", "x", join(dir, "missing")]);
       expect(requestFn).not.toHaveBeenCalled();
       expect(stderr()).toContain("Error: Manifest not found:");
       expect(process.exitCode).toBe(1);
@@ -401,20 +401,20 @@ describe("explore commands", () => {
   describe("output", () => {
     it("prints the rows and a footer naming who ran them", async () => {
       requestFn.mockResolvedValueOnce(tablesEnvelope());
-      await run(["explore", "-c", "adam@common1", "tables", "ORDLIB", "-o", "table"]);
+      await run(["explore", "-c", "adam@acmedev", "tables", "ORDLIB", "-o", "table"]);
       expect(stdout()).toContain("TABLE_NAME");
       expect(stdout()).toContain("ORDHDR");
-      expect(stderr()).toContain("ADAM@COMMON1 via adam@common1 · 2 rows · 84 ms\n");
+      expect(stderr()).toContain("ADAM@ACMEDEV via adam@acmedev · 2 rows · 84 ms\n");
       expect(process.exitCode).toBe(0);
     });
 
     it("says when a listing stopped at 100 rows", async () => {
       const data = Array.from({ length: 100 }, (_, i) => ({ TABLE_NAME: `T${i}` }));
       requestFn.mockResolvedValueOnce({ ...tablesEnvelope({ rows: 100, truncated: true }), data });
-      await run(["explore", "-c", "adam@common1", "tables", "QSYS2", "-o", "table"]);
+      await run(["explore", "-c", "adam@acmedev", "tables", "QSYS2", "-o", "table"]);
       expect(stdout()).toContain("T99");
       expect(stderr()).toContain(
-        "ADAM@COMMON1 via adam@common1 · 100 rows · 84 ms · truncated at 100 rows",
+        "ADAM@ACMEDEV via adam@acmedev · 100 rows · 84 ms · truncated at 100 rows",
       );
     });
 
@@ -426,7 +426,7 @@ describe("explore commands", () => {
         meta: { rows: 2, ...META },
         ixora: { tool: "list_columns", elapsed_ms: 12, source: "mapepire" },
       });
-      await run(["explore", "-c", "adam@common1", "columns", "ORDLIB", "ORDHDR", "-o", "table"]);
+      await run(["explore", "-c", "adam@acmedev", "columns", "ORDLIB", "ORDHDR", "-o", "table"]);
       expect(stdout()).toContain("COLUMN_NAME");
       expect(stdout()).toContain("COLUMN_TEXT");
     });
@@ -439,9 +439,9 @@ describe("explore commands", () => {
         meta: META,
         ixora: { tool: "describe", elapsed_ms: 61, source: "mapepire" },
       });
-      await run(["explore", "-c", "adam@common1", "describe", "ORDLIB.ORDHDR", "-o", "table"]);
+      await run(["explore", "-c", "adam@acmedev", "describe", "ORDLIB.ORDHDR", "-o", "table"]);
       expect(stdout()).toBe("CREATE TABLE ORDLIB.ORDHDR (ORDNO INT)\n");
-      expect(stderr()).toContain("ADAM@COMMON1 via adam@common1 · 61 ms\n");
+      expect(stderr()).toContain("ADAM@ACMEDEV via adam@acmedev · 61 ms\n");
     });
 
     it("prints validate's referenced objects and the parse-only note", async () => {
@@ -455,39 +455,39 @@ describe("explore commands", () => {
         meta: { rows: 1, ...META },
         ixora: { tool: "validate_sql", elapsed_ms: 40, source: "mapepire" },
       });
-      await run(["explore", "-c", "adam@common1", "validate", "SELECT * FROM ORDLIB.ORDHDR", "-o", "table"]);
+      await run(["explore", "-c", "adam@acmedev", "validate", "SELECT * FROM ORDLIB.ORDHDR", "-o", "table"]);
       expect(stdout()).toContain("ORDHDR");
       expect(stderr()).toContain(
-        "Parse only: lists referenced objects; it does not check that they exist or that ADAM@COMMON1 may read them.",
+        "Parse only: lists referenced objects; it does not check that they exist or that ADAM@ACMEDEV may read them.",
       );
     });
 
     it("-o json prints the envelope unchanged", async () => {
       const env = tablesEnvelope();
       requestFn.mockResolvedValueOnce(env);
-      await run(["explore", "-c", "adam@common1", "tables", "ORDLIB", "-o", "json"]);
+      await run(["explore", "-c", "adam@acmedev", "tables", "ORDLIB", "-o", "json"]);
       expect(JSON.parse(stdout())).toEqual(env);
     });
 
     it("--json <fields> projects the rows", async () => {
       requestFn.mockResolvedValueOnce(tablesEnvelope());
-      await run(["explore", "-c", "adam@common1", "tables", "ORDLIB", "--json", "TABLE_NAME"]);
+      await run(["explore", "-c", "adam@acmedev", "tables", "ORDLIB", "--json", "TABLE_NAME"]);
       expect(JSON.parse(stdout())).toEqual([{ TABLE_NAME: "ORDDTL" }, { TABLE_NAME: "ORDHDR" }]);
     });
 
     it("an ok:false envelope prints CODE: message and exits 1", async () => {
       requestFn.mockResolvedValueOnce(refused);
-      await run(["explore", "-c", "adam@common1", "sql", "VALUES QSYS2.QCMDEXC('X')", "-o", "table"]);
+      await run(["explore", "-c", "adam@acmedev", "sql", "VALUES QSYS2.QCMDEXC('X')", "-o", "table"]);
       expect(stderr()).toContain(
         "Error: PREFLIGHT_READ_ONLY_VIOLATION: Exploration is read-only: QCMDEXC acts outside the query.",
       );
-      expect(stderr()).toContain("ADAM@COMMON1 via adam@common1\n");
+      expect(stderr()).toContain("ADAM@ACMEDEV via adam@acmedev\n");
       expect(process.exitCode).toBe(1);
     });
 
     it("an ok:false envelope prints as JSON with exit 1, even with --json <fields>", async () => {
       requestFn.mockResolvedValueOnce(refused);
-      await run(["explore", "-c", "adam@common1", "sql", "VALUES 1", "--json", "A"]);
+      await run(["explore", "-c", "adam@acmedev", "sql", "VALUES 1", "--json", "A"]);
       expect(JSON.parse(stdout())).toEqual(refused);
       expect(process.exitCode).toBe(1);
     });

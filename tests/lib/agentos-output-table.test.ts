@@ -174,8 +174,8 @@ describe("outputList", () => {
 
   const ROWS = [
     {
-      name: "ashedivy@common1",
-      host: "common1.iinthecloud.com",
+      name: "devuser@acmedev",
+      host: "acmedev.example.com",
       special: ["*ALLOBJ", "*SECADM", "*JOBCTL", "*SPLCTL"],
       agents: ["system-status", "order-holds"],
       created_at: "2026-09-23T09:00:00Z",
@@ -224,7 +224,7 @@ describe("outputList", () => {
     expect(lines[0]).toMatch(/^\s+NAME\s+HOST\s+SPECIAL\s+AGENTS\s+CREATED$/);
     expect(lines[1]).toMatch(/^\s─+$/);
     expect(lines[2]).toMatch(
-      /^\s+ashedivy@common1\s+common1\.iinthecloud\.com\s+\*ALLOBJ \+3\s+system-status \+1\s+3h ago$/,
+      /^\s+devuser@acmedev\s+acmedev\.example\.com\s+\*ALLOBJ \+3\s+system-status \+1\s+3h ago$/,
     );
     expect(lines[3]).toMatch(/^\s+ohinspect@acmeprod\s+acmeprod\.example\.com\s+1d ago$/);
     expect(stdout()).not.toMatch(/[│┌├└]/);
@@ -240,7 +240,7 @@ describe("outputList", () => {
     for (const line of text.trimEnd().split("\n")) {
       expect(line.length).toBeLessThanOrEqual(55);
     }
-    expect(text).toContain("ashedivy@common1"); // protected: whole
+    expect(text).toContain("devuser@acmedev"); // protected: whole
     expect(text).toContain("ohinspect@acmeprod");
     expect(text).not.toContain("SPECIAL");
     expect(text).not.toContain("AGENTS");
@@ -251,11 +251,11 @@ describe("outputList", () => {
     process.env.COLUMNS = "60";
     await outputList(
       cmdWith({ output: "table" }),
-      [{ host: "common1.iinthecloud.example.com", note: "a long free-text note that keeps going" }],
+      [{ host: "acmedev.subdomain01.example.com", note: "a long free-text note that keeps going" }],
       { columns: ["HOST", "NOTE"], keys: ["host", "note"] },
     );
     const lines = strip(stdout()).trimEnd().split("\n").slice(2);
-    expect(lines[0]).toMatch(/^\s+common1\.iin\S*…\S*example\.com\s/); // truncate-middle
+    expect(lines[0]).toMatch(/^\s+acmedev\.sub\S*…\S*example\.com\s/); // truncate-middle
     expect(lines.length).toBeGreaterThan(1); // the note continues on the next line
     expect(lines.join(" ").replace(/\s+/g, " ")).toContain("a long free-text note that keeps going");
     expect(stdout()).not.toMatch(/going…|keeps…/);
@@ -268,7 +268,7 @@ describe("outputList", () => {
     expect(text).toContain("*ALLOBJ, *SECADM, *JOBCTL, *SPLCTL");
     expect(text).toContain("system-status, order-holds");
     expect(text).toContain("2026-09-23T09:00:00Z");
-    expect(text).toContain("common1.iinthecloud.com");
+    expect(text).toContain("acmedev.example.com");
     expect(stderr()).toBe("");
   });
 

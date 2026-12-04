@@ -176,14 +176,14 @@ describe("formatManifestReport", () => {
       response({
         ...firstApply,
         source: BRANCH,
-        default_connection: "ashedivy@common1",
+        default_connection: "devuser@acmedev",
         defaulted: ["inspect", "release"],
       }),
       { mode: "apply", instance: "local", connections: NONE },
     );
     expect(lines).toEqual([
       "Applied order-holds version 1 (main@3f9c2e1) on local",
-      "  runs as you  inspect, release → your default ashedivy@common1",
+      "  runs as you  inspect, release → your default devuser@acmedev",
       "  for other users and schedules: ixora agents bind order-holds inspect=<connection> release=<connection>",
     ]);
   });
