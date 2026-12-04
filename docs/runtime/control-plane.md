@@ -49,7 +49,7 @@ The connection takes effect at the next request, with no restart. `ixora users l
 
 - `--os-id` is the AgentOS id from the OS settings in os.agno.com. Tokens for any other OS are refused.
 - `--public-key-file` is a file holding the PEM public key os.agno.com shows. The one-line form os.agno.com shows is accepted.
-- `--join invite` (the default) signs in only emails that an Ixora user has. `--join auto` also lets any other member of the os.agno.com org in: their first request makes a user named from their email, holding the instance's default role.
+- `--join invite` (the default) signs in only emails that an Ixora user has. `--join auto` also lets any other member of the os.agno.com org in: their first request makes a user named from their email, holding the instance's default role. Such a user has no password: to use the CLI or the bundled web UI as well, an admin issues them a code with `ixora users reset <name>`.
 - Running `connect` again replaces the connection. A different key or AgentOS id signs everyone out of os.agno.com; they sign in again with a token for the new key.
 
 ## `status`
