@@ -1,6 +1,6 @@
 ---
 name: release-ixora-cli
-description: 'Release a new version of the ixora CLI (@ibm/ixora on npm). Bumps package.json and package-lock.json, commits the bump to main, and pushes the matching v-prefixed tag; the tag push runs .github/workflows/publish.yml, which tests, builds, publishes to npm and creates the GitHub release. Covers major releases too: a new major ships on the npm `next` dist-tag and `latest` moves at go-live. Use when asked to release, publish, ship or cut a version of the ixora CLI or @ibm/ixora, or when the user runs /release-ixora-cli [version]. For the Ixora platform and its container images, use ixora-release in the ixora repo.'
+description: 'Release a new version of the ixora CLI (@ibm/ixora on npm). Bumps package.json and package-lock.json, commits the bump to main, and pushes the matching v-prefixed tag; the tag push runs .github/workflows/publish.yml, which tests, builds, publishes to npm `latest` (a prerelease to `next`) and creates the GitHub release. Use when asked to release, publish, ship or cut a version of the ixora CLI or @ibm/ixora, or when the user runs /release-ixora-cli [version]. For the Ixora platform and its container images, use ixora-release in the ixora repo.'
 metadata:
   internal: true
 ---
@@ -9,7 +9,7 @@ metadata:
 
 The release is driven by a git tag. Pushing a `v*` tag runs `.github/workflows/publish.yml`: Node 22, fresh `npm install`, `tsc --noEmit`, `npm test`, `npm run build`, `npm publish --access public --tag <dist-tag>`, then `gh release create` with generated notes. `package.json` is the single version source. Read the workflow file when a step's behaviour matters.
 
-The npm dist-tag is `latest`, except that a tag push never moves `latest` to a new major or a prerelease: a version whose major is above the current `latest`, or one with a `-` suffix (`1.0.0-rc.1`), goes out on `next`. A new major (1.0.0, 2.0.0) therefore ships on `next` first and is moved to `latest` at go-live (see [Major releases](#major-releases)).
+Every release goes out on the npm `latest` dist-tag, a new major included: `latest` is always the newest release. Only a prerelease, a version with a `-` suffix (`1.1.0-rc.1`), goes out on `next`.
 
 ## Version
 
@@ -57,24 +57,13 @@ npm view @ibm/ixora version                  # <version>
 gh release view v<version> --json url -q .url
 ```
 
-Report the npm version and the release URL. For a release on `next`, check `npm view @ibm/ixora dist-tags` instead: `next` holds the version and `latest` is unchanged.
+Report the npm version and the release URL. `npm view @ibm/ixora dist-tags` must show `latest` at the new version (`next` for a prerelease). The registry can take a minute to show it: add `--prefer-online`.
 
 ## Major releases
 
-The CLI pairs with images of its own major only (`src/lib/version-gate.ts`), so a new major ships alongside the platform's images of that major.
+The CLI pairs with images of its own major only (`src/lib/version-gate.ts`): it warns on a server of another major. Release the platform images of the new major first (ixora-release), then the CLI, which goes straight to `latest`. To rehearse a major before it reaches users, release a prerelease first (`2.0.0-rc.1` on `next`) and try `npx @ibm/ixora@next --cli-version`.
 
-1. Release as above. The tag push publishes on `next`, because the major is above `latest`.
-2. Rehearse from npm: `npx @ibm/ixora@next --cli-version`, then `npx @ibm/ixora@next instances list`.
-3. At go-live, with the user's explicit approval, move `latest`:
-
-   ```bash
-   npm dist-tag add @ibm/ixora@<version> latest
-   npm view @ibm/ixora dist-tags               # latest: <version>
-   ```
-
-   The plan may also deprecate the previous major, for example `npm deprecate @ibm/ixora@"<1.0.0" "<message>"`. It only warns, so pinned installs still work.
-
-To publish under another dist-tag, dispatch the workflow on an existing tag: `gh workflow run publish.yml --ref v<version> -f dist-tag=<tag>`. A dispatch on a branch fails before it builds anything. npm refuses a version it already has, so a dispatch cannot republish what the tag push published; to change the dist-tag of a published version, use `npm dist-tag add`.
+To publish under another dist-tag, dispatch the workflow on an existing tag: `gh workflow run publish.yml --ref v<version> -f dist-tag=<tag>`. A dispatch on a branch fails before it builds anything. npm refuses a version it already has, so a dispatch cannot republish what the tag push published; to change the dist-tag of a published version, use `npm dist-tag add` (npm asks for a one-time password).
 
 ## If the workflow fails
 
