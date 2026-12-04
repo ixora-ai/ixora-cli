@@ -1,3 +1,4 @@
+import { createPublicKey, type JsonWebKey } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Command, InvalidArgumentError, Option } from "commander";
 import { confirmPrompt, formatMinute, isPromptCancellation, jsonBody } from "../lib/agentos-admin.js";
@@ -26,6 +27,9 @@ interface Status {
 
 const PATH = "/auth/control-plane";
 
+// os.agno.com shows an OS's public key once as PEM and offers it as a JWKS
+// download. The instance stores PEM, so a JWKS (or a single JWK) holding one
+// RSA public key becomes PEM here.
 function readPublicKey(path: string): string {
   let text: string;
   try {
@@ -33,12 +37,32 @@ function readPublicKey(path: string): string {
   } catch {
     throw new InvalidArgumentError(`Cannot read ${path}.`);
   }
-  if (!text.includes("BEGIN PUBLIC KEY")) {
+  if (text.includes("BEGIN PUBLIC KEY")) return text;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
     throw new InvalidArgumentError(
-      `${path} holds no PEM public key. Save the key os.agno.com shows for the OS (Settings → Security) to a file.`,
+      `${path} holds no public key. Give the JWKS file os.agno.com downloads for the OS (Settings → Security), or the PEM key it shows.`,
     );
   }
-  return text;
+  const set = parsed as { keys?: unknown };
+  const keys = (Array.isArray(set.keys) ? set.keys : [parsed]) as JsonWebKey[];
+  if (keys.length !== 1) {
+    throw new InvalidArgumentError(`${path} holds ${keys.length} keys. Give a JWKS file with the one key of the OS.`);
+  }
+  const [jwk] = keys;
+  if (jwk?.kty !== "RSA" || typeof jwk.n !== "string" || typeof jwk.e !== "string") {
+    throw new InvalidArgumentError(`${path} holds no RSA public key.`);
+  }
+  if ("d" in jwk || "p" in jwk || "q" in jwk) {
+    throw new InvalidArgumentError(`${path} holds a private key. Give the public key os.agno.com shows for the OS.`);
+  }
+  try {
+    return createPublicKey({ key: jwk, format: "jwk" }).export({ type: "spki", format: "pem" }).toString();
+  } catch {
+    throw new InvalidArgumentError(`${path} holds no valid RSA public key.`);
+  }
 }
 
 function statusLines(s: Status): Record<string, unknown> {
@@ -62,7 +86,7 @@ controlPlaneCommand
   .requiredOption("--os-id <id>", "The AgentOS id in os.agno.com (the OS's settings)")
   .requiredOption(
     "--public-key-file <path>",
-    "File holding the PEM public key os.agno.com shows when JWT is on for the OS",
+    "The OS's public key from os.agno.com (Settings → Security): the JWKS file it downloads, or the PEM key it shows",
     readPublicKey,
   )
   .addOption(

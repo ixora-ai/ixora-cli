@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -69,6 +70,18 @@ const PEM = "-----BEGIN PUBLIC KEY-----\nMIIBIjAN\n-----END PUBLIC KEY-----\n";
 writeFileSync(KEY, PEM);
 const NOT_KEY = join(dir, "notes.txt");
 writeFileSync(NOT_KEY, "hello");
+// A real key pair, as os.agno.com hands it out: a JWKS download.
+const pair = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const RSA_PEM = pair.publicKey.export({ type: "spki", format: "pem" }).toString();
+const JWK = { ...pair.publicKey.export({ format: "jwk" }), alg: "RS256", use: "sig", kid: "k1" };
+const JWKS = join(dir, "jwks.json");
+writeFileSync(JWKS, JSON.stringify({ keys: [JWK] }));
+const ONE_JWK = join(dir, "jwk.json");
+writeFileSync(ONE_JWK, JSON.stringify(JWK));
+const PRIVATE_JWKS = join(dir, "private.json");
+writeFileSync(PRIVATE_JWKS, JSON.stringify({ keys: [pair.privateKey.export({ format: "jwk" })] }));
+const TWO_KEYS = join(dir, "two.json");
+writeFileSync(TWO_KEYS, JSON.stringify({ keys: [JWK, JWK] }));
 
 const STATUS = {
   connected: true,
@@ -154,9 +167,32 @@ describe("control-plane commands", () => {
     expect(stderr()).toContain("Any member of the os.agno.com org can sign in");
   });
 
-  it("connect refuses a file with no PEM key before any request", async () => {
+  it("connect refuses a file with no key before any request", async () => {
     await run("control-plane", "connect", "--os-id", "x", "--public-key-file", NOT_KEY);
     expect(requestFn).not.toHaveBeenCalled();
+    expect(stderr()).toContain("holds no public key");
+  });
+
+  it.each([
+    ["a JWKS file", JWKS],
+    ["a single JWK", ONE_JWK],
+  ])("connect sends %s as the PEM of its key", async (_label, file) => {
+    requestFn.mockResolvedValueOnce(STATUS);
+    await run("control-plane", "connect", "--os-id", "x", "--public-key-file", file, "-o", "table");
+    expect(requestFn).toHaveBeenCalledWith(
+      "PUT",
+      "/auth/control-plane",
+      expect.objectContaining({ body: expect.objectContaining({ public_key: RSA_PEM }) }),
+    );
+  });
+
+  it.each([
+    ["a private key", PRIVATE_JWKS, "holds a private key"],
+    ["two keys", TWO_KEYS, "holds 2 keys"],
+  ])("connect refuses a JWKS with %s before any request", async (_label, file, message) => {
+    await run("control-plane", "connect", "--os-id", "x", "--public-key-file", file);
+    expect(requestFn).not.toHaveBeenCalled();
+    expect(stderr()).toContain(message);
   });
 
   it("status shows the connection", async () => {

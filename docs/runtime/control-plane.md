@@ -28,11 +28,11 @@ What a person can do comes from their Ixora role. Roles and scopes set in os.agn
 ## Set it up
 
 1. In os.agno.com, add the instance as an OS with its API URL, such as `http://localhost:8000` for a local instance or the public `https` URL of a remote one. A browser on the same computer reaches `localhost`.
-2. In the OS settings, turn on token-based authorization (JWT). os.agno.com makes a key pair for the OS and shows the public key once. Save it to a file, such as `os.pem`. Do not set it as `JWT_VERIFICATION_KEY` on the instance, even though os.agno.com says to: the instance refuses that setting at boot.
+2. In the OS settings, under Security, turn on token-based authorization (JWT). os.agno.com makes a key pair for the OS and offers its public key as a JWKS file to download, such as `jwks-<AgentOS id>-<timestamp>.json`. Do not set the key as `JWT_VERIFICATION_KEY` on the instance, even though os.agno.com says to: the instance refuses that setting at boot.
 3. Copy the OS's AgentOS id from its settings, then connect:
 
    ```bash
-   ixora control-plane connect --os-id 7b03ff6e-16a5-45f9-b8c2-84f0629222ad --public-key-file os.pem -i prod
+   ixora control-plane connect --os-id 7b03ff6e-16a5-45f9-b8c2-84f0629222ad --public-key-file jwks-7b03ff6e.json -i prod
    ```
 
    ```text
@@ -48,7 +48,7 @@ The connection takes effect at the next request, with no restart. `ixora users l
 ## `connect`
 
 - `--os-id` is the AgentOS id from the OS settings in os.agno.com. Tokens for any other OS are refused.
-- `--public-key-file` is a file holding the PEM public key os.agno.com shows. The one-line form os.agno.com shows is accepted.
+- `--public-key-file` is the JWKS file os.agno.com downloads for the OS. The CLI turns its one RSA key into PEM before it sends it. A single JWK, or the key in PEM form, also works. The CLI refuses a file with more than one key or with private key parts.
 - `--join invite` (the default) signs in only emails that an Ixora user has. `--join auto` also lets any other member of the os.agno.com org in: their first request makes a user named from their email, holding the instance's default role. Such a user has no password: to use the CLI or the bundled web UI as well, an admin issues them a code with `ixora users reset <name>`.
 - Running `connect` again replaces the connection. A different key or AgentOS id signs everyone out of os.agno.com; they sign in again with a token for the new key.
 
@@ -75,4 +75,4 @@ Removes the connection and signs everyone out of os.agno.com. Users keep their e
 | `401 invalid_token` … `re-run ixora control-plane connect` | os.agno.com signs with a key the instance does not have, for example after JWT was turned off and on again. Connect again with the new key. |
 | `403 not_invited` | No Ixora user has the person's email. Invite them or set their email. |
 | `403 control_plane_admin` | The user is an admin without `users edit <name> --allow-control-plane`. |
-| `422 invalid_public_key` | The file is not an RSA public key in PEM form. |
+| `422 invalid_public_key` | The instance read no RSA public key from what the CLI sent. |
