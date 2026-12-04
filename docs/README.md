@@ -18,7 +18,8 @@
 ## Management
 
 - [Instances](instances.md): `instances` (`list`, `info`, `add`, `remove`, `default`), the local/remote label, and which instance a command targets.
-- [Access](runtime/access.md): `login`, `logout`, `whoami`, `ui`; `users` (`list`, `invite`, `role`, `disable`, `enable`, `reset`, `remove`; admin); `service-accounts`, alias `sa` (`create`, `role`, `list`, `revoke`, `rotate`).
+- [Access](runtime/access.md): `login`, `logout`, `whoami`, `ui`; `users` (`list`, `invite`, `role`, `edit`, `disable`, `enable`, `reset`, `remove`; admin); `service-accounts`, alias `sa` (`create`, `role`, `list`, `revoke`, `rotate`).
+- [Control plane](runtime/control-plane.md): `control-plane` (`connect`, `status`, `disconnect`; admin), sign-in from os.agno.com as your own Ixora user.
 - [Roles](runtime/roles.md): `roles` (`list`, `show`, `create`, `edit`, `delete`, `reset`, `scopes`), the named scope sets that users and service accounts hold.
 - [MCP clients](runtime/mcp.md): `mcp add`, which mints a role-bound service account and prints the configuration for an MCP client (`claude-code`, `bob`, `langflow`, or `generic`).
 - [Audit trail](runtime/audit.md): `audit` (`changes`, `decisions`, admin), who changed which role and what each request was allowed or denied.

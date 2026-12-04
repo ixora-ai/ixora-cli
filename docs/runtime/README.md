@@ -36,6 +36,7 @@ Groups marked *gated* are hidden until you run `ixora features enable <group>`. 
 - [`toolkits`](toolkits.md): the external MCP servers agents call, and the header values they send.
 - [`explore`](explore.md): read the IBM i as one of your connections, read-only.
 - [Access](access.md): `login`, `logout`, `whoami`, `ui`; `users` (admin); `service-accounts` (`sa`).
+- [`control-plane`](control-plane.md): connect os.agno.com so people signed in there use the instance as their own Ixora user (admin).
 - [`roles`](roles.md): the named scope sets users and service accounts hold; `create`, `edit`, `delete`, and `reset` are admin-only.
 - [`mcp`](mcp.md): `mcp add` connects an MCP client with a role-bound service account.
 - [`audit`](audit.md): role and assignment changes, and what each request was allowed or denied (admin).

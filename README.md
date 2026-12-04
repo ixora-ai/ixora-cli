@@ -47,7 +47,8 @@ The CLI never asks for IBM i credentials up front. `ixora connections add` shows
 | `whoami` | Show who the CLI is signed in as: user or service account, role, scopes, default connection |
 | `login` / `logout` | Sign in with a password or one-time code (stores a sign-in key) / revoke the sign-in key |
 | `ui` | Open the web UI signed in as you (single-use link, valid 60 s) |
-| `users list\|invite\|role\|disable\|enable\|reset\|remove` | Manage the people who sign in (admin) |
+| `users list\|invite\|role\|edit\|disable\|enable\|reset\|remove` | Manage the people who sign in (admin) |
+| `control-plane connect\|status\|disconnect` | Let people signed in to os.agno.com use the instance as their own Ixora user (admin) |
 | `roles list\|show\|create\|edit\|delete\|reset\|scopes` | Define roles, the named scope sets users and service accounts hold; `list`, `show` and `scopes` are open to everyone, the rest need admin |
 | `service-accounts` (`sa`) `create\|role\|list\|revoke\|rotate` | Manage service accounts: `agno_pat_` tokens that hold a role, for scripts, CI, and products |
 | `mcp add <client>` | Connect an MCP client (`claude-code`, `bob`, `langflow`, `generic`): mint a service account that holds a role and print the client's configuration |

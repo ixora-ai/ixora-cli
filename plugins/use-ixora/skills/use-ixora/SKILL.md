@@ -44,6 +44,7 @@ How the parts relate:
 | Instances and targeting | `instances` | [instances](docs/instances.md), [global options](docs/global-options.md) |
 | Sign-in, users, service accounts | `login`, `whoami`, `users`, `sa` | [access](docs/runtime/access.md) |
 | Roles, audit trail, MCP clients | `roles`, `audit`, `mcp` | [roles](docs/runtime/roles.md), [audit](docs/runtime/audit.md), [mcp](docs/runtime/mcp.md) |
+| Sign-in from os.agno.com | `control-plane`, `users edit --email` | [control-plane](docs/runtime/control-plane.md) |
 | IBM i connections, reading a system | `connections`, `explore` | [connections](docs/runtime/connections.md), [explore](docs/runtime/explore.md) |
 | Agents: run, approve, bind, version | `agents` | [agents](docs/runtime/agents.md) |
 | Teams, Ixora Assistant, chat | `teams`, `chat` | [teams](docs/runtime/teams.md), [chat](docs/runtime/chat.md) |
