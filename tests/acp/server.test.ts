@@ -172,6 +172,10 @@ describe("ixora acp server", () => {
       expect(await say(agent, sessionId, "create ACMEDEV")).toEqual({ stopReason: "end_turn" });
       expect(h.asks).toHaveLength(1);
       expect(h.asks[0]?.options.map((o) => o.kind)).toEqual(["allow_once", "allow_always", "reject_once"]);
+      // A policy client (acpx) matches rules against the request itself.
+      expect(h.asks[0]?.toolCall).toEqual(
+        expect.objectContaining({ toolCallId: "c1", title: expect.stringMatching(/^\w+: /), kind: "execute" }),
+      );
       expect(h.updates).toContainEqual(
         expect.objectContaining({ sessionUpdate: "tool_call", toolCallId: "c1", kind: "execute", status: "pending" }),
       );

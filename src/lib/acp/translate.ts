@@ -6,6 +6,7 @@ import type {
   PermissionOption,
   SessionUpdate,
   ToolCallContent,
+  ToolCall,
   ToolKind,
 } from "@agentclientprotocol/sdk";
 import type { StreamEvent } from "@ibm/agentos-sdk";
@@ -62,6 +63,21 @@ export function textContent(text: string, fence = true): ToolCallContent[] {
 function stringify(value: unknown): string {
   if (value == null) return "";
   return typeof value === "string" ? value : JSON.stringify(value, null, 2);
+}
+
+/**
+ * A paused tool call as the permission request carries it. A client that
+ * answers by policy, such as acpx, matches its rules against the request's
+ * own title and kind, so the request repeats what the pending update shows.
+ */
+export function pendingToolCall(te: ToolExecution): Pick<ToolCall, "toolCallId" | "title" | "kind" | "rawInput" | "content"> {
+  return {
+    toolCallId: te.tool_call_id,
+    title: toolTitle(te.tool_name, te.tool_args),
+    kind: toolKind(te.tool_name, true),
+    rawInput: te.tool_args ?? {},
+    content: permissionContent(te),
+  };
 }
 
 /**
@@ -231,14 +247,7 @@ export class TurnTranslator {
   pending(te: ToolExecution): SessionUpdate {
     const known = this.announced.has(te.tool_call_id);
     this.announced.add(te.tool_call_id);
-    const fields = {
-      toolCallId: te.tool_call_id,
-      title: toolTitle(te.tool_name, te.tool_args),
-      kind: toolKind(te.tool_name, true),
-      status: "pending" as const,
-      rawInput: te.tool_args ?? {},
-      content: permissionContent(te),
-    };
+    const fields = { ...pendingToolCall(te), status: "pending" as const };
     return known ? { sessionUpdate: "tool_call_update", ...fields } : { sessionUpdate: "tool_call", ...fields };
   }
 
