@@ -48,6 +48,12 @@ interface UserRow {
   /** The user's active service accounts. */
   service_accounts: number;
   invited_by: string | null;
+  /** The os.agno.com account (by email) the user signs in as. */
+  email: string | null;
+  /** Whether an admin may sign in through os.agno.com. */
+  control_plane_allowed: boolean;
+  /** The last os.agno.com sign-in; null: not seen yet. */
+  control_plane_seen_at: string | null;
 }
 
 /** `POST /auth/users` 201 and `POST /auth/users/{name}:reset` 201. */
@@ -86,6 +92,27 @@ interface RemoveResult {
   disabled_schedules: number;
   /** Rows per table (`schema.table`). */
   rows: Record<string, number>;
+}
+
+// The server normalizes and checks it too; this catches typos before a request.
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+function parseEmail(value: string): string {
+  const email = value.trim().toLowerCase();
+  if (!EMAIL.test(email)) throw new InvalidArgumentError("Use one email address, such as william.smith@ibm.com.");
+  return email;
+}
+
+/** A user name, or an email to name the user from (the server derives the name). */
+function parseNameOrEmail(value: string): string {
+  return value.includes("@") ? parseEmail(value) : parseUserName(value);
+}
+
+/** `os.agno.com` column: whether the user can sign in there, and when they last did. */
+function controlPlaneCell(u: UserRow): string {
+  if (!u.email) return "-";
+  if (u.role === "admin" && !u.control_plane_allowed) return "not allowed (admin)";
+  return u.control_plane_seen_at ?? "not seen yet";
 }
 
 function parseUserName(value: string): string {
@@ -166,7 +193,7 @@ export const usersCommand = new Command("users").description(
 
 usersCommand
   .command("list")
-  .description("List users with their role, status, last sign-in, and service accounts")
+  .description("List users with their role, status, last sign-in, service accounts, and os.agno.com email")
   .action(async (_options, cmd: Command) => {
     try {
       const users = await getClient(cmd).request<UserRow[]>("GET", "/auth/users");
@@ -179,15 +206,19 @@ usersCommand
               last_sign_in: u.last_sign_in_at ?? "-",
               service_accounts: String(u.service_accounts),
               invited_by: u.invited_by ?? "-",
+              email: u.email ?? "-",
+              os_agno: controlPlaneCell(u),
             }))
           : (users as unknown as JsonObject[]);
       await outputList(cmd, rows, {
-        columns: ["NAME", "ROLE", "STATUS", "LAST SIGN-IN", "SERVICE ACCOUNTS", "INVITED BY"],
-        keys: ["name", "role", "status", "last_sign_in", "service_accounts", "invited_by"],
+        columns: ["NAME", "ROLE", "STATUS", "LAST SIGN-IN", "SERVICE ACCOUNTS", "INVITED BY", "EMAIL", "OS.AGNO.COM"],
+        keys: ["name", "role", "status", "last_sign_in", "service_accounts", "invited_by", "email", "os_agno"],
         hints: {
           name: { protected: true },
           last_sign_in: { format: fmt.relativeTime },
           invited_by: { priority: 1 },
+          email: { priority: 2 },
+          os_agno: { priority: 2 },
         },
       });
     } catch (err) {
@@ -198,27 +229,40 @@ usersCommand
 usersCommand
   .command("invite")
   .argument(
-    "[name]",
-    "User name; omit it to type it and choose the role in a terminal",
-    parseUserName,
+    "[name-or-email]",
+    "User name, or an email to name the user from (william.smith@ibm.com → william.smith); omit it to type it and choose the role in a terminal",
+    parseNameOrEmail,
   )
-  .description("Invite a user; prints a one-time code they redeem with a new password")
+  .description(
+    "Invite a user; prints a one-time code they redeem with a new password. With an email, they can also sign in from os.agno.com",
+  )
   .option("--role <role>", `Role (see \`${CLI_NAME} roles list\`; default: the instance's default role)`)
+  .option("--email <email>", "The os.agno.com account (email) the user signs in as, with a user name", parseEmail)
   .option("--expires-in-hours <n>", "Hours until the code expires (1-720; default 72)", parseHours)
   .action(async (nameArg: string | undefined, _options, cmd: Command) => {
     try {
-      const opts = cmd.opts<{ role?: string; expiresInHours?: number }>();
+      const opts = cmd.opts<{ role?: string; email?: string; expiresInHours?: number }>();
       let name = nameArg;
+      let email = opts.email;
+      if (name?.includes("@")) {
+        if (email !== undefined) throw new ConfigError("Give the email once: as the argument or with --email.");
+        email = name;
+        name = undefined;
+      }
       let role = opts.role;
-      if (name === undefined) {
+      if (name === undefined && email === undefined) {
         if (!canPick(cmd)) throw needArgument("a user name");
         name = await askText("User name", {
           validate: (v) => PRINCIPAL_NAME.test(v) || NAME_RULE,
         });
         if (role === undefined) role = await chooseRole(cmd, name);
       }
-      // No role: the server gives the instance's default role.
-      const body: JsonObject = role === undefined ? { name } : { name, role };
+      // No role: the server gives the instance's default role. No name: the
+      // server makes one from the email.
+      const body: JsonObject = {};
+      if (name !== undefined) body.name = name;
+      if (email !== undefined) body.email = email;
+      if (role !== undefined) body.role = role;
       if (opts.expiresInHours !== undefined) body.expires_in_hours = opts.expiresInHours;
       const issued = await getClient(cmd).request<IssuedCode>("POST", "/auth/users", jsonBody(body));
       if (getOutputFormat(cmd) !== "table") {
@@ -234,6 +278,12 @@ usersCommand
           `  Send ${issued.name} the code and the API URL (${api}). ${issued.name} redeems it with`,
           `    ixora instances add --id ${instance} --agentos-url ${api} --invite   (asks for the code)`,
           `  or on the UI sign-in page under "Have an invite code?".`,
+          ...(email === undefined
+            ? []
+            : [
+                `  ${issued.name} can also open the instance in os.agno.com signed in as ${email}`,
+                `  (once an admin has run \`${CLI_NAME} control-plane connect\`).`,
+              ]),
         ],
       );
     } catch (err) {
@@ -281,6 +331,51 @@ usersCommand
       reportMutation(cmd, result, lines.join("\n"));
     } catch (err) {
       if (isPromptCancellation(err)) throw err;
+      handleError(err, urlContext(cmd));
+    }
+  });
+
+usersCommand
+  .command("edit")
+  .argument("<name>", "User name", parseUserName)
+  .description("Set a user's os.agno.com email, or let an admin sign in from os.agno.com")
+  .option("--email <email>", "The os.agno.com account (email) the user signs in as", parseEmail)
+  .option("--no-email", "Remove the email: the user can no longer sign in from os.agno.com")
+  .option("--allow-control-plane", "Let an admin sign in from os.agno.com (members need no allowance)")
+  .option("--no-allow-control-plane", "Stop an admin signing in from os.agno.com")
+  .action(async (name: string, _options, cmd: Command) => {
+    try {
+      const opts = cmd.opts<{ email?: string | false; allowControlPlane?: boolean }>();
+      const body: JsonObject = {};
+      if (opts.email !== undefined) body.email = opts.email === false ? null : opts.email;
+      if (opts.allowControlPlane !== undefined) body.allow_control_plane = opts.allowControlPlane;
+      if (Object.keys(body).length === 0) {
+        throw new ConfigError("Give --email, --no-email, --allow-control-plane or --no-allow-control-plane.");
+      }
+      const result = await getClient(cmd).request<{ user: UserRow }>("PATCH", userPath(name), jsonBody(body));
+      const u = result.user;
+      const lines: string[] = [];
+      if ("email" in body) {
+        lines.push(
+          u.email === null
+            ? `${name} has no email: they can no longer sign in from os.agno.com.`
+            : `${name} signs in from os.agno.com as ${u.email}.`,
+        );
+      }
+      if ("allow_control_plane" in body) {
+        lines.push(
+          u.control_plane_allowed
+            ? `${name} may sign in from os.agno.com, also as an admin.`
+            : `${name} may not sign in from os.agno.com while an admin.`,
+        );
+      }
+      if (u.role === "admin" && u.email !== null && !u.control_plane_allowed) {
+        lines.push(
+          `  ${name} is an admin: allow os.agno.com sign-in with \`${CLI_NAME} users edit ${name} --allow-control-plane\`.`,
+        );
+      }
+      reportMutation(cmd, result, lines.join("\n"));
+    } catch (err) {
       handleError(err, urlContext(cmd));
     }
   });

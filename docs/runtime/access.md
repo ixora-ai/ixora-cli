@@ -14,8 +14,9 @@ ixora whoami
 ixora ui [--ui-url <url>] [--print-url]
 
 ixora users list
-ixora users invite [name] [--role <role>] [--expires-in-hours <n>]
+ixora users invite [name-or-email] [--role <role>] [--email <email>] [--expires-in-hours <n>]
 ixora users role [name] [role]
+ixora users edit <name> [--email <email> | --no-email] [--allow-control-plane | --no-allow-control-plane]
 ixora users disable [name] [--yes]
 ixora users enable [name]
 ixora users reset [name] [--expires-in-hours <n>]
@@ -29,7 +30,7 @@ ixora sa revoke [name|id]
 ixora sa rotate [name]
 ```
 
-`users` needs the admin role. Members can run every other command here. [`roles`](roles.md), [`mcp`](mcp.md), and [`audit`](audit.md) have their own pages.
+`users` needs the admin role. Members can run every other command here. [`roles`](roles.md), [`control-plane`](control-plane.md), [`mcp`](mcp.md), and [`audit`](audit.md) have their own pages.
 
 **Omitted arguments.** In a terminal with table output, omit the name and the CLI asks for it: you type a new name (`users invite`, `sa create`) or choose an existing user or service account from a list. Each command lists only the users or accounts it applies to. `users role`, `sa create`, and `sa role` also ask for a role when you leave it out, and list the roles. `users invite` asks for one only when you leave out the name as well; with a name and no `--role`, the user gets the default role. Without a terminal, or with `-o json` or `-o compact`, the argument is required and the command fails with `Give <argument>, or run in a terminal to be asked`. Prompts write to stderr.
 
@@ -220,10 +221,12 @@ Admins invite people and manage their access.
 - A user holds one role, any role on the instance ([`roles list`](roles.md#list)). A user with no role cannot sign in: `403 no_role`. An admin gives one with `users role`.
 - The last active admin cannot be demoted or disabled (`409 last_admin`).
 
-### `users invite [name]`
+### `users invite [name-or-email]`
 
 ```bash
 ixora users invite devuser -i prod                                     # the default role
+ixora users invite william.smith@ibm.com -i prod                       # named william.smith; can also sign in from os.agno.com
+ixora users invite bill --email william.smith@ibm.com -i prod          # choose the name yourself
 ixora users invite devuser --role admin --expires-in-hours 24 -i prod  # another role, a 24-hour code
 ixora users invite devuser --role analyst -i prod                      # a role an admin defined
 ixora users invite -i prod                                             # type the name, choose the role
@@ -242,6 +245,7 @@ Success: Invited devuser (member) to prod. One-time code, expires 2026-09-26 14:
 - A role that does not exist fails with `404 role_not_found`.
 - `--expires-in-hours` is 1 to 720; the default is 72.
 - An existing name fails with `409 user_exists`. Use `users reset`, or `users enable` for a disabled user.
+- An email, as the argument or with `--email`, is the os.agno.com account the user signs in as once the instance is [connected](control-plane.md). Given as the argument, the server names the user from the part before the `@`, lowercase, adding `-2`, `-3` and so on when the name is taken. Another user with the same email fails with `409 email_taken`.
 
 **Lockout recovery.** When no admin can sign in, the API logs a warning at boot that says to run `python -m auth invite <name> --role admin` in the API container. The command creates the user, or re-enables an existing one, sets the role, and prints a new code.
 
@@ -256,6 +260,19 @@ Success: Invited devuser (member) to prod. One-time code, expires 2026-09-26 14:
 
 - `SERVICE ACCOUNTS` counts the user's active service accounts.
 - `ROLE` is `-` for a user who holds no role.
+- `-o wide` adds `EMAIL` and `OS.AGNO.COM`. `OS.AGNO.COM` shows the user's last sign-in from os.agno.com, `not seen yet` when they have an email and have not signed in there, and `not allowed (admin)` for an admin without the allowance.
+
+### `users edit <name>`
+
+```bash
+ixora users edit devuser --email dev.user@ibm.com -i prod   # devuser signs in from os.agno.com as dev.user@ibm.com
+ixora users edit admin --email me@ibm.com --allow-control-plane -i prod
+ixora users edit devuser --no-email -i prod                 # no more os.agno.com sign-in
+```
+
+- `--email` sets the os.agno.com account the user signs in as ([`control-plane`](control-plane.md)). A changed email, `--no-email`, and `--no-allow-control-plane` sign the user out of os.agno.com at their next request.
+- An admin signs in from os.agno.com only with `--allow-control-plane`, because whoever controls that os.agno.com account controls the instance. Members need no allowance.
+- `409 email_taken` when another user has the email.
 
 ### `users role [name] [role]`
 

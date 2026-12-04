@@ -33,6 +33,7 @@ import { metricsCommand } from "./agentos/metrics.js";
 import { modelsCommand as agnoModelsCommand } from "./agentos/models.js";
 import { refuseProviderKeyAsCredential } from "./agentos/model-providers.js";
 import { registriesCommand } from "./agentos/registries.js";
+import { controlPlaneCommand } from "./agentos/control-plane.js";
 import { rolesCommand } from "./agentos/roles.js";
 import { schedulesCommand } from "./agentos/schedules.js";
 import { secretsCommand } from "./agentos/secrets.js";
@@ -514,6 +515,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   program.addCommand(uiCommand);
   program.addCommand(usersCommand);
   program.addCommand(rolesCommand);
+  program.addCommand(controlPlaneCommand);
   program.addCommand(serviceAccountsCommand);
   program.addCommand(mcpCommand);
   program.addCommand(connectionsCommand);
@@ -653,6 +655,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     "ui",
     "users",
     "roles",
+    "control-plane",
     "service-accounts",
     "mcp",
     "connections",

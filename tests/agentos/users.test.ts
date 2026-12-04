@@ -837,4 +837,92 @@ describe("users commands", () => {
       expect(stderr()).toBe(`Error: Give a role, or run in a terminal to be asked (${CLI_NAME} roles list)\n`);
     });
   });
+
+  describe("os.agno.com email", () => {
+    const issued = { name: "william.smith", role: "member", code: "ixc_x", expires_at: "2026-09-26T14:05:00Z" };
+
+    it("invite with an email sends only the email; the server names the user", async () => {
+      requestFn.mockResolvedValueOnce(issued);
+
+      await run("users", "invite", "William.Smith@IBM.com", "-o", "table");
+
+      expect(requestFn).toHaveBeenCalledWith(
+        "POST",
+        "/auth/users",
+        expect.objectContaining({ body: { email: "william.smith@ibm.com" } }),
+      );
+      expect(stderr()).toContain("Invited william.smith (member)");
+      expect(stderr()).toContain("open the instance in os.agno.com signed in as william.smith@ibm.com");
+    });
+
+    it("invite with a name and --email sends both", async () => {
+      requestFn.mockResolvedValueOnce({ ...issued, name: "bill" });
+
+      await run("users", "invite", "bill", "--email", "william.smith@ibm.com", "-o", "table");
+
+      expect(requestFn).toHaveBeenCalledWith(
+        "POST",
+        "/auth/users",
+        expect.objectContaining({ body: { name: "bill", email: "william.smith@ibm.com" } }),
+      );
+    });
+
+    it("invite refuses an email twice and a bad email before any request", async () => {
+      await run("users", "invite", "a@ibm.com", "--email", "b@ibm.com");
+      expect(stderr()).toContain("Give the email once");
+      await run("users", "invite", "bill", "--email", "not-an-email");
+      expect(requestFn).not.toHaveBeenCalled();
+    });
+
+    it("edit sets, clears and allows", async () => {
+      const edited = (over: Record<string, unknown>) => ({
+        user: { ...user("admin", "admin", "active"), email: null, control_plane_allowed: false, ...over },
+        resynced_service_accounts: [],
+      });
+      requestFn.mockResolvedValueOnce(edited({ email: "boss@ibm.com" }));
+      await run("users", "edit", "admin", "--email", "Boss@IBM.com", "-o", "table");
+      expect(requestFn).toHaveBeenLastCalledWith(
+        "PATCH",
+        "/auth/users/admin",
+        expect.objectContaining({ body: { email: "boss@ibm.com" } }),
+      );
+      expect(stderr()).toContain("admin signs in from os.agno.com as boss@ibm.com.");
+      expect(stderr()).toContain("users edit admin --allow-control-plane");
+
+      requestFn.mockResolvedValueOnce(edited({ email: "boss@ibm.com", control_plane_allowed: true }));
+      await run("users", "edit", "admin", "--allow-control-plane", "-o", "table");
+      expect(requestFn).toHaveBeenLastCalledWith(
+        "PATCH",
+        "/auth/users/admin",
+        expect.objectContaining({ body: { allow_control_plane: true } }),
+      );
+
+      requestFn.mockResolvedValueOnce(edited({}));
+      await run("users", "edit", "admin", "--no-email", "-o", "table");
+      expect(requestFn).toHaveBeenLastCalledWith(
+        "PATCH",
+        "/auth/users/admin",
+        expect.objectContaining({ body: { email: null } }),
+      );
+      expect(stderr()).toContain("admin has no email");
+    });
+
+    it("edit with no change sends nothing", async () => {
+      await run("users", "edit", "admin");
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("Give --email, --no-email");
+    });
+
+    it("list shows the email and the last os.agno.com sign-in", async () => {
+      requestFn.mockResolvedValueOnce([
+        { ...user("william.smith", "member", "active"), email: "william.smith@ibm.com", control_plane_allowed: false, control_plane_seen_at: null },
+        { ...user("admin", "admin", "active"), email: "boss@ibm.com", control_plane_allowed: false, control_plane_seen_at: null },
+        { ...user("alice", "member", "active"), email: null, control_plane_allowed: false, control_plane_seen_at: null },
+      ]);
+      await run("users", "list", "-o", "wide");
+      const out = stdout();
+      expect(out).toMatch(/william\.smith\s.*william\.smith@ibm\.com\s+not seen yet/);
+      expect(out).toMatch(/admin\s.*boss@ibm\.com\s+not allowed \(admin\)/);
+    });
+  });
 });
