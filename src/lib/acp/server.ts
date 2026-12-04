@@ -30,6 +30,7 @@ import {
   ALLOW_SESSION,
   permissionOptions,
   promptText,
+  REJECTION_NOTE,
   replayUpdates,
   TurnTranslator,
   waitingTools,
@@ -203,7 +204,7 @@ export function createAcpAgent(options: ServeOptions): AgentApp {
     }
     if (outcome.optionId === ALLOW_ONCE) return { approve: true };
     await send(client, state.id, { sessionUpdate: "tool_call_update", toolCallId: te.tool_call_id, status: "failed" });
-    return { approve: false, note: "Rejected in the editor" };
+    return { approve: false, note: REJECTION_NOTE };
   }
 
   /**

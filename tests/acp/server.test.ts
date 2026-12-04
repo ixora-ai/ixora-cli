@@ -8,7 +8,7 @@ import type { AgentStream, StreamEvent } from "@ibm/agentos-sdk";
 import { describe, expect, it, vi } from "vitest";
 import type { ContinueRunOptions } from "../../src/lib/chat/hitl.js";
 import { type Backend, createAcpAgent } from "../../src/lib/acp/server.js";
-import { ALLOW_ONCE, ALLOW_SESSION, REJECT_ONCE, type StoredRun } from "../../src/lib/acp/translate.js";
+import { ALLOW_ONCE, ALLOW_SESSION, REJECT_ONCE, REJECTION_NOTE, type StoredRun } from "../../src/lib/acp/translate.js";
 
 // Drives the adapter in process: the SDK's own client app talks to the agent
 // app over no transport, and a fake Backend stands in for the instance.
@@ -186,7 +186,7 @@ describe("ixora acp server", () => {
       const sessionId = await newSession(agent);
       h.answers.push(REJECT_ONCE);
       await say(agent, sessionId, "create ACMEDEV");
-      expect(decisions(backend.continues[0]!)).toEqual([[false, "Rejected in the editor"]]);
+      expect(decisions(backend.continues[0]!)).toEqual([[false, REJECTION_NOTE]]);
       expect(h.updates).toContainEqual({ sessionUpdate: "tool_call_update", toolCallId: "c1", status: "failed" });
     });
   });

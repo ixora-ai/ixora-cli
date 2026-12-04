@@ -27,7 +27,7 @@ For persistent sessions, name the agent in `~/.acpx/config.json` (or `.acpxrc.js
 
 ```bash
 acpx ixora sessions new
-acpx ixora 'Which jobs in QBATCH use the most CPU?'
+acpx --approve-all ixora 'Which jobs in QBATCH use the most CPU?'
 ```
 
 Zed reads custom agents from `agent_servers` in its `settings.json`:
@@ -49,7 +49,8 @@ The agent's approval mode on the instance decides whether a tool call waits for 
 - **Confirm mode.** When a run pauses on a confirmation-required tool, such as `run_cl` or `validate_and_run_sql`, the client receives a permission request that shows the full statement or command. The request offers three options: **Allow once**, **Allow `<tool>` for this session**, and **Reject**. A rejection is sent back to the run, so the run finishes instead of waiting.
 - **Allow for this session.** This option approves the same tool for the rest of the ACP session without asking again. It lasts as long as the `ixora acp` process and applies to that one session only.
 - **Bypass mode.** An agent set to `bypass` with [`agents set-approval`](agents.md) runs every tool call without pausing, so the client never asks.
-- **The client's own policy.** `acpx` approves reads and searches by default and asks about the rest; `--approve-all` approves every request, and `--deny-all` rejects every one. `ixora acp` labels every confirmation-required tool as `execute`, never as a read, so a default `acpx` run never approves a write without asking.
+- **The client's own policy.** `acpx` approves reads and searches by default (`--approve-reads`); `--approve-all` approves every request, and `--deny-all` rejects every one. `ixora acp` labels every confirmation-required tool as `execute`, never as a read, so the default policy never approves a write on its own.
+- **acpx asks only in a terminal.** `acpx … exec` run in a terminal asks you about a request its policy does not cover. A persistent session (`acpx ixora '…'`) runs its prompts in a background process that has no terminal, so acpx rejects those requests without asking, and the agent reports the call as declined. Pass `--approve-all`, or a `--permission-policy`, with each prompt to such a session.
 - **An administrator's approval.** A call that needs an administrator's approval is not decided in the client. The run stays paused and the client shows a message; send another message after the approval and the run continues.
 
 A run that pauses for input other than a confirmation, such as a form to fill in, stays paused. The client shows the run ID; answer it with `ixora agents continue` or `ixora teams continue`.

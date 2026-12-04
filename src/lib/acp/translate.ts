@@ -78,6 +78,15 @@ export function permissionContent(te: ToolExecution): ToolCallContent[] {
   return parts.length > 0 ? textContent(parts.join("\n\n")) : [];
 }
 
+/**
+ * The note sent back with a rejected tool call. The model reads it, so it
+ * says the call did not run and that retrying is not the answer: a bare
+ * "rejected" led the agent to retry variations and blame the connection.
+ */
+export const REJECTION_NOTE =
+  "The user's editor declined this tool call, by the user's choice or by the editor's permission policy. " +
+  "The call did not run. Do not retry it or a variation of it. Tell the user it was declined and ask how to proceed.";
+
 /** Option ids of a permission request. */
 export const ALLOW_ONCE = "allow-once";
 export const ALLOW_SESSION = "allow-session";
