@@ -72,6 +72,8 @@ interface SessionState {
   model: string;
   /** Tools the person allowed for the rest of this session. */
   allowed: Set<string>;
+  /** Tool calls `session/load` already showed the client. */
+  replayed: Set<string>;
   turn: Turn | null;
 }
 
@@ -128,7 +130,7 @@ export function createAcpAgent(options: ServeOptions): AgentApp {
   function session(id: string, cwd = ""): SessionState {
     let state = sessions.get(id);
     if (!state) {
-      state = { id, cwd, model: DEFAULT_MODEL, allowed: new Set(), turn: null };
+      state = { id, cwd, model: DEFAULT_MODEL, allowed: new Set(), replayed: new Set(), turn: null };
       sessions.set(id, state);
     }
     return state;
@@ -274,6 +276,7 @@ export function createAcpAgent(options: ServeOptions): AgentApp {
       const leftover = kind === "agent" ? await pausedRun(state) : null;
       if (leftover) {
         turn.translator.runId = leftover.runId;
+        for (const id of state.replayed) turn.translator.announced.add(id);
         log(`acp: resuming paused run ${leftover.runId}`);
         if (!(await resolve(client, state, turn, leftover))) return "end_turn";
         turn.translator = new TurnTranslator(kind);
@@ -312,7 +315,10 @@ export function createAcpAgent(options: ServeOptions): AgentApp {
     .onRequest("session/load", async ({ params, client }) => {
       const state = session(params.sessionId, params.cwd);
       const runs = await backend.sessionRuns(params.sessionId);
-      for (const update of replayUpdates(runs)) await send(client, state.id, update);
+      for (const update of replayUpdates(runs)) {
+        if (update.sessionUpdate === "tool_call") state.replayed.add(update.toolCallId);
+        await send(client, state.id, update);
+      }
       return { configOptions: await configOptions(state) };
     })
     .onRequest("session/list", async ({ params }) => {

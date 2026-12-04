@@ -276,6 +276,13 @@ describe("ixora acp server", () => {
         "tool_call",
       ]);
       expect(h.asks).toHaveLength(0);
+
+      // The next prompt asks about the replayed call as an update, not a new call.
+      h.answers.push(ALLOW_ONCE);
+      await say(agent, "old-session", "go on");
+      const announced = h.updates.filter((u) => u.sessionUpdate === "tool_call" && u.toolCallId === "c1");
+      expect(announced).toHaveLength(1);
+      expect(backend.continueRun).toHaveBeenCalledWith("r2", expect.anything());
     });
   });
 });
