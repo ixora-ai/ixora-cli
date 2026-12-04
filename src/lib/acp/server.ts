@@ -15,6 +15,7 @@ import {
   type SessionConfigOption,
   type SessionUpdate,
   type StopReason,
+  type ToolCallUpdate,
 } from "@agentclientprotocol/sdk";
 import type { AgentStream, StreamEvent } from "@ibm/agentos-sdk";
 import {
@@ -28,6 +29,7 @@ import {
 import {
   ALLOW_ONCE,
   ALLOW_SESSION,
+  pendingToolCall,
   permissionOptions,
   promptText,
   REJECTION_NOTE,
@@ -191,9 +193,10 @@ export function createAcpAgent(options: ServeOptions): AgentApp {
       log(`acp: ${te.tool_name} allowed for session ${state.id}`);
       return { approve: true };
     }
+    const toolCall: ToolCallUpdate = pendingToolCall(te);
     const response = await client.request("session/request_permission", {
       sessionId: state.id,
-      toolCall: { toolCallId: te.tool_call_id },
+      toolCall,
       options: permissionOptions(te.tool_name),
     });
     const outcome = response.outcome;
