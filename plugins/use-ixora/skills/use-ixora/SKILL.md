@@ -53,6 +53,7 @@ How the parts relate:
 | Recurring runs | `schedules` | [schedules](docs/runtime/schedules.md) |
 | Toolkits, models, secrets | `toolkits`, `models`, `secrets` | [toolkits](docs/runtime/toolkits.md), [models](docs/runtime/models.md), [secrets](docs/runtime/secrets.md) |
 | Slack bots for an agent or team | `interfaces` | [interfaces](docs/runtime/interfaces.md) |
+| An agent or team in an editor (Zed, JetBrains, acpx) | `acp` | [acp](docs/runtime/acp.md) |
 | Overview | `status`, `health`, `metrics` | [status](docs/runtime/status.md) |
 | Gated groups, raw HTTP API | `features`, `docs` | [features](docs/features.md), [docs](docs/runtime/docs.md) |
 

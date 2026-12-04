@@ -26,6 +26,7 @@ import { exploreCommand } from "./agentos/explore.js";
 import { healthCommand } from "./agentos/health.js";
 import { knowledgeCommand } from "./agentos/knowledge.js";
 import { learningsCommand } from "./agentos/learnings.js";
+import { acpCommand } from "./agentos/acp.js";
 import { mcpCommand } from "./agentos/mcp.js";
 import { memoriesCommand } from "./agentos/memories.js";
 import { metricsCommand } from "./agentos/metrics.js";
@@ -540,6 +541,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   program.addCommand(chatCommand);
   program.addCommand(agentsCommand);
   program.addCommand(teamsCommand);
+  program.addCommand(acpCommand);
   mountGated("workflows", workflowsCommand);
   program.addCommand(tracesCommand);
   program.addCommand(sessionsCommand);
