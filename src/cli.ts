@@ -37,6 +37,7 @@ import { controlPlaneCommand } from "./agentos/control-plane.js";
 import { rolesCommand } from "./agentos/roles.js";
 import { schedulesCommand } from "./agentos/schedules.js";
 import { secretsCommand } from "./agentos/secrets.js";
+import { filesystemsCommand } from "./agentos/filesystems.js";
 import { interfacesCommand } from "./agentos/interfaces.js";
 import { serviceAccountsCommand } from "./agentos/service-accounts.js";
 import { sessionsCommand } from "./agentos/sessions.js";
@@ -550,6 +551,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
   program.addCommand(memoriesCommand);
   program.addCommand(learningsCommand);
   program.addCommand(knowledgeCommand);
+  program.addCommand(filesystemsCommand);
   mountGated("evals", evalsCommand);
   mountGated("approvals", approvalsCommand);
   mountGated("schedules", schedulesCommand);

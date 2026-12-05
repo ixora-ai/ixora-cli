@@ -89,6 +89,26 @@ export interface BindResponse {
   notes: string[];
 }
 
+/** The store a manifest's `filesystem.store` attaches. */
+export interface StoreView {
+  scope: "agent" | "user" | "shared";
+  /** The shared store's name; null for an agent or user store. */
+  name: string | null;
+  /** agno's namespace; `{user_id}` is filled per run for a user store. */
+  namespace: string;
+  access: "read" | "read_write";
+  /** A shared store's owner, whether it is private, and the agents you can see that attach it. */
+  owner?: string | null;
+  private?: boolean | null;
+  agents?: Array<{ id: string; access: "read" | "read_write" }> | null;
+}
+
+/** A manifest's `filesystem`: the Company files and the agent's store. */
+export interface FileSystemView {
+  company: "none" | "read" | "read_write";
+  store: StoreView | null;
+}
+
 /** `GET /agents/{id}/runtime`; `source` "stored" is an agent built in Studio. */
 export interface AgentRuntime {
   id: string;
@@ -113,6 +133,7 @@ export interface AgentRuntime {
   /** Whether confirmation-required tools pause the run, and which setting chose it. */
   approval: ApprovalView;
   schedules: Array<{ id: string; name: string; cron: string; enabled: boolean }>;
+  filesystem: FileSystemView;
 }
 
 /** `GET /agents/{id}/versions` row. */
@@ -398,6 +419,20 @@ function versionLine(runtime: AgentRuntime): string {
   return `version ${runtime.version}${label ? ` (${label})` : ""}`;
 }
 
+/** The agent's file systems on one line, or null when it has none. */
+export function filesText(filesystem: FileSystemView | undefined): string | null {
+  if (!filesystem) return null;
+  const lines: string[] = [];
+  if (filesystem.company !== "none") lines.push(`Company files (${filesystem.company})`);
+  const store = filesystem.store;
+  if (store) {
+    const what = store.scope === "shared" ? `shared store ${store.name}` : `${store.scope} store`;
+    const notes = [store.access, ...(store.private ? ["private"] : [])];
+    lines.push(`${what} (${notes.join(", ")})`);
+  }
+  return lines.length ? lines.join("; ") : null;
+}
+
 /**
  * The `agents get` detail rows (J5): agent, name, description, version,
  * resolved model, approval mode, schedules (one per line), and whether a schedule can run
@@ -413,6 +448,8 @@ export function runtimeDetail(runtime: AgentRuntime, description: string | null)
     runtime.model.id ? `${runtime.model.id} (${modelRuleLabel(runtime.model.rule)})` : "(none)",
   ]);
   rows.push(["Approvals", approvalText(runtime.approval)]);
+  const files = filesText(runtime.filesystem);
+  if (files) rows.push(["Files", files]);
   rows.push([
     "Schedules",
     runtime.schedules.length === 0

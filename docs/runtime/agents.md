@@ -108,6 +108,7 @@ Description:  Reports orders stuck on hold and releases credit holds that qualif
 Version:      version 4 (v1.1.0@3f9c2e1)
 Model:        anthropic:claude-sonnet-4-6 (instance default)
 Approvals:    confirm (instance default)
+Files:        shared store acmedev-perf (read_write)
 Schedules:    order-holds-daily  0 7 * * 1-5
 Schedulable:  yes
 
@@ -624,6 +625,9 @@ skills: [ibmi]                       # a name, {name, scope, version}, or {path:
 # knowledge: "User Documents"        # ixora knowledge bases
 # learning: true
 # company: false                   # leave the Company tools off
+# filesystem:                        # files kept across runs: ixora filesystems
+#   company: read                    # the shared Company files: none, read, read_write
+#   store: { scope: agent }          # agent, user, or shared (with name:); access: read or read_write
 # options: { num_history_runs: 3 }   # raw agno Agent fields, agno's names
 ```
 
@@ -644,20 +648,42 @@ skills: [ibmi]                       # a name, {name, scope, version}, or {path:
 | `knowledge` | A knowledge base by its ID or name, for example `field-notes` or `"User Documents"`. List them with [`ixora knowledge bases`](knowledge.md#bases). |
 | `learning` | `true` wires the shared learning machine. |
 | `company` | Company tools, on by default: the agent reads Goals, Projects and Tasks and proposes a Project or a Task, and changes nothing else in Company. `false` leaves them off. See [Agents in Company](company.md#agents-in-company). |
-| `options` | Raw agno `Agent` fields under agno's names. A key that has its own top-level field is refused, as are `filesystem`, `offload_tool_results`, and `save_response_to_file`, which no stored agent can set (400). |
+| `filesystem` | Files the agent keeps across runs. `company` (`none`, `read`, or `read_write`) gives it the shared Company files. `store` gives it one store of its own: `scope: agent` (the agent's files), `scope: user` (each user's files), or `scope: shared` with a `name` (the files of every agent that names the store), and `access` (`read` or `read_write`, the default). See [File systems in a manifest](#file-systems-in-a-manifest). |
+| `options` | Raw agno `Agent` fields under agno's names. A key that has its own top-level field is refused, as are `filesystem`, `offload_tool_results`, and `save_response_to_file`, which no stored agent can set under agno's names (400). |
 | `metadata` | Free-form mapping. |
 
 The CLI rejects an unknown key, including one under `tools` or in a skills
 entry, before it pushes or sends anything:
 
 ```text
-Error: Unknown field(s) in manifest: stage. Valid keys: apiVersion, kind, id, name, description, instructions, model, profiles, tools, skills, knowledge, learning, company, options, metadata.
+Error: Unknown field(s) in manifest: stage. Valid keys: apiVersion, kind, id, name, description, instructions, model, reasoning_model, followup_model, profiles, tools, skills, knowledge, learning, company, filesystem, options, metadata.
 ```
 
 The instance checks the rest (profiles, tool definitions, slot rules, an
 unknown knowledge base) and names the exact path on error. Any instance serves
 the JSON Schema at `GET /manifests/schema`. The `$schema` line gives your
 editor completion.
+
+### File systems in a manifest
+
+`filesystem` lets an agent keep files across runs. Use it for working files the agent reads and writes by path, such as snapshots, drafts, or findings it hands to another agent. For facts about a person that the agent should recall without being told where to look, use `learning` instead.
+
+```yaml
+filesystem:
+  company: read                  # read the shared Company files (read_write also writes and publishes pages)
+  store:
+    scope: shared                # agent: the agent's files; user: each user's; shared: every agent naming it
+    name: acmedev-perf           # shared only
+    access: read_write           # or read
+```
+
+- An agent holds at most one store. A `read` store gets the tools to list, read, and search files; `read_write` adds writing, appending, line edits, and moving. No agent deletes a file.
+- `company: read_write` adds writing a Company file and saving a page, which pauses the run for you to confirm. The Company files need Company OS on the instance; while it is off, `diff` and `apply` warn and the agent runs without them.
+- A shared store belongs to the owner of the first agent applied with its name. Its owner can make it private with `ixora filesystems private <name>`, and then `diff` and `apply` refuse another owner's agent (`403 file_store_private`).
+- A toolkit reference whose `include_tools` names one of the file tools (such as `read_file`) is refused beside a store, because the agent could hold only one tool of that name.
+- A change to `filesystem` is a `surface` change.
+
+Browse the files with [`ixora filesystems`](filesystems.md). `ixora agents get <id> --json` shows the setting under `runtime.filesystem`.
 
 ### Profile slots and IBM i tools
 
