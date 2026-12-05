@@ -187,22 +187,16 @@ describe("the pages that state what the shipped member role holds", () => {
   });
 });
 
-describe("the filesystem_disabled refusal", () => {
-  // The instance refuses agno's /filesystem routes for every caller (ixora
-  // 18dd171), so no caller gets agno's plain filesystem:read 403.
-  it("has a row in the access page's errors table", () => {
-    const row = read("docs/runtime/access.md")
-      .split("\n")
-      .find((l) => l.startsWith("| `… (403 filesystem_disabled)`")) ?? "";
-    expect(row).toContain("every caller, admins and service accounts included");
-    expect(row).not.toContain("filesystem:read");
+describe("agno's /filesystem routes", () => {
+  // The instance opens agno's read-only /filesystem routes to every caller who
+  // may read agents (ixora#367), so the filesystem_disabled refusal is gone.
+  it("is no longer a refusal on the access and audit pages", () => {
+    expect(read("docs/runtime/access.md")).not.toContain("filesystem_disabled");
+    expect(read("docs/runtime/audit.md")).not.toContain("filesystem_disabled");
   });
 
-  it("is one of the audit page's denial reasons", () => {
-    const reasons = read("docs/runtime/audit.md")
-      .split("\n")
-      .find((l) => l.startsWith("- **Reasons.**")) ?? "";
-    expect(reasons).toContain("`filesystem_disabled`");
+  it("says members browse them with agents:read", () => {
+    expect(read("docs/runtime/filesystems.md")).toContain("Every member can run these commands (the `agents:read` scope).");
   });
 });
 

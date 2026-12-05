@@ -444,4 +444,28 @@ describe("runtimeDetail", () => {
     expect(model.get("Model")).toBe("openai:gpt-5 (override)");
     expect(model.get("Schedules")).toBe("(none)");
   });
+
+  it("lists the agent's files only when it has some", () => {
+    const files = (filesystem: AgentRuntime["filesystem"] | undefined): string | undefined =>
+      new Map(runtimeDetail({ ...runtime, filesystem } as AgentRuntime, null)).get("Files");
+    expect(files(undefined)).toBeUndefined();
+    expect(files({ company: "none", store: null })).toBeUndefined();
+    expect(
+      files({
+        company: "read",
+        store: {
+          scope: "shared",
+          name: "acmedev-perf",
+          namespace: "shared/acmedev-perf",
+          access: "read_write",
+          owner: "devuser",
+          private: true,
+          agents: [],
+        },
+      }),
+    ).toBe("Company files (read)\nshared store acmedev-perf (read_write, private)");
+    expect(
+      files({ company: "none", store: { scope: "user", name: null, namespace: "agent/x/{user_id}", access: "read" } }),
+    ).toBe("user store (read)");
+  });
 });

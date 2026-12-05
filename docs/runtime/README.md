@@ -56,6 +56,7 @@ Groups marked *gated* are hidden until you run `ixora features enable <group>`. 
 - [`memories`](memories.md): long-term memories.
 - [`learnings`](learnings.md): the learning stores agents write to.
 - [`knowledge`](knowledge.md): upload and search knowledge base content.
+- [`filesystems`](filesystems.md): browse the files agents keep across runs; make a shared store private or public.
 
 ### Governance and scheduling
 

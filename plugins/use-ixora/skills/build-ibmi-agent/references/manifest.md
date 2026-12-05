@@ -47,13 +47,15 @@ skills: [ibmi, {name: ops-runbook, scope: instance, version: 3}, {path: ./skills
 knowledge: "User Documents"          # optional: a knowledge base by display name (ixora knowledge bases)
 learning: true                       # optional: wires the shared learning machine
 # company: false                     # optional: leave the Company tools off (on by default: read Goals, Projects and Tasks, propose a Project or Task)
+filesystem:                          # optional: files kept across runs (see File systems)
+  store: { scope: agent }            # agent, user, or shared (with name:); access: read or read_write
 options:                             # optional: raw agno Agent fields, under agno's names
   num_history_runs: 3
   add_history_to_context: true
 metadata: { owner: ops-team }        # optional, free-form except the reserved key `ixora`
 ```
 
-The valid top-level keys are `apiVersion, kind, id, name, description, instructions, model, reasoning_model, followup_model, profiles, tools, skills, knowledge, learning, company, options, metadata`. Keys are snake_case. `tools` groups `profile`, `toolsets`, `ibmi`, `ibmi_files`, and `toolkits`. Any other key is rejected with the list of valid ones.
+The valid top-level keys are `apiVersion, kind, id, name, description, instructions, model, reasoning_model, followup_model, profiles, tools, skills, knowledge, learning, company, filesystem, options, metadata`. Keys are snake_case. `tools` groups `profile`, `toolsets`, `ibmi`, `ibmi_files`, and `toolkits`. Any other key is rejected with the list of valid ones.
 
 `reasoning_model` and `followup_model` name a model for one job each, in the same `provider:model-id` form as `model`. A role runs only while the instance catalog (`ixora models list`) has its model. Otherwise the role is off, and `agents diff` and `agents apply` print a warning; it never runs on another model.
 
@@ -148,6 +150,26 @@ tools:
 
 The manifest has no channel setting. Name the channel in the agent's instructions, for example "Post the summary to #ops". The `channel` argument accepts a name like `#ops` or an ID, and the model can find IDs with `list_channels`. The bot reads and posts only in channels Slack lets it reach, usually the ones it was invited to.
 
+## File systems
+
+`filesystem` gives the agent files it keeps across runs. Turn it on when the agent produces working files it reads back later or hands to another agent: snapshots, findings, a checklist. For facts about a person that the agent recalls without a path, use `learning`; for reference documents people upload, use `knowledge`.
+
+```yaml
+filesystem:
+  company: read                # the shared Company files: none (default), read, read_write
+  store:
+    scope: shared              # agent: one set of files for every run; user: each user's own; shared: every agent naming it
+    name: acmedev-perf         # shared only: a lower-case letter or digit, then letters, digits, _ or -
+    access: read               # read, or read_write (default)
+```
+
+- One store per agent. Give a reader `access: read` and the writer `read_write` when two agents share a store.
+- A `user` store fails a run that has no user, such as a schedule with no owner. Use `agent` for scheduled work.
+- A shared store's owner (the owner of its first agent) can make it private (`ixora filesystems private <name>`); `diff` and `apply` then refuse another owner's agent with `403 file_store_private`.
+- `company: read_write` also writes Company files and saves pages; saving a page pauses the run for confirmation. With Company OS off on the instance, `diff` warns and the agent runs without the Company files.
+- Do not name a file tool (`read_file`, `write_file`, …) in a toolkit's `include_tools` beside a store: apply refuses it.
+- Verify with `ixora filesystems entries --agent <id>` after a run that writes, and `ixora filesystems read --agent <id> <path>`.
+
 ## Skills
 
 A skill's name is `name` in its SKILL.md frontmatter, else the folder name. Each skill lives in a scope: `builtin` (seeded at boot: `ibmi`, `sysadmin`, …), `instance` (shared; admins push with `--scope instance`), or `personal` (yours; the default for `ixora agents skills push`). Names are unique within a scope. `ixora agents skills list --json` shows every skill, other members' personal ones included, with its `scope` and `owner`.
@@ -166,7 +188,7 @@ A push is refused when a line looks like a secret, such as a private key, an API
 Apply compares the new definition with the current version. When nothing differs it reports `unchanged`; otherwise it writes a version labelled `<tag or branch>@<commit>` (`, dirty` when bundle files have uncommitted changes) and classifies each change:
 
 - `content`: instructions, statements, skills, knowledge, options.
-- `surface`: tools added, removed, or moved between agent profiles; parameters; toolsets; toolkits added or removed, or their filters changed.
+- `surface`: tools added, removed, or moved between agent profiles; parameters; toolsets; toolkits added or removed, or their filters changed; `filesystem`.
 - `authority`: agent profiles added or removed; `requires`.
 
 ## Versions and bindings
@@ -192,7 +214,7 @@ Read this when a run is refused although you applied or bound the agent, a verif
 
 `compaction` is accepted and stored, but has no effect: agno 3.3 does not restore it when it loads a stored agent.
 
-`options` refuses `tools`, `dependencies`, and `db` (the compiler sets them), every key that has a top-level field of its own (`name`, `description`, `model`, `instructions`, `knowledge`, `learning`, `metadata`), `learning_name` and `enable_learning` (use top-level `learning`), and `filesystem`, `offload_tool_results`, and `save_response_to_file` (no stored agent can set them). It is an error that names the key, not a silent strip. In `metadata`, the key `ixora` is reserved: the instance stamps each version there.
+`options` refuses `tools`, `dependencies`, and `db` (the compiler sets them), every key that has a top-level field of its own (`name`, `description`, `model`, `instructions`, `knowledge`, `learning`, `metadata`), `learning_name` and `enable_learning` (use top-level `learning`), and `filesystem`, `offload_tool_results`, and `save_response_to_file` (no stored agent can set them under agno's names; use the top-level `filesystem` key). It is an error that names the key, not a silent strip. In `metadata`, the key `ixora` is reserved: the instance stamps each version there.
 
 ## Errors and their fixes
 

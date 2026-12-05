@@ -48,6 +48,7 @@ Custom agents are built with `agents init`, `diff`, `apply` and `bind`; see [`ag
 - [`sessions`](runtime/sessions.md): `list`, `get`, `create`, `update`, `delete`, `delete-all`, `runs`, `compactions`, `browse`.
 - [`memories`](runtime/memories.md): `list`, `get`, `create`, `update`, `delete`, `delete-all`, `topics`, `stats`, `optimize`.
 - [`learnings`](runtime/learnings.md): `list`, `get`, `create`, `update`, `delete`, `users`, `delete-user`.
+- [`filesystems`](runtime/filesystems.md): `list`, `files`, `entries`, `read`, `search`, `stores`, `private`, `public`.
 - [`knowledge`](runtime/knowledge.md): `upload`, `list`, `get`, `search`, `status`, `delete`, `delete-all`, `config`, `bases`.
 - [`evals`](runtime/evals.md): `list`, `get`, `run`, `delete`. Gated.
 - [`approvals`](runtime/approvals.md): `list`, `get`, `resolve`. Gated.
