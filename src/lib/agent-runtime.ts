@@ -419,7 +419,7 @@ function versionLine(runtime: AgentRuntime): string {
   return `version ${runtime.version}${label ? ` (${label})` : ""}`;
 }
 
-/** The agent's file systems on one line each, or null when it has none. */
+/** The agent's file systems on one line, or null when it has none. */
 export function filesText(filesystem: FileSystemView | undefined): string | null {
   if (!filesystem) return null;
   const lines: string[] = [];
@@ -430,7 +430,7 @@ export function filesText(filesystem: FileSystemView | undefined): string | null
     const notes = [store.access, ...(store.private ? ["private"] : [])];
     lines.push(`${what} (${notes.join(", ")})`);
   }
-  return lines.length ? lines.join("\n") : null;
+  return lines.length ? lines.join("; ") : null;
 }
 
 /**

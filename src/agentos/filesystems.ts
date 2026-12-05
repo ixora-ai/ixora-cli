@@ -245,7 +245,6 @@ filesystemsCommand
   .description("Print a file")
   .option("--agent <id>", "The agent's filesystem, instead of an ID")
   .option("--offset <n>", "Read one part from this character offset, not the whole file", parseNonNegativeInt)
-  .option("--user <name>", "Admins: read this user's partition")
   .action(async (first: string | undefined, second: string | undefined, _options, cmd: Command) => {
     let where: ReturnType<typeof target> | undefined;
     try {
@@ -255,7 +254,6 @@ filesystemsCommand
       const base = {
         ...where.params,
         path: where.arg,
-        user_id: opts.user,
       };
       const offset = opts.offset as number | undefined;
       let read = await client.request<JsonObject>(
@@ -294,7 +292,6 @@ filesystemsCommand
   .description("Find files in one filesystem whose contents contain text")
   .option("--agent <id>", "The agent's filesystem, instead of an ID")
   .option("--dir <directory>", "Only files under this directory")
-  .option("--user <name>", "Admins: search this user's partition")
   .option("--limit <n>", "Results per page (at most 100)", parsePositiveInt, 50)
   .option("--page <n>", "Page number", parsePositiveInt, 1)
   .action(async (first: string | undefined, second: string | undefined, _options, cmd: Command) => {
@@ -307,7 +304,6 @@ filesystemsCommand
           ...params,
           query: text,
           directory: opts.dir,
-          user_id: opts.user,
           limit: opts.limit,
           page: opts.page,
         }),

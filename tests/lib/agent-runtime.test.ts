@@ -463,7 +463,7 @@ describe("runtimeDetail", () => {
           agents: [],
         },
       }),
-    ).toBe("Company files (read)\nshared store acmedev-perf (read_write, private)");
+    ).toBe("Company files (read); shared store acmedev-perf (read_write, private)");
     expect(
       files({ company: "none", store: { scope: "user", name: null, namespace: "agent/x/{user_id}", access: "read" } }),
     ).toBe("user store (read)");

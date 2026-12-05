@@ -6,8 +6,8 @@ An agent applied from a manifest can keep files across runs: the Company files t
 ixora filesystems list [--agent <id>] [--query <text>]
 ixora filesystems files [filesystem] [--agent <id>] [--search <text>] [--sort type|size|updated_at] [--desc]
 ixora filesystems entries [filesystem] [directory] [--agent <id>]
-ixora filesystems read [filesystem] <path> [--agent <id>] [--offset <n>] [--user <name>]
-ixora filesystems search [filesystem] <text> [--agent <id>] [--dir <directory>] [--user <name>]
+ixora filesystems read [filesystem] <path> [--agent <id>] [--offset <n>]
+ixora filesystems search [filesystem] <text> [--agent <id>] [--dir <directory>]
 ixora filesystems stores [name]
 ixora filesystems private <name>
 ixora filesystems public <name>
@@ -21,10 +21,14 @@ The list commands take `--limit` (at most 100) and `--page`.
 
 ```text
 $ ixora filesystems list
-ID                   KIND     AGENTS                   FILES  BYTES
-company              company                           4      2210
-shared/acmedev-perf  store    perf-watch, perf-report  2      412
+  ID                           KIND      AGENTS                    FILES   BYTES
+ ────────────────────────────────────────────────────────────────────────────────
+  agent/notes-keeper/devuser   store     notes-keeper              1       21
+  company                      company                             0       0
+  shared/acmedev-perf          store     perf-report, perf-watch   1       39
 ```
+
+A user store's ID ends with your user name.
 
 Instead of an ID, `--agent <id>` reads that agent's store. With `--agent`, the one argument is the path, directory or text: `ixora filesystems read --agent perf-watch findings.md`.
 
@@ -42,7 +46,7 @@ The commands only read. Agents write the files through their tools while they ru
 Every member can run these commands (the `agents:read` scope). The instance then shows each caller only what they may read:
 
 - An agent's store appears to whoever may read the agent. Making a shared store private does not hide its files.
-- A store kept per user (`scope: user`) shows you your own files. An admin can read another user's with `--user`.
+- A store kept per user (`scope: user`) shows you only your own files. This holds for admins too.
 - The Company files need the `wiki:read` scope, and the Task folders `tasks:read` as well. The member role holds both.
 
 ## Shared stores
@@ -51,8 +55,9 @@ A store with `scope: shared` in a manifest is a named store that every agent nam
 
 ```text
 $ ixora filesystems stores
-NAME          OWNER    PRIVATE  AGENTS                          UPDATED
-acmedev-perf  devuser  no       perf-watch, perf-report (read)  2026-12-04T10:00:00Z
+  NAME           OWNER     PRIVATE   AGENTS                           UPDATED
+ ──────────────────────────────────────────────────────────────────────────────────────────
+  acmedev-perf   devuser   no        perf-report (read), perf-watch   2026-12-05T01:22:46Z
 ```
 
 A store is public until its owner or an admin makes it private. A private store attaches only to its owner's agents: `agents diff` and `agents apply` refuse another owner's agent (`403 file_store_private`), and another owner's agent that was applied before loses the store from its next run.

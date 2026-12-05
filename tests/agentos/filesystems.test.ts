@@ -166,12 +166,12 @@ describe("filesystems commands", () => {
   it("read --offset reads one part and says where the next starts", async () => {
     requestFn.mockResolvedValueOnce({ content: "part", next_offset: 40000 });
 
-    await run(["filesystems", "read", "company", "wiki/runbook.md", "--offset", "0", "--user", "devuser", "-o", "table"]);
+    await run(["filesystems", "read", "company", "wiki/runbook.md", "--offset", "0", "-o", "table"]);
 
     expect(requestFn).toHaveBeenCalledTimes(1);
     expect(requestFn).toHaveBeenCalledWith(
       "GET",
-      "/filesystem/content?filesystem_id=company&path=wiki%2Frunbook.md&user_id=devuser&offset=0",
+      "/filesystem/content?filesystem_id=company&path=wiki%2Frunbook.md&offset=0",
     );
     expect(stderr()).toContain("--offset 40000");
   });
