@@ -955,7 +955,7 @@ certificate.
 | Error | Exit | When |
 |---|---|---|
 | `secret_missing` | 1 | A `${NAME}` has no value, or a moved source did not send its values again |
-| `secret_invalid` | 1 | A value is empty or holds a tab or a line break |
+| `secret_invalid` | 1 | A value is empty, or holds a control character such as a tab or a line break |
 | `sqlite_admin_only` | 1 | A member declared a `type: sqlite` source |
 | `source_host_refused` | 1 | A member's source names the instance's own service or a loopback address |
 | `source_pin_required` | 1 | A new IBM i source came without a certificate pin |
