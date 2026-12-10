@@ -80,13 +80,13 @@ export const DEFAULT_IBMI_PORT = 8076;
 const URL_KEYS = ["uri", "url", "connectionString", "baseUrl", "base_url", "apiEndpoint", "dgraphUrl"];
 
 /** A user TARGET may show: plain text with no `:`, at most 128 characters. */
-const USER = /^[A-Za-z0-9._\-\\$@{}]{1,128}$/;
+const USER = /^[A-Za-z0-9._\-\\$@#{}]{1,128}$/;
 /** A host TARGET may show: hostname characters and `${NAME}` references (a hostname, an IPv4 address), or an IPv6 address, bare or in brackets. */
 const HOST = /^(?:(?:[A-Za-z0-9_.-]|\$\{[A-Z][A-Z0-9_]*\})+|[0-9A-Fa-f.]*:[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*|\[[0-9A-Fa-f:.]+\])$/;
 /** A project or instance name. */
 const NAME = /^[A-Za-z0-9_.-]+$/;
 /** A database name: identifier characters, dots and hyphens, or a `${NAME}` reference. */
-const DATABASE = /^(?:[A-Za-z0-9_.-]+|\$\{[A-Z][A-Z0-9_]*\})$/;
+const DATABASE = /^(?:[A-Za-z0-9_.$#-]+|\$\{[A-Z][A-Z0-9_]*\})$/;
 
 /**
  * `user@endpoint/database`, built only from discrete fields that are not

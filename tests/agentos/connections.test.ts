@@ -1231,3 +1231,10 @@ describe("connection documents", () => {
     expect(() => splitUrl("postgres://u:p@db/x")).toThrow(DocumentError);
   });
 });
+
+it("connectionTarget keeps an IBM i profile with # and a database with $", () => {
+  expect(connectionTarget({ type: "ibmi", document: { host: "ibmi.example.com", user: "DEV#USR" } })).toBe(
+    "DEV#USR@ibmi.example.com",
+  );
+  expect(connectionTarget({ type: "mysql", document: { host: "h", user: "u", database: "my$db" } })).toBe("u@h/my$db");
+});
