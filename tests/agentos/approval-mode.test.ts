@@ -171,7 +171,7 @@ describe("approval mode commands", () => {
         expect.objectContaining({ body: { mode: "bypass" } }),
       );
       expect(stderr()).toContain("Default approval mode on test is now bypass (was confirm).");
-      expect(stderr()).toContain("run without asking, on the caller's IBM i profile");
+      expect(stderr()).toContain("run without asking, on the agents' connections");
       expect(process.exitCode).toBe(0);
     });
 

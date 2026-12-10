@@ -144,10 +144,6 @@ function applied(patch: Record<string, unknown> = {}) {
     previous_source: null,
     changes: [],
     warnings: [],
-    unbound: [],
-    bind_command: null,
-    default_connection: null,
-    defaulted: [],
     findings: [],
     checks: [],
     suggested_requires: {},
@@ -289,11 +285,9 @@ describe("agents with ixora/v3 sources", () => {
     expect(process.exitCode).toBe(0);
   });
 
-  it("a diff does not advise binding an ibmi source's slot", async () => {
+  it("a diff of an ibmi source prints no bind or default-connection advice", async () => {
     routeRequests({
       "POST /manifests:diff": applied({
-        unbound: ["prod"],
-        bind_command: "ixora agents bind sales prod=<connection>",
         sources: [
           {
             name: "prod",
@@ -726,6 +720,39 @@ describe("agents with ixora/v3 sources", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it("call of an IBM i tool prints the rows the server returns with its source", async () => {
+    const calls = routeRequests({
+      "POST /agents/order-holds/tools/system_status:call": {
+        tool: "system_status",
+        source: "system",
+        rows: [{ TOTAL_JOBS_IN_SYSTEM: 4211, SYSTEM_ASP_USED: 61.2 }],
+      },
+    });
+    await run("call", "order-holds", "system_status");
+    expect(calls[0]?.body).toEqual({ params: {} });
+    expect(stdout()).toMatch(/TOTAL_JOBS_IN_SYSTEM\s+SYSTEM_ASP_USED/);
+    expect(stdout()).toMatch(/4211\s+61\.2/);
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("call of an IBM i tool that pauses for approval prints the refusal and how to run it", async () => {
+    routeRequests({
+      "POST /agents/order-holds/tools/run_cl:call": new APIError(
+        409,
+        "Tool run_cl pauses for approval in a run; a call does not pause.",
+        undefined,
+        undefined,
+        { errorId: "tool_needs_approval" },
+      ),
+    });
+    await run("call", "order-holds", "run_cl", "-p", "command=DSPLIB QGPL");
+    expect(stderr()).toBe(
+      "Error: Tool run_cl pauses for approval in a run; a call does not pause.\n" +
+        "  This tool pauses for approval. Run it through the agent: ixora agents run <agent> '<message>'\n",
+    );
+    expect(process.exitCode).toBe(1);
+  });
+
   it("call of a tool the agent does not run names the tool, not the agent", async () => {
     routeRequests({
       "POST /agents/sales/tools/execute_sql:call": new APIError(
@@ -789,12 +816,7 @@ describe("agents with ixora/v3 sources", () => {
         source_ref: null,
         source_commit: null,
         dirty: false,
-        profiles: [],
-        unbound: [],
         runnable: true,
-        schedulable: true,
-        can_bind: true,
-        override_ignored: false,
         model: { id: null, rule: "default" },
         approval: { mode: "confirm", rule: "default" },
         schedules: [],
@@ -802,25 +824,28 @@ describe("agents with ixora/v3 sources", () => {
       },
     });
     await run("get", "sales");
-    expect(stdout()).toMatch(/SOURCE\s+TYPE\s+ENGINE\s+CONNECTION\s+STATE/);
-    expect(stdout()).toMatch(/shop\s+postgres\s+toolbox\s+shop_ro\s+stopped/);
+    expect(stdout()).toMatch(/SOURCE\s+TYPE\s+CONNECTION\s+SCOPE\s+ACCESS\s+STATE/);
+    expect(stdout()).toMatch(/shop\s+postgres\s+shop_ro\s+instance\s+read_only\s+stopped/);
+    expect(stdout()).not.toMatch(/PROFILE|Schedulable/);
   });
 
-  it("init --source-type writes a v3 starter; plain init stays v2", async () => {
+  it("init --source-type writes a v3 starter; plain init writes the IBM i one", async () => {
     await run("init", join(tmpDir, "order-desk"), "--source-type", "postgres");
     const v3 = readFileSync(join(tmpDir, "order-desk", "agent.yaml"), "utf8");
     expect(v3).toContain("apiVersion: ixora/v3");
     expect(v3).toContain("password: ${ORDER_DESK_PASSWORD}");
     expect(stdout()).toContain(`Next: edit the source in ${join(tmpDir, "order-desk", "agent.yaml")}`);
     await run("init", join(tmpDir, "plain"));
-    expect(readFileSync(join(tmpDir, "plain", "agent.yaml"), "utf8")).toContain("apiVersion: ixora/v2");
+    const plain = readFileSync(join(tmpDir, "plain", "agent.yaml"), "utf8");
+    expect(plain).toContain("apiVersion: ixora/v3");
+    expect(plain).toMatch(/sources:\n {2}main:\n {4}type: ibmi\n/);
   });
 
   it("explore tool points a v3 manifest at agents call", async () => {
     write("agent.yaml", PG_MANIFEST);
     const program = createProgram();
     await program.parseAsync(["node", "ixora", "explore", "-c", "x", "tool", "top", tmpDir, "-o", "table", ...BASE]);
-    expect(stderr()).toContain("ixora agents call <agent_id> <tool>");
+    expect(stderr()).toContain("'top' is postgres-sql. Apply the agent and call it: ixora agents call <agent_id> top");
     expect(process.exitCode).toBe(1);
   });
 });

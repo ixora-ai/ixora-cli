@@ -64,7 +64,6 @@ interface Me {
   name: string;
   kind: string;
   role: string;
-  default_connection: string | null;
 }
 
 type ListedModel = CatalogModel & { default: boolean };
@@ -95,7 +94,7 @@ export interface InstanceInfo {
   teams: Section<Array<{ id: string; model: string | null }>>;
   workflows: Section<Array<{ id: string }>>;
   connections: Section<
-    Array<{ name: string; type: string; scope: string; target: string; default: boolean }>
+    Array<{ name: string; type: string; scope: string; target: string }>
   >;
   toolkits: Section<{ count: number; by_scope: Record<string, number> }>;
   schedules: Section<{ count: number }>;
@@ -284,7 +283,6 @@ async function readSections(ctx: ResolvedAgentOSContext, timeoutSeconds: number)
           name: me.name,
           kind: me.kind,
           role: me.role,
-          default_connection: me.default_connection ?? null,
         }),
       )
       // Who you are is the one section whose failure says how to fix it.
@@ -323,7 +321,6 @@ async function readSections(ctx: ResolvedAgentOSContext, timeoutSeconds: number)
         type: c.type,
         scope: c.scope,
         target: connectionTarget(c),
-        default: c.is_default,
       })),
     ),
     section(async () => {
@@ -511,7 +508,6 @@ async function renderInfo(info: InstanceInfo, wide: boolean, mcpDisabled: boolea
           ? `${me.user_id} ${chalk.dim(`(service account of ${me.name})`)}`
           : `${me.user_id} ${chalk.dim(`(${me.role})`)}`,
       ],
-      ["Default connection", me.default_connection ?? chalk.dim("(none)")],
     ]);
   }
 
@@ -574,8 +570,8 @@ async function renderInfo(info: InstanceInfo, wide: boolean, mcpDisabled: boolea
     "CONNECTIONS",
     info.connections,
     {
-      columns: ["NAME", "TYPE", "SCOPE", "TARGET", "DEFAULT"],
-      keys: ["name", "type", "scope", "target", "default"],
+      columns: ["NAME", "TYPE", "SCOPE", "TARGET"],
+      keys: ["name", "type", "scope", "target"],
       hints: { name: { protected: true } },
     },
     wide,
@@ -584,7 +580,6 @@ async function renderInfo(info: InstanceInfo, wide: boolean, mcpDisabled: boolea
       type: c.type,
       scope: c.scope,
       target: c.target,
-      default: c.default ? "*" : "",
     }),
   );
 

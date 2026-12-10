@@ -1,19 +1,20 @@
 /**
- * Each agent as it stands for the caller, one row per agent: the IBM i user it
- * runs as, the model it resolves to, its approval mode, and whether it can run. `ixora status`
+ * Each agent as it stands for the caller, one row per agent: the connections
+ * its sources run on, the model it resolves to, its approval mode, and whether
+ * it can run. `ixora status`
  * and `ixora agents list` print the rows; `ixora agents get` has the detail.
  */
 import type { AgentOSClient } from "@ibm/agentos-sdk";
 import chalk from "chalk";
 import { isNotFoundError } from "./agentos-errors.js";
-import { bindCommandFor, type AgentRuntime } from "./agent-runtime.js";
+import type { AgentRuntime } from "./agent-runtime.js";
 import type { ConnectionView } from "./connection-document.js";
 import { parseModelId } from "./models.js";
 
 export interface AgentOverview {
   id: string;
   name: string;
-  /** `devuser@acmedev (your default)`, `no connection`, `no IBM i`; per slot when there are several. */
+  /** The connection each source runs on, `shop: shop_ro, orders: shop_rw`; `-` without sources. */
   runs_as: string;
   model: string;
   /** The approval mode, `confirm` or `bypass`; `-` when the agent has no runtime view. */
@@ -62,16 +63,13 @@ export async function fetchAgentsWithRuntime(client: AgentOSClient): Promise<Age
   }
 }
 
-/** Who the agent runs as for the caller, slot by slot. */
+/** The connection each source runs on: its name alone for one source, `source: name` for several. */
 export function runsAs(runtime: AgentRuntime): string {
-  if (runtime.profiles.length === 0) return "no IBM i";
-  const each = runtime.profiles.map((row) => {
-    if (!row.effective) return "no connection";
-    const note = row.effective.via === "default" ? " (your default)" : "";
-    return `${row.effective.connection.name}${note}`;
-  });
+  const sources = runtime.sources ?? [];
+  if (sources.length === 0) return "-";
+  const each = sources.map((s) => s.connection?.name ?? "no connection");
   if (each.length === 1) return each[0] as string;
-  return runtime.profiles.map((row, i) => `${row.slot}: ${each[i]}`).join(", ");
+  return sources.map((s, i) => `${s.name}: ${each[i]}`).join(", ");
 }
 
 function plural(n: number, noun: string): string {
@@ -121,44 +119,26 @@ const KEYLESS_PROVIDERS = new Set(["ollama"]);
 
 /**
  * What needs the caller's attention, most urgent first:
- *   * an agent they cannot run: a profile with no connection for them
- *   * an agent with schedules a profile keeps from running (schedules never
- *     use a default connection)
+ *   * an agent that cannot run: a source's connection is gone or its owner is
+ *     disabled (a manifest agent), or the built-in agent it runs on is not
+ *     applied (a code agent)
  *   * a model an agent resolves to whose provider has no key
  *     (`providers` null: the caller may not read them, so skip)
  */
-export function findAttention(input: {
-  runtimes: AgentRuntime[];
-  me: { default_connection: string | null } | null;
-  connections: ConnectionView[] | null;
-  providers: ProviderKey[] | null;
-}): Attention[] {
+export function findAttention(input: { runtimes: AgentRuntime[]; providers: ProviderKey[] | null }): Attention[] {
   const out: Attention[] = [];
-  const hasConnections = (input.connections?.length ?? 0) > 0;
 
   // Agents with the same problem and fix share one line.
   const notRunnable = new Map<string, Attention>();
   for (const rt of input.runtimes) {
     if (rt.runnable) continue;
-    const unbound = rt.profiles.filter((row) => !row.effective).map((row) => row.slot);
-    const what =
-      rt.profiles.length === 1 ? "no connection to run as" : `no connection for ${unbound.join(", ")}`;
-    const item = { subject: rt.id, problem: `not runnable: ${what}`, fix: runFix(rt, input.me, hasConnections) };
+    const item = runFix(rt);
     const key = `${item.problem}\n${item.fix}`;
     const same = notRunnable.get(key);
     if (same) same.subject = `${same.subject}, ${rt.id}`;
     else notRunnable.set(key, item);
   }
   out.push(...notRunnable.values());
-
-  for (const rt of input.runtimes) {
-    if (rt.schedules.length === 0 || rt.schedulable) continue;
-    out.push({
-      subject: rt.id,
-      problem: `${plural(rt.schedules.length, "schedule")} cannot run: schedules need every profile bound`,
-      fix: rt.can_bind ? bindCommandFor(rt.id, rt.profiles) : "ask the agent's owner or an admin to bind it",
-    });
-  }
 
   if (input.providers) {
     const keyed = new Set(input.providers.filter((p) => p.active && p.has_key).map((p) => p.name));
@@ -182,23 +162,38 @@ export function findAttention(input: {
 }
 
 /**
- * The one fix for an agent the caller cannot run: its owner or an admin binds
- * it for everyone; anyone else runs it on their own default connection.
+ * Why an agent cannot run, and the fix. A code agent runs on the connection
+ * of the built-in agent ibmi-agent, which an admin applies. A Studio agent
+ * with IBM i tools has no sources. A manifest agent needs an apply: it was
+ * applied as ixora/v2 or before its sources were stored, or a source's
+ * connection is gone or its owner is disabled.
  */
-function runFix(
-  rt: AgentRuntime,
-  me: { default_connection: string | null } | null,
-  hasConnections: boolean,
-): string | null {
-  if (rt.can_bind) return bindCommandFor(rt.id, rt.profiles);
-  if (me && !me.default_connection && hasConnections) return "ixora connections default <name>";
-  return "ixora connections add";
+function runFix(rt: AgentRuntime): Attention {
+  if (rt.source === "code") {
+    return {
+      subject: rt.id,
+      problem: "not runnable: the built-in agent ibmi-agent is not applied",
+      fix: "an admin applies it: ixora agents apply --catalog ibmi-agent --connection system=<connection>",
+    };
+  }
+  if (rt.source === "stored") {
+    return {
+      subject: rt.id,
+      problem: "not runnable: it uses IBM i tools without a sources: block",
+      fix: "write it as an ixora/v3 manifest and apply it: ixora agents apply <manifest>",
+    };
+  }
+  return {
+    subject: rt.id,
+    problem: "not runnable: its manifest needs an apply, or a source's connection is gone or its owner disabled",
+    fix: "ixora agents apply <manifest> --connection <source>=<name>",
+  };
 }
 
-/** Your connections no agent uses and that are not your default: nothing runs on them. */
-export function unusedConnections(connections: ConnectionView[]): string[] {
+/** The connections `owner` added that no agent uses (agent-owned ones aside): nothing runs on them. */
+export function unusedConnections(connections: ConnectionView[], owner: string): string[] {
   return connections
-    .filter((c) => !c.is_default && (c.used_by?.length ?? 0) === 0)
+    .filter((c) => c.agent === null && c.owner === owner && (c.used_by?.length ?? 0) === 0)
     .map((c) => c.name);
 }
 

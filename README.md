@@ -44,7 +44,7 @@ The CLI never asks for IBM i credentials up front. `ixora connections add` shows
 | Command | Description |
 |---|---|
 | `instances list\|info\|add\|remove\|default` | List, inspect, register, and target instances, each labeled local or remote |
-| `whoami` | Show who the CLI is signed in as: user or service account, role, scopes, default connection |
+| `whoami` | Show who the CLI is signed in as: user or service account, role, scopes |
 | `login` / `logout` | Sign in with a password or one-time code (stores a sign-in key) / revoke the sign-in key |
 | `ui` | Open the web UI signed in as you (single-use link, valid 60 s) |
 | `users list\|invite\|role\|edit\|disable\|enable\|reset\|remove` | Manage the people who sign in (admin) |
@@ -63,7 +63,7 @@ The CLI never asks for IBM i credentials up front. `ixora connections add` shows
 
 | Command | Description |
 |---|---|
-| `explore schemas\|tables\|columns\|related\|describe\|validate\|sql\|services\|tool` | Read the IBM i as one of your connections, read-only, while building agents |
+| `explore schemas\|tables\|columns\|related\|describe\|validate\|sql\|services\|tool` | Read the IBM i as one of your connections (`-c <connection>`, required), read-only, while building agents |
 | `skills install\|list\|update` | Install the Ixora skills bundle into your coding agent |
 
 ### Runtime
@@ -72,7 +72,7 @@ The CLI never asks for IBM i credentials up front. `ixora connections add` shows
 |---|---|
 | `chat` | Interactive chat TUI for agents, teams, and workflows, with inline approvals; opens Ixora Assistant (the team `superagent`) when the instance serves it (terminal only) |
 | `agents list\|get\|run\|runs\|continue\|pending\|resume\|cancel` | Run agents, continue paused runs, and manage background runs |
-| `agents init\|apply\|diff\|catalog\|sources\|call\|prebuilt\|inspect\|bind\|versions\|rollback\|set-model\|set-approval\|delete` | Create, apply, and version manifest agents; list the instance's catalog of built-in IBM i agents, which an admin applies with `apply --catalog <id>`; see an `ixora/v3` agent's database sources, call one of its tools, and list the prebuilt toolsets; inspect an agent's effective settings; bind profile slots to connections; set an agent's default model and approval mode, and the instance's default approval mode; archive an agent |
+| `agents init\|apply\|diff\|catalog\|sources\|call\|prebuilt\|inspect\|versions\|rollback\|set-model\|set-approval\|delete` | Create, apply, and version `ixora/v3` manifest agents; list the instance's catalog of built-in IBM i agents, which an admin applies with `apply --catalog <id>`; see an agent's database sources, call one of its tools, and list the prebuilt toolsets; inspect an agent's effective settings; set an agent's default model and approval mode, and the instance's default approval mode; archive an agent |
 | `agents skills push\|list\|get\|delete` / `agents toolsets list\|get` | Platform skills that manifests reference, in personal or instance scope; the IBM i toolsets a `prebuilt` entry names (the reserved `sql`, `discovery` and `cl`, and the curated ones) |
 | `teams list\|get\|run\|runs\|continue\|resume\|cancel\|compact\|set-model` | Run and manage teams |
 | `acp --agent <id>` / `acp --team <id>` | Serve an agent or team to an Agent Client Protocol client (Zed, JetBrains, `acpx`) over stdio; tool approvals become the client's permission requests |
@@ -85,7 +85,7 @@ The CLI never asks for IBM i credentials up front. `ixora connections add` shows
 | `knowledge bases\|create\|get\|update\|set-embedder\|remove\|upload\|list\|search\|status\|delete\|delete-all\|config` | Create and manage knowledge bases and their content |
 | `evals list\|get\|run\|delete` | Manage eval runs (**gated**) |
 | `approvals list\|get\|resolve` | Manage approvals (**gated**) |
-| `schedules list\|get\|create\|update\|delete\|pause\|resume\|runs\|get-run\|trigger` | Manage schedules (**gated**; scheduled runs need bindings) |
+| `schedules list\|get\|create\|update\|delete\|pause\|resume\|runs\|get-run\|trigger` | Manage schedules (**gated**) |
 | `company show\|set\|apply` / `company goals\|sources\|routines\|projects\|tasks\|notes` | Company OS: company details, Goals, their Sources and Routines, Projects, Tasks, the context a Task's run is given and the files agents write; `tasks start` runs a Task and waits for it; `apply` sets up a Goal from a file |
 | `metrics get\|refresh\|refresh-status` | View and refresh metrics |
 | `databases migrate` | Re-run schema migrations on every database (`--all`) or one |

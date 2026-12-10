@@ -1,42 +1,40 @@
 #!/usr/bin/env node
-// Vendor the platform's agent-manifest JSON Schemas into the CLI as TS modules.
+// Vendor the platform's agent-manifest JSON Schema (ixora/v3) into the CLI as a TS module.
 //
 //   node scripts/sync-manifest-schema.mjs
-//   node scripts/sync-manifest-schema.mjs <ixora>/docs/schemas/agent-manifest.v2.schema.json \
-//     [<ixora>/docs/schemas/agent-manifest.v3.schema.json]
+//   node scripts/sync-manifest-schema.mjs <ixora>/docs/schemas/agent-manifest.v3.schema.json
 //
-// With no arguments the script reads both schemas from the ixora checkout named
+// With no arguments the script reads the schema from the ixora checkout named
 // by IXORA_REPO, or else from the ixora checkout that sits where this one does:
 // this repo's path with its `ixora-cli` segment replaced by `ixora`, which finds
 // a sibling clone (ixora-dev/ixora) and the matching worktree of one
 // (ixora/.claude/worktrees/<name>).
 //
-// The server regenerates those files with `make manifest-schema` (ixora repo);
+// The server regenerates that file with `make manifest-schema` (ixora repo);
 // re-run this after a schema change so the client-side checks `ixora agents
 // apply` runs before pushing local skills stay in lockstep with the server.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-function defaultSchemas() {
+function defaultSchema() {
   const cliRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..") + sep;
   const marker = `${sep}ixora-cli${sep}`;
   const at = cliRoot.lastIndexOf(marker);
   const sibling = at < 0 ? undefined : cliRoot.slice(0, at) + `${sep}ixora${sep}` + cliRoot.slice(at + marker.length);
   const repo = process.env.IXORA_REPO ?? sibling;
   const schemas = repo && join(repo, "docs", "schemas");
-  if (!schemas || !existsSync(join(schemas, "agent-manifest.v2.schema.json"))) {
+  if (!schemas || !existsSync(join(schemas, "agent-manifest.v3.schema.json"))) {
     console.error(
-      "usage: sync-manifest-schema.mjs [<agent-manifest.v2.schema.json> [<agent-manifest.v3.schema.json>]]\n" +
-        `no ixora checkout found${repo ? ` at ${repo}` : ""}; set IXORA_REPO or pass the schema paths`,
+      "usage: sync-manifest-schema.mjs [<agent-manifest.v3.schema.json>]\n" +
+        `no ixora checkout found${repo ? ` at ${repo}` : ""}; set IXORA_REPO or pass the schema path`,
     );
     process.exit(1);
   }
-  return [join(schemas, "agent-manifest.v2.schema.json"), join(schemas, "agent-manifest.v3.schema.json")];
+  return join(schemas, "agent-manifest.v3.schema.json");
 }
 
-const args = process.argv.slice(2);
-const [v2, v3] = args.length ? args : defaultSchemas();
+const v3 = process.argv[2] ?? defaultSchema();
 
 function vendor(source, target, name, file) {
   const schema = JSON.parse(readFileSync(resolve(source), "utf8"));
@@ -51,7 +49,4 @@ function vendor(source, target, name, file) {
   console.log(`Wrote ${resolve(target)}`);
 }
 
-vendor(v2, "src/lib/agent-manifest-schema.ts", "AGENT_MANIFEST_SCHEMA", "agent-manifest.v2.schema.json");
-if (v3) {
-  vendor(v3, "src/lib/agent-manifest-schema-v3.ts", "AGENT_MANIFEST_SCHEMA_V3", "agent-manifest.v3.schema.json");
-}
+vendor(v3, "src/lib/agent-manifest-schema.ts", "AGENT_MANIFEST_SCHEMA", "agent-manifest.v3.schema.json");

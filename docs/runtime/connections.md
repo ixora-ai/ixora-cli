@@ -28,7 +28,6 @@ ixora connections check [name] [--scope …]
 ixora connections update [name] [-f <file> | --set key=value… --unset key… --option key=value… --unset-option key…]
                                 [--secret NAME]... [--password-stdin] [--trust-new-certificate [--trust <sha256:…> | --yes]] [--scope …]
 ixora connections remove [name...] [--scope …]
-ixora connections default [name | --clear]
 ```
 
 To read an IBM i as one of your connections while you build an agent, see [`ixora explore`](explore.md).
@@ -37,7 +36,7 @@ To read an IBM i as one of your connections while you build an agent, see [`ixor
 
 ## In a terminal
 
-With a terminal and table output, `get`, `check`, `update` and `remove` without a name let you choose one of the connections you can see. A picked removal asks for confirmation (default no). `default` without a name lets you choose one of your personal IBM i connections, or clear the default.
+With a terminal and table output, `get`, `check`, `update` and `remove` without a name let you choose one of the connections you can see. A picked removal asks for confirmation (default no).
 
 Without a terminal, or with `-o json`, nothing is asked: a missing name exits `1` with an error that names it.
 
@@ -108,13 +107,11 @@ Added connection devuser@acmedev (ibmi, personal).
   Special authorities  *ALLOBJ *JOBCTL
   Group profile        (none)
 Give this login only the grants your agents need.
-Default connection: devuser@acmedev
 ```
 
 1. The instance fetches the certificate the Mapepire daemon at `host:port` presents, and the CLI shows it.
 2. You trust it at the prompt, or with `--trust <fingerprint>` (which must match) or `--yes`. A document from `-f` that already has `fingerprint:` is not probed.
 3. The instance signs on as the user profile, reads the system name, release, special authorities and group profile, and stores the connection with the certificate pinned. Every later sign-on checks the pin.
-4. Your first personal IBM i connection becomes your default (`Default connection: <name>`).
 
 Without a terminal, the password must come from `--password-stdin` and the certificate needs `--trust` (or `--yes`). Get the fingerprint out of band and pin exactly that certificate:
 
@@ -154,10 +151,10 @@ ixora connections list --all          # every owner's connections, agent-owned o
 ```
 
 ```text
-  NAME              TYPE       SCOPE      OWNER     ACCESS      TARGET                      USED BY           DEFAULT
- ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  crm_ro            postgres   instance   admin     read_only   crm_ro@db.example.com/crm   revenue-analyst
-  devuser@acmedev   ibmi       personal   devuser   read_only   DEVUSER@acmedev.example.com                   *
+  NAME              TYPE       SCOPE      OWNER     ACCESS      TARGET                        USED BY
+ ─────────────────────────────────────────────────────────────────────────────────────────────────────
+  crm_ro            postgres   instance   admin     read_only   crm_ro@db.example.com/crm     revenue-analyst
+  devuser@acmedev   ibmi       personal   devuser   read_only   DEVUSER@acmedev.example.com
 ```
 
 - `TARGET` is `user@host/database`, `USER@host` for `ibmi`, or the file for `sqlite`.
@@ -197,7 +194,7 @@ Document:
   access: read_only
 ```
 
-An IBM i connection adds its system, release, special authorities and group profile, and whether it is your default. A credential written as literal text in a document is shown only to the connection's owner (an admin for an instance connection); everyone else sees `***`.
+An IBM i connection adds its system, release, special authorities and group profile. A credential written as literal text in a document is shown only to the connection's owner (an admin for an instance connection); everyone else sees `***`.
 
 ---
 
@@ -269,25 +266,6 @@ Removed crm_ro.
 - Removes each connection and its stored secrets.
 - A connection an agent uses is not removed. The command names the agents, continues with the rest, and exits `1`.
 - `-o json` prints `{"removed": [...], "failed": [{"name", "error", "agents"}]}`.
-
----
-
-## `default [name] | --clear`
-
-Your default connection is one of your personal IBM i connections. It runs the unbound profile slots of built-in agents and of agents you applied, and any slot whose binding allows [override](agents.md#override). It never runs a scheduled run.
-
-```bash
-ixora connections default                     # in a terminal: choose one, or clear it; otherwise show it
-ixora connections default devuser@acmedev     # set it
-ixora connections default --clear             # remove it
-```
-
-```text
-Default connection on default: devuser@acmedev (DEVUSER@acmedev.example.com)
-```
-
-- An instance connection, a connection of another type, or an agent-owned one cannot be a default (`422 invalid_connection`).
-- With no default, `default` exits `1` and says how to set one.
 
 ---
 

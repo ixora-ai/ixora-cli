@@ -6,7 +6,6 @@ import {
 } from "../lib/agentos-options.js";
 import { AgentStream, APIError } from "@ibm/agentos-sdk";
 import type { AgentOSClient } from "@ibm/agentos-sdk";
-import { confirm, select } from "../lib/lazy-deps.js";
 import chalk from "chalk";
 import { Command, InvalidArgumentError, Option } from "commander";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -31,12 +30,10 @@ import {
   ManifestError,
   SOURCE_TYPES,
   bundlePaths,
-  isV3,
   loadCatalogManifest,
   loadManifest,
   readGitSource,
   scaffoldAgent,
-  scaffoldAgentV3,
   slugify,
   sourceLabel,
   submitBundle,
@@ -66,26 +63,15 @@ import {
   remapSources,
   rowCells,
   RUNTIME_SOURCES_TABLE,
-  runtimeSourceRows,
   sourceRows,
   type PrebuiltType,
   type SourceView,
 } from "../lib/agent-sources.js";
 import {
-  BindError,
-  connectionChoices,
-  formatFindings,
   formatManifestReport,
-  formatReadiness,
-  OVERRIDE_IGNORED,
-  parseBindArgs,
-  PROFILE_TABLE,
-  profileRows,
   runtimeDetail,
   type AgentRuntime,
   type AgentVersion,
-  type BindResponse,
-  type BindingRow,
   type RollbackResult,
 } from "../lib/agent-runtime.js";
 import type { ConnectionView } from "../lib/connection-document.js";
@@ -290,7 +276,7 @@ agentsCommand
 agentsCommand
   .command("get")
   .argument("[agent_id]", "Agent ID; omit it to choose in a terminal")
-  .description("Show an agent: version, profile bindings, database sources, resolved model, schedules")
+  .description("Show an agent: version, resolved model, schedules, and its sources with the connection each runs on")
   .action(async (agentId: string | undefined, _options, cmd) => {
     try {
       const client = getClient(cmd);
@@ -336,23 +322,10 @@ agentsCommand
         labels: detail.map(([label]) => label),
         keys: detail.map(([label]) => label),
       });
-      if (runtime.profiles.length > 0) {
+      if (runtime.sources.length > 0) {
         process.stdout.write("\n");
-        await writeTable(
-          profileRows(runtime.profiles, runtime.can_bind),
-          PROFILE_TABLE,
-          isWideOutput(cmd),
-        );
+        await writeTable(sourceRows(runtime.sources), RUNTIME_SOURCES_TABLE, isWideOutput(cmd));
       }
-      if (runtime.sources?.length) {
-        process.stdout.write("\n");
-        await writeTable(runtimeSourceRows(runtime.sources), RUNTIME_SOURCES_TABLE, isWideOutput(cmd));
-      }
-      const after = [
-        ...(runtime.override_ignored ? [OVERRIDE_IGNORED] : []),
-        ...formatReadiness(runtime.id, runtime.profiles, runtime.runnable),
-      ];
-      if (after.length > 0) printLines(["", ...after]);
     } catch (err) {
       if (isPromptCancellation(err)) throw err;
       handleError(err, {
@@ -976,33 +949,30 @@ agentsCommand
   );
 
 // ---------------------------------------------------------------------------
-// Definition and wiring — manifest v2 → POST /manifests:apply|diff; profile
-// bindings, versions and the model override live on the instance.
+// Definition — an ixora/v3 manifest → POST /manifests:apply|diff; versions and
+// the model override live on the instance.
 // ---------------------------------------------------------------------------
 
 agentsCommand
   .command("init")
   .argument("<dir>", "Folder to create; its name is the agent id (e.g. agents/order-holds)")
   .description(
-    "Create a starter agent folder: agent.yaml, instructions.md and a SQL tool (with --source-type, an ixora/v3 agent with its own database source)",
+    "Create a starter agent folder: an ixora/v3 agent.yaml with one database source and a SQL tool, and instructions.md",
   )
   .option("--name <name>", "Display name (default: the id's words, capitalized)")
   .addOption(
-    new Option(
-      "--source-type <type>",
-      "Write an ixora/v3 starter whose manifest carries one source of this type",
-    ).choices(SOURCE_TYPES),
+    new Option("--source-type <type>", "The type of the starter's one source")
+      .choices(SOURCE_TYPES)
+      .default("ibmi"),
   )
-  .action((dir: string, options: { name?: string; sourceType?: SourceType }, cmd) => {
+  .action((dir: string, options: { name?: string; sourceType: SourceType }, cmd) => {
     const id = basename(resolve(dir));
     if (slugify(id) !== id) {
       writeError(`Folder name '${id}' is not an agent id; use '${slugify(id)}'`);
       process.exitCode = 1;
       return;
     }
-    const scaffold = options.sourceType
-      ? scaffoldAgentV3({ id, name: options.name, type: options.sourceType })
-      : scaffoldAgent({ id, name: options.name });
+    const scaffold = scaffoldAgent({ id, name: options.name, type: options.sourceType });
     const files = Object.entries(scaffold).map(
       ([rel, text]) => [join(dir, rel), text] as const,
     );
@@ -1029,9 +999,7 @@ agentsCommand
     }
     printLines([
       `Created ${paths.join(", ")}`,
-      options.sourceType
-        ? `Next: edit the source in ${join(dir, "agent.yaml")}, then ixora agents apply ${dir}`
-        : `Next: ixora explore -c <conn> tool system_status ${dir}`,
+      `Next: edit the source in ${join(dir, "agent.yaml")}, or name a stored connection in it (connection: <name>), then ixora agents apply ${dir}`,
     ]);
   });
 
@@ -1044,7 +1012,7 @@ type ManifestOptions = {
 };
 
 const CONNECTION_FLAG = "--connection <source=name>";
-const CONNECTION_HELP = "v3: run a source on this stored connection instead (repeatable), e.g. --connection shop=my_shop";
+const CONNECTION_HELP = "Run a source on this stored connection instead (repeatable), e.g. --connection shop=my_shop";
 
 agentsCommand
   .command("apply")
@@ -1060,11 +1028,11 @@ agentsCommand
   .option(CONNECTION_FLAG, CONNECTION_HELP, collectConnectionMap)
   .option(
     "--yes",
-    "v3: lend your personal connections to the agent's runners, and trust the certificate each new inline IBM i source presents, without a prompt",
+    "Lend your personal connections to the agent's runners, and trust the certificate each new inline IBM i source presents, without a prompt",
   )
   .option(
     "--trust <source=fingerprint>",
-    "v3: trust an inline IBM i source's certificate only if its fingerprint is this sha256:… value (repeatable)",
+    "Trust an inline IBM i source's certificate only if its fingerprint is this sha256:… value (repeatable)",
     collectSourceTrust,
   )
   .action(async (manifest: string | undefined, options: ManifestOptions, cmd) => {
@@ -1156,9 +1124,9 @@ sourcesCommand
 agentsCommand
   .command("call")
   .argument("<agent_id>", "Agent ID")
-  .argument("<tool>", "A Toolbox tool of the agent (ixora agents sources <agent_id> lists them)")
+  .argument("<tool>", "A tool of the agent, of any type (ixora agents sources <agent_id> lists them)")
   .description(
-    "Call one Toolbox tool of an agent with parameters, without a model (owner or admin). The call runs at once: a tool marked confirm, or one that writes, does not pause for approval",
+    "Call one tool of an agent on the agent's own connection, with parameters and without a model (owner or admin). An IBM i tool that would pause for approval in a run (validate_and_run_sql, run_cl, a confirm: true tool) is refused; a Toolbox tool runs at once, without a pause",
   )
   .option(
     "-p, --param <key=value>",
@@ -1324,66 +1292,6 @@ agentsCommand
       process.stdout.write(text.endsWith("\n") ? text : `${text}\n`);
     } catch (err) {
       handleManifestError(err, cmd, { resource: "Catalog agent", identifier: id, listCommand: "ixora agents catalog" });
-    }
-  });
-
-agentsCommand
-  .command("bind")
-  .argument("[agent_id]", "Agent ID; omit it to choose in a terminal")
-  .argument(
-    "[bindings...]",
-    "<slot>=<connection> per profile slot, or one <connection> for a single-slot agent (omit in a terminal to pick per slot)",
-  )
-  .description(
-    "Fill an agent's profile slots with connections, for every user and for schedules (kept across applies)",
-  )
-  .option(
-    "--allow-override",
-    "Let each person who runs the agent use their own default connection instead (schedules and service accounts keep the binding)",
-  )
-  .action(async (agentArg: string | undefined, args: string[], options: { allowOverride?: boolean }, cmd) => {
-    let agentId = agentArg ?? "";
-    try {
-      const client = getClient(cmd);
-      let slots: BindingRow[] | undefined;
-      if (agentArg === undefined) ({ agentId, slots } = await chooseBindableAgent(cmd, client));
-      const chosen =
-        args.length > 0
-          ? { bindings: parseBindArgs(args), allowOverride: Boolean(options.allowOverride) }
-          : await promptBindings(cmd, client, agentId, options.allowOverride, slots);
-      if (chosen === null) return;
-      const result = await client.request<BindResponse>(
-        "PUT",
-        `/agents/${encodeURIComponent(agentId)}/bindings`,
-        jsonBody({
-          bindings: chosen.bindings,
-          ...(chosen.allowOverride ? { allow_override: true } : {}),
-        }),
-      );
-      if (getOutputFormat(cmd) !== "table") {
-        printJson(result);
-        return;
-      }
-      const runnable = result.bindings.every((row) => row.effective !== null);
-      printLines([`Bound ${agentId} on ${instanceLabel(cmd)}`, ""]);
-      // Only the agent's owner or an admin gets this far: they manage the binding.
-      await writeTable(profileRows(result.bindings, true), PROFILE_TABLE, isWideOutput(cmd));
-      const after = [
-        ...formatFindings(result.findings, slotConnections(result.bindings)),
-        ...result.notes.map((note) => `  note  ${note}`),
-        ...formatReadiness(agentId, result.bindings, runnable),
-      ];
-      if (after.length > 0) printLines(["", ...after]);
-    } catch (err) {
-      if (isPromptCancellation(err)) throw err;
-      // The server names what is wrong (unknown slot, a connection that is
-      // missing or not yours, an agent with no slots): say exactly that.
-      if (err instanceof APIError && BIND_REFUSALS.has(err.errorId ?? "")) {
-        writeError(sanitizeServerMessage(err.message));
-        process.exitCode = 1;
-        return;
-      }
-      handleManifestError(err, cmd, { resource: "Agent", identifier: agentId });
     }
   });
 
@@ -1700,7 +1608,7 @@ async function setDefaultApproval(cmd: Command, modeArg: string | undefined, cle
     );
     if (result.mode === "bypass" && getOutputFormat(cmd) === "table") {
       process.stderr.write(
-        `${chalk.yellow("!")} Confirmation-required tools of those agents now run without asking, on the caller's IBM i profile.\n`,
+        `${chalk.yellow("!")} Confirmation-required tools of those agents now run without asking, on the agents' connections.\n`,
       );
     }
   } catch (err) {
@@ -2027,23 +1935,8 @@ async function runAgentStream(
   return AgentStream.fromSSEResponse(response, controller);
 }
 
-/** `PUT /agents/{id}/bindings` refusals (`error_id`) whose message says what to fix. */
-const BIND_REFUSALS: ReadonlySet<string> = new Set([
-  "unknown_slot",
-  "connection_not_owned",
-  "connection_not_found",
-  "agent_not_found",
-  "not_an_ibmi_agent",
-  "override_personal_toolkit",
-]);
-
 function printLines(lines: string[]): void {
   process.stdout.write(`${lines.join("\n")}\n`);
-}
-
-/** Slot → name of the connection bound to it. */
-function slotConnections(rows: BindingRow[]): Map<string, string> {
-  return new Map(rows.flatMap((row) => (row.connection ? [[row.slot, row.connection.name] as const] : [])));
 }
 
 /**
@@ -2083,7 +1976,7 @@ async function manifestAction(
     // settled before a skill is pushed, so a missing value or an untrusted
     // certificate changes nothing. Diff sends neither.
     let sourceFields: { secrets?: Record<string, string>; pins?: Record<string, string> } = {};
-    if (mode === "apply" && isV3(loaded.manifest)) {
+    if (mode === "apply") {
       const compiled = remapSources(loaded.manifest, connections);
       const secrets = await resolveSecrets(compiled);
       const pins = await resolvePins(client, compiled, secrets, { trust: options.trust, yes: options.yes });
@@ -2092,11 +1985,7 @@ async function manifestAction(
         ...(Object.keys(pins).length ? { pins } : {}),
       };
     } else if (options.trust || options.yes) {
-      writeWarning(
-        mode === "diff"
-          ? "--yes and --trust are ignored: diff and --dry-run lend nothing and check no certificate."
-          : "--yes and --trust apply only to an ixora/v3 manifest.",
-      );
+      writeWarning("--yes and --trust are ignored: diff and --dry-run lend nothing and check no certificate.");
     }
     if (mode === "apply") {
       manifest = await pushSkillPaths(cmd, client, loaded);
@@ -2133,10 +2022,10 @@ async function manifestAction(
       printJson(result);
       return;
     }
-    const slotNames = result.findings.some((f) => f.status !== "ok")
-      ? await slotConnectionNames(client, result)
-      : new Map<string, string>();
-    printLines(formatManifestReport(result, { mode, instance: instanceLabel(cmd), connections: slotNames }));
+    const sourceNames = new Map(
+      (result.sources ?? []).flatMap((s) => (s.connection ? [[s.name, s.connection.name] as const] : [])),
+    );
+    printLines(formatManifestReport(result, { mode, instance: instanceLabel(cmd), connections: sourceNames }));
     const sources = result.sources ?? [];
     if (sources.length > 0) await writeTable(applySourceRows(sources), APPLY_SOURCES_TABLE, isWideOutput(cmd));
     const lent = lendLines(result.lends ?? [], result.agent_id, mode);
@@ -2180,31 +2069,6 @@ async function confirmLends(
 }
 
 /**
- * Slot → connection name (bound, else the applier's default for a defaulted
- * slot), so a missing authority names the connection that lacks it.
- * Cosmetic: when the bindings cannot be read the report names the slot.
- */
-async function slotConnectionNames(
-  client: AgentOSClient,
-  result: ApplyResponse,
-): Promise<Map<string, string>> {
-  let names = new Map<string, string>();
-  try {
-    const rows = await client.request<BindingRow[]>(
-      "GET",
-      `/agents/${encodeURIComponent(result.agent_id)}/bindings`,
-    );
-    names = slotConnections(rows);
-  } catch {
-    // A diff of a new agent has no bindings to read.
-  }
-  if (result.default_connection) {
-    for (const slot of result.defaulted) names.set(slot, result.default_connection);
-  }
-  return names;
-}
-
-/**
  * `set-model` and `inspect` with no agent_id: choose from the instance's
  * agents in a terminal with table output; otherwise the argument is required.
  */
@@ -2222,7 +2086,7 @@ async function chooseApprovalMode(cmd: Command): Promise<ApprovalMode> {
     "Approval mode",
     [
       { name: `confirm  ${chalk.dim("each confirmation-required call pauses for approval")}`, value: "confirm" },
-      { name: `bypass   ${chalk.dim("those calls run without asking, on the caller's IBM i profile")}`, value: "bypass" },
+      { name: `bypass   ${chalk.dim("those calls run without asking, on the agent's connections")}`, value: "bypass" },
     ],
     { empty: "No modes" },
   );
@@ -2248,103 +2112,6 @@ async function chooseSkill(
     { empty: `No skills on ${instanceLabel(cmd)}. Add one first: ixora agents skills push <dir>` },
   );
   return { name: skill.name, scope: skill.scope, owner: skill.owner ?? undefined };
-}
-
-/**
- * `bind` with no agent_id: choose from the instance's agents that have a
- * profile slot (each one's `GET /agents/{id}/bindings`) in a terminal with
- * table output; otherwise the argument is required. Returns the chosen
- * agent's slots with its id.
- */
-async function chooseBindableAgent(
-  cmd: Command,
-  client: AgentOSClient,
-): Promise<{ agentId: string; slots: BindingRow[] }> {
-  if (!canPick(cmd)) throw needArgument("an agent ID", "ixora agents list");
-  const choices = componentChoices(await client.agents.list());
-  const slotted = new Map<string, BindingRow[]>();
-  await Promise.all(
-    choices.map(async ({ value: id }) => {
-      try {
-        const slots = await client.request<BindingRow[]>("GET", `/agents/${encodeURIComponent(id)}/bindings`);
-        if (slots.length > 0) slotted.set(id, slots);
-      } catch (err) {
-        // An agent the instance does not wire, or an instance with no /bindings.
-        if (!isNotFoundError(err)) throw err;
-      }
-    }),
-  );
-  const agentId = await pickOne(
-    "Agent",
-    choices.filter((choice) => slotted.has(choice.value)),
-    {
-      empty: `No agents on ${instanceLabel(cmd)} have profile slots to bind; only agents with IBM i tools have them. Create one: ixora agents init <dir>, then ixora agents apply <dir>`,
-    },
-  );
-  return { agentId, slots: slotted.get(agentId) ?? [] };
-}
-
-/**
- * `bind` with no bindings: one prompt per slot over the caller's
- * connections (system, user, special authorities), defaulting to the
- * current binding, then whether to allow override (unless `--allow-override`
- * was passed). `known` holds the agent's slots when the picker read them.
- * Throws `needArgument` when it cannot ask: no terminal, or -o json /
- * -o compact. Returns null (error written, exit 1) when there is nothing to
- * bind.
- */
-async function promptBindings(
-  cmd: Command,
-  client: AgentOSClient,
-  agentId: string,
-  allowOverride: boolean | undefined,
-  known?: BindingRow[],
-): Promise<{ bindings: Record<string, string>; allowOverride: boolean } | null> {
-  if (!canPick(cmd)) {
-    throw needArgument(`[<slot>=]<connection>... bindings for '${agentId}'`, `ixora agents get ${agentId}`);
-  }
-  const slots =
-    known ??
-    (await client.request<BindingRow[]>("GET", `/agents/${encodeURIComponent(agentId)}/bindings`));
-  if (slots.length === 0) {
-    writeError(`Agent '${agentId}' has no profile slots to bind.`);
-    process.exitCode = 1;
-    return null;
-  }
-  // A binding takes a personal IBM i connection that no agent owns.
-  const connections = (await client.request<ConnectionView[]>("GET", "/connections")).filter(
-    (c) => c.type === "ibmi" && c.scope === "personal" && c.agent === null,
-  );
-  if (connections.length === 0) {
-    writeError("No connections to bind. Add one: ixora connections add <name> --type ibmi --host <host> --user <USER>");
-    process.exitCode = 1;
-    return null;
-  }
-  // A personal connection's name is unique for its owner, so bind by name.
-  const choices = connectionChoices(connections).map((choice, i) => ({ ...choice, value: connections[i]?.name ?? choice.value }));
-  const bindings: Record<string, string> = {};
-  for (const slot of slots) {
-    bindings[slot.slot] = await select<string>(
-      {
-        message: slot.description ? `${slot.slot} — ${slot.description}` : slot.slot,
-        choices,
-        default: slot.connection?.name,
-      },
-      { output: process.stderr },
-    );
-  }
-  return {
-    bindings,
-    allowOverride:
-      allowOverride ||
-      (await confirm(
-        {
-          message: "Allow override (people with a default connection run on it instead of this binding)?",
-          default: slots.some((slot) => slot.allow_override),
-        },
-        { output: process.stderr },
-      )),
-  };
 }
 
 function skillPushLine(result: PushSkillResult): string {
@@ -2408,7 +2175,6 @@ function handleManifestError(
   }
   if (
     err instanceof ManifestError ||
-    err instanceof BindError ||
     (err instanceof APIError && (err.status === 409 || err.errorId === "manifest_invalid"))
   ) {
     writeError(err instanceof APIError ? sanitizeServerMessage(err.message) : err.message);

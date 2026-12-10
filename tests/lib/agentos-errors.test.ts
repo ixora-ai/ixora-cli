@@ -414,15 +414,24 @@ describe("handleError — auth and the instance's guards", () => {
     expect(stderr()).toBe(`Error: ${detail}\n`);
   });
 
-  it("profile_unbound prints the server's bind command as is", () => {
-    const detail =
-      "order-holds is not runnable: 1 profile unbound (release). Run: ixora agents bind order-holds release=<connection>";
-    const err = new ConflictError(detail, undefined, undefined, { errorId: "profile_unbound" });
+  it.each([
+    [
+      "tool_needs_approval",
+      "Tool run_cl pauses for approval; :call runs no tool that asks first.",
+      "This tool pauses for approval. Run it through the agent: ixora agents run <agent> '<message>'",
+    ],
+    [
+      "source_connection_gone",
+      "Agent order-holds: source system's connection was removed.",
+      "Apply the agent's manifest again and name a connection: ixora agents apply <manifest> --connection <source>=<name>",
+    ],
+  ])("%s prints the server's detail and the fix", (errorId, detail, hint) => {
+    const err = new ConflictError(detail, undefined, undefined, { errorId });
 
     expect(() => handleError(err)).toThrow("__exit__");
 
-    expect(stderr()).toContain(`Error: ${detail}\n`);
-    expect(stderr()).not.toContain("API error");
+    expect(stderr()).toBe(`Error: ${detail}\n  ${hint}\n`);
+    expect(stderr()).not.toMatch(/agents bind|connections default/);
     expect(process.exitCode).toBe(1);
   });
 

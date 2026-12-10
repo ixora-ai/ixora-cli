@@ -1,11 +1,10 @@
-import { type AgentOSClient, APIError } from "@ibm/agentos-sdk";
+import { APIError } from "@ibm/agentos-sdk";
 import chalk from "chalk";
 import { Command, InvalidArgumentError } from "commander";
 import { parse } from "yaml";
-import { isV3, type LoadedManifest, loadManifest, ManifestError } from "../lib/agent-manifest.js";
-import type { ConnectionView } from "../lib/connection-document.js";
+import { type LoadedManifest, loadManifest, ManifestError } from "../lib/agent-manifest.js";
 import { jsonBody } from "../lib/agentos-admin.js";
-import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
+import { getClient } from "../lib/agentos-client.js";
 import { handleError, sanitizeServerMessage } from "../lib/agentos-errors.js";
 import { parsePositiveInt } from "../lib/agentos-options.js";
 import {
@@ -18,11 +17,12 @@ import {
 } from "../lib/agentos-output.js";
 import { connectionPath, notFoundContext } from "./connections.js";
 
-// `ixora explore` — read the IBM i through the instance as one of your own
-// stored connections (`POST /connections/{ref}/explore`): its user profile,
-// JDBC options, and library list, with the password left in the instance's
-// vault. Read-only whatever the connection's `access`: the server decides
-// what a statement may do. A statement's outcome is the toolkit's Envelope
+// `ixora explore -c <connection>` — read the IBM i through the instance as a
+// stored connection you may explore (`POST /connections/{ref}/explore`): its
+// user profile, JDBC options, and library list, with the password left in the
+// instance's vault. `-c` is required: there is no default connection.
+// Read-only whatever the connection's `access`: the server decides what a
+// statement may do. A statement's outcome is the toolkit's Envelope
 // (HTTP 200, `ok` true or false); a refusal about the request or the
 // connection is an HTTP error with an `error_id`.
 
@@ -82,7 +82,7 @@ export const exploreCommand = new Command("explore")
   .description("Read the IBM i as one of your connections, read-only (for building agents)")
   .option(
     "-c, --connection <name>",
-    "One of your connections (name or ID); default: your default connection",
+    "The connection to read as (name or ID): one of yours, or an instance connection (required)",
   );
 
 // ── Names ─────────────────────────────────────────────────────────────────
@@ -134,14 +134,13 @@ function isMapping(value: unknown): value is JsonObject {
 }
 
 /**
- * The tool's declaration: inline under `tools.ibmi`, else in the `tools:`
- * block of an `ibmi_files` text. A text that does not parse is skipped; the
- * server reports it (`manifest_invalid`).
+ * The tool's declaration: inline under `tools`, else in the `tools:` block of
+ * a `tool_files` text. A text that does not parse is skipped.
  */
 function toolDeclaration(loaded: LoadedManifest, tool: string): unknown {
-  const inline = loaded.manifest.tools?.ibmi?.[tool];
+  const inline = loaded.manifest.tools?.[tool];
   if (inline) return inline;
-  for (const key of loaded.manifest.tools?.ibmi_files ?? []) {
+  for (const key of loaded.manifest.tool_files ?? []) {
     let parsed: unknown;
     try {
       parsed = parse(loaded.files[key] ?? "");
@@ -183,20 +182,28 @@ interface ToolOptions {
 }
 
 /**
- * `tool`: the manifest's `tools` block and its `ibmi_files` texts, as apply
- * sends them, and the parameters. Values stay strings (the server converts
- * them to the declared type) except an `array` parameter's JSON list.
+ * `tool`: one `ibmi-sql` tool of the manifest, found inline or in a
+ * `tool_files` text, sent as the route's `tools.ibmi` entry (a sql-tools-config
+ * tool, so without the manifest's `type` and `source` keys), and the
+ * parameters. Values stay strings (the server converts them to the declared
+ * type) except an `array` parameter's JSON list.
  */
 function toolBody(tool: string, path: string, options: ToolOptions): ExploreBody {
   const loaded = loadManifest(path);
-  if (isV3(loaded.manifest)) {
+  const spec = toolDeclaration(loaded, tool);
+  if (!isMapping(spec)) {
+    const defined = Object.keys(loaded.manifest.tools ?? {});
     throw new ManifestError(
-      "explore tool runs ixora/v2 tools. For an ixora/v3 agent, apply it and call the tool: ixora agents call <agent_id> <tool> -p key=value",
+      `Tool '${tool}' is not in this manifest${defined.length ? `; it defines ${defined.join(", ")}` : ""}${loaded.manifest.tool_files?.length ? " (and its tool_files)" : ""}.`,
     );
   }
-  const tools = loaded.manifest.tools ?? {};
-  const toolFiles = new Set(tools.ibmi_files ?? []);
-  const arrays = arrayParameters(toolDeclaration(loaded, tool));
+  if (spec.type !== "ibmi-sql") {
+    throw new ManifestError(
+      `explore tool runs an ibmi-sql tool; '${tool}' is ${typeof spec.type === "string" ? spec.type : "untyped"}. Apply the agent and call it: ixora agents call <agent_id> ${tool} -p key=value`,
+    );
+  }
+  const { type: _type, source: _source, ...declaration } = spec;
+  const arrays = arrayParameters(spec);
   return {
     op: "tool",
     tool,
@@ -206,20 +213,16 @@ function toolBody(tool: string, path: string, options: ToolOptions): ExploreBody
         arrays.has(name) ? jsonArrayOr(raw) : raw,
       ]),
     ),
-    tools,
-    files: Object.fromEntries(Object.entries(loaded.files).filter(([key]) => toolFiles.has(key))),
+    tools: { ibmi: { [tool]: declaration } },
     ...(options.limit === undefined ? {} : { limit: options.limit }),
   };
 }
 
 // ── Request and output ────────────────────────────────────────────────────
 
-/** `-c` as given, else the id of the caller's default connection. */
-async function connectionRef(cmd: Command, client: AgentOSClient): Promise<string> {
-  const given = cmd.optsWithGlobals<{ connection?: string }>().connection;
-  if (given !== undefined) return given;
-  const conn = await client.request<ConnectionView>("GET", "/connections:default");
-  return conn.id;
+/** The `-c` connection; null when it is missing. */
+function connectionRef(cmd: Command): string | null {
+  return cmd.optsWithGlobals<{ connection?: string }>().connection ?? null;
 }
 
 /** What `--json <fields>` projects: the rows, validate's referenced objects, or describe's object. */
@@ -271,12 +274,8 @@ async function printResult(cmd: Command, op: string, env: Envelope): Promise<voi
 }
 
 /** Print a refusal the user acts on and exit 1; false for any other error. */
-function reportExploreRefusal(err: unknown, cmd: Command): boolean {
-  if (err instanceof APIError && err.errorId === "no_default_connection") {
-    writeError(
-      `You have no default connection on ${instanceLabel(cmd)}. Pass -c <connection>, or set one: ixora connections default <name>`,
-    );
-  } else if (
+function reportExploreRefusal(err: unknown): boolean {
+  if (
     err instanceof ManifestError ||
     (err instanceof APIError && REFUSALS.has(err.errorId ?? ""))
   ) {
@@ -288,13 +287,17 @@ function reportExploreRefusal(err: unknown, cmd: Command): boolean {
   return true;
 }
 
-/** Run one operation as `-c` (else your default connection) and print its result. */
+/** Run one operation as the `-c` connection and print its result. */
 async function explore(cmd: Command, buildBody: () => ExploreBody): Promise<void> {
-  let ref: string | undefined;
+  const ref = connectionRef(cmd);
+  if (ref === null) {
+    writeError("Name a connection: ixora explore -c <connection> …");
+    process.exitCode = 1;
+    return;
+  }
   try {
     const body = buildBody();
     const client = getClient(cmd);
-    ref = await connectionRef(cmd, client);
     const env = await client.request<Envelope>(
       "POST",
       connectionPath(ref, "/explore"),
@@ -302,8 +305,8 @@ async function explore(cmd: Command, buildBody: () => ExploreBody): Promise<void
     );
     await printResult(cmd, body.op, env);
   } catch (err) {
-    if (reportExploreRefusal(err, cmd)) return;
-    handleError(err, ref === undefined ? urlContext(cmd) : notFoundContext(cmd, ref));
+    if (reportExploreRefusal(err)) return;
+    handleError(err, notFoundContext(cmd, ref));
   }
 }
 

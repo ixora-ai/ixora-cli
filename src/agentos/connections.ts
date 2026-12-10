@@ -1,5 +1,4 @@
 import { type AgentOSClient, APIError } from "@ibm/agentos-sdk";
-import chalk from "chalk";
 import { Command, InvalidArgumentError, Option } from "commander";
 import { stringify } from "yaml";
 import { formatTimestamp, isPromptCancellation, jsonBody, readStdinSecret } from "../lib/agentos-admin.js";
@@ -39,7 +38,6 @@ import {
   outputList,
   fmt,
   printJson,
-  reportMutation,
   writeError,
   writeWarning,
 } from "../lib/agentos-output.js";
@@ -178,15 +176,8 @@ async function chooseConnection(
 ): Promise<ConnectionView> {
   if (!canPick(cmd)) throw needArgument("a connection name", "ixora connections list");
   const conns = (await client.request<ConnectionView[]>("GET", "/connections")).filter(filter);
-  const id = await pickOne(message, connectionPicks(conns), { empty: noConnections(cmd) });
+  const id = await pickOne(message, connectionChoices(conns), { empty: noConnections(cmd) });
   return conns.find((c) => c.id === id) as ConnectionView;
-}
-
-/** One choice per connection (name, type, scope, target), with the caller's default marked. */
-function connectionPicks(conns: ConnectionView[]): Array<{ name: string; value: string }> {
-  return connectionChoices(conns).map((choice, i) =>
-    conns[i]?.is_default ? { ...choice, name: `${choice.name}  ${chalk.dim("(default)")}` } : choice,
-  );
 }
 
 function noConnections(cmd: Command): string {
@@ -323,8 +314,6 @@ connectionsCommand
         ...ibmiLines(conn.ibmi),
         "Give this login only the grants your agents need.",
       ];
-      // An owner's first personal IBM i connection becomes their default.
-      if (conn.is_default) lines.push(`Default connection: ${conn.name}`);
       process.stdout.write(`${lines.join("\n")}\n`);
     } catch (err) {
       if (isPromptCancellation(err)) throw err;
@@ -359,12 +348,11 @@ connectionsCommand
               access: c.access,
               target: connectionTarget(c),
               used_by: c.used_by,
-              default: c.is_default ? "*" : "",
             }))
           : (conns as unknown as JsonObject[]);
       await outputList(cmd, rows, {
-        columns: ["NAME", "TYPE", "SCOPE", "OWNER", "ACCESS", "TARGET", "USED BY", "DEFAULT"],
-        keys: ["name", "type", "scope", "owner", "access", "target", "used_by", "default"],
+        columns: ["NAME", "TYPE", "SCOPE", "OWNER", "ACCESS", "TARGET", "USED BY"],
+        keys: ["name", "type", "scope", "owner", "access", "target", "used_by"],
         hints: {
           name: { protected: true },
           used_by: { format: fmt.list, priority: 2 },
@@ -406,7 +394,6 @@ connectionsCommand
         ["Access", "access", conn.access],
         ["Secrets", "secrets", conn.secrets.join(", ") || "(none)"],
         ["Used by", "used_by", conn.used_by.join(", ") || "(none)"],
-        ...(conn.type === IBMI && !conn.agent ? [["Default", "default", conn.is_default ? "yes" : "no"] as [string, string, unknown]] : []),
         ...(conn.ibmi
           ? ([
               ["System", "system", conn.ibmi.system_name ?? ""],
@@ -676,75 +663,3 @@ async function usedBy(client: AgentOSClient, ref: string, scope?: string): Promi
     return [];
   }
 }
-
-/** A connection `connections default` accepts: a personal IBM i one that no agent owns. */
-const defaultable = (conn: ConnectionView): boolean =>
-  conn.type === IBMI && conn.scope === "personal" && conn.agent === null;
-
-connectionsCommand
-  .command("default")
-  .argument(
-    "[name]",
-    "Connection to make your default (name or ID); omit it to choose in a terminal, or to show your default otherwise",
-  )
-  .option("--clear", "Remove your default connection")
-  .description(
-    "Show, set, or clear your default connection (a personal IBM i one): it runs the unbound profile slots of built-in agents and agents you applied (never schedules)",
-  )
-  .action(async (refArg: string | undefined, options: { clear?: boolean }, cmd: Command) => {
-    let ref = refArg;
-    try {
-      const client = getClient(cmd);
-      const instance = instanceLabel(cmd);
-      let clear = Boolean(options.clear);
-      if (ref === undefined && !clear && canPick(cmd)) {
-        const conns = (await client.request<ConnectionView[]>("GET", "/connections")).filter(defaultable);
-        const current = conns.find((c) => c.is_default);
-        const choice = await pickOne<string | null>(
-          "Default connection",
-          [
-            ...connectionPicks(conns),
-            { name: "Clear the default", value: null, disabled: current ? false : "you have no default" },
-          ],
-          { empty: noConnections(cmd) },
-        );
-        if (choice !== null && choice === current?.id) {
-          process.stderr.write(`${current.name} is already your default connection on ${instance}.\n`);
-          return;
-        }
-        if (choice === null) clear = true;
-        else ref = choice;
-      }
-      if (clear) {
-        if (ref !== undefined) throw new ConfigError("Pass a connection or --clear, not both.");
-        await client.request("DELETE", "/connections:default");
-        reportMutation(cmd, { default_connection: null }, `Cleared your default connection on ${instance}`);
-        return;
-      }
-      if (ref === undefined) {
-        const conn = await client.request<ConnectionView>("GET", "/connections:default");
-        if (getOutputFormat(cmd) !== "table") {
-          outputDetail(cmd, conn as unknown as JsonObject, { labels: [], keys: [] });
-          return;
-        }
-        process.stdout.write(`Default connection on ${instance}: ${conn.name} (${connectionTarget(conn)})\n`);
-        return;
-      }
-      const conn = await client.request<ConnectionView>("PUT", "/connections:default", jsonBody({ connection: ref }));
-      reportMutation(cmd, conn as unknown as JsonObject, `Your default connection on ${instance} is now ${conn.name}`);
-    } catch (err) {
-      if (isPromptCancellation(err)) throw err;
-      if (err instanceof APIError && err.errorId === "no_default_connection") {
-        writeError(`You have no default connection on ${instanceLabel(cmd)}. Set one: ixora connections default <name>`);
-        process.exitCode = 1;
-        return;
-      }
-      // Another owner's connection (an admin's <owner>/<name>): the server says whose.
-      if (err instanceof APIError && err.errorId === "connection_not_owned") {
-        writeError(sanitizeServerMessage(err.message));
-        process.exitCode = 1;
-        return;
-      }
-      handleError(err, ref === undefined ? urlContext(cmd) : notFoundContext(cmd, ref));
-    }
-  });

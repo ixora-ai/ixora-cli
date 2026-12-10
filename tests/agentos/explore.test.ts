@@ -5,15 +5,14 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 // `ixora explore` posts one operation to POST /connections/{ref}/explore.
 // Asserts:
-//   * -c on the group, before or after the leaf; without it the CLI reads
-//     GET /connections:default and sends that connection's id
+//   * -c on the group, before or after the leaf; without it nothing is sent
 //   * each leaf's body; describe/related names folded like the host `ibmi`
 //   * `--` before a statement that starts with `-`
-//   * tool: the manifest's `tools` block, only the ibmi_files texts, and
-//     --param values typed from the tool's own declaration
+//   * tool: one ibmi-sql tool from the manifest or its tool_files, sent as
+//     tools.ibmi without type and source, --param values typed from it
 //   * table output + footer, raw DDL, the parse-only note; -o json envelope;
 //     --json projection; ok:false exits 1
-//   * refusals: no default, not owned, manifest_invalid, unknown_tool, 404
+//   * refusals: no -c, a non-IBM i tool, not owned, manifest_invalid, unknown_tool, 404
 
 const requestFn = vi.fn();
 
@@ -66,7 +65,6 @@ const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js");
 
 const BASE = ["--url", "http://test:28000"];
-const CONN_ID = "5f0b8a52-6a3e-4a0c-9d5e-2f1c0d9e8a71";
 const META = { ran_as: "ADAM@ACMEDEV", connection: "adam@acmedev", via: "explore" };
 
 const tablesEnvelope = (patch: Record<string, unknown> = {}) => ({
@@ -92,24 +90,36 @@ const refused = {
   ixora: { tool: "run_sql", elapsed_ms: 0, source: "preflight" },
 };
 
-const MANIFEST = `kind: Agent
+const MANIFEST = `apiVersion: ixora/v3
+kind: Agent
 id: order-holds
 name: Order Holds
 instructions: { file: instructions.md }
+sources:
+  system: { type: ibmi, connection: acmedev }
+  shop: { type: postgres, connection: shop_ro }
 tools:
-  ibmi:
-    holds_by_customer:
-      description: Holds for a customer
-      statement: SELECT ORDNO FROM ORDLIB.ORDHDR WHERE CUSTOMER = :customer
-      parameters:
-        - { name: customer, type: string }
-        - { name: ids, type: array, itemType: string }
-      security: { readOnly: true }
-  ibmi_files: [tools/codes.yaml]
+  holds_by_customer:
+    type: ibmi-sql
+    source: system
+    description: Holds for a customer
+    statement: SELECT ORDNO FROM ORDLIB.ORDHDR WHERE CUSTOMER = :customer
+    parameters:
+      - { name: customer, type: string }
+      - { name: ids, type: array, itemType: string }
+    security: { readOnly: true }
+  top_customers:
+    type: postgres-sql
+    source: shop
+    description: Top customers
+    statement: SELECT name FROM customers LIMIT 5
+tool_files: [tools/codes.yaml]
 `;
 
 const CODES = `tools:
   holds_by_code:
+    type: ibmi-sql
+    source: system
     description: Holds by code
     statement: SELECT ORDNO FROM ORDLIB.ORDHDR WHERE HOLDCODE IN (SELECT * FROM UNNEST(:codes))
     parameters:
@@ -211,25 +221,10 @@ describe("explore commands", () => {
       expect(bodyOf(0)).toEqual({ op: "tables", schema_name: "ORDLIB" });
     });
 
-    it("without -c, explores as the caller's default connection (by id)", async () => {
-      requestFn
-        .mockResolvedValueOnce({ id: CONN_ID, name: "adam@acmedev" })
-        .mockResolvedValueOnce(tablesEnvelope());
-      await run(["explore", "tables", "ORDLIB", "-o", "json"]);
-      expect(call(0).slice(0, 2)).toEqual(["GET", "/connections:default"]);
-      expect(call(1).slice(0, 2)).toEqual(["POST", `/connections/${CONN_ID}/explore`]);
-      expect(process.exitCode).toBe(0);
-    });
-
-    it("without -c and without a default, says how to pick one and exits 1", async () => {
-      requestFn.mockRejectedValueOnce(
-        refusal(404, "You have no default connection", "no_default_connection"),
-      );
+    it("without -c, names the flag, sends nothing and exits 1", async () => {
       await run(["explore", "tables", "ORDLIB"]);
-      expect(requestFn).toHaveBeenCalledTimes(1);
-      expect(stderr()).toContain(
-        "Error: You have no default connection on test:28000. Pass -c <connection>, or set one: ixora connections default <name>",
-      );
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("Error: Name a connection: ixora explore -c <connection> …");
       expect(process.exitCode).toBe(1);
     });
   });
@@ -293,7 +288,7 @@ describe("explore commands", () => {
       await run(["explore", "-c", "adam@acmedev", "tool", ...args, "-o", "json"]);
     };
 
-    it("sends the manifest's tools block and only the ibmi_files texts", async () => {
+    it("sends the one IBM i tool as tools.ibmi, without its type and source", async () => {
       await tool(["holds_by_customer", join(dir, "order-holds"), "--limit", "5"]);
       expect(bodyOf(0)).toEqual({
         op: "tool",
@@ -311,11 +306,36 @@ describe("explore commands", () => {
               security: { readOnly: true },
             },
           },
-          ibmi_files: ["tools/codes.yaml"],
         },
-        files: { "tools/codes.yaml": CODES },
         limit: 5,
       });
+    });
+
+    it("finds a tool in the manifest's tool_files", async () => {
+      await tool(["holds_by_code", join(dir, "order-holds")]);
+      expect(bodyOf(0).tools).toEqual({
+        ibmi: {
+          holds_by_code: {
+            description: "Holds by code",
+            statement: "SELECT ORDNO FROM ORDLIB.ORDHDR WHERE HOLDCODE IN (SELECT * FROM UNNEST(:codes))",
+            parameters: [{ name: "codes", type: "array", itemType: "string" }],
+            security: { readOnly: true },
+          },
+        },
+      });
+    });
+
+    it("refuses a tool that is not an IBM i tool, or not in the manifest, before any request", async () => {
+      await run(["explore", "-c", "adam@acmedev", "tool", "top_customers", join(dir, "order-holds")]);
+      expect(stderr()).toContain(
+        "Error: explore tool runs an ibmi-sql tool; 'top_customers' is postgres-sql. Apply the agent and call it: ixora agents call <agent_id> top_customers -p key=value",
+      );
+      await run(["explore", "-c", "adam@acmedev", "tool", "nope", join(dir, "order-holds")]);
+      expect(stderr()).toContain(
+        "Error: Tool 'nope' is not in this manifest; it defines holds_by_customer, top_customers (and its tool_files).",
+      );
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
     });
 
     it("types --param values from the tool's declaration", async () => {

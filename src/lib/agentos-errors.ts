@@ -443,6 +443,16 @@ const SOURCE_REFUSALS: Record<string, { exitCode: number; hint?: (agent?: string
       "Write the agent as an ixora/v3 manifest with a sources: block and apply it: ixora agents apply <manifest>",
   },
   catalog_agent_not_found: { exitCode: 1 },
+  // IBM i on the same path (ixora-tb phase 2, S4).
+  tool_needs_approval: {
+    exitCode: 1,
+    hint: () => "This tool pauses for approval. Run it through the agent: ixora agents run <agent> '<message>'",
+  },
+  source_connection_gone: {
+    exitCode: 1,
+    hint: () =>
+      "Apply the agent's manifest again and name a connection: ixora agents apply <manifest> --connection <source>=<name>",
+  },
 };
 
 export function describeSourceRefusal(err: unknown, agent?: string): DescribedError | null {
@@ -528,7 +538,7 @@ export function describeError(err: unknown, ctx?: ErrorContext): DescribedError 
     return { message: formatConnectionError(ctx), exitCode: 2 };
   }
   // A refusal that carries an `error_id` (every ixora route's refusals, e.g.
-  // the run guard's `profile_unbound`, `connection_in_use`,
+  // the run guard's `connection_owner_disabled`, `connection_in_use`,
   // `credential_unreadable`) and that no branch above words better: its
   // detail says what to fix, so it prints without the HTTP prefix.
   if (err instanceof APIError && err.errorId && err.status >= 400 && err.status < 500) {

@@ -43,8 +43,6 @@ export interface ConnectionView {
   ibmi: IbmiProfile | null;
   /** Agents whose sources use the connection, among those the caller may read. */
   used_by: string[];
-  /** The owner's default connection (a personal IBM i one). */
-  is_default: boolean;
   credential_version: number;
   created_at: string;
   updated_at: string;

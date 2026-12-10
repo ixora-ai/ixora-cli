@@ -5,46 +5,32 @@ import {
   runsAs,
   unusedConnections,
 } from "../../src/lib/agent-overview.js";
-import type { AgentRuntime, BindingRow, Connection } from "../../src/lib/agent-runtime.js";
+import type { AgentRuntime } from "../../src/lib/agent-runtime.js";
+import type { SourceView } from "../../src/lib/agent-sources.js";
 import type { ConnectionView } from "../../src/lib/connection-document.js";
 
 // The per-agent overview `ixora status` and `ixora agents list` print: who an
-// agent runs as for the caller, its state, and what needs attention.
+// agent runs as (its sources' connections), its state, and what needs attention.
 
-function conn(name: string, extra: Partial<Connection> = {}): Connection {
+/** A source on the connection `connection`, or with none (a caller who may not read it sees the name only). */
+function source(name: string, connection: string | null): SourceView {
   return {
-    id: name,
-    owner: "admin",
     name,
-    host: "acmedev.example.com",
-    port: 8076,
-    user: name.split("@")[0]?.toUpperCase() ?? "",
-    system_name: "ACMEDEV",
-    release: null,
-    special_authorities: [],
-    group_profile: null,
-    options: {},
-    tls_fingerprint: "",
-    credential_version: 1,
-    created_at: "",
-    updated_at: "",
-    last_checked_at: null,
-    last_used_at: null,
-    is_default: false,
-    ...extra,
-  };
+    type: "ibmi",
+    engine: "ibmi",
+    access: "read_only",
+    connection: connection
+      ? { id: connection, name: connection, scope: "instance", owner: "admin", agent_owned: false }
+      : null,
+    document: null,
+    secrets: null,
+    state: "ready",
+    processes: 0,
+    tools: [],
+  } as SourceView;
 }
 
-function slot(name: string, bound: Connection | null, fallback: Connection | null = null): BindingRow {
-  const effective = bound
-    ? { connection: bound, via: "binding" as const }
-    : fallback
-      ? { connection: fallback, via: "default" as const }
-      : null;
-  return { slot: name, description: null, requires: {}, connection: bound, allow_override: false, effective };
-}
-
-function runtime(id: string, profiles: BindingRow[], extra: Partial<AgentRuntime> = {}): AgentRuntime {
+function runtime(id: string, sources: SourceView[], extra: Partial<AgentRuntime> = {}): AgentRuntime {
   return {
     id,
     name: null,
@@ -53,12 +39,8 @@ function runtime(id: string, profiles: BindingRow[], extra: Partial<AgentRuntime
     source_ref: null,
     source_commit: null,
     dirty: null,
-    profiles,
-    unbound: profiles.filter((p) => !p.connection).map((p) => p.slot),
-    runnable: profiles.every((p) => p.effective),
-    schedulable: profiles.every((p) => p.connection),
-    can_bind: false,
-    override_ignored: false,
+    runnable: true,
+    sources,
     model: { id: "anthropic:claude-sonnet-4-6", rule: "default" },
     approval: { mode: "confirm", rule: "default" },
     schedules: [],
@@ -66,26 +48,23 @@ function runtime(id: string, profiles: BindingRow[], extra: Partial<AgentRuntime
   };
 }
 
-const DEVUSER = conn("devuser@acmedev");
-const SVC = conn("svc@acmedev");
+const SVC = "svc@acmedev";
 
 describe("runsAs", () => {
-  it("names the binding, the caller's default, no connection, or no IBM i", () => {
-    expect(runsAs(runtime("a", [slot("default", SVC)]))).toBe("svc@acmedev");
-    expect(runsAs(runtime("a", [slot("default", null, DEVUSER)]))).toBe("devuser@acmedev (your default)");
-    expect(runsAs(runtime("a", [slot("default", null)]))).toBe("no connection");
-    expect(runsAs(runtime("a", []))).toBe("no IBM i");
+  it("names the one source's connection, or - for an agent without sources", () => {
+    expect(runsAs(runtime("a", [source("system", SVC)]))).toBe("svc@acmedev");
+    expect(runsAs(runtime("a", []))).toBe("-");
   });
 
-  it("names each slot when there are several", () => {
-    const rt = runtime("a", [slot("inspect", SVC), slot("release", null)]);
-    expect(runsAs(rt)).toBe("inspect: svc@acmedev, release: no connection");
+  it("names each source when there are several", () => {
+    const rt = runtime("a", [source("system", SVC), source("shop", null)]);
+    expect(runsAs(rt)).toBe("system: svc@acmedev, shop: no connection");
   });
 });
 
 describe("overviewRow", () => {
   it("counts schedules in the state", () => {
-    const rt = runtime("a", [slot("default", SVC)], {
+    const rt = runtime("a", [source("system", SVC)], {
       schedules: [{ id: "s", name: "s", cron: "* * * * *", enabled: true }],
     });
     expect(overviewRow({ id: "a", name: "A" }, rt)).toMatchObject({
@@ -107,45 +86,31 @@ describe("overviewRow", () => {
 });
 
 describe("findAttention", () => {
-  const base = { me: { default_connection: null }, connections: [] as Connection[], providers: null };
+  const base = { providers: null };
+  const stuck = (id: string, source: AgentRuntime["source"] = "manifest") =>
+    runtime(id, [], { source, runnable: false });
 
-  it("groups agents with the same problem, and tells a member to add a connection", () => {
-    const items = findAttention({
-      ...base,
-      runtimes: [runtime("a", [slot("default", null)]), runtime("b", [slot("default", null)])],
-    });
-    expect(items).toEqual([
-      { subject: "a, b", problem: "not runnable: no connection to run as", fix: "ixora connections add" },
+  it("groups manifest agents with the same problem and names the apply that fixes them", () => {
+    expect(findAttention({ ...base, runtimes: [stuck("a"), stuck("b"), runtime("c", [source("system", SVC)])] })).toEqual([
+      {
+        subject: "a, b",
+        problem: "not runnable: its manifest needs an apply, or a source's connection is gone or its owner disabled",
+        fix: "ixora agents apply <manifest> --connection <source>=<name>",
+      },
     ]);
   });
 
-  it("tells a member with connections but no default to set one", () => {
-    const [item] = findAttention({
-      ...base,
-      connections: [DEVUSER],
-      runtimes: [runtime("a", [slot("default", null)])],
-    });
-    expect(item?.fix).toBe("ixora connections default <name>");
-  });
-
-  it("gives the bind line to the agent's owner or an admin", () => {
-    const [item] = findAttention({
-      ...base,
-      runtimes: [runtime("a", [slot("default", null)], { can_bind: true })],
-    });
-    expect(item?.fix).toBe("ixora agents bind a <connection>");
-  });
-
-  it("flags schedules an unbound profile keeps from running, even when the caller can run it", () => {
-    const rt = runtime("a", [slot("default", null, DEVUSER)], {
-      can_bind: true,
-      schedules: [{ id: "s", name: "s", cron: "* * * * *", enabled: true }],
-    });
-    expect(findAttention({ ...base, runtimes: [rt] })).toEqual([
+  it("names the catalog apply for a code agent and the conversion for a Studio agent", () => {
+    expect(findAttention({ ...base, runtimes: [stuck("jobs", "code"), stuck("helper", "stored")] })).toEqual([
       {
-        subject: "a",
-        problem: "1 schedule cannot run: schedules need every profile bound",
-        fix: "ixora agents bind a <connection>",
+        subject: "jobs",
+        problem: "not runnable: the built-in agent ibmi-agent is not applied",
+        fix: "an admin applies it: ixora agents apply --catalog ibmi-agent --connection system=<connection>",
+      },
+      {
+        subject: "helper",
+        problem: "not runnable: it uses IBM i tools without a sources: block",
+        fix: "write it as an ixora/v3 manifest and apply it: ixora agents apply <manifest>",
       },
     ]);
   });
@@ -154,7 +119,7 @@ describe("findAttention", () => {
     const items = findAttention({
       ...base,
       providers: [{ name: "anthropic", active: true, has_key: false }],
-      runtimes: [runtime("a", [slot("default", SVC)]), runtime("b", [slot("default", SVC)])],
+      runtimes: [runtime("a", [source("system", SVC)]), runtime("b", [source("system", SVC)])],
     });
     expect(items).toEqual([
       {
@@ -166,25 +131,26 @@ describe("findAttention", () => {
   });
 
   it("skips providers when the caller may not read them, and keyless providers", () => {
-    const ollama = runtime("a", [slot("default", SVC)], {
+    const ollama = runtime("a", [source("system", SVC)], {
       model: { id: "ollama:llama3", rule: "default" },
     });
     expect(findAttention({ ...base, runtimes: [ollama], providers: [] })).toEqual([]);
-    expect(findAttention({ ...base, runtimes: [runtime("b", [slot("default", SVC)])] })).toEqual([]);
+    expect(findAttention({ ...base, runtimes: [runtime("b", [source("system", SVC)])] })).toEqual([]);
   });
 });
 
 describe("unusedConnections", () => {
   /** The `/connections` view of a connection: only the fields unusedConnections reads matter. */
   const view = (name: string, extra: Partial<ConnectionView>): ConnectionView =>
-    ({ id: name, name, type: "ibmi", scope: "personal", is_default: false, used_by: [], ...extra }) as ConnectionView;
+    ({ id: name, name, type: "ibmi", scope: "personal", owner: "devuser", agent: null, used_by: [], ...extra }) as ConnectionView;
 
-  it("lists connections no agent uses that are not the default", () => {
+  it("lists the owner's connections no agent uses, leaving out agent-owned and others' ones", () => {
     const list = [
-      view("a@acmedev", { is_default: true }),
-      view("b@acmedev", { used_by: ["x"] }),
-      view("c@acmedev", {}),
+      view("a@acmedev", { used_by: ["x"] }),
+      view("b@acmedev", {}),
+      view("sales.shop", { agent: "sales" }),
+      view("c@acmedev", { owner: "admin" }),
     ];
-    expect(unusedConnections(list)).toEqual(["c@acmedev"]);
+    expect(unusedConnections(list, "devuser")).toEqual(["b@acmedev"]);
   });
 });

@@ -1,5 +1,5 @@
 /**
- * A v3 manifest's database sources on the client side: the `${NAME}` values
+ * A manifest's database sources on the client side: the `${NAME}` values
  * `agents apply` sends (`bundle.secrets`), the certificate pins of its inline
  * IBM i sources (`bundle.pins`), the `--connection` remap (`bundle.connections`),
  * and how `agents sources`, `agents get`, the apply report and
@@ -372,17 +372,13 @@ export function grantsReminders(sources: ApplySource[]): string[] {
     .map((s) => `Give ${s.connection?.name} only the grants this agent's tools need.`);
 }
 
-/** The `agents get` sources table. */
+/** The `agents get` sources table: `agents sources` without the tools. */
 export const RUNTIME_SOURCES_TABLE = {
-  columns: ["SOURCE", "TYPE", "ENGINE", "CONNECTION", "STATE"],
-  keys: ["name", "type", "engine", "connection", "state"],
+  columns: ["SOURCE", "TYPE", "CONNECTION", "SCOPE", "ACCESS", "STATE"],
+  keys: ["name", "type", "connection", "scope", "access", "state"],
 };
 
-export function runtimeSourceRows(sources: SourceView[]): Array<Record<string, unknown>> {
-  return sources.map((s) => ({ ...s, connection: s.connection?.name ?? "-" }));
-}
-
-/** `agents sources` rows; `check` adds OK and DETAIL. */
+/** `agents sources` and `agents get` rows; `check` adds OK and DETAIL. */
 export function sourceRows(sources: SourceView[]): Array<Record<string, unknown>> {
   return sources.map((s) => ({
     name: s.name,

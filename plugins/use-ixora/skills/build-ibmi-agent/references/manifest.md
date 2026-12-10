@@ -55,7 +55,7 @@ options:                             # optional: raw agno Agent fields, under ag
 metadata: { owner: ops-team }        # optional, free-form except the reserved key `ixora`
 ```
 
-The valid top-level keys are `apiVersion, kind, id, name, description, instructions, model, reasoning_model, followup_model, profiles, tools, skills, knowledge, learning, company, filesystem, options, metadata`. Keys are snake_case. `tools` groups `profile`, `toolsets`, `ibmi`, `ibmi_files`, and `toolkits`. Any other key is rejected with the list of valid ones.
+The valid top-level keys are `apiVersion, kind, id, name, description, instructions, model, reasoning_model, followup_model, sources, tools, tool_files, prebuilt, toolkits, skills, knowledge, learning, company, filesystem, options, metadata`. Keys are snake_case. `apiVersion` must be `ixora/v3`: `sources` names the databases the agent reaches, `tools` maps each tool name to its typed declaration, `tool_files` lists more tool files, `prebuilt` picks built-in toolsets per source, and `toolkits` names external MCP servers. Any other key is rejected with the list of valid ones.
 
 `reasoning_model` and `followup_model` name a model for one job each, in the same `provider:model-id` form as `model`. A role runs only while the instance catalog (`ixora models list`) has its model. Otherwise the role is off, and `agents diff` and `agents apply` print a warning; it never runs on another model.
 

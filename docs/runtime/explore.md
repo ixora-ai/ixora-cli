@@ -25,7 +25,7 @@ ixora explore [-c, --connection <name>] <command>
 ## Choosing the connection
 
 - `-c` takes a connection name or ID. It works before or after the command: `ixora explore -c devuser@acmedev tables ORDLIB` or `ixora explore tables ORDLIB -c devuser@acmedev`.
-- Without `-c`, the command uses your [default connection](connections.md#default-name----clear). With no default, it exits `1` and says how to set one.
+- `-c` is required. Without it, the command sends nothing and exits `1` with `Name a connection: ixora explore -c <connection> …`.
 - You explore only as your own connections, admins included. An admin who names another user's connection (`<owner>/<name>`) gets `403 connection_not_owned`; for a member it is `404 connection_not_found`.
 - Connection names resolve per instance. Pass the same `--instance` to every command while you build an agent.
 
@@ -133,20 +133,19 @@ Exit codes:
 
 ## Testing a tool before apply
 
-`tool` runs one SQL tool from the manifest you are about to apply, as the connection its slot will use:
+`tool` runs one IBM i SQL tool (`type: ibmi-sql`) from the manifest you are about to apply, as the `-c` connection:
 
 ```bash
 ixora explore -c devuser@acmedev tool holds_by_customer ./order-holds --param customer=ACME --limit 5
 ```
 
-- `<manifest>` is the manifest file or folder, as `ixora agents apply` takes it. The CLI sends the manifest's `tools` block and the `tools.ibmi_files` texts, so the instance tests the definition `apply` would send.
-- The tool must be defined in the manifest. A built-in tool with the same name does not count (`422 unknown_tool`).
+- `<manifest>` is the manifest file or folder, as `ixora agents apply` takes it. The CLI finds the tool in the manifest's `tools` or in one of its `tool_files`, and sends that one declaration without its `type` and `source`.
+- The tool must be defined in the manifest; otherwise the CLI names the tools it defines and exits `1`. A tool of another type is refused before any request: apply the agent and run it with [`ixora agents call`](agents.md#call-agent_id-tool).
 - The request may hold 4 MiB (`413 request_too_large` otherwise). The manifest's `tools` and files have the [manifest limits](agents.md#manifest-limits), and the `--param` values 64 KiB as JSON.
 - `--param <name>=<value>` sets one parameter the tool declares. It is repeatable, and a repeated name keeps the last value. An undeclared name is refused as `unknown parameter(s)`.
 - Values are sent as strings, and the declared `type` converts them. A `type: array` parameter takes a JSON list: `--param ids='["A","B"]'`.
 - `--limit <n>` caps the rows returned. It is not the tool's own `limit` parameter; pass that as `--param limit=<n>`.
-- The tool runs as the `-c` connection. Its `profile:` is ignored.
-- `tool` reads `ixora/v2` manifests only and refuses an `ixora/v3` one. Apply a v3 agent first, then call its tool with [`ixora agents call`](agents.md#call-agent_id-tool).
+- The tool runs as the `-c` connection, whatever its `source:` names.
 - A write tool (`security.readOnly: false`), a disabled tool (`enabled: false`), and a statement that starts with `CALL` are refused.
 
 To test a write tool, use the agent's verify run without `--bypass-confirmations`. The run pauses at the write tool, and you approve it with `ixora agents continue <run_id> --confirm`. With `--bypass-confirmations`, the write runs without asking.

@@ -43,22 +43,17 @@ const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js");
 const { APIError } = await import("@ibm/agentos-sdk");
 
-const SVC = { name: "svc@acmedev", user: "SVC", special_authorities: [] };
+const SVC = "svc@acmedev";
 
-function runtime(id: string, effective: typeof SVC | null) {
+/** An agent whose one source `system` runs on `connection`; with none it is not runnable. */
+function runtime(id: string, connection: string | null, source = "manifest") {
   return {
     id,
-    profiles: [
-      {
-        slot: "default",
-        connection: null,
-        allow_override: false,
-        effective: effective ? { connection: effective, via: "default" } : null,
-      },
-    ],
-    runnable: effective !== null,
-    schedulable: false,
-    can_bind: false,
+    source,
+    sources: connection
+      ? [{ name: "system", type: "ibmi", connection: { id: "c1", name: connection, scope: "instance", owner: "admin" } }]
+      : [],
+    runnable: connection !== null,
     model: { id: "anthropic:claude-sonnet-4-6", rule: "default" },
     approval: { mode: "confirm", rule: "default" },
     schedules: [],
@@ -129,17 +124,18 @@ describe("status", () => {
 
   it("shows the server, who you are, and each agent's connection, model and state", async () => {
     serve(
-      { name: "devuser", kind: "user", role: "member", default_connection: "svc@acmedev" },
-      { "ibmi-agent": runtime("ibmi-agent", SVC), "docs-agent": { ...runtime("docs-agent", null), profiles: [], runnable: true } },
+      { name: "devuser", kind: "user", role: "member" },
+      { "ibmi-agent": runtime("ibmi-agent", SVC), "docs-agent": { ...runtime("docs-agent", null), runnable: true } },
     );
     const out = await runStatus();
 
     expect(out).toContain("1.2.3 · ok");
-    expect(out).toContain("devuser (member) · default connection svc@acmedev");
-    expect(out).toMatch(/ibmi-agent\s+svc@acmedev \(your default\)\s+anthropic:claude-sonnet-4-6\s+confirm\s+ready/);
+    expect(out).toMatch(/You\s+devuser \(member\)\n/);
+    expect(out).not.toContain("default connection");
+    expect(out).toMatch(/ibmi-agent\s+svc@acmedev\s+anthropic:claude-sonnet-4-6\s+confirm\s+ready/);
     expect(out).toContain("APPROVALS");
     expect(out).toContain("instance default confirm (nothing set; an agent's own setting wins)");
-    expect(out).toMatch(/docs-agent\s+no IBM i/);
+    expect(out).toMatch(/docs-agent\s+-\s+anthropic/);
     expect(out).toContain("ops-team");
     expect(out).toContain("Embedder ollama:nomic-embed-text (768 dimensions)");
     expect(out).toContain("Nothing needs attention.");
@@ -147,7 +143,7 @@ describe("status", () => {
 
   it("leaves out the embedder line on an older instance (405 on GET /models/embedder)", async () => {
     serve(
-      { name: "devuser", kind: "user", role: "member", default_connection: "svc@acmedev" },
+      { name: "devuser", kind: "user", role: "member" },
       { "ibmi-agent": runtime("ibmi-agent", SVC) },
       undefined,
       null,
@@ -160,14 +156,25 @@ describe("status", () => {
 
   it("names what needs attention with the command that fixes it", async () => {
     serve(
-      { name: "devuser", kind: "user", role: "member", default_connection: null },
-      { "ibmi-agent": runtime("ibmi-agent", null), "docs-agent": runtime("docs-agent", null) },
+      { name: "devuser", kind: "user", role: "member" },
+      {
+        "order-holds": runtime("order-holds", null),
+        "order-desk": runtime("order-desk", null),
+        "jobs": runtime("jobs", null, "code"),
+        "helper": runtime("helper", null, "stored"),
+      },
     );
     const out = await runStatus();
 
-    expect(out).toContain("NEEDS ATTENTION (1)");
-    expect(out).toContain("ibmi-agent, docs-agent  not runnable: no connection to run as");
-    expect(out).toContain("→ ixora connections add");
+    expect(out).toContain("NEEDS ATTENTION (3)");
+    expect(out).toContain(
+      "order-holds, order-desk  not runnable: its manifest needs an apply, or a source's connection is gone or its owner disabled",
+    );
+    expect(out).toContain("→ ixora agents apply <manifest> --connection <source>=<name>");
+    expect(out).toContain("jobs  not runnable: the built-in agent ibmi-agent is not applied");
+    expect(out).toContain("→ an admin applies it: ixora agents apply --catalog ibmi-agent --connection system=<connection>");
+    expect(out).toContain("helper  not runnable: it uses IBM i tools without a sources: block");
+    expect(out).not.toMatch(/agents bind|connections default/);
   });
 
   it("reports an instance that is not answering as that, not as the first read that failed", async () => {
@@ -193,14 +200,14 @@ describe("status", () => {
 
   it("emits the summary as JSON, without the 403'd providers", async () => {
     serve(
-      { name: "devuser", kind: "user", role: "member", default_connection: "svc@acmedev", scopes: ["x"] },
+      { name: "devuser", kind: "user", role: "member", scopes: ["x"] },
       { "ibmi-agent": runtime("ibmi-agent", SVC), "docs-agent": runtime("docs-agent", SVC) },
     );
     const json = JSON.parse(await runStatus("json"));
 
     expect(json.server).toMatchObject({ status: "ok", version: "1.2.3" });
-    expect(json.you).toEqual({ name: "devuser", kind: "user", role: "member", default_connection: "svc@acmedev" });
-    expect(json.agents[0]).toMatchObject({ id: "ibmi-agent", runs_as: "svc@acmedev (your default)", runnable: true });
+    expect(json.you).toEqual({ name: "devuser", kind: "user", role: "member" });
+    expect(json.agents[0]).toMatchObject({ id: "ibmi-agent", runs_as: "svc@acmedev", runnable: true });
     expect(json.teams).toEqual(["ops-team"]);
     expect(json.attention).toEqual([]);
     expect(json.approval_default).toEqual({ mode: "confirm", source: "builtin" });
@@ -210,7 +217,7 @@ describe("status", () => {
 
   it("shows each agent's approval mode and the instance default", async () => {
     serve(
-      { name: "admin", kind: "user", role: "admin", default_connection: "svc@acmedev" },
+      { name: "admin", kind: "user", role: "admin" },
       {
         "ibmi-agent": { ...runtime("ibmi-agent", SVC), approval: { mode: "bypass", rule: "override" } },
         "docs-agent": runtime("docs-agent", SVC),
@@ -226,7 +233,7 @@ describe("status", () => {
 
   it("leaves out the default approval line when your role may not read it", async () => {
     serve(
-      { name: "devuser", kind: "user", role: "member", default_connection: "svc@acmedev" },
+      { name: "devuser", kind: "user", role: "member" },
       { "ibmi-agent": runtime("ibmi-agent", SVC) },
       null,
     );

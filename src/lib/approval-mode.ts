@@ -31,7 +31,7 @@ export const BYPASS_HELP = [
   "  confirm  Each call to a confirmation-required tool (validate_and_run_sql,",
   "           run_cl, run_write_tool, a toolkit tool under confirm) pauses the",
   "           run for approval. The default.",
-  "  bypass   Those calls run without asking, on the caller's IBM i profile.",
+  "  bypass   Those calls run without asking, on the agent's connections.",
   "           validate_and_run_sql runs what the connection's access allows:",
   "           CALL on 'read call' (the default), QSYS2.QCMDEXC and so any CL",
   "           command included; any statement on 'all'. Bind a 'read only'",

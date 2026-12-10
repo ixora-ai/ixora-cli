@@ -7,7 +7,7 @@ import {
   loadManifest,
   ManifestError,
   passwordVariable,
-  scaffoldAgentV3,
+  scaffoldAgent,
   secretReferences,
   SOURCE_TYPES,
   validateManifest,
@@ -47,7 +47,7 @@ function v3(patch: Record<string, unknown> = {}): AgentManifest {
 }
 
 describe("validateManifest (ixora/v3)", () => {
-  it("accepts the v3 top-level keys and refuses v2-only ones", () => {
+  it("accepts the top-level keys and refuses the removed v2 ones", () => {
     expect(() =>
       validateManifest(
         v3({
@@ -59,12 +59,6 @@ describe("validateManifest (ixora/v3)", () => {
       ),
     ).not.toThrow();
     expect(() => validateManifest(v3({ profiles: {} }))).toThrow(/Unknown field\(s\) in manifest: profiles/);
-  });
-
-  it("keeps v2 unchanged: sources is unknown there", () => {
-    expect(() => validateManifest({ kind: "Agent", id: "a", name: "A", sources: {} })).toThrow(
-      /Unknown field\(s\) in manifest: sources/,
-    );
   });
 
   it("refuses a bad source name, a source without a type, a bad tool name", () => {
@@ -349,7 +343,7 @@ describe("agents init --source-type starters", () => {
 
   it.each(SOURCE_TYPES)("the %s starter loads as a valid v3 manifest", (type) => {
     const root = join(dir, type);
-    for (const [rel, text] of Object.entries(scaffoldAgentV3({ id: "order-desk", type }))) {
+    for (const [rel, text] of Object.entries(scaffoldAgent({ id: "order-desk", type }))) {
       mkdirSync(dirname(join(root, rel)), { recursive: true });
       writeFileSync(join(root, rel), text);
     }
@@ -366,7 +360,11 @@ describe("agents init --source-type starters", () => {
     // SQLite has no password: its starter names a file instead.
     expect(refs).toEqual(type === "sqlite" ? [] : ["ORDER_DESK_PASSWORD"]);
     expect(loaded.manifest.prebuilt).toEqual(
-      type === "sqlite" ? [{ source: "main", exclude: ["execute_sql"] }] : ["main"],
+      type === "sqlite"
+        ? [{ source: "main", exclude: ["execute_sql"] }]
+        : type === "ibmi"
+          ? [{ source: "main", toolsets: ["sql", "discovery", "cl"] }]
+          : ["main"],
     );
   });
 

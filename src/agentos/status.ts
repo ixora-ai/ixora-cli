@@ -28,9 +28,9 @@ import type { DefaultApproval } from "../lib/approval-mode.js";
 
 // `ixora status`: where you stand on one instance. The server and who you are
 // on it, the instance's default approval mode, the knowledge bases' embedding
-// model, each agent with the IBM i user
-// it runs as for you, its model, its approval mode and whether it can run, and what needs your attention with the command that
-// fixes it. `ixora instances info` lists everything on the instance.
+// model, each agent with the connections its sources run on, its model, its
+// approval mode and whether it can run, and what needs your attention with the
+// command that fixes it. `ixora instances info` lists everything on the instance.
 
 /** Per-request timeout for the health and /info probes unless `--timeout` says otherwise. */
 const PROBE_TIMEOUT_SECONDS = 15;
@@ -40,7 +40,6 @@ interface Me {
   name: string;
   kind: string;
   role: string;
-  default_connection: string | null;
 }
 
 /** `GET /models/embedder`: the knowledge bases' embedding model. */
@@ -61,7 +60,7 @@ function optional<T>(load: Promise<T>): Promise<T | null> {
 
 export const statusCommand = new Command("status")
   .description(
-    "Show where you stand on the instance: who you are, each agent and the IBM i user it runs as for you, and what needs attention",
+    "Show where you stand on the instance: who you are, each agent and the connections it runs on, and what needs attention",
   )
   .action(async (_options, cmd: Command) => {
     try {
@@ -93,8 +92,8 @@ export const statusCommand = new Command("status")
       const [server, me, agents, teams, workflows, connections, providers, approval, embedder] = await reads;
       const rows = agents.map(({ agent, runtime }) => overviewRow(agent, runtime));
       const known = agents.map((a) => a.runtime).filter((rt): rt is AgentRuntime => rt !== null);
-      const attention = findAttention({ runtimes: known, me, connections, providers });
-      const unused = connections ? unusedConnections(connections) : [];
+      const attention = findAttention({ runtimes: known, providers });
+      const unused = connections && me ? unusedConnections(connections, me.name) : [];
 
       const summary = {
         instance: { id: getAgentOSContext().instanceId ?? null, url: baseUrl },
@@ -103,7 +102,7 @@ export const statusCommand = new Command("status")
           latency_ms: health.latency_ms,
           version: server?.os_version ?? null,
         },
-        you: me && { name: me.name, kind: me.kind, role: me.role, default_connection: me.default_connection },
+        you: me && { name: me.name, kind: me.kind, role: me.role },
         approval_default: approval,
         embedder,
         agents: rows,
@@ -156,7 +155,7 @@ export const statusCommand = new Command("status")
 
       renderAttention(attention);
       if (unused.length > 0) {
-        out(chalk.dim(`Not used by any agent: ${unused.join(", ")} (not bound, not your default)`));
+        out(chalk.dim(`Not used by any agent: ${unused.join(", ")}`));
       }
       const id = getAgentOSContext().instanceId;
       out(chalk.dim(`Everything on the instance: ${CLI_NAME} instances info${id ? ` ${id}` : ""}`));
@@ -172,15 +171,10 @@ function heading(title: string, count?: number): void {
   process.stdout.write(`\n${chalk.bold.cyan(title + suffix)}\n`);
 }
 
-/** `admin (admin) · default connection devuser@acmedev`, or a service account and its owner. */
+/** `admin (admin)`, or a service account and its owner. */
 function youText(me: Me | null): string {
   if (!me) return chalk.dim("unknown (the instance would not say)");
-  const who =
-    me.kind === "service_account" ? `service account (owner ${me.name})` : `${me.name} (${me.role})`;
-  const conn = me.default_connection
-    ? `default connection ${me.default_connection}`
-    : chalk.yellow("no default connection");
-  return `${who} · ${conn}`;
+  return me.kind === "service_account" ? `service account (owner ${me.name})` : `${me.name} (${me.role})`;
 }
 
 /** `instance default confirm (nothing set)`, or bypass in yellow. */

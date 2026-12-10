@@ -16,7 +16,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 //     with every secret it references; a rotation sends only secrets; the
 //     replaced agents and processes reported
 //   * remove: per-name results, connection_in_use naming the agents
-//   * default: personal IBM i connections only (until C4 removes it)
 //   * interactive fallbacks: in a terminal a missing name is picked; without
 //     one it stays required and nothing is requested
 //   * the document helpers of src/lib/connection-document.ts
@@ -131,7 +130,6 @@ const PG = {
   secrets: ["PASSWORD"],
   ibmi: null,
   used_by: ["revenue-analyst"],
-  is_default: false,
   ...TIMES,
 };
 const IBMI_CONN = {
@@ -154,7 +152,6 @@ const IBMI_CONN = {
   secrets: ["PASSWORD"],
   ibmi: { system_name: "ACMEDEV", release: "7.5", special_authorities: ["*JOBCTL"], group_profile: null },
   used_by: [],
-  is_default: true,
   ...TIMES,
 };
 const SQLITE_CONN = {
@@ -457,7 +454,6 @@ describe("connections commands", () => {
           "  Special authorities  *JOBCTL",
           "  Group profile        (none)",
           "Give this login only the grants your agents need.",
-          "Default connection: devuser@acmedev",
           "",
         ].join("\n"),
       );
@@ -531,9 +527,9 @@ describe("connections commands", () => {
         .split("\n")
         .map((line) => line.trim())
         .filter((line) => line && !line.startsWith("─"));
-      expect(lines[0]).toMatch(/^NAME\s+TYPE\s+SCOPE\s+OWNER\s+ACCESS\s+TARGET\s+USED BY\s+DEFAULT$/);
+      expect(lines[0]).toMatch(/^NAME\s+TYPE\s+SCOPE\s+OWNER\s+ACCESS\s+TARGET\s+USED BY$/);
       expect(lines[1]).toMatch(/^crm_ro\s+postgres\s+instance\s+admin\s+read_only\s+crm_ro@db\.example\.com\/crm\s+revenue-analyst/);
-      expect(lines[2]).toMatch(/^devuser@acmedev\s+ibmi\s+personal\s+devuser\s+read_only\s+DEVUSER@acmedev\.example\.com\s+\*$/);
+      expect(lines[2]).toMatch(/^devuser@acmedev\s+ibmi\s+personal\s+devuser\s+read_only\s+DEVUSER@acmedev\.example\.com$/);
       expect(lines[3]).toMatch(/^inventory\s+sqlite\s+instance\s+admin\s+read_only\s+\/data\/inventory\.db/);
     });
 
@@ -580,7 +576,7 @@ describe("connections commands", () => {
       expect(routeOf(0)).toEqual(["GET", "/connections/devuser%40acmedev?scope=personal"]);
       expect(stdout()).toMatch(/System:\s+ACMEDEV/);
       expect(stdout()).toMatch(/Special authorities:\s+\*JOBCTL/);
-      expect(stdout()).toMatch(/Default:\s+yes/);
+      expect(stdout()).not.toContain("Default");
     });
 
     it("names a missing connection and the list command", async () => {
@@ -840,26 +836,9 @@ describe("connections commands", () => {
     });
   });
 
-  describe("default", () => {
-    it("shows the default connection with its target", async () => {
-      requestFn.mockResolvedValueOnce(IBMI_CONN);
-
-      await run(["connections", "default", "-o", "table"]);
-
-      expect(stdout()).toBe("Default connection on test: devuser@acmedev (DEVUSER@acmedev.example.com)\n");
-    });
-
-    it("offers only personal IBM i connections in a terminal", async () => {
-      setStdinTTY(true);
-      requestFn.mockResolvedValueOnce([PG, IBMI_CONN, AGENT_OWNED]);
-      selectFn.mockResolvedValueOnce(IBMI_CONN.id);
-
-      await run(["connections", "default", "-o", "table"]);
-
-      const choices = selectFn.mock.calls[0]?.[0].choices as Array<{ value: unknown }>;
-      expect(choices.map((c) => c.value)).toEqual([IBMI_CONN.id, null]);
-      expect(stderr()).toContain("devuser@acmedev is already your default connection on test.");
-    });
+  it("has no default subcommand", () => {
+    const connections = createProgram().commands.find((c) => c.name() === "connections");
+    expect(connections?.commands.map((c) => c.name())).not.toContain("default");
   });
 
   describe("interactive fallbacks", () => {
