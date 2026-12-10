@@ -1123,6 +1123,12 @@ shop     postgres  shop_ro     instance          read_only   running  top_custom
 shop_rw  postgres  shop_rw     personal: devuser read_write  stopped  refund_order
 ```
 
+`STATE` is `running`, `draining`, `stopped` or `error` for a Toolbox source,
+and `ready` or `error` for an `ibmi` source. A source is `draining` after an
+apply or a `connections update` while its old Toolbox process finishes the
+runs that still hold it. When a new process already runs beside a draining
+one, the state reads `running (2 processes)`.
+
 `document` in `-o json` shows each connection's document to its owner or an
 admin (null for anyone else), with a credential written as literal text
 replaced by `***` for everyone but the owner.

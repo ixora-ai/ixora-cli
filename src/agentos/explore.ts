@@ -2,10 +2,11 @@ import { APIError } from "@ibm/agentos-sdk";
 import chalk from "chalk";
 import { Command, InvalidArgumentError } from "commander";
 import { parse } from "yaml";
-import { type LoadedManifest, loadManifest, ManifestError } from "../lib/agent-manifest.js";
+import { IBMI_SOURCE_TYPE, type LoadedManifest, loadManifest, ManifestError } from "../lib/agent-manifest.js";
+import { callParams } from "../lib/agent-sources.js";
 import { jsonBody } from "../lib/agentos-admin.js";
 import { getClient } from "../lib/agentos-client.js";
-import { handleError, sanitizeServerMessage } from "../lib/agentos-errors.js";
+import { describeSourceRefusal, handleError, sanitizeServerMessage } from "../lib/agentos-errors.js";
 import { parsePositiveInt } from "../lib/agentos-options.js";
 import {
   getJsonFields,
@@ -17,14 +18,16 @@ import {
 } from "../lib/agentos-output.js";
 import { connectionPath, notFoundContext } from "./connections.js";
 
-// `ixora explore -c <connection>` — read the IBM i through the instance as a
-// stored connection you may explore (`POST /connections/{ref}/explore`): its
-// user profile, JDBC options, and library list, with the password left in the
-// instance's vault. `-c` is required: there is no default connection.
-// Read-only whatever the connection's `access`: the server decides what a
-// statement may do. A statement's outcome is the toolkit's Envelope
-// (HTTP 200, `ok` true or false); a refusal about the request or the
-// connection is an HTTP error with an `error_id`.
+// `ixora explore -c <connection>` — read a database through the instance as a
+// stored connection you may explore (`POST /connections/{ref}/explore`), with
+// the password left in the instance's vault. `-c` is required: there is no
+// default connection. On an `ibmi` connection the server's statement gate
+// keeps every op read-only; on a Toolbox type (postgres, mysql, sqlite, …)
+// `sql` runs whatever the login's grants allow, and `describe`, `related`,
+// `validate` and `services` are refused with `explore_ibmi_only`. Every type
+// answers with the toolkit's Envelope (HTTP 200, `ok` true or false); a
+// refusal about the request or the connection is an HTTP error with an
+// `error_id`.
 
 type JsonObject = Record<string, unknown>;
 
@@ -59,6 +62,8 @@ const REFUSALS: ReadonlySet<string> = new Set([
   "manifest_invalid",
   "unknown_tool",
   "invalid_request",
+  "explore_op_unsupported",
+  "invalid_identifier",
 ]);
 
 /**
@@ -79,7 +84,7 @@ function statementHelp(example: string): string {
 }
 
 export const exploreCommand = new Command("explore")
-  .description("Read the IBM i as one of your connections, read-only (for building agents)")
+  .description("Read a database (IBM i, Postgres, MySQL, SQLite, …) as one of your connections (for building agents)")
   .option(
     "-c, --connection <name>",
     "The connection to read as (name or ID): one of yours, or an instance connection (required)",
@@ -178,15 +183,33 @@ function jsonArrayOr(raw: string): unknown {
 
 interface ToolOptions {
   param?: Record<string, string>;
+  params?: string;
   limit?: number;
 }
 
+/** Names of the parameters a declaration types as `string`. */
+function stringParameters(spec: JsonObject): Set<string> {
+  const params = Array.isArray(spec.parameters) ? spec.parameters : [];
+  return new Set(
+    params.flatMap((p: unknown) =>
+      isMapping(p) && p.type === "string" && typeof p.name === "string" ? [p.name] : [],
+    ),
+  );
+}
+
 /**
- * `tool`: one `ibmi-sql` tool of the manifest, found inline or in a
- * `tool_files` text, sent as the route's `tools.ibmi` entry (a sql-tools-config
- * tool, so without the manifest's `type` and `source` keys), and the
- * parameters. Values stay strings (the server converts them to the declared
- * type) except an `array` parameter's JSON list.
+ * `tool`: one tool of the manifest, found inline or in a `tool_files` text,
+ * and its parameters (`--params` first, each `--param` over it).
+ *
+ * - An `ibmi-sql` tool is sent as the route's `tools.ibmi` entry (a
+ *   sql-tools-config tool, so without the manifest's `type` and `source`
+ *   keys). Values stay strings (the server converts them to the declared
+ *   type) except an `array` parameter's JSON list.
+ * - Any other tool is sent as `definition` (its document without `source`)
+ *   with `source_type`, the type of the source it names, which must be the
+ *   connection's type. Toolbox does not convert values, so a value that reads
+ *   as JSON is sent typed, as `agents call` sends it, except for a parameter
+ *   the tool declares as `string`.
  */
 function toolBody(tool: string, path: string, options: ToolOptions): ExploreBody {
   const loaded = loadManifest(path);
@@ -197,24 +220,46 @@ function toolBody(tool: string, path: string, options: ToolOptions): ExploreBody
       `Tool '${tool}' is not in this manifest${defined.length ? `; it defines ${defined.join(", ")}` : ""}${loaded.manifest.tool_files?.length ? " (and its tool_files)" : ""}.`,
     );
   }
-  if (spec.type !== "ibmi-sql") {
+  const limit = options.limit === undefined ? {} : { limit: options.limit };
+  const { type: _type, source, ...declaration } = spec;
+  if (spec.type === "ibmi-sql") {
+    const arrays = arrayParameters(spec);
+    const base = callParams(options.params);
+    return {
+      op: "tool",
+      tool,
+      parameters: {
+        ...base,
+        ...Object.fromEntries(
+          Object.entries(options.param ?? {}).map(([name, raw]) => [
+            name,
+            arrays.has(name) ? jsonArrayOr(raw) : raw,
+          ]),
+        ),
+      },
+      tools: { ibmi: { [tool]: declaration } },
+      ...limit,
+    };
+  }
+  const sourceType = typeof source === "string" ? loaded.manifest.sources?.[source]?.type : undefined;
+  if (typeof sourceType !== "string" || sourceType === IBMI_SOURCE_TYPE) {
+    const declared = Object.keys(loaded.manifest.sources ?? {});
     throw new ManifestError(
-      `explore tool runs an ibmi-sql tool; '${tool}' is ${typeof spec.type === "string" ? spec.type : "untyped"}. Apply the agent and call it: ixora agents call <agent_id> ${tool} -p key=value`,
+      `Tool '${tool}': its source ${JSON.stringify(source ?? null)} is not a declared ${sourceType === IBMI_SOURCE_TYPE ? "Toolbox " : ""}source of this manifest (${declared.join(", ") || "none"}).`,
     );
   }
-  const { type: _type, source: _source, ...declaration } = spec;
-  const arrays = arrayParameters(spec);
+  const strings = stringParameters(spec);
+  const typed = callParams(options.params, options.param);
+  for (const [name, raw] of Object.entries(options.param ?? {})) {
+    if (strings.has(name)) typed[name] = raw;
+  }
   return {
     op: "tool",
     tool,
-    parameters: Object.fromEntries(
-      Object.entries(options.param ?? {}).map(([name, raw]) => [
-        name,
-        arrays.has(name) ? jsonArrayOr(raw) : raw,
-      ]),
-    ),
-    tools: { ibmi: { [tool]: declaration } },
-    ...(options.limit === undefined ? {} : { limit: options.limit }),
+    parameters: typed,
+    definition: { type: spec.type, ...declaration },
+    source_type: sourceType,
+    ...limit,
   };
 }
 
@@ -261,7 +306,13 @@ async function printResult(cmd: Command, op: string, env: Envelope): Promise<voi
     const ddl = String((env.data as { sql?: unknown }).sql ?? "");
     process.stdout.write(ddl.endsWith("\n") ? ddl : `${ddl}\n`);
   } else {
-    const rows = rowsOf(op, env) as JsonObject[];
+    // A Toolbox tool can return nested values (Postgres `list_schemas` has a
+    // `grants` object): a table cell shows them as JSON.
+    const rows = (rowsOf(op, env) as JsonObject[]).map((row) =>
+      Object.fromEntries(
+        Object.entries(row).map(([k, v]) => [k, v !== null && typeof v === "object" ? JSON.stringify(v) : v]),
+      ),
+    );
     const keys = [...new Set(rows.flatMap((row) => Object.keys(row)))];
     await outputList(cmd, rows, { columns: keys, keys });
     if (op === "validate") {
@@ -274,8 +325,11 @@ async function printResult(cmd: Command, op: string, env: Envelope): Promise<voi
 }
 
 /** Print a refusal the user acts on and exit 1; false for any other error. */
-function reportExploreRefusal(err: unknown): boolean {
-  if (
+function reportExploreRefusal(err: unknown, ref: string): boolean {
+  if (err instanceof APIError && err.errorId === "explore_ibmi_only") {
+    // The hint names the connection, which handleError's context cannot carry.
+    writeError(describeSourceRefusal(err, ref)?.message ?? sanitizeServerMessage(err.message));
+  } else if (
     err instanceof ManifestError ||
     (err instanceof APIError && REFUSALS.has(err.errorId ?? ""))
   ) {
@@ -305,7 +359,7 @@ async function explore(cmd: Command, buildBody: () => ExploreBody): Promise<void
     );
     await printResult(cmd, body.op, env);
   } catch (err) {
-    if (reportExploreRefusal(err)) return;
+    if (reportExploreRefusal(err, ref)) return;
     handleError(err, notFoundContext(cmd, ref));
   }
 }
@@ -314,7 +368,9 @@ async function explore(cmd: Command, buildBody: () => ExploreBody): Promise<void
 
 exploreCommand
   .command("schemas")
-  .description("List schemas, Q* and SYS* included (at most 100: narrow with --filter)")
+  .description(
+    "List schemas: on IBM i Q* and SYS* included, at most 100 (narrow with --filter); on MySQL the databases; not on SQLite",
+  )
   .option("--filter <pattern>", "SQL LIKE pattern on the schema name, e.g. 'ORD%'")
   .action(async (options: { filter?: string }, cmd: Command) => {
     await explore(cmd, () => ({ op: "schemas", filter: options.filter ?? "" }));
@@ -322,15 +378,15 @@ exploreCommand
 
 exploreCommand
   .command("tables")
-  .argument("<schema>", "Schema (library)")
-  .description("List the tables, views, and physical files in a schema (at most 100)")
-  .action(async (schema: string, _options, cmd: Command) => {
-    await explore(cmd, () => ({ op: "tables", schema_name: schema }));
+  .argument("[schema]", "Schema (library); required on IBM i, optional elsewhere (SQLite has none)")
+  .description("List the tables and views in a schema, or in every schema the login may read")
+  .action(async (schema: string | undefined, _options, cmd: Command) => {
+    await explore(cmd, () => ({ op: "tables", ...(schema === undefined ? {} : { schema_name: schema }) }));
   });
 
 exploreCommand
   .command("columns")
-  .argument("<schema>", "Schema (library)")
+  .argument("<schema>", "Schema (library); on SQLite any name, such as main")
   .argument("<table>", "Table, view, or physical file")
   .description("List a table's columns")
   .action(async (schema: string, table: string, _options, cmd: Command) => {
@@ -345,7 +401,7 @@ exploreCommand
     "--type <type>",
     "Only this kind of object: INDEX, VIEW, TRIGGER, FOREIGN KEY, LOGICAL FILE, … (the server checks it)",
   )
-  .description("List the objects that depend on a file: indexes, views, triggers, keys")
+  .description("List the objects that depend on a file: indexes, views, triggers, keys (IBM i only)")
   .action(async (library: string, file: string, options: { type?: string }, cmd: Command) => {
     await explore(cmd, () => ({
       op: "related",
@@ -360,7 +416,7 @@ exploreCommand
   .argument("<schema.object>", "Qualified object name (each part upper-cased unless double-quoted)")
   .option("--type <type>", "Object type: TABLE (default), VIEW, INDEX, PROCEDURE, FUNCTION, …")
   .description(
-    "Print the DDL of SCHEMA.OBJECT (QSYS2.GENERATE_SQL; needs access read call or all)",
+    "Print the DDL of SCHEMA.OBJECT (IBM i only; QSYS2.GENERATE_SQL; needs access read call or all)",
   )
   .action(async (name: string, options: { type?: string }, cmd: Command) => {
     await explore(cmd, () => ({
@@ -375,7 +431,7 @@ exploreCommand
   .argument("<statement>", "SQL statement")
   .usage("[options] [--] <statement>")
   .description(
-    "Parse a statement with the connection's naming and list the objects it references (no execution; does not check that they exist)",
+    "Parse a statement with the connection's naming and list the objects it references (IBM i only; no execution; does not check that they exist)",
   )
   .addHelpText("after", statementHelp("validate"))
   .action(async (statement: string, _options, cmd: Command) => {
@@ -384,10 +440,12 @@ exploreCommand
 
 exploreCommand
   .command("sql")
-  .argument("<statement>", "One SELECT, WITH, or VALUES statement")
+  .argument("<statement>", "One statement; on IBM i a SELECT, WITH, or VALUES")
   .usage("[options] [--] <statement>")
-  .option("--limit <n>", "Rows to return (default 100, at most the instance's IBMI_MAX_ROWS)", parsePositiveInt)
-  .description("Run one read-only statement: SELECT, WITH, or VALUES (default 100 rows)")
+  .option("--limit <n>", "Rows to return (default 100, on IBM i at most the instance's IBMI_MAX_ROWS)", parsePositiveInt)
+  .description(
+    "Run one statement (default 100 rows). On IBM i only SELECT, WITH, or VALUES; on other types whatever the login's grants allow",
+  )
   .addHelpText("after", statementHelp("sql --limit 5"))
   .action(async (statement: string, options: { limit?: number }, cmd: Command) => {
     await explore(cmd, () => ({
@@ -400,7 +458,7 @@ exploreCommand
 exploreCommand
   .command("services")
   .option("--filter <pattern>", "SQL LIKE pattern on SERVICE_NAME, in upper case, e.g. 'ACTIVE_JOB%'")
-  .description("List IBM i SQL services (QSYS2.SERVICES_INFO)")
+  .description("List IBM i SQL services (IBM i only; QSYS2.SERVICES_INFO)")
   .action(async (options: { filter?: string }, cmd: Command) => {
     await explore(cmd, () => ({ op: "services", filter: options.filter ?? "" }));
   });
@@ -410,17 +468,18 @@ exploreCommand
   .argument("<name>", "Tool name, as the manifest defines it")
   .argument("<manifest>", "Manifest file or folder (the argument `agents apply` takes)")
   .option(
-    "--param <name=value>",
+    "-p, --param <name=value>",
     "A parameter the tool declares (repeatable; an array parameter takes a JSON list)",
     collectParam,
   )
+  .option("--params <json>", "Every parameter as one JSON object; --param values override its keys")
   .option(
     "--limit <n>",
     "Rows to return (default 100); a tool's own limit parameter is --param limit=<n>",
     parsePositiveInt,
   )
   .description(
-    "Run one SQL tool from an agent manifest, read-only, with its parameters bound as the agent binds them",
+    "Run one SQL tool from an agent manifest, of any source type, with its parameters bound as the agent binds them (a confirm: true tool is refused)",
   )
   .action(async (name: string, path: string, options: ToolOptions, cmd: Command) => {
     await explore(cmd, () => toolBody(name, path, options));

@@ -378,6 +378,17 @@ export const RUNTIME_SOURCES_TABLE = {
   keys: ["name", "type", "connection", "scope", "access", "state"],
 };
 
+/**
+ * The STATE cell. A Toolbox source is `running`, `draining` (every process of
+ * it is finishing the runs that hold it, after an apply or a connection
+ * update), `stopped` or `error`; an `ibmi` source `ready` or `error`. While an
+ * old process drains beside a new one the server says `running`, so a count
+ * above one is shown: `running (2 processes)`.
+ */
+function sourceState(s: SourceView): string {
+  return (s.processes ?? 0) > 1 ? `${s.state} (${s.processes} processes)` : s.state;
+}
+
 /** `agents sources` and `agents get` rows; `check` adds OK and DETAIL. */
 export function sourceRows(sources: SourceView[]): Array<Record<string, unknown>> {
   return sources.map((s) => ({
@@ -386,7 +397,7 @@ export function sourceRows(sources: SourceView[]): Array<Record<string, unknown>
     connection: s.connection?.name ?? "-",
     scope: connectionScope(s.connection),
     access: s.access ?? "-",
-    state: s.state,
+    state: sourceState(s),
     tools: (s.tools ?? []).map((t) => t.name),
     ok: s.ok === undefined ? undefined : s.ok ? "ok" : "failed",
     detail: s.detail ?? s.error ?? "",

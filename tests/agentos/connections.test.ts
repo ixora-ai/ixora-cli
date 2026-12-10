@@ -659,6 +659,18 @@ describe("connections commands", () => {
       expect(bodyOf(1)).toMatchObject({ document: { access: "read_write" }, secrets: { PASSWORD: "typed" } });
     });
 
+    it("counts drained processes without naming agents when only an explore process held the connection", async () => {
+      pipeStdin("new-pw");
+      requestFn.mockResolvedValueOnce(PG).mockResolvedValueOnce({
+        ...PG,
+        replaced: { agents: [], processes: 1, agents_kept_narrow: [] },
+      });
+
+      await run(["connections", "update", "crm_ro", "--password-stdin", "-o", "table"]);
+
+      expect(stdout()).toBe("Updated crm_ro. Restarted 1 Toolbox process.\n");
+    });
+
     it("names each agent kept at read_only after a widening", async () => {
       vi.stubEnv("PASSWORD", "env-pw");
       requestFn.mockResolvedValueOnce(PG).mockResolvedValueOnce({

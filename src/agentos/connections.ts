@@ -61,7 +61,7 @@ export const connectionsCommand = new Command("connections")
   .description("Manage stored database connections (IBM i, Postgres, MySQL, SQLite, …)")
   .addHelpText(
     "after",
-    "\nRead the IBM i as one of these connections: ixora explore -c <name> --help\n",
+    "\nRead a database as one of these connections: ixora explore -c <name> --help\n",
   );
 
 // ── Option coercers (run at parse time, before any request) ──────────────
@@ -582,8 +582,11 @@ connectionsCommand
       }
       const { agents, processes, agents_kept_narrow: narrow } = updated.replaced;
       const lines = [`Updated ${updated.name}.`];
+      // `processes` counts the drained Toolbox processes, an explore process
+      // included, so it can be nonzero with no agent.
       if (processes > 0) {
-        lines[0] += ` Restarted ${processes} Toolbox process${processes === 1 ? "" : "es"} (agents: ${agents.join(", ")}).`;
+        const of = agents.length > 0 ? ` (agents: ${agents.join(", ")})` : "";
+        lines[0] += ` Restarted ${processes} Toolbox process${processes === 1 ? "" : "es"}${of}.`;
       }
       for (const agent of narrow) lines.push(`${agent} keeps read_only access until it is applied again.`);
       process.stdout.write(`${lines.join("\n")}\n`);

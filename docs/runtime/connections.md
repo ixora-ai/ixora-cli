@@ -235,6 +235,8 @@ Updated crm_ro. Restarted 2 Toolbox processes (agents: revenue-analyst).
 revenue-analyst keeps read_only access until it is applied again.
 ```
 
+The count is of the Toolbox processes the update replaced. A call in flight finishes on its old process, which stops when its runs end, and the next run starts a new one. When only an explore process held the connection, the line names no agents.
+
 | Flag | Purpose |
 |---|---|
 | `-f <file>` | A whole new document. Its type must be the connection's |

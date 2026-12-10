@@ -14,6 +14,7 @@ import { AuthRequestError } from "../../src/lib/agentos-auth.js";
 import {
   continueErrorContext,
   describeError,
+  describeSourceRefusal,
   handleError,
   sanitizeServerMessage,
 } from "../../src/lib/agentos-errors.js";
@@ -475,6 +476,26 @@ describe("handleError — auth and the instance's guards", () => {
 
     expect(stderr()).toBe(`Error: ${detail}\n  ${hint}\n`);
     expect(process.exitCode).toBe(1);
+  });
+
+  it("503 toolbox_at_capacity prints the server's detail and the retry hint, exit 2", () => {
+    const detail = "Every Toolbox process is in use (24 of 24)";
+    const err = new APIError(503, detail, undefined, undefined, { errorId: "toolbox_at_capacity" });
+
+    expect(() => handleError(err, { resource: "Agent", identifier: "postgres-sales" })).toThrow("__exit__");
+
+    expect(stderr()).toBe(`Error: ${detail}\n  Every Toolbox process is busy. Try again in a few seconds\n`);
+    expect(process.exitCode).toBe(2);
+  });
+
+  it("400 explore_ibmi_only names the connection it is given, else a placeholder", () => {
+    const err = new APIError(400, "explore describe runs on an ibmi connection only", undefined, undefined, {
+      errorId: "explore_ibmi_only",
+    });
+    expect(describeSourceRefusal(err, "shop_ro")?.message).toBe(
+      "explore describe runs on an ibmi connection only\n  On this connection use: ixora explore -c shop_ro sql '<statement>'",
+    );
+    expect(describeSourceRefusal(err)?.message).toContain("ixora explore -c <connection> sql '<statement>'");
   });
 
   it("400 override_not_supported prints the server's detail bare, not as an invalid request", () => {

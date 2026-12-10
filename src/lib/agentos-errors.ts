@@ -479,6 +479,18 @@ const SOURCE_REFUSALS: Record<string, { exitCode: number; hint?: (agent?: string
     exitCode: 1,
     hint: () => "The connection this run was started on is gone. Start the run again",
   },
+  // Toolbox processes and explore on Toolbox types (ixora-tb phase 2, S6).
+  // A 503: the instance is busy, not the user's to fix, so exit 2 as for
+  // toolbox_unavailable.
+  toolbox_at_capacity: {
+    exitCode: 2,
+    hint: () => "Every Toolbox process is busy. Try again in a few seconds",
+  },
+  // `explore` fills in its -c connection (src/agentos/explore.ts).
+  explore_ibmi_only: {
+    exitCode: 1,
+    hint: (connection) => `On this connection use: ixora explore -c ${connection ?? "<connection>"} sql '<statement>'`,
+  },
 };
 
 export function describeSourceRefusal(err: unknown, agent?: string): DescribedError | null {

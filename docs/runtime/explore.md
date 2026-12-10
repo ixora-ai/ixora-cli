@@ -1,6 +1,8 @@
 # `ixora explore`
 
-Reads the IBM i through the instance as one of your own [connections](connections.md): its user profile, JDBC options, and library list. Use it to build an agent's SQL tools against the schema and the authority the agent will run with.
+Reads a database through the instance as one of your [connections](connections.md). On an IBM i connection it reads with the connection's user profile, JDBC options, and library list; on a Postgres, MySQL, SQLite, or other Toolbox connection it reads with the connection's login. Use it to build an agent's SQL tools against the schema and the authority the agent will run with.
+
+Most of this page describes IBM i connections. [On a Toolbox connection](#on-a-toolbox-connection) says what differs on the other types.
 
 - Exploration is read-only, whatever the connection's `access` allows.
 - The password stays in the instance's vault. The CLI never sees it.
@@ -10,14 +12,14 @@ Reads the IBM i through the instance as one of your own [connections](connection
 ```bash
 ixora explore [-c, --connection <name>] <command>
   schemas [--filter <pattern>]
-  tables <schema>
+  tables [schema]
   columns <schema> <table>
   related <library> <file> [--type <type>]
   describe <schema.object> [--type <type>]
   validate [--] <statement>
   sql [--limit <n>] [--] <statement>
   services [--filter <pattern>]
-  tool <name> <manifest> [--param <name=value>]... [--limit <n>]
+  tool <name> <manifest> [-p, --param <name=value>]... [--params <json>] [--limit <n>]
 ```
 
 ---
@@ -36,7 +38,7 @@ ixora explore [-c, --connection <name>] <command>
 | Command | What it does |
 |---|---|
 | `schemas [--filter <pattern>]` | List schemas, `Q*` and `SYS*` included, at most 100. `--filter` is a SQL LIKE pattern, such as `'ORD%'` |
-| `tables <schema>` | List the tables, views, and physical files in a schema, at most 100 |
+| `tables [schema]` | List the tables, views, and physical files in a schema, at most 100. The schema is required on IBM i |
 | `columns <schema> <table>` | List a table's columns (`QSYS2.SYSCOLUMNS2`) |
 | `related <library> <file> [--type <type>]` | List the objects that depend on a file: indexes, views, triggers, keys (`SYSTOOLS.RELATED_OBJECTS`). `--type` keeps one kind, such as `INDEX`, `VIEW`, `TRIGGER`, `FOREIGN KEY`, `LOGICAL FILE` |
 | `describe <schema.object> [--type <type>]` | Print the DDL of a qualified object (`QSYS2.GENERATE_SQL`). `--type`: `TABLE` (default), `VIEW`, `INDEX`, `PROCEDURE`, `FUNCTION`, … |
@@ -65,6 +67,30 @@ SELECT "Name", CUSNO FROM MYLIB.CUST$MST WHERE STATUS = 'H'
 SQL
 ixora explore -c devuser@acmedev sql --limit 5 -- "$(cat stmt.sql)"
 ```
+
+---
+
+## On a Toolbox connection
+
+A connection of any type but `ibmi` runs on a Toolbox process that the instance keeps for exploring that connection, through the type's built-in tools. The result has the same shape as on IBM i, so the output below applies to every type.
+
+| Command | postgres | mysql | sqlite |
+|---|---|---|---|
+| `schemas` | The schemas (`list_schemas`) | The databases (`SHOW DATABASES`) | Refused with `explore_op_unsupported` |
+| `tables [schema]` | `list_tables`, kept to the schema when you name one | The same | The same; the schema is `main` |
+| `columns <schema> <table>` | `information_schema.columns` | The same | `pragma_table_info`; any schema name, such as `main` |
+| `sql` | `execute_sql` | `execute_sql` | `execute_sql` |
+| `tool` | One tool of the manifest | The same | The same |
+
+```bash
+ixora explore -c shop_ro tables public
+ixora explore -c shop_ro sql -- 'SELECT count(*) FROM orders'
+```
+
+- `describe`, `related`, `validate`, and `services` are IBM i only. On another type they print the server's `explore_ibmi_only` message with `On this connection use: ixora explore -c <connection> sql '<statement>'`, and exit `1`.
+- A schema or table name that goes into a fixed query must be a plain identifier (letters, digits, `_` and `$`), else `422 invalid_identifier`.
+- `sql` has no statement gate. It runs whatever the login's grants allow. On a `read_only` connection the session starts read-only, so a write fails with the database's read-only transaction error, but that setting is a default and not a limit: only the login's grants bound what it can do.
+- Only an admin explores a `sqlite` connection (`403 sqlite_admin_only`).
 
 ---
 
@@ -133,19 +159,20 @@ Exit codes:
 
 ## Testing a tool before apply
 
-`tool` runs one IBM i SQL tool (`type: ibmi-sql`) from the manifest you are about to apply, as the `-c` connection:
+`tool` runs one SQL tool from the manifest you are about to apply, as the `-c` connection. The tool's source type must be the connection's type (`400 source_type_mismatch` otherwise):
 
 ```bash
 ixora explore -c devuser@acmedev tool holds_by_customer ./order-holds --param customer=ACME --limit 5
 ```
 
-- `<manifest>` is the manifest file or folder, as `ixora agents apply` takes it. The CLI finds the tool in the manifest's `tools` or in one of its `tool_files`, and sends that one declaration without its `type` and `source`.
-- The tool must be defined in the manifest; otherwise the CLI names the tools it defines and exits `1`. A tool of another type is refused before any request: apply the agent and run it with [`ixora agents call`](agents.md#call-agent_id-tool).
+- `<manifest>` is the manifest file or folder, as `ixora agents apply` takes it. The CLI finds the tool in the manifest's `tools` or in one of its `tool_files`. It sends an `ibmi-sql` tool without its `type` and `source`, and any other tool without its `source`, with the type of the source it names.
+- The tool must be defined in the manifest; otherwise the CLI names the tools it defines and exits `1`. A Toolbox tool whose `source` is not a declared source of the manifest is refused before any request.
+- On a Toolbox connection the tool runs on a process of its own, which stops after the call. Toolbox does not convert values, so a value that reads as JSON (`3`, `true`, `["A"]`) is sent typed, except for a parameter the tool declares as `string`. `--params '<json object>'` sets every parameter at once, and each `--param` overrides its key.
 - The request may hold 4 MiB (`413 request_too_large` otherwise). The manifest's `tools` and files have the [manifest limits](agents.md#manifest-limits), and the `--param` values 64 KiB as JSON.
 - `--param <name>=<value>` sets one parameter the tool declares. It is repeatable, and a repeated name keeps the last value. An undeclared name is refused as `unknown parameter(s)`.
-- Values are sent as strings, and the declared `type` converts them. A `type: array` parameter takes a JSON list: `--param ids='["A","B"]'`.
+- On IBM i, values are sent as strings, and the declared `type` converts them. A `type: array` parameter takes a JSON list: `--param ids='["A","B"]'`.
 - `--limit <n>` caps the rows returned. It is not the tool's own `limit` parameter; pass that as `--param limit=<n>`.
 - The tool runs as the `-c` connection, whatever its `source:` names.
-- A write tool (`security.readOnly: false`), a disabled tool (`enabled: false`), and a statement that starts with `CALL` are refused.
+- A tool that changes data (`confirm: true`), a disabled tool (`enabled: false`), and on IBM i a statement that starts with `CALL` are refused.
 
 To test a write tool, use the agent's verify run without `--bypass-confirmations`. The run pauses at the write tool, and you approve it with `ixora agents continue <run_id> --confirm`. With `--bypass-confirmations`, the write runs without asking.

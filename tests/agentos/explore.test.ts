@@ -9,7 +9,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 //   * each leaf's body; describe/related names folded like the host `ibmi`
 //   * `--` before a statement that starts with `-`
 //   * tool: one ibmi-sql tool from the manifest or its tool_files, sent as
-//     tools.ibmi without type and source, --param values typed from it
+//     tools.ibmi without type and source, --param values typed from it; a
+//     Toolbox tool sent as definition + source_type, values typed as JSON
+//     except a declared string; --params under -p
+//   * tables without a schema (SQLite has none)
 //   * table output + footer, raw DDL, the parse-only note; -o json envelope;
 //     --json projection; ok:false exits 1
 //   * refusals: no -c, a non-IBM i tool, not owned, manifest_invalid, unknown_tool, 404
@@ -112,7 +115,15 @@ tools:
     type: postgres-sql
     source: shop
     description: Top customers
-    statement: SELECT name FROM customers LIMIT 5
+    statement: SELECT name FROM customers WHERE city = $2 LIMIT $1
+    parameters:
+      - { name: limit, type: integer, description: How many }
+      - { name: city, type: string, description: A city }
+  stray:
+    type: postgres-sql
+    source: nowhere
+    description: A tool on an undeclared source
+    statement: SELECT 1
 tool_files: [tools/codes.yaml]
 `;
 
@@ -189,7 +200,7 @@ describe("explore commands", () => {
     const explore = program.commands.find((c) => c.name() === "explore");
     expect(explore?.helpGroup()).toBe("Development:");
     program.commands.find((c) => c.name() === "connections")?.outputHelp();
-    expect(stdout()).toContain("Read the IBM i as one of these connections: ixora explore -c <name> --help");
+    expect(stdout()).toContain("Read a database as one of these connections: ixora explore -c <name> --help");
   });
 
   it.each([
@@ -234,6 +245,7 @@ describe("explore commands", () => {
       [["schemas"], { op: "schemas", filter: "" }],
       [["schemas", "--filter", "ORD%"], { op: "schemas", filter: "ORD%" }],
       [["tables", "ordlib"], { op: "tables", schema_name: "ordlib" }],
+      [["tables"], { op: "tables" }],
       [["columns", "ordlib", "ordhdr"], { op: "columns", schema_name: "ordlib", table_name: "ordhdr" }],
       [
         ["related", "qiws", "qcustcdt"],
@@ -325,16 +337,71 @@ describe("explore commands", () => {
       });
     });
 
-    it("refuses a tool that is not an IBM i tool, or not in the manifest, before any request", async () => {
-      await run(["explore", "-c", "adam@acmedev", "tool", "top_customers", join(dir, "order-holds")]);
+    it("sends a Toolbox tool as definition and source_type, typing values as JSON except a declared string", async () => {
+      requestFn.mockResolvedValueOnce({ ok: true, command: "top_customers", data: [], meta: META });
+      await run([
+        "explore",
+        "-c",
+        "shop_ro",
+        "tool",
+        "top_customers",
+        join(dir, "order-holds"),
+        "-p",
+        "limit=3",
+        "-p",
+        "city=1999",
+        "--limit",
+        "2",
+        "-o",
+        "json",
+      ]);
+      expect(call(0).slice(0, 2)).toEqual(["POST", "/connections/shop_ro/explore"]);
+      expect(bodyOf(0)).toEqual({
+        op: "tool",
+        tool: "top_customers",
+        parameters: { limit: 3, city: "1999" },
+        definition: {
+          type: "postgres-sql",
+          description: "Top customers",
+          statement: "SELECT name FROM customers WHERE city = $2 LIMIT $1",
+          parameters: [
+            { name: "limit", type: "integer", description: "How many" },
+            { name: "city", type: "string", description: "A city" },
+          ],
+        },
+        source_type: "postgres",
+        limit: 2,
+      });
+    });
+
+    it("takes --params as the base and each -p over it", async () => {
+      await tool(["top_customers", join(dir, "order-holds"), "--params", '{"limit": 5, "city": "Oslo"}', "-p", "limit=7"]);
+      await tool(["holds_by_customer", join(dir, "order-holds"), "--params", '{"customer": "A"}', "-p", "customer=B"]);
+      expect(bodyOf(0).parameters).toEqual({ limit: 7, city: "Oslo" });
+      expect(bodyOf(1).parameters).toEqual({ customer: "B" });
+    });
+
+    it("refuses a Toolbox tool on an undeclared source, or a tool not in the manifest, before any request", async () => {
+      await run(["explore", "-c", "shop_ro", "tool", "stray", join(dir, "order-holds")]);
       expect(stderr()).toContain(
-        "Error: explore tool runs an ibmi-sql tool; 'top_customers' is postgres-sql. Apply the agent and call it: ixora agents call <agent_id> top_customers -p key=value",
+        "Error: Tool 'stray': its source \"nowhere\" is not a declared source of this manifest (system, shop).",
       );
       await run(["explore", "-c", "adam@acmedev", "tool", "nope", join(dir, "order-holds")]);
       expect(stderr()).toContain(
-        "Error: Tool 'nope' is not in this manifest; it defines holds_by_customer, top_customers (and its tool_files).",
+        "Error: Tool 'nope' is not in this manifest; it defines holds_by_customer, top_customers, stray (and its tool_files).",
       );
       expect(requestFn).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("prints the server's source_type_mismatch with its hint", async () => {
+      requestFn.mockRejectedValueOnce(
+        refusal(400, "Tool 'top_customers' runs on a postgres source; connection my_support is mysql", "source_type_mismatch"),
+      );
+      await run(["explore", "-c", "my_support", "tool", "top_customers", join(dir, "order-holds")]);
+      expect(stderr()).toContain(
+        "Error: Tool 'top_customers' runs on a postgres source; connection my_support is mysql\n  The source's type must be the connection's type: ixora connections get <name>",
+      );
       expect(process.exitCode).toBe(1);
     });
 
@@ -426,6 +493,36 @@ describe("explore commands", () => {
       expect(stdout()).toContain("ORDHDR");
       expect(stderr()).toContain("ADAM@ACMEDEV via adam@acmedev · 2 rows · 84 ms\n");
       expect(process.exitCode).toBe(0);
+    });
+
+    it("prints a Toolbox connection's envelope the same way", async () => {
+      requestFn.mockResolvedValueOnce({
+        ok: true,
+        command: "list_tables",
+        data: [
+          { schema_name: "public", object_name: "customers" },
+          { schema_name: "public", object_name: "orders" },
+        ],
+        meta: { rows: 2, ran_as: "shop_ro@db.example.com/shop", connection: "shop_ro", via: "explore" },
+        ixora: { tool: "list_tables", elapsed_ms: 12.4, source: "runtime" },
+      });
+      await run(["explore", "-c", "shop_ro", "tables", "public", "-o", "table"]);
+      expect(stdout()).toContain("object_name");
+      expect(stdout()).toContain("customers");
+      expect(stderr()).toContain("shop_ro@db.example.com/shop via shop_ro · 2 rows · 12 ms\n");
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("prints a nested value as JSON in its table cell", async () => {
+      requestFn.mockResolvedValueOnce({
+        ok: true,
+        command: "list_schemas",
+        data: [{ schema_name: "public", grants: { shop_ro: ["USAGE"] }, tables: 4 }],
+        meta: { rows: 1, ran_as: "shop_ro@db.example.com/shop", connection: "shop_ro", via: "explore" },
+      });
+      await run(["explore", "-c", "shop_ro", "schemas", "-o", "table"]);
+      expect(stdout()).toContain('{"shop_ro":["USAGE"]}');
+      expect(stdout()).not.toContain("[object Object]");
     });
 
     it("says when a listing stopped at 100 rows", async () => {
@@ -522,6 +619,37 @@ describe("explore commands", () => {
       requestFn.mockRejectedValueOnce(refusal(status, detail, errorId));
       await run(["explore", "-c", "bob/b@x", "tables", "QSYS2"]);
       expect(stderr()).toContain(`Error: ${detail}\n`);
+      expect(process.exitCode).toBe(1);
+    });
+
+    it.each([
+      [400, "explore describe has no tool on a sqlite connection", "explore_op_unsupported"],
+      [422, "Table 'a;b' is not a plain identifier (letters, digits, _ and $, at most 63, not starting with a digit)", "invalid_identifier"],
+    ])("%i %s prints the server's detail bare and exits 1", async (status, detail, errorId) => {
+      requestFn.mockRejectedValueOnce(refusal(status, detail, errorId));
+      await run(["explore", "-c", "inventory", "schemas"]);
+      expect(stderr()).toContain(`Error: ${detail}\n`);
+      expect(stderr()).not.toContain("Invalid request");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("400 explore_ibmi_only prints the server's detail and a hint naming the -c connection", async () => {
+      requestFn.mockRejectedValueOnce(
+        refusal(400, "explore describe runs on an ibmi connection only", "explore_ibmi_only"),
+      );
+      await run(["explore", "-c", "shop_ro", "describe", "public.orders"]);
+      expect(stderr()).toContain(
+        "Error: explore describe runs on an ibmi connection only\n  On this connection use: ixora explore -c shop_ro sql '<statement>'",
+      );
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("403 sqlite_admin_only prints the server's detail and its hint", async () => {
+      requestFn.mockRejectedValueOnce(
+        refusal(403, "Connection 'inventory' is a SQLite file: only an admin explores it", "sqlite_admin_only"),
+      );
+      await run(["explore", "-c", "inventory", "tables"]);
+      expect(stderr()).toContain("Only an admin adds, explores or builds on a SQLite connection");
       expect(process.exitCode).toBe(1);
     });
 

@@ -483,6 +483,19 @@ describe("agents with ixora/v3 sources", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it("sources shows a draining source, and the process count while an old process drains beside a new one", async () => {
+    routeRequests({
+      "GET /agents/sales/sources": [
+        { ...SOURCES[0], state: "draining", processes: 1 },
+        { ...SOURCES[1], state: "running", processes: 2 },
+      ],
+    });
+    await run("sources", "sales");
+    expect(stdout()).toMatch(/shop\s+postgres\s+shop_ro\s+instance\s+read_only\s+draining\s+top \+1/);
+    expect(stdout()).toMatch(/shop_rw\s+postgres\s+shop_rw\s+personal: devuser\s+read_write\s+running \(2 processes\)/);
+    expect(process.exitCode).toBe(0);
+  });
+
   it("apply of named sources asks no secret for them; --connection remaps a source and is sent as connections", async () => {
     process.env.SUPPORT_PASSWORD = SECRET;
     const calls = routeRequests();
@@ -841,11 +854,26 @@ describe("agents with ixora/v3 sources", () => {
     expect(plain).toMatch(/sources:\n {2}main:\n {4}type: ibmi\n/);
   });
 
-  it("explore tool points a v3 manifest at agents call", async () => {
+  it("explore tool runs a Toolbox tool of a v3 manifest on the -c connection", async () => {
     write("agent.yaml", PG_MANIFEST);
+    const calls = routeRequests({
+      "POST /connections/x/explore": {
+        ok: true,
+        command: "top",
+        data: [{ "?column?": 1 }],
+        meta: { rows: 1, ran_as: "ro@pg/shop", connection: "x", via: "explore" },
+      },
+    });
     const program = createProgram();
     await program.parseAsync(["node", "ixora", "explore", "-c", "x", "tool", "top", tmpDir, "-o", "table", ...BASE]);
-    expect(stderr()).toContain("'top' is postgres-sql. Apply the agent and call it: ixora agents call <agent_id> top");
-    expect(process.exitCode).toBe(1);
+    expect(calls[0]?.body).toEqual({
+      op: "tool",
+      tool: "top",
+      parameters: {},
+      definition: { type: "postgres-sql", description: "Top.", statement: "SELECT 1" },
+      source_type: "postgres",
+    });
+    expect(stderr()).toContain("ro@pg/shop via x · 1 rows");
+    expect(process.exitCode).toBe(0);
   });
 });
