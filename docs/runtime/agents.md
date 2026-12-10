@@ -250,7 +250,7 @@ ixora agents run order-holds '...' --connection system=devuser_acmedev
 | `--session-id <id>` | Continue an existing session and its conversation. |
 | `--user-id <id>` | Tag the run with a user id. When you are signed in, the server tags the run with your user and ignores this flag. |
 | `--model <provider:model-id>` | Run once with this model from the instance catalog (`ixora models list`). The agent's default does not change. A model outside the catalog is refused with `model_not_in_catalog` (an admin adds one with `ixora models add`); one that cannot be built (for example, the image lacks its provider's package) with `model_unavailable`. |
-| `--connection <source>=<name>` | Run the source on another stored connection for this run only (repeatable). It works for a source of every type (`ibmi`, `postgres`, `mysql`, `sqlite`), named or inline. See [Running a source on another connection](#running-a-source-on-another-connection). |
+| `--connection <source>=<name>` | Run the source on another stored connection for this run only (repeatable). It works for a source of any type, such as `ibmi`, `postgres`, `mysql`, `sqlite` or `bigquery`, named or inline. See [Running a source on another connection](#running-a-source-on-another-connection). |
 | `--dry-run` | Check the agent exists and print the request as JSON. Nothing runs. |
 
 For a conversation with streaming, tool rendering, and per-tool confirmations,
@@ -289,7 +289,7 @@ login's own grants are what really bounds the run.
 
 A paused run continues on the connections it was started with, whoever
 approves it, so `continue` takes no `--connection`. On a Toolbox source
-(`postgres`, `mysql`, `sqlite`) the instance runs the override in a process of
+(any type but `ibmi`) the instance runs the override in a process of
 its own, which people who name the same connections share; when every Toolbox
 process is busy the run is refused with `toolbox_at_capacity` (exit 2) and
 nothing runs.

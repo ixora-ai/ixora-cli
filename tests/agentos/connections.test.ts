@@ -1021,6 +1021,27 @@ describe("connections commands", () => {
   });
 });
 
+describe("connections add help", () => {
+  const add = (): string =>
+    createProgram()
+      .commands.find((c) => c.name() === "connections")!
+      .commands.find((c) => c.name() === "add")!
+      .helpInformation()
+      .replace(/\s+/g, " ");
+
+  it("says what --access read_only does on each kind of type", () => {
+    expect(add()).toContain(
+      "read_only (default) or read_write. read_only sets the session default on postgres and mysql and opens sqlite read-only; on any other type only the login's grants or the type's own field limit it. IBM i uses --option access=…",
+    );
+  });
+
+  it("says --user writes the user key and where other key names go", () => {
+    expect(add()).toContain(
+      "--host, --port, --user and --database write those exact keys, and --user adds password: ${PASSWORD}; other key names (username) and an IAM login without a password (user=<name>) go through --set",
+    );
+  });
+});
+
 describe("connection documents", () => {
   it("connectionTarget: USER@host for ibmi, user@host/database, the file for sqlite", () => {
     expect(connectionTarget(IBMI_CONN)).toBe("DEVUSER@acmedev.example.com");

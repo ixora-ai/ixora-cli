@@ -509,7 +509,7 @@ describe("handleError — auth and the instance's guards", () => {
       errorId: "explore_ibmi_only",
     });
     expect(describeSourceRefusal(err, "shop_ro")?.message).toBe(
-      "explore describe runs on an ibmi connection only\n  On this connection use: ixora explore -c shop_ro sql '<statement>'",
+      "explore describe runs on an ibmi connection only\n  Where this connection's type has execute_sql, use: ixora explore -c shop_ro sql '<statement>'",
     );
     expect(describeSourceRefusal(err)?.message).toContain("ixora explore -c <connection> sql '<statement>'");
   });

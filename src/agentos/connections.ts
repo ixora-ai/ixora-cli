@@ -265,11 +265,17 @@ connectionsCommand
   .option("--type <type>", "Source type without a file: ibmi, postgres, mysql, sqlite, or another Toolbox type")
   .option("--host <host>", "Database host (an IBM i: the host running the Mapepire daemon)", parseHost)
   .option("--port <port>", "Database port (IBM i default 8076)", parsePort)
-  .option("--user <user>", "Database login (an IBM i: the user profile)")
+  .option(
+    "--user <user>",
+    "Database login (an IBM i: the user profile). --host, --port, --user and --database write those exact keys, and --user adds password: ${PASSWORD}; other key names (username) and an IAM login without a password (user=<name>) go through --set",
+  )
   .option("--database <database>", "Database name (sqlite: the file)")
   // Not --url: that global option names the instance.
   .option("--database-url <url>", "postgres or mysql: user@host:port/database as a URL, without a password")
-  .option("--access <access>", "read_only (default) or read_write; IBM i uses --option access=…")
+  .option(
+    "--access <access>",
+    "read_only (default) or read_write. read_only sets the session default on postgres and mysql and opens sqlite read-only; on any other type only the login's grants or the type's own field limit it. IBM i uses --option access=…",
+  )
   .option("--set <key=value>", "Any other document key (repeatable)", collectPair)
   .option("--option <key=value>", "IBM i JDBC option, e.g. access='read call' or naming=system (repeatable)", collectOption)
   .addOption(new Option("--scope <scope>", "personal (default) or instance (admins)").choices(SCOPES).default("personal"))

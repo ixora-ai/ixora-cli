@@ -481,7 +481,8 @@ const SOURCE_REFUSALS: Record<string, { exitCode: number; hint?: (agent?: string
   // `explore` fills in its -c connection (src/agentos/explore.ts).
   explore_ibmi_only: {
     exitCode: 1,
-    hint: (connection) => `On this connection use: ixora explore -c ${connection ?? "<connection>"} sql '<statement>'`,
+    hint: (connection) =>
+      `Where this connection's type has execute_sql, use: ixora explore -c ${connection ?? "<connection>"} sql '<statement>'`,
   },
 };
 

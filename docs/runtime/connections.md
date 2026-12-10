@@ -14,7 +14,7 @@ Rules that apply to every command:
 - `<name>` also accepts the connection's ID. A name means your personal connection, else the instance one; `--scope personal` or `--scope instance` picks one when both exist. An admin reaches another user's personal connection as `<owner>/<name>`.
 - The CLI never writes a secret to disk and no command prints one. `${PASSWORD}` comes from `--password-stdin` or a masked prompt. Every other `${NAME}` comes from the environment (a `ref+keyring://` or `ref+cmd://` value is resolved), else a masked prompt.
 - "Stored password" means the copy on the instance. No command changes a password on the database.
-- Give each login only the grants your agents need. On a Toolbox type, Ixora does not check statements, so `access: read_only` is a session default and the login's grants are the real limit.
+- Give each login only the grants your agents need. Ixora does not check statements on a Toolbox type. `access: read_only` sets the session default on `postgres` and `mysql` and opens `sqlite` with `mode=ro`, and on every other type only the login's or identity's grants, or the type's own read-only field, limit the connection. Either way the grants are the real limit.
 
 ```bash
 ixora connections add <name> --type <type> [--host <host>] [--port <port>] [--user <user>] [--database <db>]
@@ -65,10 +65,10 @@ Without `-f`, `--type` is required and the CLI builds the document from the flag
 | Flag | Purpose |
 |---|---|
 | `--type <type>` | `ibmi`, `postgres`, `mysql`, `sqlite`, or another Toolbox source type |
-| `--host`, `--port`, `--user`, `--database` | The matching document keys. For `sqlite`, `--database` is the file |
+| `--host`, `--port`, `--user`, `--database` | Write exactly the keys `host`, `port`, `user` and `database`, and `--user` adds `password: ${PASSWORD}`. For `sqlite`, `--database` is the file. A type whose keys have other names, such as falkordb's `username`, takes them through `--set`, and so does an IAM login without a password (`--set user=<name>`) |
 | `--database-url <url>` | `postgres` and `mysql` only: `postgres://user@host:5432/database` is split into host, port, user and database. A URL with a password, a query string or a fragment is refused before any request; pass other keys with `--set` |
 | `--set key=value` | Any other document key, repeatable. A value that parses as JSON is sent as that value: a number, `true`, `false`, `null`, a list such as `--set addresses='["https://es:9200"]'` or a mapping such as `--set queryParams='{"sslmode":"require"}'`; anything else is text. A text at a credential key (a password, secret, token, API key and the like), at any depth, takes only a reference, and so does the password of a URL: `--set apiKey='${API_KEY}'` with `API_KEY` exported or typed at the masked prompt, or `${PASSWORD}` with `--password-stdin`. The CLI refuses a literal one by its path, such as `headers.Authorization`, without printing the value. A key that matches the name rule but is not a secret goes in a document passed with `-f` |
-| `--access <level>` | `read_only` (the default) or `read_write`. Not for `ibmi`, whose access is the JDBC option `access` |
+| `--access <level>` | `read_only` (the default) or `read_write`. `read_only` sets the session default on `postgres` and `mysql` and opens `sqlite` read-only; on any other type the instance warns that it is not enforced. Not for `ibmi`, whose access is the JDBC option `access` |
 | `--option key=value` | `ibmi` only: a JDBC option, repeatable ([below](#jdbc-options)) |
 
 The document holds exactly the keys the flags name. The CLI adds `password: ${PASSWORD}` only when the flags ask for a login: when you give a user (`--user`, or one inside `--database-url`), or when you pass `--password-stdin` and no `--set` value references `${PASSWORD}` already. It reads the value from `--password-stdin` or a masked prompt. A type that takes a password without a user, such as `redis`, writes `--set password='${PASSWORD}'`, and a login without a password, such as a Cloud SQL or AlloyDB IAM sign-in, writes `--set user=<name>` in place of `--user`. The flag is `--database-url` because the global `--url` names the instance.

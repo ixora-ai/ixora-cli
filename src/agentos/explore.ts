@@ -368,7 +368,7 @@ async function explore(cmd: Command, buildBody: () => ExploreBody): Promise<void
 exploreCommand
   .command("schemas")
   .description(
-    "List schemas: on IBM i Q* and SYS* included, at most 100 (narrow with --filter); on MySQL the databases; not on SQLite",
+    "List schemas: on IBM i Q* and SYS* included, at most 100 (narrow with --filter); on MySQL the databases; not on SQLite; on another type its list_schemas tool where it has one",
   )
   .option("--filter <pattern>", "SQL LIKE pattern on the schema name, e.g. 'ORD%'")
   .action(async (options: { filter?: string }, cmd: Command) => {
@@ -387,7 +387,7 @@ exploreCommand
   .command("columns")
   .argument("<schema>", "Schema (library); on SQLite any name, such as main")
   .argument("<table>", "Table, view, or physical file")
-  .description("List a table's columns")
+  .description("List a table's columns (IBM i, postgres, mysql and sqlite)")
   .action(async (schema: string, table: string, _options, cmd: Command) => {
     await explore(cmd, () => ({ op: "columns", schema_name: schema, table_name: table }));
   });
@@ -443,7 +443,7 @@ exploreCommand
   .usage("[options] [--] <statement>")
   .option("--limit <n>", "Rows to return (default 100, on IBM i at most the instance's IBMI_MAX_ROWS)", parsePositiveInt)
   .description(
-    "Run one statement (default 100 rows). On IBM i only SELECT, WITH, or VALUES; on other types whatever the login's grants allow",
+    "Run one statement (default 100 rows). On IBM i only SELECT, WITH, or VALUES; on another type, where it has execute_sql, whatever the login's grants allow",
   )
   .addHelpText("after", statementHelp("sql --limit 5"))
   .action(async (statement: string, options: { limit?: number }, cmd: Command) => {

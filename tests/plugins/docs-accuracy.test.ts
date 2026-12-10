@@ -275,3 +275,26 @@ describe("the company page's scope table", () => {
     expect(row("tasks context remove")).toBe("| `tasks context remove` | `tasks:write` |");
   });
 });
+
+// The instance writes a read-only session setting only on postgres, mysql and
+// sqlite (ixora toolbox/render.py SESSION_READ_ONLY), and every Toolbox type
+// takes a connection override and runs on explore through the tools its
+// prebuilt file has (connections/explore_toolbox.py).
+describe("the runtime pages on Toolbox types other than postgres, mysql and sqlite", () => {
+  it("agents.md does not list four types as if they were every type", () => {
+    const page = read("docs/runtime/agents.md");
+    expect(page).not.toContain("(`ibmi`, `postgres`, `mysql`, `sqlite`)");
+    expect(page).not.toMatch(/On a Toolbox source\s*\(`postgres`, `mysql`, `sqlite`\)/);
+  });
+
+  it("explore.md has an other-types column", () => {
+    expect(read("docs/runtime/explore.md")).toContain("| Command | postgres | mysql | sqlite | other types |");
+  });
+
+  it("no page says read_only is a session default on every Toolbox type", () => {
+    expect(read("docs/runtime/connections.md")).not.toContain(
+      "On a Toolbox type, Ixora does not check statements, so `access: read_only` is a session default",
+    );
+    expect(read("docs/runtime/explore.md")).not.toContain("On a `read_only` connection the session starts read-only");
+  });
+});

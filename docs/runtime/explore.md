@@ -74,22 +74,24 @@ ixora explore -c devuser@acmedev sql --limit 5 -- "$(cat stmt.sql)"
 
 A connection of any type but `ibmi` runs on a Toolbox process that the instance keeps for exploring that connection, through the type's built-in tools. The result has the same shape as on IBM i, so the output below applies to every type.
 
-| Command | postgres | mysql | sqlite |
-|---|---|---|---|
-| `schemas` | The schemas (`list_schemas`) | The databases (`SHOW DATABASES`) | Refused with `explore_op_unsupported` |
-| `tables [schema]` | `list_tables`, kept to the schema when you name one | The same | The same; the schema is `main` |
-| `columns <schema> <table>` | `information_schema.columns` | The same | `pragma_table_info`; any schema name, such as `main` |
-| `sql` | `execute_sql` | `execute_sql` | `execute_sql` |
-| `tool` | One tool of the manifest | The same | The same |
+| Command | postgres | mysql | sqlite | other types |
+|---|---|---|---|---|
+| `schemas` | The schemas (`list_schemas`) | The databases (`SHOW DATABASES`) | Refused with `explore_op_unsupported` | The type's `list_schemas` tool where it has one, its rows as the tool returns them; else `explore_op_unsupported` |
+| `tables [schema]` | `list_tables`, kept to the schema when you name one | The same | The same; the schema is `main` | `list_tables` where the type has it; a row of another shape comes back as the tool returns it |
+| `columns <schema> <table>` | `information_schema.columns` | The same | `pragma_table_info`; any schema name, such as `main` | Refused with `explore_op_unsupported` |
+| `sql` | `execute_sql` | `execute_sql` | `execute_sql` | The type's read-only execute-sql tool when it has one (Spanner's `execute_sql_readonly`), else `execute_sql`; refused with `explore_op_unsupported` when it has neither |
+| `tool` | One tool of the manifest | The same | The same | The same |
+
+Which tools a type has comes from its prebuilt toolset in MCP Toolbox; a type without one has none of these commands.
 
 ```bash
 ixora explore -c shop_ro tables public
 ixora explore -c shop_ro sql -- 'SELECT count(*) FROM orders'
 ```
 
-- `describe`, `related`, `validate`, and `services` are IBM i only. On another type they print the server's `explore_ibmi_only` message with `On this connection use: ixora explore -c <connection> sql '<statement>'`, and exit `1`.
+- `describe`, `related`, `validate`, and `services` are IBM i only. On another type they print the server's `explore_ibmi_only` message with `Where this connection's type has execute_sql, use: ixora explore -c <connection> sql '<statement>'`, and exit `1`.
 - A schema or table name that goes into a fixed query must be a plain identifier (letters, digits, `_` and `$`), else `422 invalid_identifier`.
-- `sql` has no statement gate. It runs whatever the login's grants allow. On a `read_only` connection the session starts read-only, so a write fails with the database's read-only transaction error, but that setting is a default and not a limit: only the login's grants bound what it can do.
+- `sql` has no statement gate. It runs whatever the login's grants allow. On a `read_only` postgres or mysql connection the session starts read-only, so a write fails with the database's read-only transaction error, and a `read_only` sqlite file opens with `mode=ro`, but those settings are defaults and not limits. On any other type Ixora sets nothing, and only the login's or identity's grants, or the type's own read-only field, bound what `sql` can do.
 - Only an admin explores a `sqlite` connection (`403 sqlite_admin_only`).
 
 ---

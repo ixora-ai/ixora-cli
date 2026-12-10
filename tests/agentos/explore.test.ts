@@ -655,7 +655,7 @@ describe("explore commands", () => {
       );
       await run(["explore", "-c", "shop_ro", "describe", "public.orders"]);
       expect(stderr()).toContain(
-        "Error: explore describe runs on an ibmi connection only\n  On this connection use: ixora explore -c shop_ro sql '<statement>'",
+        "Error: explore describe runs on an ibmi connection only\n  Where this connection's type has execute_sql, use: ixora explore -c shop_ro sql '<statement>'",
       );
       expect(process.exitCode).toBe(1);
     });
