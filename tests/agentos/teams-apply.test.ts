@@ -7,21 +7,25 @@ import { join } from "node:path";
 //   * teams apply <dir|file> sends {manifest, files, source} to POST /teams:apply;
 //     --dry-run and `teams diff` send it to POST /teams:diff
 //   * the report names each member and the version the team pins
-//   * teams create builds the manifest from flags, diffs first, and refuses a team that exists
+//   * teams create builds the manifest from flags and sends expected_version 0,
+//     so the server refuses it (409 version_conflict) when the team exists
 //   * teams delete archives a stored team only, through DELETE /components/{id}
 //   * teams get adds the member table (GET /teams/{id}/members) for a stored team
-//   * refusals print the server's sentence as is
+//   * refusals print the server's sentence as is; member_run_denied adds the scope hint,
+//     on apply and create and on teams run and continue
 
 const requestFn = vi.fn();
 const componentsGetFn = vi.fn();
 const componentsDeleteFn = vi.fn();
 const teamsGetFn = vi.fn();
+const teamsRunFn = vi.fn();
+const teamsContinueFn = vi.fn();
 
 vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
     components = { get: componentsGetFn, delete: componentsDeleteFn };
-    teams = { get: teamsGetFn };
+    teams = { get: teamsGetFn, run: teamsRunFn, continue: teamsContinueFn };
   }
   class StubError extends Error {}
   class APIError extends Error {
@@ -138,6 +142,8 @@ describe("teams apply/diff/create/delete", () => {
     componentsGetFn.mockReset();
     componentsDeleteFn.mockReset();
     teamsGetFn.mockReset();
+    teamsRunFn.mockReset();
+    teamsContinueFn.mockReset();
     tmpDir = mkdtempSync(join(tmpdir(), "ixora-teams-"));
     stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
@@ -294,15 +300,57 @@ describe("teams apply/diff/create/delete", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it("create builds the manifest from flags, diffs first, then applies", async () => {
+  it("an archived component of the other kind is team_id_taken, with no restore command", async () => {
+    const sentence = "'shop-team' is an archived agent defined by a manifest; choose another id.";
+    routeRequests({ error: new APIError(409, sentence, undefined, undefined, { errorId: "team_id_taken" }) });
+    await run("apply", write("team.yaml", TEAM));
+    expect(stderr()).toBe(`Error: ${sentence}\n`);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("apply and create print member_run_denied with the scope hint", async () => {
+    const sentence =
+      "Team shop-team names agent sales-analyst, which you may not run: a team's members need agents:sales-analyst:run, as its runs do.";
+    const hint =
+      "  Ask an admin for a role that holds agents:sales-analyst:run: ixora roles edit <role> --add agents:sales-analyst:run";
+    for (const args of [["apply", write("team.yaml", TEAM)], ["create", "shop-team", "--member", "sales-analyst"]]) {
+      stderrSpy.mockClear();
+      process.exitCode = 0;
+      routeRequests({ error: new APIError(403, sentence, undefined, undefined, { errorId: "member_run_denied" }) });
+      await exits(() => run(...args));
+      expect(stderr()).toBe(`Error: ${sentence}\n${hint}\n`);
+      expect(process.exitCode).toBe(1);
+    }
+  });
+
+  it("teams run and continue print member_run_denied with the scope hint, and exit 1", async () => {
+    const sentence =
+      "Team shop-team runs agent sales-analyst, which you may not run: running the team needs agents:sales-analyst:run as well as the team's run scope.";
+    const denied = () => new APIError(403, sentence, undefined, undefined, { errorId: "member_run_denied" });
+    const expected = `Error: ${sentence}\n  Ask an admin for a role that holds agents:sales-analyst:run: ixora roles edit <role> --add agents:sales-analyst:run\n`;
+
+    teamsRunFn.mockRejectedValue(denied());
+    await exits(() => run("run", "shop-team", "hello"));
+    expect(stderr()).toContain(expected);
+    expect(process.exitCode).toBe(1);
+
+    stderrSpy.mockClear();
+    process.exitCode = 0;
+    teamsContinueFn.mockRejectedValue(denied());
+    await exits(() => run("continue", "shop-team", "run-1", "more", "--session-id", "s-1"));
+    expect(stderr()).toBe(expected);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("create builds the manifest from flags and applies it with expected_version 0", async () => {
     const calls = routeRequests();
     await run(
       "create", "shop-team",
       "--member", "sales-analyst", "--member", "support-desk",
       "--instructions", "Delegate.", "--mode", "route",
     );
-    expect(calls.map((c) => c.path)).toEqual(["/teams:diff", "/teams:apply"]);
-    expect(calls[1]?.body).toEqual({
+    expect(calls.map((c) => c.path)).toEqual(["/teams:apply"]);
+    expect(calls[0]?.body).toEqual({
       manifest: {
         apiVersion: "ixora/v3",
         kind: "Team",
@@ -314,16 +362,28 @@ describe("teams apply/diff/create/delete", () => {
       },
       files: {},
       source: { ref: null, commit: null, dirty: false },
+      expected_version: 0,
     });
     expect(stdout()).toContain("Applied shop-team version 1 on test:28000\n");
   });
 
-  it("create refuses a team that exists, and --dry-run writes nothing", async () => {
-    const calls = routeRequests({ diff: result({ action: "unchanged", version: 2, previous_version: 2 }) });
-    await run("create", "shop-team", "--member", "sales-analyst");
-    expect(calls.map((c) => c.path)).toEqual(["/teams:diff"]);
-    expect(stderr()).toContain("Team 'shop-team' exists at version 2. `teams create` only creates a team");
-    expect(process.exitCode).toBe(1);
+  it("create refuses a team that exists, with or without --dry-run, and --dry-run writes nothing", async () => {
+    const sentence =
+      "Team 'shop-team' already exists at version 2, and this apply creates a team (expected_version 0). Apply it without expected_version 0 to change the team, or choose another id.";
+    for (const flags of [[], ["--dry-run"]]) {
+      stderrSpy.mockClear();
+      process.exitCode = 0;
+      const calls = routeRequests({
+        error: new APIError(409, sentence, undefined, undefined, { errorId: "version_conflict" }),
+      });
+      await run("create", "shop-team", "--member", "sales-analyst", ...flags);
+      expect(calls.map((c) => c.path)).toEqual([flags.length ? "/teams:diff" : "/teams:apply"]);
+      expect(calls[0]?.body?.expected_version).toBe(0);
+      expect(stderr()).toBe(
+        "Error: Team 'shop-team' exists at version 2. `teams create` only creates a team: change it by applying its manifest with `ixora teams apply <manifest>`.\n",
+      );
+      expect(process.exitCode).toBe(1);
+    }
 
     process.exitCode = 0;
     const dry = routeRequests();

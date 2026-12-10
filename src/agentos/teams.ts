@@ -712,23 +712,26 @@ teamsCommand
           ...(options.mode !== undefined ? { mode: options.mode as TeamManifest["mode"] } : {}),
           members: options.member,
         };
-        const bundle: TeamBundle = { manifest, files: {}, source: { ref: null, commit: null, dirty: false } };
-        const client = getClient(cmd);
-        // Diff first: create never changes a team that exists.
-        const planned = await submitTeamBundle(client, bundle, "diff");
-        if (planned.previous_version != null) {
+        // expected_version 0: the server refuses the request when the team
+        // exists, so create never changes a team, even one created meanwhile.
+        const bundle: TeamBundle = {
+          manifest,
+          files: {},
+          source: { ref: null, commit: null, dirty: false },
+          expected_version: 0,
+        };
+        const mode = isDryRun(cmd) ? "diff" : "apply";
+        reportTeamResult(cmd, await submitTeamBundle(getClient(cmd), bundle, mode), mode);
+      } catch (err) {
+        if (err instanceof APIError && err.errorId === "version_conflict") {
+          // The server's sentence names expected_version; the version is only in it.
+          const version = /at version (\d+)/.exec(err.message)?.[1];
           writeError(
-            `Team '${teamId}' exists at version ${planned.previous_version}. \`teams create\` only creates a team: change it by applying its manifest with \`ixora teams apply <manifest>\`.`,
+            `Team '${teamId}' exists${version ? ` at version ${version}` : ""}. \`teams create\` only creates a team: change it by applying its manifest with \`ixora teams apply <manifest>\`.`,
           );
           process.exitCode = 1;
           return;
         }
-        if (isDryRun(cmd)) {
-          reportTeamResult(cmd, planned, "diff");
-          return;
-        }
-        reportTeamResult(cmd, await submitTeamBundle(client, bundle, "apply"), "apply");
-      } catch (err) {
         handleTeamManifestError(err, cmd, teamId);
       }
     },

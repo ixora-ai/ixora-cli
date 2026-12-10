@@ -659,3 +659,27 @@ describe("describeError — the built-in IBM i team's refusals", () => {
     });
   });
 });
+
+// A stored team's run, continue or apply when the caller may not run a
+// member: the server's sentence names the member and the scope, and the hint
+// says how an admin grants that scope.
+describe("describeError — 403 member_run_denied", () => {
+  const hint = (scope: string) =>
+    `  Ask an admin for a role that holds ${scope}: ixora roles edit <role> --add ${scope}`;
+
+  it.each([
+    "Team shop-team runs agent sales-analyst, which you may not run: running the team needs agents:sales-analyst:run as well as the team's run scope.",
+    "Team shop-team names agent sales-analyst, which you may not run: a team's members need agents:sales-analyst:run, as its runs do.",
+  ])("prints the server's sentence bare with the scope hint: %s", (detail) => {
+    const err = new APIError(403, detail, undefined, undefined, { errorId: "member_run_denied" });
+    expect(describeError(err, { resource: "Team", identifier: "shop-team" })).toEqual({
+      message: `${detail}\n${hint("agents:sales-analyst:run")}`,
+      exitCode: 1,
+    });
+  });
+
+  it("prints no hint when the sentence names no scope", () => {
+    const err = new APIError(403, "refused", undefined, undefined, { errorId: "member_run_denied" });
+    expect(describeError(err)).toEqual({ message: "refused", exitCode: 1 });
+  });
+});

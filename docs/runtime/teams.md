@@ -56,7 +56,7 @@ members:                                  # ids of applied ixora/v3 agents
 
 The instance validates the manifest and refuses any key it does not know, such as `sources` or `tools`. A member must be an agent applied from an `ixora/v3` manifest that you may see. A code-defined agent, an agent built in Studio, and another team are refused. The instance's schema for editors is `docs/schemas/team-manifest.v3.schema.json` in the Ixora repository.
 
-Every apply pins each member at its current version, and the team runs those versions until it is applied again. When a member is applied again later, the team keeps running the version it pinned. If the member's new version changed its sources or tools, runs of the team are refused with `409 sources_changed` instead. Applying the same team file again pins the members' current versions and fixes both.
+Every apply pins each member at its current version, and the team runs those versions until it is applied again. When a member is applied again later, the team keeps running the version it pinned. If the member's new version changed its sources or tools of any kind (IBM i tools, Toolbox tools, toolkits or file systems), runs of the team are refused with `409 sources_changed` instead. Applying the same team file again pins the members' current versions and fixes both.
 
 ### `apply <manifest|dir>`
 
@@ -87,7 +87,7 @@ The first line says what the apply did:
 - A warning, such as a model the instance catalog does not hold, prints on stderr.
 - `-o json` prints the instance's answer: `team_id`, `action` (`created`, `updated`, `repinned` or `unchanged`), `version`, `previous_version`, `source`, `previous_source`, `changes`, `warnings`, and `members[]` with `agent_id`, `name`, `pinned_version`, `previous_pinned_version`, `current_version` and `state`.
 
-Anyone who may apply an agent may apply a team. The first apply makes you the team's owner, and afterwards only the owner or an admin may apply to it or delete it.
+Anyone who may apply an agent may apply a team, if they may also run each member (`agents:<id>:run`), because the team's runs need that scope too. The first apply makes you the team's owner, and afterwards only the owner or an admin may apply to it or delete it.
 
 ### `diff <manifest|dir>`
 
@@ -105,7 +105,7 @@ shop-team on local: new team → main@4a814ca
 
 ### `create <team_id> --member <agent_id> …`
 
-`create` defines a new team from flags, with no file. It builds the same manifest that `apply` sends, checks with a diff that the id is free, and then applies it.
+`create` defines a new team from flags, with no file. It builds the same manifest that `apply` sends and asks the instance to create the team only if it does not exist yet, so `create` never changes a team, even one that someone else created a moment earlier.
 
 ```bash
 ixora teams create ops-team --member sales-analyst --member support-desk \
@@ -116,7 +116,7 @@ ixora teams create ops-team --member sales-analyst --member support-desk \
 - `--name` defaults to a name built from the id, such as `Ops Team` for `ops-team`.
 - `--description`, `--instructions`, `--model` and `--mode` set the manifest fields of the same name.
 - `--dry-run` prints the diff and writes nothing.
-- A team that already exists is refused: `create` only creates. To change a team, write its `team.yaml` and run `teams apply`.
+- A team that already exists is refused, with or without `--dry-run`: ``Team '<team>' exists at version <n>. `teams create` only creates a team: change it by applying its manifest with `ixora teams apply <manifest>`.`` The command exits `1`. To change a team, write its `team.yaml` and run `teams apply`.
 
 ### `delete <team_id>`
 
@@ -136,11 +136,11 @@ Each refusal exits `1`. The CLI prints the instance's message as is, except a `4
 | `422 invalid_request` | The manifest has a key the instance does not know, no members, a member listed twice, or another mode. |
 | `400 manifest_invalid` | A member is not an applied `ixora/v3` agent you may see, the instructions file is missing, or the text holds a credential. |
 | `403 not_agent_owner` | Someone other than the team's owner or an admin applies to it. |
-| `403 member_run_denied` | `apply`: you do not hold `agents:<id>:run` for a member. `run`: you do not hold it for an agent the stored team runs. The message names the member. |
+| `403 member_run_denied` | You do not hold `agents:<id>:run` for a member. The message names the member, and the CLI adds the `ixora roles edit` command that grants the scope. `teams run` and `teams continue` give the same refusal; see [Who may run a team](#who-may-run-a-team). |
 | `409 team_id_reserved` | The id is one of the agent ids the built-in IBM i team needs. No one, an admin included, may give a team one of them. |
 | `409 team_id_taken` | The id belongs to an agent (archived or not), a code-defined agent or team, or a stored team that no team manifest defines. The message says which. |
 | `409 team_archived` | The id belongs to an archived team. The CLI adds the `ixora components restore` command. |
-| `409 version_conflict` | `--expect-version` does not match the current version. |
+| `409 version_conflict` | `--expect-version` does not match the current version. `teams create` prints its own sentence instead, because the team exists. |
 
 A team defined by a manifest is read-only through `ixora components`: an edit there is refused with `409 definition_managed`. There is no team rollback. To roll a team back, apply its earlier file from git.
 
@@ -180,7 +180,7 @@ sales-analyst changed its sources or tools after shop-team pinned it, so runs of
 |---|---|
 | `current` | The team runs the member's current version. |
 | `stale` | The team pins an older version, which still runs. |
-| `blocked` | The pinned version has other sources or tools than the current one, so runs of the team are refused. |
+| `blocked` | The pinned version has other sources or tools than the current one (of any kind: IBM i tools, Toolbox tools, toolkits or file systems), so runs of the team are refused with `409 sources_changed`. |
 | `gone` | The member is archived. |
 | `hidden` | You may not see the member (another person's draft, for example), so only its id and pinned version show. |
 
@@ -199,7 +199,7 @@ ixora teams set-model ibmi-team anthropic:claude-opus-4-6 --member <member_id>
 ixora teams set-model                  # in a terminal: choose the team, then the model
 ```
 
-- `[team_id]`: omit it in a terminal to choose from the instance's teams (`ixora teams list`). With no teams, it says to create one (`ixora components create --type team`).
+- `[team_id]`: omit it in a terminal to choose from the instance's teams (`ixora teams list`). With no teams, it says to create one (`ixora teams apply <manifest>`).
 - `[model]` is `provider:model-id`. Omit it in a terminal to choose from the instance's catalog (`ixora models list`).
 - Outside a terminal, or with `-o json` or `-o compact`, `set-model` never prompts: pass the team id and the model. A missing one is an error (exit `1`).
 - `--member <member_id>` targets a member, nested members included. Run `ixora teams get <team>` to see member IDs. They are not the ids `ixora agents list` shows. An empty value is rejected, and an unknown member fails with ``Team '<team>' or member '<member>' not found. Run `ixora teams get <team>` to see member IDs.``
@@ -237,6 +237,17 @@ Exit codes:
 - `4`: the run paused for a tool confirmation. The pending tools and the `teams continue --requirements` hint print on stderr, with or without `--stream`. Take `requirements[]` from the `-o json` output.
 
 The run's session belongs to you. Members see only their own sessions; admins see all.
+
+### Who may run a team
+
+A run of a team stored on the instance needs the team's run scope and also `agents:<id>:run` for every agent the team runs, nested teams' members included. The same check applies to `teams continue`. A caller who lacks a member's scope gets `403 member_run_denied`, which names the team and the member, and the CLI adds the command an admin runs to grant the scope:
+
+```text
+Error: Team shop-team runs agent sales-analyst, which you may not run: running the team needs agents:sales-analyst:run as well as the team's run scope.
+  Ask an admin for a role that holds agents:sales-analyst:run: ixora roles edit <role> --add agents:sales-analyst:run
+```
+
+The command exits `1`. A scheduled run is checked against the schedule owner's scopes. The built-in `ibmi-team` and Ixora Assistant (`superagent`) are not checked per member.
 
 ---
 

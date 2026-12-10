@@ -371,7 +371,10 @@ function formatMigrationRequired(err: InternalServerError): string | null {
 export const CONNECTION_IN_USE_HINT =
   "Point the agents at another connection first: ixora agents apply <manifest> --connection <source>=<name>";
 
-const SOURCE_REFUSALS: Record<string, { exitCode: number; hint?: (agent?: string) => string | undefined }> = {
+const SOURCE_REFUSALS: Record<
+  string,
+  { exitCode: number; hint?: (agent?: string, message?: string) => string | undefined }
+> = {
   secret_missing: {
     exitCode: 1,
     hint: () => "Export each name before `ixora agents apply`, or run it in a terminal to be asked.",
@@ -437,10 +440,17 @@ const SOURCE_REFUSALS: Record<string, { exitCode: number; hint?: (agent?: string
   // what to do; `teams apply` adds the restore command to team_archived.
   team_id_taken: { exitCode: 1 },
   team_archived: { exitCode: 1 },
-  // The server's sentence names the reserved id, or the member the caller
-  // may not run and the scope it needs.
+  // The server's sentence names the reserved id.
   team_id_reserved: { exitCode: 1 },
-  member_run_denied: { exitCode: 1 },
+  // A team run, continue or apply: the sentence names the member and the
+  // scope (agents:<member>:run), which the hint repeats as the fix.
+  member_run_denied: {
+    exitCode: 1,
+    hint: (_agent, message) => {
+      const scope = /\bagents:[^:\s]+:run\b/.exec(message ?? "")?.[0];
+      return scope ? `Ask an admin for a role that holds ${scope}: ixora roles edit <role> --add ${scope}` : undefined;
+    },
+  },
   agent_needs_conversion: {
     exitCode: 1,
     hint: () =>
@@ -496,7 +506,7 @@ export function describeSourceRefusal(err: unknown, agent?: string): DescribedEr
   const refusal = SOURCE_REFUSALS[err.errorId];
   if (!refusal) return null;
   const message = sanitizeServerMessage(err.message);
-  const hint = refusal.hint?.(agent);
+  const hint = refusal.hint?.(agent, message);
   return { message: hint ? `${message}\n  ${hint}` : message, exitCode: refusal.exitCode };
 }
 
