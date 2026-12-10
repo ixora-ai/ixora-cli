@@ -89,7 +89,7 @@ const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import(
   "../../src/lib/agentos-context.js"
 );
-const { connectionTarget, documentReferences, DocumentError, splitUrl } = await import(
+const { connectionTarget, documentFromFlags, documentReferences, DocumentError, splitUrl, withSet } = await import(
   "../../src/lib/connection-document.js"
 );
 
@@ -343,7 +343,6 @@ describe("connections commands", () => {
 
     it.each([
       ["password", "hunter2"],
-      ["password", "123"],
       ["api_token", "abc"],
       ["clientSecret", "s3"],
       ["apiKey", "k1"],
@@ -352,7 +351,7 @@ describe("connections commands", () => {
 
       expect(requestFn).not.toHaveBeenCalled();
       expect(stderr()).toContain(
-        `--set ${key} holds a credential: write it as a reference, --set ${key}=\${NAME} with NAME exported, or pass --password-stdin.`,
+        `--set ${key} holds a credential as literal text. Write it as a reference, such as --set ${key}='\${NAME}' with NAME exported or typed at the masked prompt, or \${PASSWORD} with --password-stdin; a key that is not a secret goes in a document passed with -f.`,
       );
       expect(stderr()).not.toContain(`=${value}`);
       expect(process.exitCode).toBe(1);
@@ -1030,6 +1029,52 @@ describe("connection documents", () => {
 
   it("documentReferences lists each ${NAME} once, in order", () => {
     expect(documentReferences({ a: "${B}", b: ["x ${A} ${B}"], c: { d: "${C}" } })).toEqual(["B", "A", "C"]);
+  });
+
+  describe("withSet", () => {
+    it("parses a value first: a boolean, a number, a list and a mapping are sent as that value", () => {
+      expect(withSet({}, { useClientOAuth: "true", use_client_oauth: "false", maxOpenConns: "4" })).toEqual({
+        useClientOAuth: true,
+        use_client_oauth: false,
+        maxOpenConns: 4,
+      });
+      expect(withSet({}, { addresses: '["https://es:9200"]' })).toEqual({ addresses: ["https://es:9200"] });
+      expect(withSet({}, { queryParams: '{"sslmode":"require"}' })).toEqual({ queryParams: { sslmode: "require" } });
+      expect(withSet({}, { headers: '{"Accept":"application/json"}' })).toEqual({ headers: { Accept: "application/json" } });
+    });
+
+    it.each([
+      ["headers", '{"Authorization":"Bearer x"}', "headers.Authorization", "Bearer x"],
+      ["apikey", "abc", "apikey", "abc"],
+      ["uri", "mongodb://u:pw@h/db", "uri", "pw"],
+      ["hosts", '[{"url":"https://u:pw@es:9200"}]', "hosts[0].url", "pw"],
+    ])("refuses --set %s=%s, naming the path and not the value", (key, raw, path, secret) => {
+      let message = "";
+      try {
+        withSet({}, { [key]: raw });
+      } catch (err) {
+        expect(err).toBeInstanceOf(DocumentError);
+        message = (err as Error).message;
+      }
+      expect(message).toContain(`--set ${path} holds a credential as literal text.`);
+      expect(message).not.toContain(secret);
+    });
+
+    it("passes a reference, an empty value, and a URL whose password is a reference", () => {
+      expect(withSet({}, { uri: "mongodb://u:${MONGO_PW}@h/db" })).toEqual({ uri: "mongodb://u:${MONGO_PW}@h/db" });
+      expect(withSet({}, { apikey: "${ES_KEY}", token: "" })).toEqual({ apikey: "${ES_KEY}", token: "" });
+      expect(withSet({}, { headers: '{"Authorization":"Bearer ${TOKEN}"}' })).toEqual({
+        headers: { Authorization: "Bearer ${TOKEN}" },
+      });
+    });
+
+    it("never refuses a number at a credential key (the instance's own check answers for it)", () => {
+      expect(withSet({}, { password: "123" })).toEqual({ password: 123 });
+    });
+
+    it("checks only the --set values, not the document they are applied to", () => {
+      expect(withSet({ apikey: "***" }, { host: "es" })).toEqual({ apikey: "***", host: "es" });
+    });
   });
 
   it("splitUrl decodes a URL's parts and refuses a password", () => {

@@ -190,21 +190,44 @@ export function collectPair(value: string, previous: Record<string, string> = {}
   return { ...previous, [key]: value.slice(eq + 1).trim() };
 }
 
-/** A `--set` value as the document holds it: a JSON number, boolean or null as that value, else the text. */
+/** A `--set` value as the document holds it: the JSON value it parses as (a number, boolean, null, list or mapping), else the text. */
 function setValue(raw: string): unknown {
   try {
-    const parsed: unknown = JSON.parse(raw);
-    return parsed === null || typeof parsed !== "object" ? parsed : raw;
+    return JSON.parse(raw) as unknown;
   } catch {
     return raw;
   }
 }
 
+const WHOLE_REF = /^\$\{[A-Z][A-Z0-9_]*\}$/;
+const HAS_REF = /\$\{[A-Z][A-Z0-9_]*\}/;
+
 /**
- * Whether a document key holds a credential, as the instance decides it
- * (`credential_key` in the platform's app/manifest/v3.py): a password, secret,
+ * Where the password of a URL written as `scheme://user:password@host` sits
+ * in `value`, as the platform's `url_password` reads it (the authority ends
+ * at the first `/`, `?` or `#`, the user info at its last `@`); null when it
+ * has none.
+ */
+export function urlPassword(value: string): { password: string; start: number; end: number } | null {
+  const scheme = value.indexOf("://");
+  if (scheme < 0) return null;
+  const from = scheme + 3;
+  const rest = value.slice(from);
+  const stop = rest.search(/[/?#]/);
+  const authority = stop < 0 ? rest : rest.slice(0, stop);
+  const at = authority.lastIndexOf("@");
+  if (at < 0) return null;
+  const colon = authority.slice(0, at).indexOf(":");
+  if (colon < 0 || colon + 1 === at) return null;
+  return { password: authority.slice(colon + 1, at), start: from + colon, end: from + at };
+}
+
+/**
+ * Whether a document key holds a credential by its name, the rule of
+ * `credential_key` in the platform's app/manifest/v3.py: a password, secret,
  * token, credential, private key, API key, authorization, auth header or
- * cookie. The instance refuses such a key written as literal text.
+ * cookie. The platform also counts every key under `headers`; the CLI does
+ * not, so `Accept: application/json` stays writable.
  */
 function credentialKey(key: string): boolean {
   const lower = key.toLowerCase();
@@ -217,20 +240,47 @@ function credentialKey(key: string): boolean {
   );
 }
 
+/** The path of the first literal credential in a `--set` value: a non-empty text at a credential key without a `${NAME}`, or a URL whose password is not one. */
+function literalCredential(value: unknown, path: string, key: string | null): string | null {
+  if (typeof value === "string") {
+    if (key !== null && credentialKey(key) && value !== "" && !HAS_REF.test(value)) return path;
+    const url = urlPassword(value);
+    return url && !WHOLE_REF.test(url.password) ? path : null;
+  }
+  if (Array.isArray(value)) {
+    for (const [index, item] of value.entries()) {
+      const found = literalCredential(item, `${path}[${index}]`, null);
+      if (found) return found;
+    }
+  } else if (value !== null && typeof value === "object") {
+    for (const [name, item] of Object.entries(value)) {
+      const found = literalCredential(item, `${path}.${name}`, name);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
 /**
- * Apply `--set` pairs to a document. A credential key takes only a `${NAME}`
- * reference (its value comes from the environment, as `connections add`
- * resolves it); a literal value is refused without being echoed.
+ * Apply `--set` pairs to a document. Each value is parsed first (a boolean
+ * or a number is never a credential here). A text at a credential key, at
+ * any depth, takes only a `${NAME}` reference, and a URL's password must be
+ * one; a literal is refused by its path without being echoed. The instance
+ * itself refuses only a literal `password` and stores any other literal
+ * credential with a warning; the CLI refuses them because a flag's value
+ * stays in the shell's history.
  */
 export function withSet(doc: Record<string, unknown>, set: Record<string, string> = {}): Record<string, unknown> {
   const out = { ...doc };
   for (const [key, raw] of Object.entries(set)) {
-    if (credentialKey(key) && raw !== "" && !/\$\{[A-Z][A-Z0-9_]*\}/.test(raw)) {
+    const value = setValue(raw);
+    const path = literalCredential(value, key, key);
+    if (path !== null) {
       throw new DocumentError(
-        `--set ${key} holds a credential: write it as a reference, --set ${key}=\${NAME} with NAME exported, or pass --password-stdin.`,
+        `--set ${path} holds a credential as literal text. Write it as a reference, such as --set ${key}='\${NAME}' with NAME exported or typed at the masked prompt, or \${${PASSWORD}} with --password-stdin; a key that is not a secret goes in a document passed with -f.`,
       );
     }
-    out[key] = setValue(raw);
+    out[key] = value;
   }
   return out;
 }
