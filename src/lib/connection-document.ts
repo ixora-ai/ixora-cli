@@ -82,30 +82,76 @@ const ENDPOINT_KEYS = ["host", "uri", "url", "connectionString", "baseUrl", "bas
 /** The server key of a `key=value` connection string (ADO `Server=`, libpq `host=`, an Oracle descriptor's `(HOST=`, Azure `Endpoint=`) and its value. */
 const SERVER_PART = /(?:^|[;\s(])\s*(?:server|data source|host|hostname|hostaddr|addr|address|endpoint)\s*=\s*([^;\s()]+)/i;
 
+const URL_SCHEME = /^([a-z][a-z0-9+.-]*):\/\//i;
+/** A host as a TARGET may show it: a `${NAME}`, a hostname or IPv4 address, or a bracketed IPv6 address, with an optional port. */
+const HOST = /^(?:\$\{[A-Z][A-Z0-9_]*\}|[A-Za-z0-9_][A-Za-z0-9_.-]*|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$/;
+/** A connection string's server value: a host, optionally after `tcp:` and with a `,port` (SQL Server). */
+const SERVER = /^(?:tcp:)?(?:[A-Za-z0-9_][A-Za-z0-9_.-]*|\[[0-9A-Fa-f:.]+\])(?:[:,]\d{1,5})?$/;
+/** A path whose segments hold only unreserved characters. */
+const PATH = /^(?:\/[A-Za-z0-9._~%-]*)*$/;
+
 /**
- * The part of an endpoint that is safe to print. A URL keeps its scheme, user,
- * host, port and path, and loses a literal password (a `${NAME}` stays as
- * written), its query string, its fragment and a `;key=value` tail. Other
- * text with a `key=value` in it is a connection string and shows only its
- * server, or nothing when it names none. Any other text is shown as it is.
+ * A URL as a TARGET shows it: `scheme://user@host[:port][/path]`, with a
+ * `${NAME}` password kept as written, built only from the parts this parser
+ * extracts. The user info ends at the last `@`; when the user holds any of
+ * `:/?#@`, a password holds any of `/?#@`, or the host fails `HOST`, the
+ * split is ambiguous and the result is `scheme://…`. A path that fails
+ * `PATH` is left out, and nothing after a `?`, `#` or `;` is shown.
  */
-function printableEndpoint(endpoint: string): string {
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(endpoint)) {
-    const url = urlPassword(endpoint);
-    const shown = url && !WHOLE_REF.test(url.password) ? endpoint.slice(0, url.start) + endpoint.slice(url.end) : endpoint;
-    const rest = shown.indexOf("://") + 3;
-    const stop = shown.slice(rest).search(/[?#;]/);
-    return stop < 0 ? shown : shown.slice(0, rest + stop);
+function printableUrl(value: string, scheme: string): string {
+  const rest = value.slice(scheme.length + 3);
+  const fallback = `${scheme}://…`;
+  const at = rest.lastIndexOf("@");
+  const server = rest.slice(at + 1);
+  const hostEnd = server.search(/[/?#;]/);
+  const host = hostEnd < 0 ? server : server.slice(0, hostEnd);
+  if (!HOST.test(host)) return fallback;
+  let userinfo = "";
+  if (at >= 0) {
+    const info = rest.slice(0, at);
+    const colon = info.indexOf(":");
+    const user = colon < 0 ? info : info.slice(0, colon);
+    const password = colon < 0 ? "" : info.slice(colon + 1);
+    if (/[:/?#@]/.test(user) || /[/?#@]/.test(password)) return fallback;
+    if (user) userinfo = WHOLE_REF.test(password) ? `${user}:${password}@` : `${user}@`;
   }
-  if (!endpoint.includes("=")) return endpoint;
-  return SERVER_PART.exec(endpoint)?.[1] ?? "";
+  const tail = hostEnd < 0 ? "" : server.slice(hostEnd);
+  const pathEnd = tail.search(/[?#;]/);
+  const path = pathEnd < 0 ? tail : tail.slice(0, pathEnd);
+  return `${scheme}://${userinfo}${host}${PATH.test(path) ? path : ""}`;
+}
+
+/**
+ * The part of an endpoint that is safe to print, or null when the value does
+ * not parse strictly. A URL goes through `printableUrl`. Text with a `=` in it
+ * is a connection string and shows only its server value, as a URL or a
+ * `SERVER`; one with a quote or a brace shows nothing, because a quoted value
+ * can hide a `host=` inside a password. Any other text shows when it is a
+ * `HOST` with an optional `PATH`.
+ */
+function printableEndpoint(endpoint: string): string | null {
+  const scheme = URL_SCHEME.exec(endpoint);
+  if (scheme) return printableUrl(endpoint, scheme[1] as string);
+  if (endpoint.includes("=")) {
+    if (/['"{]/.test(endpoint)) return null;
+    const server = SERVER_PART.exec(endpoint)?.[1];
+    if (!server) return null;
+    const url = URL_SCHEME.exec(server);
+    if (url) return printableUrl(server, url[1] as string);
+    return SERVER.test(server) ? server : null;
+  }
+  const slash = endpoint.indexOf("/");
+  const host = slash < 0 ? endpoint : endpoint.slice(0, slash);
+  const path = slash < 0 ? "" : endpoint.slice(slash);
+  return HOST.test(host) && PATH.test(path) ? endpoint : null;
 }
 
 /**
  * `user@endpoint/database` from whichever of these keys a document has:
  * `user` or `username`; the first of the endpoint keys, `addresses[0]` or
  * `hosts[0]`, else `project` with `/instance` when present; then
- * `/database`. The endpoint shows only what `printableEndpoint` keeps.
+ * `/database`. The endpoint shows only what `printableEndpoint` builds, and
+ * `(<field> not shown)` when the field's value does not parse as a host.
  * `USER@host` for ibmi, the file for sqlite.
  */
 export function connectionTarget(conn: Pick<ConnectionView, "type" | "document">): string {
@@ -114,12 +160,14 @@ export function connectionTarget(conn: Pick<ConnectionView, "type" | "document">
   if (conn.type === SQLITE) return text(doc.database);
   const user = text(doc.user) || text(doc.username);
   const first = (key: string): string => (Array.isArray(doc[key]) ? text((doc[key] as unknown[])[0]) : "");
-  const endpoint = printableEndpoint(
-    ENDPOINT_KEYS.map((key) => text(doc[key])).find(Boolean) ||
-      first("addresses") ||
-      first("hosts") ||
-      [text(doc.project), text(doc.instance)].filter(Boolean).join("/"),
-  );
+  const fields: [string, string][] = [
+    ...ENDPOINT_KEYS.map((key): [string, string] => [key, text(doc[key])]),
+    ["addresses[0]", first("addresses")],
+    ["hosts[0]", first("hosts")],
+    ["project", [text(doc.project), text(doc.instance)].filter(Boolean).join("/")],
+  ];
+  const [field, value] = fields.find(([, v]) => v) ?? ["", ""];
+  const endpoint = value ? (printableEndpoint(value) ?? `(${field} not shown)`) : "";
   const at = user && endpoint ? `${user}@${endpoint}` : endpoint || user;
   if (conn.type === IBMI) return at;
   const database = text(doc.database);

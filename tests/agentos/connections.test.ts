@@ -1072,15 +1072,41 @@ describe("connection documents", () => {
     ["mssql", { user: "sa", connectionString: "Data Source=tcp:h,1433;User ID=sa;Pwd=s3cr3t" }, "sa@tcp:h,1433"],
     ["postgres", { connectionString: "host=h port=5432 password=s3cr3t" }, "h"],
     ["oracle", { connectionString: "(DESCRIPTION=(ADDRESS=(HOST=h)(PORT=1521)))" }, "h"],
-    ["mssql", { user: "u", connectionString: "Password=s3cr3t;Encrypt=true" }, "u"],
+    ["mssql", { user: "u", connectionString: "Password=s3cr3t;Encrypt=true" }, "u@(connectionString not shown)"],
     ["mssql", { connectionString: "Server=tcp://h;Password=s3cr3t" }, "tcp://h"],
     ["http", { connectionString: "Endpoint=https://h:443/;AccountKey=s3cr3t" }, "https://h:443/"],
     ["http", { url: "https://h:443/;AccountKey=s3cr3t" }, "https://h:443/"],
-    ["mssql", { connectionString: "jdbc:sqlserver://h:1433;databaseName=d;password=s3cr3t" }, ""],
+    ["mssql", { connectionString: "jdbc:sqlserver://h:1433;databaseName=d;password=s3cr3t" }, "(connectionString not shown)"],
+    ["postgres", { connectionString: "host=h password='x host=s3cr3t'" }, "(connectionString not shown)"],
+    ["postgres", { connectionString: 'Server=h;Password="x;Server=s3cr3t"' }, "(connectionString not shown)"],
   ])("connectionTarget of a %s connection shows no query string, fragment or connection-string secret", (type, document, target) => {
     const out = connectionTarget({ type, document: document as Record<string, unknown> });
     expect(out).toBe(target);
     expect(out).not.toContain("s3cr3t");
+  });
+
+  it.each([
+    ["postgres://u:ab#cdSECRET@h/db", "postgres://…"],
+    ["postgres://u:ab?cdSECRET@h/db", "postgres://…"],
+    ["postgres://u:ab/cdSECRET@h/db", "postgres://…"],
+    ["postgres://u:p@ssSECRET@h/db", "postgres://…"],
+    ["postgres://u:pw@h/db?x=a@SECRET", "postgres://…"],
+    ["https://h:443/x?t=a@SECRET", "https://…"],
+    ["postgres://u:SECRET@bad host/db", "postgres://…"],
+  ])("connectionTarget of the URL %s shows only its scheme when its user info or host does not parse", (uri, target) => {
+    const out = connectionTarget({ type: "postgres", document: { uri } });
+    expect(out).toBe(target);
+    expect(out).not.toContain("SECRET");
+  });
+
+  it.each([
+    ["host", { host: "h;Password=SECRET" }, "(host not shown)"],
+    ["addresses", { addresses: ["u:SECRET@es"] }, "(addresses[0] not shown)"],
+    ["connectionString", { user: "u", connectionString: "SECRET only" }, "u@(connectionString not shown)"],
+  ])("connectionTarget names the %s field instead of a value that is not a host", (_key, document, target) => {
+    const out = connectionTarget({ type: "postgres", document: document as Record<string, unknown> });
+    expect(out).toBe(target);
+    expect(out).not.toContain("SECRET");
   });
 
   it("documentReferences lists each ${NAME} once, in order", () => {
