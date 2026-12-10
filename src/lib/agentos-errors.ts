@@ -362,6 +362,50 @@ function formatMigrationRequired(err: InternalServerError): string | null {
 }
 
 /**
+ * Refusals about an agent's database sources (ixora-tb): the server's message
+ * names what is wrong, so it prints bare, before the 400/422/5xx branches
+ * would prefix it, with a hint on what to do. 502 `toolbox_unavailable` is a
+ * system fault (exit 2); the rest are the user's to fix (exit 1).
+ */
+const SOURCE_REFUSALS: Record<string, { exitCode: number; hint?: string }> = {
+  secret_missing: {
+    exitCode: 1,
+    hint: "Export each name before `ixora agents apply`, or run it in a terminal to be asked.",
+  },
+  source_pin_required: {
+    exitCode: 1,
+    hint: "Run `ixora agents apply` in a terminal to check the certificate, or pass --trust <source>=sha256:… (or --yes), or add fingerprint: to the source.",
+  },
+  toolbox_rejected: { exitCode: 1 },
+  tool_error: { exitCode: 1 },
+  // 404s that name a tool or a source type, not the agent: without this they
+  // would read as "Agent '<id>' not found".
+  tool_not_found: { exitCode: 1, hint: "List the agent's tools: ixora agents sources <agent>" },
+  type_not_found: { exitCode: 1, hint: "List the types: ixora agents prebuilt" },
+  toolbox_not_installed: {
+    exitCode: 1,
+    hint: "This instance's image has no MCP Toolbox binary; only type: ibmi sources run on it.",
+  },
+  toolbox_unavailable: {
+    exitCode: 2,
+    hint: "Check the agent's sources: ixora agents sources check <agent>",
+  },
+  connection_managed: { exitCode: 1, hint: "Change it in the agent's manifest and run `ixora agents apply`." },
+  sources_changed: {
+    exitCode: 1,
+    hint: "Apply the older manifest instead: its sources differ from the current ones.",
+  },
+};
+
+export function describeSourceRefusal(err: unknown): DescribedError | null {
+  if (!(err instanceof APIError) || !err.errorId) return null;
+  const refusal = SOURCE_REFUSALS[err.errorId];
+  if (!refusal) return null;
+  const message = sanitizeServerMessage(err.message);
+  return { message: refusal.hint ? `${message}\n  ${refusal.hint}` : message, exitCode: refusal.exitCode };
+}
+
+/**
  * Centralised error handler that maps SDK errors to actionable CLI messages.
  * Sets exit codes: 1 for user errors, 2 for system errors.
  */
@@ -379,6 +423,8 @@ export interface DescribedError {
 export function describeError(err: unknown, ctx?: ErrorContext): DescribedError {
   const auth = describeAuthRefusal(err, ctx);
   if (auth) return auth;
+  const source = describeSourceRefusal(err);
+  if (source) return source;
   if (err instanceof NotFoundError) {
     return { message: formatNotFound(ctx), exitCode: 1 };
   }

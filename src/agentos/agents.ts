@@ -8,7 +8,7 @@ import { AgentStream, APIError } from "@ibm/agentos-sdk";
 import type { AgentOSClient } from "@ibm/agentos-sdk";
 import { confirm, select } from "../lib/lazy-deps.js";
 import chalk from "chalk";
-import { Command, InvalidArgumentError } from "commander";
+import { Command, InvalidArgumentError, Option } from "commander";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import {
@@ -19,6 +19,7 @@ import {
 } from "../lib/agentos-client.js";
 import {
   continueErrorContext,
+  describeSourceRefusal,
   handleError,
   isNotFoundError,
   isTimeoutError,
@@ -27,10 +28,13 @@ import {
 import { IXORA_DIR_DISPLAY } from "../lib/constants.js";
 import {
   ManifestError,
+  SOURCE_TYPES,
   bundlePaths,
+  isV3,
   loadManifest,
   readGitSource,
   scaffoldAgent,
+  scaffoldAgentV3,
   slugify,
   sourceLabel,
   submitBundle,
@@ -39,7 +43,23 @@ import {
   type ApplyResponse,
   type LoadedManifest,
   type Scope,
+  type SourceType,
 } from "../lib/agent-manifest.js";
+import {
+  callParams,
+  collectCallParam,
+  collectSourceTrust,
+  prebuiltRows,
+  prebuiltToolRows,
+  resolvePins,
+  resolveSecrets,
+  rowCells,
+  RUNTIME_SOURCES_TABLE,
+  runtimeSourceRows,
+  sourceRows,
+  type PrebuiltType,
+  type SourceView,
+} from "../lib/agent-sources.js";
 import {
   BindError,
   connectionChoices,
@@ -79,6 +99,7 @@ import { interactiveResume } from "../lib/agentos-interactive.js";
 import { isRunStream, sendContinue } from "../lib/agentos-continue.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
+  fmt,
   getOutputFormat,
   isWideOutput,
   outputDetail,
@@ -258,7 +279,7 @@ agentsCommand
 agentsCommand
   .command("get")
   .argument("[agent_id]", "Agent ID; omit it to choose in a terminal")
-  .description("Show an agent: version, profile bindings, resolved model, schedules")
+  .description("Show an agent: version, profile bindings, database sources, resolved model, schedules")
   .action(async (agentId: string | undefined, _options, cmd) => {
     try {
       const client = getClient(cmd);
@@ -311,6 +332,10 @@ agentsCommand
           PROFILE_TABLE,
           isWideOutput(cmd),
         );
+      }
+      if (runtime.sources?.length) {
+        process.stdout.write("\n");
+        await writeTable(runtimeSourceRows(runtime.sources), RUNTIME_SOURCES_TABLE, isWideOutput(cmd));
       }
       const after = [
         ...(runtime.override_ignored ? [OVERRIDE_IGNORED] : []),
@@ -947,16 +972,27 @@ agentsCommand
 agentsCommand
   .command("init")
   .argument("<dir>", "Folder to create; its name is the agent id (e.g. agents/order-holds)")
-  .description("Create a starter agent folder: agent.yaml, instructions.md, tools/system.yaml")
+  .description(
+    "Create a starter agent folder: agent.yaml, instructions.md and a SQL tool (with --source-type, an ixora/v3 agent with its own database source)",
+  )
   .option("--name <name>", "Display name (default: the id's words, capitalized)")
-  .action((dir: string, options: { name?: string }, cmd) => {
+  .addOption(
+    new Option(
+      "--source-type <type>",
+      "Write an ixora/v3 starter whose manifest carries one source of this type",
+    ).choices(SOURCE_TYPES),
+  )
+  .action((dir: string, options: { name?: string; sourceType?: SourceType }, cmd) => {
     const id = basename(resolve(dir));
     if (slugify(id) !== id) {
       writeError(`Folder name '${id}' is not an agent id; use '${slugify(id)}'`);
       process.exitCode = 1;
       return;
     }
-    const files = Object.entries(scaffoldAgent({ id, name: options.name })).map(
+    const scaffold = options.sourceType
+      ? scaffoldAgentV3({ id, name: options.name, type: options.sourceType })
+      : scaffoldAgent({ id, name: options.name });
+    const files = Object.entries(scaffold).map(
       ([rel, text]) => [join(dir, rel), text] as const,
     );
     const existing = files.find(([path]) => existsSync(path));
@@ -982,7 +1018,9 @@ agentsCommand
     }
     printLines([
       `Created ${paths.join(", ")}`,
-      `Next: ixora explore -c <conn> tool system_status ${dir}`,
+      options.sourceType
+        ? `Next: edit the source in ${join(dir, "agent.yaml")}, then ixora agents apply ${dir}`
+        : `Next: ixora explore -c <conn> tool system_status ${dir}`,
     ]);
   });
 
@@ -996,9 +1034,21 @@ agentsCommand
     "Stop if the agent's current version is not N (another apply landed first)",
     parsePositiveInt,
   )
-  .action(async (manifest: string, options: { expectVersion?: number }, cmd) => {
-    await manifestAction(cmd, manifest, isDryRun(cmd) ? "diff" : "apply", options.expectVersion);
-  });
+  .option("--yes", "v3: trust the certificate each new IBM i source presents, without a prompt")
+  .option(
+    "--trust <source=fingerprint>",
+    "v3: trust an IBM i source's certificate only if its fingerprint is this sha256:… value (repeatable)",
+    collectSourceTrust,
+  )
+  .action(
+    async (
+      manifest: string,
+      options: { expectVersion?: number; yes?: boolean; trust?: Record<string, string> },
+      cmd,
+    ) => {
+      await manifestAction(cmd, manifest, isDryRun(cmd) ? "diff" : "apply", options);
+    },
+  );
 
 agentsCommand
   .command("diff")
@@ -1006,6 +1056,158 @@ agentsCommand
   .description("Show what `agents apply` would change on the instance (writes nothing)")
   .action(async (manifest: string, _options, cmd) => {
     await manifestAction(cmd, manifest, "diff");
+  });
+
+// ---------------------------------------------------------------------------
+// Database sources (ixora/v3) — the sources an agent's manifest carries, a
+// direct call of one Toolbox tool, and the prebuilt toolsets per source type.
+// ---------------------------------------------------------------------------
+
+const SOURCES_TABLE: TableSpec = {
+  columns: ["SOURCE", "TYPE", "ENGINE", "CONNECTION", "STATE", "SECRETS", "TOOLS"],
+  keys: ["name", "type", "engine", "connection", "state", "secrets", "tools"],
+  hints: { secrets: { format: fmt.list }, tools: { format: fmt.list } },
+};
+
+const SOURCES_CHECK_TABLE: TableSpec = {
+  columns: ["SOURCE", "TYPE", "ENGINE", "CHECK", "TOOLS", "DETAIL"],
+  keys: ["name", "type", "engine", "ok", "tools", "detail"],
+  hints: { tools: { format: fmt.list }, detail: { overflow: "wrap" } },
+};
+
+/** Print a sources answer: JSON in a pipe, else the table. */
+async function writeSources(cmd: Command, sources: SourceView[], spec: TableSpec, agentId: string): Promise<void> {
+  if (getOutputFormat(cmd) !== "table") {
+    printJson(sources);
+    return;
+  }
+  if (sources.length === 0) {
+    process.stderr.write(`Agent '${agentId}' has no database sources (an ixora/v3 manifest declares them).\n`);
+    return;
+  }
+  await writeTable(sourceRows(sources), spec, isWideOutput(cmd));
+}
+
+const sourcesCommand = agentsCommand
+  .command("sources")
+  .argument("<agent_id>", "Agent ID")
+  .description("Show an agent's database sources: engine, managed connection, state, secrets it references, tools")
+  .action(async (agentId: string, _options, cmd) => {
+    try {
+      const client = getClient(cmd);
+      const sources = await client.request<SourceView[]>("GET", `/agents/${encodeURIComponent(agentId)}/sources`);
+      await writeSources(cmd, sources, SOURCES_TABLE, agentId);
+    } catch (err) {
+      handleManifestError(err, cmd, { resource: "Agent", identifier: agentId, listCommand: "ixora agents list" });
+    }
+  });
+
+sourcesCommand
+  .command("check")
+  .argument("<agent_id>", "Agent ID")
+  .description("Start each source (Toolbox) or sign on (IBM i) and report what it answers; exit 1 if any fails")
+  .action(async (agentId: string, _options, cmd) => {
+    try {
+      const client = getClient(cmd);
+      const sources = await client.request<SourceView[]>(
+        "POST",
+        `/agents/${encodeURIComponent(agentId)}/sources:check`,
+      );
+      await writeSources(cmd, sources, SOURCES_CHECK_TABLE, agentId);
+      if (sources.some((s) => s.ok === false)) process.exitCode = 1;
+    } catch (err) {
+      handleManifestError(err, cmd, { resource: "Agent", identifier: agentId, listCommand: "ixora agents list" });
+    }
+  });
+
+agentsCommand
+  .command("call")
+  .argument("<agent_id>", "Agent ID")
+  .argument("<tool>", "A Toolbox tool of the agent (ixora agents sources <agent_id> lists them)")
+  .description("Call one Toolbox tool of an agent with parameters, without a model (owner or admin)")
+  .option(
+    "-p, --param <key=value>",
+    "A parameter (repeatable); a value that reads as JSON (10, true, [1,2]) is sent typed, anything else as a string",
+    collectCallParam,
+  )
+  .option("--params <json>", "Every parameter as one JSON object; -p values override its keys")
+  .action(
+    async (agentId: string, tool: string, options: { param?: Record<string, string>; params?: string }, cmd) => {
+      try {
+        const params = callParams(options.params, options.param);
+        const client = getClient(cmd);
+        const result = await client.request<{ rows: Array<Record<string, unknown>> }>(
+          "POST",
+          `/agents/${encodeURIComponent(agentId)}/tools/${encodeURIComponent(tool)}:call`,
+          jsonBody({ params }),
+        );
+        const rows = Array.isArray(result?.rows) ? result.rows : [];
+        if (getOutputFormat(cmd) !== "table") {
+          printJson({ rows });
+          return;
+        }
+        if (rows.length === 0) {
+          process.stderr.write("No rows.\n");
+          return;
+        }
+        const cells = rowCells(rows);
+        await writeTable(
+          cells.rows,
+          { columns: cells.keys.map((key) => key.toUpperCase()), keys: cells.keys },
+          isWideOutput(cmd),
+        );
+      } catch (err) {
+        handleManifestError(err, cmd, { resource: "Agent", identifier: agentId, listCommand: "ixora agents list" });
+      }
+    },
+  );
+
+agentsCommand
+  .command("prebuilt")
+  .argument("[type]", "A source type (postgres, mysql, sqlite, …): its toolsets and each tool's description")
+  .description("List the prebuilt toolsets each Toolbox source type offers to a manifest's prebuilt entries")
+  .action(async (type: string | undefined, _options, cmd) => {
+    try {
+      const client = getClient(cmd);
+      if (type === undefined) {
+        const types = await client.request<PrebuiltType[]>("GET", "/toolbox/prebuilt");
+        if (getOutputFormat(cmd) !== "table") {
+          printJson(types);
+          return;
+        }
+        await writeTable(
+          prebuiltRows(types),
+          {
+            columns: ["TYPE", "DEFAULT", "TOOLSETS"],
+            keys: ["type", "default", "toolsets"],
+            hints: { toolsets: { format: fmt.list } },
+          },
+          isWideOutput(cmd),
+        );
+        return;
+      }
+      const entry = await client.request<PrebuiltType>("GET", `/toolbox/prebuilt/${encodeURIComponent(type)}`);
+      if (getOutputFormat(cmd) !== "table") {
+        printJson(entry);
+        return;
+      }
+      printLines([`${entry.type}: a bare \`prebuilt: [<source>]\` entry attaches the '${entry.default}' toolset`, ""]);
+      await writeTable(
+        prebuiltToolRows(entry),
+        {
+          columns: ["TOOLSET", "TOOL", "DESCRIPTION"],
+          keys: ["toolset", "tool", "description"],
+          hints: { description: { overflow: "wrap" } },
+        },
+        isWideOutput(cmd),
+      );
+    } catch (err) {
+      handleManifestError(err, cmd, {
+        resource: "Source type",
+        identifier: type,
+        listCommand: "ixora agents prebuilt",
+      });
+    }
   });
 
 agentsCommand
@@ -1698,13 +1900,32 @@ async function manifestAction(
   cmd: Command,
   pathArg: string,
   mode: "apply" | "diff",
-  expectVersion?: number,
+  options: { expectVersion?: number; yes?: boolean; trust?: Record<string, string> } = {},
 ): Promise<void> {
+  const expectVersion = options.expectVersion;
   try {
     const client = getClient(cmd);
     const loaded = loadManifest(pathArg);
     const source = readGitSource(loaded.baseDir, bundlePaths(loaded));
     let manifest: AgentManifest;
+    // A v3 apply sends each `${NAME}` value and the IBM i pins; both are
+    // settled before a skill is pushed, so a missing value or an untrusted
+    // certificate changes nothing. Diff sends neither.
+    let sourceFields: { secrets?: Record<string, string>; pins?: Record<string, string> } = {};
+    if (mode === "apply" && isV3(loaded.manifest)) {
+      const secrets = await resolveSecrets(loaded.manifest);
+      const pins = await resolvePins(client, loaded.manifest, secrets, { trust: options.trust, yes: options.yes });
+      sourceFields = {
+        ...(Object.keys(secrets).length ? { secrets } : {}),
+        ...(Object.keys(pins).length ? { pins } : {}),
+      };
+    } else if (options.trust || options.yes) {
+      writeWarning(
+        mode === "diff"
+          ? "--yes and --trust apply only to apply; diff checks no certificate."
+          : "--yes and --trust apply only to an ixora/v3 manifest with type: ibmi sources.",
+      );
+    }
     if (mode === "apply") {
       manifest = await pushSkillPaths(cmd, client, loaded);
     } else {
@@ -1722,6 +1943,7 @@ async function manifestAction(
         files: loaded.files,
         source,
         ...(expectVersion === undefined ? {} : { expected_version: expectVersion }),
+        ...sourceFields,
       },
       mode,
     );
@@ -1737,6 +1959,7 @@ async function manifestAction(
       formatManifestReport(result, { mode, instance: instanceLabel(cmd), connections }),
     );
   } catch (err) {
+    if (isPromptCancellation(err)) throw err;
     handleManifestError(err, cmd, { resource: "Agent" });
   }
 }
@@ -1958,6 +2181,12 @@ function handleManifestError(
   cmd: Command,
   ctx: { resource: string; identifier?: string; listCommand?: string },
 ): void {
+  const refusal = describeSourceRefusal(err);
+  if (refusal) {
+    writeError(refusal.message);
+    process.exitCode = refusal.exitCode;
+    return;
+  }
   if (
     err instanceof ManifestError ||
     err instanceof BindError ||

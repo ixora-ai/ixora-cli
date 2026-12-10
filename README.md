@@ -72,7 +72,7 @@ The CLI never asks for IBM i credentials up front. `ixora connections add` shows
 |---|---|
 | `chat` | Interactive chat TUI for agents, teams, and workflows, with inline approvals; opens Ixora Assistant (the team `superagent`) when the instance serves it (terminal only) |
 | `agents list\|get\|run\|runs\|continue\|pending\|resume\|cancel` | Run agents, continue paused runs, and manage background runs |
-| `agents init\|apply\|diff\|inspect\|bind\|versions\|rollback\|set-model\|set-approval\|delete` | Create, apply, and version manifest agents; inspect an agent's effective settings; bind profile slots to connections; set an agent's default model and approval mode, and the instance's default approval mode; archive an agent |
+| `agents init\|apply\|diff\|sources\|call\|prebuilt\|inspect\|bind\|versions\|rollback\|set-model\|set-approval\|delete` | Create, apply, and version manifest agents; see an `ixora/v3` agent's database sources, call one of its tools, and list the prebuilt toolsets; inspect an agent's effective settings; bind profile slots to connections; set an agent's default model and approval mode, and the instance's default approval mode; archive an agent |
 | `agents skills push\|list\|get\|delete` / `agents toolsets list\|get` | Platform skills that manifests reference, in personal or instance scope; the curated IBM i toolset catalog |
 | `teams list\|get\|run\|runs\|continue\|resume\|cancel\|compact\|set-model` | Run and manage teams |
 | `acp --agent <id>` / `acp --team <id>` | Serve an agent or team to an Agent Client Protocol client (Zed, JetBrains, `acpx`) over stdio; tool approvals become the client's permission requests |

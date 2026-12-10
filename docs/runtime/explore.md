@@ -146,6 +146,7 @@ ixora explore -c devuser@acmedev tool holds_by_customer ./order-holds --param cu
 - Values are sent as strings, and the declared `type` converts them. A `type: array` parameter takes a JSON list: `--param ids='["A","B"]'`.
 - `--limit <n>` caps the rows returned. It is not the tool's own `limit` parameter; pass that as `--param limit=<n>`.
 - The tool runs as the `-c` connection. Its `profile:` is ignored.
+- `tool` reads `ixora/v2` manifests only and refuses an `ixora/v3` one. Apply a v3 agent first, then call its tool with [`ixora agents call`](agents.md#call-agent_id-tool).
 - A write tool (`security.readOnly: false`), a disabled tool (`enabled: false`), and a statement that starts with `CALL` are refused.
 
 To test a write tool, use the agent's verify run without `--bypass-confirmations`. The run pauses at the write tool, and you approve it with `ixora agents continue <run_id> --confirm`. With `--bypass-confirmations`, the write runs without asking.

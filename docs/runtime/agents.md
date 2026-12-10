@@ -13,9 +13,13 @@ ixora agents continue <agent_id> <run_id> --session-id <session_id> [--confirm |
 ixora agents pending [run_id]
 ixora agents resume <agent_id> <run_id>
 ixora agents cancel <agent_id> <run_id>
-ixora agents init <dir> [--name <name>]
-ixora agents apply <manifest|dir> [--dry-run] [--expect-version <n>]
+ixora agents init <dir> [--name <name>] [--source-type postgres|mysql|sqlite|ibmi]
+ixora agents apply <manifest|dir> [--dry-run] [--expect-version <n>] [--yes] [--trust <source>=sha256:…]
 ixora agents diff <manifest|dir>
+ixora agents sources <agent_id>
+ixora agents sources check <agent_id>
+ixora agents call <agent_id> <tool> [-p key=value …] [--params <json>]
+ixora agents prebuilt [type]
 ixora agents bind [agent_id [[slot=]<connection> ...]] [--allow-override]
 ixora agents versions <agent_id>
 ixora agents rollback <agent_id> <version>
@@ -575,8 +579,10 @@ An agent you build is a **manifest**: one YAML file, or a folder whose
 instance validates it, stores a new **version** when the definition changed,
 and reports what changed.
 
-A manifest never holds a host, a user profile, a credential, a schedule, or a
-model binding. Those are **wiring** on the instance
+An `ixora/v2` manifest never holds a host, a user profile, a credential, a
+schedule, or a model binding. (An [`ixora/v3`](#ixorav3-an-agent-with-its-own-database-sources)
+manifest holds its database hosts and users, and names each password by a
+reference.) Those are **wiring** on the instance
 ([`bind`](#bind-agent_id-slotconnection),
 [`set-model`](#set-model-agent_id-model----clear),
 [`schedules`](schedules.md)), and every `apply` keeps them.
@@ -782,6 +788,24 @@ Next: ixora explore -c <conn> tool system_status agents/order-holds
   `1`.
 - `-o json` prints `{agent_id, files}`.
 
+With `--source-type postgres|mysql|sqlite|ibmi`, `init` writes an
+[`ixora/v3` starter](#ixorav3-an-agent-with-its-own-database-sources) instead:
+`agent.yaml` with one source named `main`, one SQL tool that reads only the
+catalog, the type's prebuilt tools, and `instructions.md`. The source's password
+is a reference such as `${ORDER_HOLDS_PASSWORD}`, which `apply` reads from your
+environment. A SQLite source has no password, so its starter names a file path
+instead and leaves the prebuilt `execute_sql` off, because that tool can write
+any file the instance can write.
+
+```bash
+ixora agents init agents/sales --source-type postgres
+```
+
+```text
+Created agents/sales/agent.yaml, agents/sales/instructions.md
+Next: edit the source in agents/sales/agent.yaml, then ixora agents apply agents/sales
+```
+
 ### `apply <manifest|dir>` and `diff <manifest|dir>`
 
 ```bash
@@ -798,8 +822,8 @@ ixora agents apply agents/order-holds --expect-version 4
 | `diff` | Sends the same bundle to `POST /manifests:diff`: what `apply` would change. Writes nothing. |
 
 **The bundle.** A folder argument means its `agent.yaml`. The CLI sends the
-manifest plus the files it references (`instructions: {file}` and
-`tools.ibmi_files`), keyed by path relative to the manifest. No other file in
+manifest plus the files it references (`instructions: {file}`, and
+`tools.ibmi_files` in v2 or `tool_files` in v3), keyed by path relative to the manifest. No other file in
 the folder is sent. A reference must stay inside the manifest's folder: no
 `..`, no absolute path. Each file may hold 256 KiB, and the bundle's files
 1 MiB in all. The request may hold 4 MiB of JSON; a larger one is refused with
@@ -832,6 +856,98 @@ personal scope, and says so on stderr.
 definition edits through [`components`](components.md) or the UI
 (`409 definition_managed`). Change the manifest and apply it. Rollback and
 delete stay allowed.
+
+### `ixora/v3`: an agent with its own database sources
+
+An `ixora/v3` manifest carries its own database connections. Its `sources` map
+holds one document per database in MCP Toolbox for Databases' YAML, and its
+`tools` map holds one SQL tool document per tool. `apply` creates, updates and
+removes the connections the sources describe, so a v3 agent needs no
+`connections add` and no `bind`. A `type: ibmi` source runs on the instance's
+own IBM i tools over Mapepire. Every other type runs through Toolbox. A v2
+manifest keeps working unchanged.
+
+```yaml
+apiVersion: ixora/v3
+kind: Agent
+id: sales
+name: Sales
+instructions: { file: instructions.md }
+sources:
+  shop:
+    type: postgres
+    host: db.example.com
+    port: 5432
+    database: shop
+    user: agent_ro
+    password: ${SHOP_PASSWORD}     # a reference: the value never sits in the manifest
+    access: read_only              # the default
+tools:
+  top_customers:
+    type: postgres-sql
+    source: shop
+    description: Customers ranked by revenue.
+    statement: SELECT name, revenue FROM customers ORDER BY revenue DESC LIMIT $1
+    parameters:
+      - { name: limit, type: integer, description: Rows to return }
+    confirm: true                  # pause for approval before each call
+tool_files: [tools/extra.yaml]     # more tools, relative to the manifest
+prebuilt:
+  - shop                           # the type's default toolset
+  - { source: shop, toolsets: [monitor, health], exclude: [execute_sql], confirm: [] }
+toolkits: [web]                    # external MCP servers (v2 `tools.toolkits`)
+```
+
+`ixora agents prebuilt` lists the toolsets each source type offers, and
+`ixora agents prebuilt <type>` lists their tools.
+
+**What limits the agent.** The manifest decides which sources, tools and
+prebuilt toolsets the agent has, which tools are left off, and which pause for
+approval. The database login decides what those tools can do. Ixora checks no
+SQL itself. `access: read_only` makes the instance set the connection's
+read-only default (Postgres and MySQL session settings, SQLite `mode=ro`), but
+SQL can change a session setting, so give the source a login whose grants are
+read-only.
+
+**Secret values.** `apply` reads the value of each `${NAME}` in a source from
+your environment. A value of the form `ref+keyring://…` or `ref+cmd://…` is
+resolved first, and an empty value counts as unset. When a value is missing,
+`apply` asks for it at a masked prompt in a terminal, and otherwise lists every
+missing name and exits `1` before it sends anything. The values travel only in
+the apply request, never in `diff`, and the CLI never prints them. The instance
+keeps them in its vault.
+
+**IBM i certificates.** For each `type: ibmi` source, `apply` settles the TLS
+certificate pin before it sends anything, in this order:
+
+1. A `fingerprint: sha256:…` in the source is the pin, and nothing is probed.
+2. `--trust <source>=sha256:…` probes the certificate and accepts it only if
+   it matches.
+3. When the agent's connection for the source already points at the same host
+   and port, nothing is probed and the instance keeps its pin.
+4. Otherwise the CLI shows the certificate and asks, or accepts it with
+   `--yes` (never an expired one).
+
+**The report** adds one line per source, with what `apply` did to it
+(`diff`: would do):
+
+```text
+Applied sales version 1 on prod
+  source     shop (postgres via Toolbox) created, 5 tools
+  source     prod (ibmi) unchanged, connection sales.prod
+```
+
+**Refusals.** Each prints the instance's reason:
+
+| Error | Exit | When |
+|---|---|---|
+| `secret_missing` | 1 | A `${NAME}` has no value |
+| `source_pin_required` | 1 | A new IBM i source came without a certificate pin |
+| `toolbox_rejected` | 1 | Toolbox refused the configuration: a bad field, an unreachable database or a refused login |
+| `toolbox_not_installed` | 1 | The instance's image has no Toolbox binary |
+| `sources_changed` | 1 | A `rollback` to a version whose sources differ from the current ones |
+| `connection_managed` | 1 | A `connections update`, `remove` or `default` on a connection an agent manifest manages |
+| `toolbox_unavailable` | 2 | The agent's Toolbox process is not running and cannot start (on `run` and `call`) |
 
 ### Manifest limits
 
@@ -988,6 +1104,53 @@ Warning: reasoning_model 'openai:o3' is not in this instance's catalog; the agen
 returns them when it writes.
 
 ---
+
+## `sources <agent_id>` / `sources check <agent_id>`
+
+`sources` lists an `ixora/v3` agent's database sources: the engine that runs
+each one (`toolbox` or `ibmi`), its managed IBM i connection, its state, the
+`${NAME}`s it references, and its tools. `sources check` starts each Toolbox
+source or signs on to each IBM i source, prints the result per source, and exits
+`1` when any source fails.
+
+```bash
+ixora agents sources sales
+ixora agents sources check sales
+```
+
+```text
+SOURCE  TYPE      ENGINE   CONNECTION  STATE    SECRETS        TOOLS
+shop    postgres  toolbox  -           running  SHOP_PASSWORD  top_customers +4
+prod    ibmi      ibmi     sales.prod  bound    PROD_PASSWORD
+```
+
+## `call <agent_id> <tool>`
+
+Call one Toolbox tool of an agent without a model, and print the rows it
+returns. Only the agent's owner or an admin may call it.
+
+```bash
+ixora agents call sales top_customers -p limit=5
+ixora agents call sales top_customers --params '{"limit": 5}'
+```
+
+Each `-p key=value` is sent as a typed value when it reads as JSON (`5`,
+`true`, `[1,2]`) and as a string otherwise. `--params` takes every parameter as
+one JSON object, and `-p` values override its keys, so use `--params` to send a
+string that looks like a number. A tool that fails prints its error and exits
+`1` (`tool_error`). `-o json` prints `{rows}`.
+
+## `prebuilt [type]`
+
+List the prebuilt toolsets Toolbox offers for each source type, and the one a
+bare `prebuilt: [<source>]` entry attaches. With a type, list each toolset's
+tools and their descriptions. A manifest's `prebuilt` entry names these
+toolsets, and an unknown name is refused with the valid ones.
+
+```bash
+ixora agents prebuilt
+ixora agents prebuilt postgres
+```
 
 ## `bind [agent_id] [slot=]<connection>...`
 
