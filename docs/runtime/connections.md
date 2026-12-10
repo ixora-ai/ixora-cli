@@ -159,7 +159,7 @@ ixora connections list --all          # every owner's connections, agent-owned o
   devuser@acmedev   ibmi       personal   devuser   read_only   DEVUSER@acmedev.example.com
 ```
 
-- `TARGET` is `user@host/database`, `USER@host` for `ibmi`, or the file for `sqlite`.
+- `TARGET` is `user@endpoint/database`, built from whichever of these keys the document has: `user` or `username`; the first of `host`, `uri`, `url`, `connectionString`, `baseUrl`, `base_url`, the first of `addresses` or `hosts`, else `project` and `instance` (a BigQuery connection shows its project, a Cloud SQL one `user@project/instance/database`); then `database`. A URL shows without a literal password, and a `${NAME}` in it stays as written. It is `USER@host` for `ibmi` and the file for `sqlite`.
 - `USED BY` lists the agents whose sources use the connection, among the agents you may read.
 - An agent-owned row shows as `<name> (agent <id>)`.
 - `--all` needs an admin (`403 admin_required`).

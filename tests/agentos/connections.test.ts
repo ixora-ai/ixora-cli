@@ -1028,6 +1028,22 @@ describe("connection documents", () => {
     expect(connectionTarget(SQLITE_CONN)).toBe("/data/inventory.db");
   });
 
+  it.each([
+    ["bigquery", { project: "p" }, "p"],
+    ["cloud-sql-postgres", { project: "p", region: "r", instance: "i", database: "db", user: "u" }, "u@p/i/db"],
+    ["mongodb", { uri: "mongodb://u:hunter2@h:27017/db" }, "mongodb://u@h:27017/db"],
+    ["mongodb", { uri: "mongodb://u:${MONGO_PW}@h/db" }, "mongodb://u:${MONGO_PW}@h/db"],
+    ["elasticsearch", { addresses: ["https://es:9200", "https://es2:9200"], apikey: "${K}" }, "https://es:9200"],
+    ["falkordb", { host: "h", port: 6379, username: "fk", password: "${P}", graph: "g" }, "fk@h"],
+    ["looker", { base_url: "https://looker.example.com", client_id: "c" }, "https://looker.example.com"],
+    ["oracle", { user: "scott", connectionString: "db:1521/ORCL" }, "scott@db:1521/ORCL"],
+    ["http", { baseUrl: "https://api.example.com" }, "https://api.example.com"],
+  ])("connectionTarget of a %s connection reads the endpoint keys it has", (type, document, target) => {
+    const out = connectionTarget({ type, document: document as Record<string, unknown> });
+    expect(out).toBe(target);
+    expect(out).not.toContain("hunter2");
+  });
+
   it("documentReferences lists each ${NAME} once, in order", () => {
     expect(documentReferences({ a: "${B}", b: ["x ${A} ${B}"], c: { d: "${C}" } })).toEqual(["B", "A", "C"]);
   });

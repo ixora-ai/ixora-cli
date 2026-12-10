@@ -76,16 +76,32 @@ export const SQLITE = "sqlite";
 export const PASSWORD = "PASSWORD";
 export const DEFAULT_IBMI_PORT = 8076;
 
-/** `USER@host` (ibmi), `user@host/database`, or the file (sqlite). */
+/** The keys that name where a source is, in the order `connectionTarget` reads them. */
+const ENDPOINT_KEYS = ["host", "uri", "url", "connectionString", "baseUrl", "base_url"];
+
+/**
+ * `user@endpoint/database` from whichever of these keys a document has:
+ * `user` or `username`; the first of the endpoint keys, `addresses[0]` or
+ * `hosts[0]`, else `project` with `/instance` when present; then
+ * `/database`. A URL loses a literal password (a `${NAME}` stays as
+ * written). `USER@host` for ibmi, the file for sqlite.
+ */
 export function connectionTarget(conn: Pick<ConnectionView, "type" | "document">): string {
   const doc = conn.document;
-  const text = (key: string): string => (typeof doc[key] === "string" || typeof doc[key] === "number" ? String(doc[key]) : "");
-  if (conn.type === SQLITE) return text("database");
-  const host = text("host");
-  const user = text("user");
-  const at = user && host ? `${user}@${host}` : host || user;
+  const text = (value: unknown): string => (typeof value === "string" || typeof value === "number" ? String(value) : "");
+  if (conn.type === SQLITE) return text(doc.database);
+  const user = text(doc.user) || text(doc.username);
+  const first = (key: string): string => (Array.isArray(doc[key]) ? text((doc[key] as unknown[])[0]) : "");
+  let endpoint =
+    ENDPOINT_KEYS.map((key) => text(doc[key])).find(Boolean) ||
+    first("addresses") ||
+    first("hosts") ||
+    [text(doc.project), text(doc.instance)].filter(Boolean).join("/");
+  const url = urlPassword(endpoint);
+  if (url && !WHOLE_REF.test(url.password)) endpoint = endpoint.slice(0, url.start) + endpoint.slice(url.end);
+  const at = user && endpoint ? `${user}@${endpoint}` : endpoint || user;
   if (conn.type === IBMI) return at;
-  const database = text("database");
+  const database = text(doc.database);
   return database ? `${at}/${database}` : at;
 }
 
