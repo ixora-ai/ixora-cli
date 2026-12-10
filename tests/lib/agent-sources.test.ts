@@ -183,7 +183,7 @@ describe("resolvePins", () => {
   ];
 
   it("skips the probe when the managed connection already points at the same host and port", async () => {
-    sources = stored({ host: "IBMI.example.com.", port: 8076 });
+    sources = stored({ host: "ibmi.example.com", port: 8076 });
     expect(await resolvePins(client, ibmi(), { PROD_HOST: "ibmi.example.com" })).toEqual({});
     expect(calls).toEqual(["GET /agents/sales/sources"]);
     // --trust on the same endpoint is sent as given, with no probe.
@@ -191,6 +191,15 @@ describe("resolvePins", () => {
       prod: `sha256:${FP}`,
     });
     expect(calls).not.toContain("POST /connections/probe");
+  });
+
+  it("probes when only the case or a trailing dot of the host differs, as the server treats that as moved", async () => {
+    for (const host of ["IBMI.example.com", "ibmi.example.com."]) {
+      calls.length = 0;
+      sources = stored({ host, port: 8076 });
+      await resolvePins(client, ibmi(), { PROD_HOST: "ibmi.example.com" }, { yes: true });
+      expect(calls).toContain("POST /connections/probe");
+    }
   });
 
   it("probes a ${NAME} host moved to a new value, though the stored reference text is the same", async () => {

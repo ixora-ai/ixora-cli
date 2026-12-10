@@ -241,8 +241,9 @@ async function currentSources(client: AgentOSClient, agentId: string): Promise<S
 
 function sameEndpoint(endpoint: SourceView["endpoint"], host: string, port: number): boolean {
   if (!endpoint) return false;
-  const norm = (h: string) => h.trim().toLowerCase().replace(/\.$/, "");
-  return norm(String(endpoint.host ?? "")) === norm(host) && Number(endpoint.port ?? DEFAULT_MAPEPIRE_PORT) === port;
+  // Compared as the server compares it (whitespace trimmed, nothing else), so
+  // a host the server would treat as moved is probed here.
+  return String(endpoint.host ?? "").trim() === host.trim() && Number(endpoint.port ?? DEFAULT_MAPEPIRE_PORT) === port;
 }
 
 // ---------------------------------------------------------------------------
