@@ -2,7 +2,7 @@ import { type AgentOSClient, APIError } from "@ibm/agentos-sdk";
 import chalk from "chalk";
 import { Command, InvalidArgumentError } from "commander";
 import { parse } from "yaml";
-import { type LoadedManifest, loadManifest, ManifestError } from "../lib/agent-manifest.js";
+import { isV3, type LoadedManifest, loadManifest, ManifestError } from "../lib/agent-manifest.js";
 import type { Connection } from "../lib/agent-runtime.js";
 import { jsonBody } from "../lib/agentos-admin.js";
 import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
@@ -189,6 +189,11 @@ interface ToolOptions {
  */
 function toolBody(tool: string, path: string, options: ToolOptions): ExploreBody {
   const loaded = loadManifest(path);
+  if (isV3(loaded.manifest)) {
+    throw new ManifestError(
+      "explore tool runs ixora/v2 tools. For an ixora/v3 agent, apply it and call the tool: ixora agents call <agent_id> <tool> -p key=value",
+    );
+  }
   const tools = loaded.manifest.tools ?? {};
   const toolFiles = new Set(tools.ibmi_files ?? []);
   const arrays = arrayParameters(toolDeclaration(loaded, tool));
