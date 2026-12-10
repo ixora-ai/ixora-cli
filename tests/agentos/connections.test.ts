@@ -1157,8 +1157,24 @@ describe("connection documents", () => {
       });
     });
 
-    it("never refuses a number at a credential key (the instance's own check answers for it)", () => {
-      expect(withSet({}, { password: "123" })).toEqual({ password: 123 });
+    it.each([
+      ["api_key", "12345678", "api_key"],
+      ["password", "123", "password"],
+      ["headers", '{"X-Api-Key":987654}', "headers.X-Api-Key"],
+    ])("refuses a number at a credential key, --set %s, without showing it", (key, raw, path) => {
+      let message = "";
+      try {
+        withSet({}, { [key]: raw });
+      } catch (err) {
+        expect(err).toBeInstanceOf(DocumentError);
+        message = (err as Error).message;
+      }
+      expect(message).toContain(`--set ${path} holds a credential as literal text.`);
+      expect(message).not.toMatch(/12345678|123|987654/);
+    });
+
+    it("never refuses a boolean at a credential key", () => {
+      expect(withSet({}, { use_client_oauth: "true", token: "false" })).toEqual({ use_client_oauth: true, token: false });
     });
 
     it("checks only the --set values, not the document they are applied to", () => {
