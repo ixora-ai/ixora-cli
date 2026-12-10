@@ -180,6 +180,7 @@ sales-analyst changed its sources or tools after shop-team pinned it, so runs of
 | `stale` | The team pins an older version, which still runs. |
 | `blocked` | The pinned version has other sources or tools than the current one, so runs of the team are refused. |
 | `gone` | The member is archived. |
+| `hidden` | You may not see the member (another person's draft, for example), so only its id and pinned version show. |
 
 With `-o json`, a stored team's answer also holds `member_pins[]`, in the shape of the members in `teams apply -o json`. A code-defined team has no member table and no `member_pins`.
 

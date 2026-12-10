@@ -382,6 +382,17 @@ describe("teams apply/diff/create/delete", () => {
     );
   });
 
+  it("get shows a member the caller may not see by its id and pin", async () => {
+    teamsGetFn.mockResolvedValue({ id: "shop-team", members: [] });
+    routeRequests({
+      members: [member("bobs-draft", "", { name: null, current_version: null, state: "hidden" })],
+    });
+    await run("get", "shop-team");
+    const out = stdout();
+    expect(out).toContain("MEMBER      PINNED  CURRENT  STATE\nbobs-draft  2       -        hidden\n");
+    expect(out).toContain("bobs-draft is an agent you may not see, so its name and current version are not shown.");
+  });
+
   it("get -o json carries the pins as member_pins", async () => {
     teamsGetFn.mockResolvedValue({ id: "shop-team", members: [] });
     routeRequests({ members: [member("sales-analyst", "Sales Analyst")] });

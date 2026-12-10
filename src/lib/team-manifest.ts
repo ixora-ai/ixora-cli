@@ -53,7 +53,7 @@ export interface TeamBundle {
   expected_version?: number;
 }
 
-export type MemberState = "current" | "stale" | "blocked" | "gone";
+export type MemberState = "current" | "stale" | "blocked" | "gone" | "hidden";
 
 /** One member of a team and the version the team runs it at. */
 export interface MemberPin {
@@ -243,6 +243,10 @@ export function memberNotes(teamId: string, members: MemberPin[]): string[] {
       case "blocked":
         return [
           `${m.agent_id} changed its sources or tools after ${teamId} pinned it, so runs of ${teamId} are refused. Pin its current version: ixora teams apply <manifest>`,
+        ];
+      case "hidden":
+        return [
+          `${m.agent_id} is an agent you may not see, so its name and current version are not shown.`,
         ];
       case "gone":
         return [
