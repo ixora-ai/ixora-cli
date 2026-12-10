@@ -45,7 +45,7 @@ tools:
     - { name: tracker, include_tools: [search_issues, create_issue], confirm: [create_issue] }
 skills: [ibmi, {name: ops-runbook, scope: instance, version: 3}, {path: ./skills/my-skill}]   # platform skills (see Skills); apply pushes a {path} first
 knowledge: "User Documents"          # optional: a knowledge base by display name (ixora knowledge bases)
-learning: true                       # optional: wires the shared learning machine
+learning: true                       # optional: true (own namespace, reads shared too) | shared | isolated | false
 # company: false                     # optional: leave the Company tools off (on by default: read Goals, Projects and Tasks, propose a Project or Task)
 filesystem:                          # optional: files kept across runs (see File systems)
   store: { scope: agent }            # agent, user, or shared (with name:); access: read or read_write

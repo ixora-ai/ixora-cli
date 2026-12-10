@@ -67,7 +67,11 @@ export interface AgentManifest {
   /** A name, `owner/name` (another member's personal skill), or a {@link SkillRef}. */
   skills?: Array<string | SkillRef>;
   knowledge?: string;
-  learning?: boolean;
+  /**
+   * Where the agent's learnings go: `true` its own namespace, reading the
+   * instance base `shared` too; `shared` the base; `isolated` its own only.
+   */
+  learning?: boolean | "shared" | "isolated";
   /** Company tools (on by default); `false` leaves them off. */
   company?: boolean;
   options?: Record<string, unknown>;

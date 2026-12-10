@@ -18,6 +18,7 @@ import {
   validateManifest,
   withSkillNames,
 } from "../../src/lib/agent-manifest.js";
+import { AGENT_MANIFEST_SCHEMA } from "../../src/lib/agent-manifest-schema.js";
 
 let dir: string;
 beforeEach(() => {
@@ -62,6 +63,12 @@ describe("validateManifest", () => {
         metadata: { owner: "ops" },
       }),
     ).not.toThrow();
+  });
+
+  it.each(["true", "false", "shared", "isolated"])("accepts learning: %s, and the schema lists the two string modes", (value) => {
+    const spec = parseManifestYaml(`${MINIMAL}learning: ${value}\n`, "agent.yaml");
+    expect(() => validateManifest(spec)).not.toThrow();
+    expect(JSON.stringify(AGENT_MANIFEST_SCHEMA.properties.learning)).toContain('"enum":["shared","isolated"]');
   });
 
   it("accepts a skills entry that picks a scope", () => {

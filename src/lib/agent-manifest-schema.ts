@@ -498,11 +498,18 @@ export const AGENT_MANIFEST_SCHEMA = {
           "type": "boolean"
         },
         {
+          "enum": [
+            "shared",
+            "isolated"
+          ],
+          "type": "string"
+        },
+        {
           "type": "null"
         }
       ],
       "default": null,
-      "description": "`true` wires the shared learning machine.",
+      "description": "Where the agent's learnings go. `true`: its own namespace, and it also reads the instance base. `shared`: the instance base. `isolated`: its own namespace only. `false` (default): off.",
       "title": "Learning"
     },
     "company": {

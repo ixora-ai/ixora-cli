@@ -22,6 +22,7 @@ const updateFn = vi.fn();
 const deleteFn = vi.fn();
 const listUsersFn = vi.fn();
 const deleteUserFn = vi.fn();
+const requestFn = vi.fn();
 
 vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
@@ -34,6 +35,7 @@ vi.mock("@ibm/agentos-sdk", () => {
       listUsers: listUsersFn,
       deleteUser: deleteUserFn,
     };
+    request = requestFn;
   }
   class StubError extends Error {}
   class APIError extends Error {
@@ -637,11 +639,203 @@ describe("ixora learnings", () => {
   });
 });
 
+/** An Ixora refusal as the SDK raises it: status, message and `error_id`. */
+function refusal(status: number, errorId: string, message: string) {
+  const err = new APIError(status, message) as InstanceType<typeof APIError> & { errorId?: string };
+  err.errorId = errorId;
+  return err;
+}
+
+describe("ixora learnings knowledge and promote (ixora-tb phase 2, C8)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetClient();
+    clearAgentOSContext();
+    process.exitCode = 0;
+    outSpy = vi.spyOn(process.stdout, "write").mockImplementation((() => true) as never);
+    errSpy = vi.spyOn(process.stderr, "write").mockImplementation((() => true) as never);
+    vi.spyOn(process, "exit").mockImplementation((() => {
+      throw new Error("__exit__");
+    }) as never);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  async function runCatching(argv: string[]): Promise<RunResult> {
+    try {
+      return await run(argv);
+    } catch (err) {
+      if ((err as Error).message !== "__exit__") throw err;
+      return {
+        stdout: outSpy.mock.calls.map((c) => String(c[0])).join(""),
+        stderr: stripAnsi(errSpy.mock.calls.map((c) => String(c[0])).join("")),
+        code: process.exitCode as number | undefined,
+      };
+    }
+  }
+
+  const ENTRY = {
+    content_id: "c0ffee01",
+    namespace: "agent:p2l.own",
+    title: "acmedev orders: qualify the schema",
+    learning: "Write shop.orders, not orders.",
+    context: null,
+    tags: [],
+    created_at: UPDATED_EPOCH,
+  };
+  const KMETA = { page: 1, limit: 20, total: 1 };
+
+  describe("knowledge", () => {
+    it("lists the base by default with limit and page", async () => {
+      requestFn.mockResolvedValueOnce({ data: [], meta: { page: 1, limit: 20, total: 0 } });
+
+      const { code } = await run(["knowledge", "-o", "json"]);
+
+      expect(requestFn).toHaveBeenCalledWith("GET", "/learnings/knowledge?limit=20&page=1");
+      expect(code).toBe(0);
+    });
+
+    it("sends --agent as agent_id and --namespace as namespace", async () => {
+      requestFn.mockResolvedValue({ data: [], meta: KMETA });
+
+      await run(["knowledge", "--agent", "p2l-own", "--limit", "5", "--page", "2", "-o", "json"]);
+      await run(["knowledge", "--namespace", "agent:p2l.own", "-o", "json"]);
+
+      expect(requestFn).toHaveBeenNthCalledWith(1, "GET", "/learnings/knowledge?agent_id=p2l-own&limit=5&page=2");
+      expect(requestFn).toHaveBeenNthCalledWith(2, "GET", "/learnings/knowledge?namespace=agent%3Ap2l.own&limit=20&page=1");
+    });
+
+    it("refuses --agent with --namespace before any request", async () => {
+      const { stderr, code } = await run(["knowledge", "--agent", "a", "--namespace", "shared"]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr).toContain("Pass --agent or --namespace, not both.");
+      expect(code).toBe(1);
+    });
+
+    it("renders CONTENT ID/NAMESPACE/TITLE/CREATED in table mode", async () => {
+      requestFn.mockResolvedValueOnce({ data: [ENTRY], meta: KMETA });
+
+      const { stdout } = await run(["knowledge", "-o", "table"]);
+
+      const out = stripAnsi(stdout);
+      for (const col of ["CONTENT ID", "NAMESPACE", "TITLE", "CREATED"]) expect(out).toContain(col);
+      expect(out).toContain("c0ffee01");
+      expect(out).toContain("agent:p2l.own");
+      expect(out).toContain("acmedev orders: qualify the schema");
+      expect(out).toContain("2026-09-17T10:22:05Z");
+    });
+
+    it("passes the route's rows and meta through under -o json", async () => {
+      requestFn.mockResolvedValueOnce({ data: [ENTRY], meta: KMETA });
+
+      const { stdout } = await run(["knowledge", "-o", "json"]);
+
+      expect(JSON.parse(stdout)).toEqual({ data: [ENTRY], meta: KMETA });
+    });
+
+    it("prints a learning_not_found refusal as the server words it", async () => {
+      requestFn.mockRejectedValueOnce(
+        refusal(404, "learning_not_found", "No learned knowledge for agent 'p2l-iso'."),
+      );
+
+      const { stderr, code } = await runCatching(["knowledge", "--agent", "p2l-iso"]);
+
+      expect(stderr).toContain("No learned knowledge for agent 'p2l-iso'.");
+      expect(stderr).not.toMatch(/not found\. Run/);
+      expect(code).toBe(1);
+    });
+  });
+
+  describe("promote", () => {
+    it("promotes an entity learning with replace false", async () => {
+      requestFn.mockResolvedValueOnce({ learning_id: "entity_shared_system_zebra", namespace: "shared", replaced: false });
+
+      const { stdout, code } = await run(["promote", "entity_agent:p2l.own_system_zebra", "-o", "table"]);
+
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      const [method, path, init] = requestFn.mock.calls[0]!;
+      expect(method).toBe("POST");
+      expect(path).toBe("/learnings/entity_agent%3Ap2l.own_system_zebra:promote");
+      expect(init.body).toEqual({ replace: false });
+      expect(stripAnsi(stdout + errSpy.mock.calls.map((c) => String(c[0])).join(""))).toContain(
+        "Promoted entity_agent:p2l.own_system_zebra to namespace shared as entity_shared_system_zebra.",
+      );
+      expect(code).toBe(0);
+    });
+
+    it("sends replace true with --replace and says it replaced the base's copy", async () => {
+      requestFn.mockResolvedValueOnce({ learning_id: "entity_shared_system_zebra", namespace: "shared", replaced: true });
+
+      const { stdout } = await run(["promote", "entity_agent:p2l.own_system_zebra", "--replace", "-o", "table"]);
+
+      expect(requestFn.mock.calls[0]![2].body).toEqual({ replace: true });
+      expect(stripAnsi(stdout + errSpy.mock.calls.map((c) => String(c[0])).join(""))).toContain(
+        "replacing the base's copy.",
+      );
+    });
+
+    it("tries the id as learned knowledge when it is not an entity learning", async () => {
+      requestFn
+        .mockRejectedValueOnce(refusal(404, "learning_not_found", "No learning 'c0ffee01'."))
+        .mockResolvedValueOnce({ content_id: "beef0002", namespace: "shared" });
+
+      const { stdout, code } = await run(["promote", "c0ffee01", "-o", "json"]);
+
+      expect(requestFn).toHaveBeenCalledTimes(2);
+      expect(requestFn.mock.calls[1]![0]).toBe("POST");
+      expect(requestFn.mock.calls[1]![1]).toBe("/learnings/knowledge/c0ffee01:promote");
+      expect(requestFn.mock.calls[1]![2].body).toEqual({});
+      expect(JSON.parse(stdout)).toEqual({ content_id: "beef0002", namespace: "shared" });
+      expect(code).toBe(0);
+    });
+
+    it("prints the server's message when neither route knows the id", async () => {
+      requestFn
+        .mockRejectedValueOnce(refusal(404, "learning_not_found", "No learning 'nope'."))
+        .mockRejectedValueOnce(refusal(404, "learning_not_found", "No learning 'nope'."));
+
+      const { stderr, code } = await runCatching(["promote", "nope"]);
+
+      expect(requestFn).toHaveBeenCalledTimes(2);
+      expect(stderr).toContain("No learning 'nope'.");
+      expect(code).toBe(1);
+    });
+
+    it.each([
+      [403, "admin_required", "Only an admin promotes a learning to the instance base.", undefined],
+      [400, "learning_already_shared", "Learning 'x' is already in the instance base.", undefined],
+      [
+        409,
+        "learning_exists",
+        "The instance base already holds 'entity_shared_system_zebra'; promote with replace to overwrite it.",
+        "Pass --replace to overwrite the instance base's copy",
+      ],
+    ])("stops on %i %s without trying the knowledge route", async (status, errorId, message, hint) => {
+      requestFn.mockRejectedValueOnce(refusal(status, errorId, message));
+
+      const { stderr, code } = await runCatching(["promote", "x"]);
+
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(stderr).toContain(message);
+      expect(stderr).not.toContain("Invalid request:");
+      if (hint) expect(stderr).toContain(hint);
+      expect(code).toBe(1);
+    });
+  });
+});
+
 describe("ixora learnings --namespace help", () => {
-  it("names the one v1 namespace and no per-connection scope key", () => {
+  it("names the instance base and an agent's own namespace, not 'ibmi'", () => {
     const learnings = createProgram().commands.find((c) => c.name() === "learnings")!;
-    const help = learnings.commands.find((c) => c.name() === "create")!.helpInformation();
-    expect(help).toContain("'ibmi'");
-    expect(help).not.toMatch(/scope key|per-system/);
+    for (const name of ["create", "knowledge"]) {
+      const help = learnings.commands.find((c) => c.name() === name)!.helpInformation().replace(/\s+/g, " ");
+      expect(help).toContain("'shared'");
+      expect(help).toContain("'agent:<id>'");
+      expect(help).not.toContain("'ibmi'");
+      expect(help).not.toMatch(/scope key|per-system/);
+    }
   });
 });
