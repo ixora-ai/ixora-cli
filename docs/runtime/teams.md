@@ -136,7 +136,9 @@ Each refusal exits `1`. The CLI prints the instance's message as is, except a `4
 | `422 invalid_request` | The manifest has a key the instance does not know, no members, a member listed twice, or another mode. |
 | `400 manifest_invalid` | A member is not an applied `ixora/v3` agent you may see, the instructions file is missing, or the text holds a credential. |
 | `403 not_agent_owner` | Someone other than the team's owner or an admin applies to it. |
-| `409 team_id_taken` | The id belongs to an agent, a code-defined team, or a stored team that no team manifest defines. |
+| `403 member_run_denied` | `apply`: you do not hold `agents:<id>:run` for a member. `run`: you do not hold it for an agent the stored team runs. The message names the member. |
+| `409 team_id_reserved` | The id is one of the agent ids the built-in IBM i team needs. No one, an admin included, may give a team one of them. |
+| `409 team_id_taken` | The id belongs to an agent (archived or not), a code-defined agent or team, or a stored team that no team manifest defines. The message says which. |
 | `409 team_archived` | The id belongs to an archived team. The CLI adds the `ixora components restore` command. |
 | `409 version_conflict` | `--expect-version` does not match the current version. |
 

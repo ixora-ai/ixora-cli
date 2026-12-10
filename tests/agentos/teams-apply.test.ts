@@ -273,7 +273,7 @@ describe("teams apply/diff/create/delete", () => {
     for (const [status, errorId, sentence] of [
       [403, "not_agent_owner", "shop-team is owned by devuser: only its owner or an admin may change it"],
       [400, "manifest_invalid", "member 'ghost' is not an applied ixora/v3 agent you may see"],
-      [409, "team_id_taken", "'sales-analyst' exists and is not a team defined by a manifest; choose another id."],
+      [409, "team_id_taken", "'sales-analyst' is an agent defined by a manifest; choose another id."],
     ] as const) {
       stderrSpy.mockClear();
       process.exitCode = 0;
