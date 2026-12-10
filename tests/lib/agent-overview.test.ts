@@ -100,7 +100,7 @@ describe("findAttention", () => {
     ]);
   });
 
-  it("names the catalog apply for a code agent and the conversion for a Studio agent", () => {
+  it("names the examples apply of ibmi-agent for a code agent and the conversion for a Studio agent", () => {
     expect(findAttention({ ...base, runtimes: [stuck("jobs", "code"), stuck("helper", "stored")] })).toEqual([
       {
         subject: "jobs",

@@ -221,6 +221,15 @@ describe("agents apply/diff", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it("a member's apply of a reserved IBM i id prints agent_id_reserved bare", async () => {
+    const sentence =
+      "ibmi-agent is reserved for the built-in IBM i team, so only an admin applies an agent with this id. Choose another id.";
+    routeRequests({ error: new APIError(403, sentence, undefined, undefined, { errorId: "agent_id_reserved" }) });
+    await run("apply", write("ibmi-agent/agent.yaml", MANIFEST.replace("order-holds", "ibmi-agent")));
+    expect(stderr()).toBe(`Error: ${sentence}\n`);
+    expect(process.exitCode).toBe(1);
+  });
+
   it("names the connection that lacks an authority, prints the fix, and surfaces warnings", async () => {
     const calls = routeRequests({
       response: applied({
