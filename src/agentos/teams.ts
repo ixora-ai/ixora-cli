@@ -830,7 +830,7 @@ function handleTeamManifestError(err: unknown, cmd: Command, teamId?: string): v
     const message = err instanceof APIError ? sanitizeServerMessage(err.message) : err.message;
     const hint =
       err instanceof APIError && err.errorId === "team_archived" && teamId
-        ? `\n  Restore it with \`ixora components restore ${teamId}\`, or choose another id.`
+        ? `\n  ixora components restore ${teamId}`
         : "";
     writeError(`${message}${hint}`);
     process.exitCode = 1;

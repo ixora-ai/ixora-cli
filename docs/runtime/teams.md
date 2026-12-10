@@ -129,7 +129,7 @@ ixora teams delete shop-team --dry-run
 
 ### Refusals
 
-The instance's message prints as is, and the command exits `1`.
+Each refusal exits `1`. The CLI prints the instance's message as is, except a `422`, which it prints after `Validation error:`, such as `Validation error: body.manifest.sources: Extra inputs are not permitted`.
 
 | Refusal | When |
 |---|---|

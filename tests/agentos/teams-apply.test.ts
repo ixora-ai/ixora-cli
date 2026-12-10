@@ -289,7 +289,7 @@ describe("teams apply/diff/create/delete", () => {
     routeRequests({ error: new APIError(409, sentence, undefined, undefined, { errorId: "team_archived" }) });
     await run("apply", write("team.yaml", TEAM));
     expect(stderr()).toBe(
-      `Error: ${sentence}\n  Restore it with \`ixora components restore shop-team\`, or choose another id.\n`,
+      `Error: ${sentence}\n  ixora components restore shop-team\n`,
     );
     expect(process.exitCode).toBe(1);
   });
