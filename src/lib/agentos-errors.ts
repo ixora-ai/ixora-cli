@@ -427,6 +427,22 @@ const SOURCE_REFUSALS: Record<string, { exitCode: number; hint?: (agent?: string
   lend_confirmation_required: { exitCode: 1, hint: () => "Pass --yes to confirm" },
   agent_needs_apply: { exitCode: 1, hint: () => "Apply the agent's manifest again: ixora agents apply <manifest>" },
   connection_in_use: { exitCode: 1, hint: () => CONNECTION_IN_USE_HINT },
+  // Built-in agents (ixora-tb phase 2, S3).
+  agent_id_reserved: {
+    exitCode: 1,
+    hint: () => "Only an admin applies a catalog agent: ixora agents apply --catalog <id>",
+  },
+  connection_required: {
+    exitCode: 1,
+    hint: () =>
+      "An admin applies the built-in agent: ixora agents apply --catalog ibmi-agent --connection system=<connection>",
+  },
+  agent_needs_conversion: {
+    exitCode: 1,
+    hint: () =>
+      "Write the agent as an ixora/v3 manifest with a sources: block and apply it: ixora agents apply <manifest>",
+  },
+  catalog_agent_not_found: { exitCode: 1 },
 };
 
 export function describeSourceRefusal(err: unknown, agent?: string): DescribedError | null {

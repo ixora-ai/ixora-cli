@@ -14,7 +14,9 @@ ixora agents pending [run_id]
 ixora agents resume <agent_id> <run_id>
 ixora agents cancel <agent_id> <run_id>
 ixora agents init <dir> [--name <name>] [--source-type postgres|mysql|sqlite|ibmi]
+ixora agents catalog [id]
 ixora agents apply <manifest|dir> [--dry-run] [--expect-version <n>] [--connection <source>=<name> …] [--yes] [--trust <source>=sha256:…]
+ixora agents apply --catalog <id> [--dry-run] [--connection <source>=<name> …] [--yes]
 ixora agents diff <manifest|dir> [--connection <source>=<name> …] [--yes] [--trust <source>=sha256:…]
 ixora agents sources <agent_id>
 ixora agents sources check <agent_id>
@@ -852,6 +854,18 @@ personal scope, and says so on stderr.
   manifest defined (`agent_id_taken`, `agent_archived`);
 - an agent you do not own (`403 not_agent_owner`).
 
+**A catalog agent.** `apply --catalog <id>` applies one of the instance's
+catalog agents (see [`catalog`](#catalog-id)) in place of a local manifest. The
+CLI reads the agent's files from `GET /catalog/{id}` and sends its manifest and
+the files the manifest references through `POST /manifests:apply`, so every
+rule above holds, `--connection`, `--yes` and `--dry-run` included. The bundle
+carries no git source. Only an admin applies a catalog agent; anyone else gets
+`403 agent_id_reserved`. Name a manifest or `--catalog`, not both.
+
+```bash
+ixora agents apply --catalog ibmi-agent --connection system=acmedev_ro
+```
+
 **Read-only on the instance.** An agent applied from a manifest refuses
 definition edits through [`components`](components.md) or the UI
 (`409 definition_managed`). Change the manifest and apply it. Rollback and
@@ -1212,15 +1226,33 @@ bare `prebuilt: [<source>]` entry attaches. With a type, list each toolset's
 tools and their descriptions. A manifest's `prebuilt` entry names these
 toolsets, and an unknown name is refused with the valid ones.
 
-An `ibmi` source's prebuilt entry runs natively, not on Toolbox:
-`ixora agents prebuilt ibmi` says that a bare entry attaches the built-in IBM i
-tools and that `toolsets:` names curated IBM i toolsets, which
-`ixora agents toolsets list` lists.
+An `ibmi` source's prebuilt entry runs natively, not on Toolbox, and attaches
+only the toolsets it names, for example
+`{ source: system, toolsets: [sql, discovery] }`. The reserved `sql`,
+`discovery` and `cl` toolsets give the built-in IBM i tools, and the others are
+curated SQL toolsets; `ixora agents toolsets list` lists them all.
 
 ```bash
 ixora agents prebuilt
 ixora agents prebuilt postgres
 ```
+
+## `catalog [id]`
+
+The instance's catalog holds the built-in IBM i agents (`ibmi-agent`,
+`ibmi-security-agent`, `ibmi-sysadmin-agent`, `ibmi-knowledge-agent`) as
+`ixora/v3` manifests. Without an id the command lists them with the columns
+`ID`, `NAME`, `SOURCES` and `APPLIED`; with an id it prints that agent's
+`agent.yaml`. `-o json` prints the route's answer unchanged.
+
+```bash
+ixora agents catalog
+ixora agents catalog ibmi-agent
+```
+
+An admin applies one with `ixora agents apply --catalog <id>`. The built-in
+IBM i team runs on source `system` of the applied `ibmi-agent`, so until an
+admin applies it a team run is refused with `409 connection_required`.
 
 ## `bind [agent_id] [slot=]<connection>...`
 
@@ -1624,8 +1656,10 @@ later pushes reach your agent only when you apply again. `owner` implies
 
 ## `toolsets list` / `toolsets get [name]`
 
-Browse the curated IBM i toolset catalog: the names you list under
-`tools.toolsets` in a manifest. **Both commands always print JSON**, whatever
+Browse the IBM i toolsets an `ibmi` source's `prebuilt` entry names. `list`
+puts the reserved `sql`, `discovery` and `cl` toolsets first, because they are
+the only way to get the built-in IBM i tools (`get` shows `"source": "builtin"`
+for them), and then lists the curated SQL toolsets. **Both commands always print JSON**, whatever
 `-o`, `--json`, or the terminal.
 
 ```bash

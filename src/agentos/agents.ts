@@ -27,10 +27,12 @@ import {
 } from "../lib/agentos-errors.js";
 import { IXORA_DIR_DISPLAY } from "../lib/constants.js";
 import {
+  MANIFEST_FILE,
   ManifestError,
   SOURCE_TYPES,
   bundlePaths,
   isV3,
+  loadCatalogManifest,
   loadManifest,
   readGitSource,
   scaffoldAgent,
@@ -44,6 +46,7 @@ import {
   type Lend,
   type LoadedManifest,
   type ManifestBundle,
+  type ManifestSource,
   type Scope,
   type SourceType,
 } from "../lib/agent-manifest.js";
@@ -1037,6 +1040,7 @@ type ManifestOptions = {
   yes?: boolean;
   trust?: Record<string, string>;
   connection?: Record<string, string>;
+  catalog?: string;
 };
 
 const CONNECTION_FLAG = "--connection <source=name>";
@@ -1044,8 +1048,9 @@ const CONNECTION_HELP = "v3: run a source on this stored connection instead (rep
 
 agentsCommand
   .command("apply")
-  .argument("<manifest>", "Manifest file, or a folder holding agent.yaml")
+  .argument("[manifest]", "Manifest file, or a folder holding agent.yaml (not with --catalog)")
   .description("Apply a manifest: a new agent version when the definition changed")
+  .option("--catalog <id>", "Apply the instance's catalog agent <id> instead of a local manifest (admin; ixora agents catalog lists them)")
   .option("--dry-run", "Show what apply would change without writing (same as `agents diff`)")
   .option(
     "--expect-version <n>",
@@ -1062,7 +1067,16 @@ agentsCommand
     "v3: trust an inline IBM i source's certificate only if its fingerprint is this sha256:… value (repeatable)",
     collectSourceTrust,
   )
-  .action(async (manifest: string, options: ManifestOptions, cmd) => {
+  .action(async (manifest: string | undefined, options: ManifestOptions, cmd) => {
+    if ((manifest === undefined) === (options.catalog === undefined)) {
+      writeError(
+        manifest === undefined
+          ? "Name a manifest, or a catalog agent with --catalog <id>."
+          : "Name a manifest or --catalog <id>, not both.",
+      );
+      process.exitCode = 1;
+      return;
+    }
     await manifestAction(cmd, manifest, isDryRun(cmd) ? "diff" : "apply", options);
   });
 
@@ -1208,16 +1222,17 @@ agentsCommand
         return;
       }
       if (type === "ibmi") {
-        // An ibmi source's prebuilt entry runs natively, not on Toolbox: a bare
-        // entry attaches the built-in IBM i tools, and `toolsets:` names curated
-        // IBM i toolsets.
+        // An ibmi source's prebuilt entry runs natively, not on Toolbox, and
+        // attaches only the toolsets it names: the reserved sql, discovery
+        // and cl give the built-in IBM i tools.
         if (getOutputFormat(cmd) !== "table") {
           printJson({ type: "ibmi", engine: "ibmi", see: "ixora agents toolsets list" });
           return;
         }
         printLines([
-          "ibmi: a bare `prebuilt: [<source>]` entry attaches the built-in IBM i tools to that source;",
-          "`toolsets: [...]` adds curated IBM i toolsets. List them: ixora agents toolsets list",
+          "ibmi: a `prebuilt` entry attaches only the toolsets it names, e.g. { source: system, toolsets: [sql, discovery] };",
+          "the reserved sql, discovery and cl give the built-in IBM i tools, the others are curated SQL toolsets.",
+          "List them: ixora agents toolsets list",
         ]);
         return;
       }
@@ -1242,6 +1257,73 @@ agentsCommand
         identifier: type,
         listCommand: "ixora agents prebuilt",
       });
+    }
+  });
+
+/** One entry of `GET /catalog`; `GET /catalog/{id}` answers `{id, files}`. */
+interface CatalogEntry {
+  id: string;
+  name?: string | null;
+  description?: string | null;
+  sources?: Array<{ name: string; type?: string | null }>;
+  applied?: boolean;
+}
+
+interface CatalogAgent {
+  id: string;
+  files?: Record<string, string>;
+}
+
+/** `GET /catalog` entries as table rows; a source reads `system (ibmi)`. */
+export function catalogRows(agents: CatalogEntry[]): Array<Record<string, unknown>> {
+  return agents.map((agent) => ({
+    id: agent.id,
+    name: agent.name ?? "",
+    sources: (agent.sources ?? []).map((s) => (s.type ? `${s.name} (${s.type})` : s.name)),
+    applied: agent.applied ? "yes" : "no",
+  }));
+}
+
+agentsCommand
+  .command("catalog")
+  .argument("[id]", "A catalog agent: print its manifest")
+  .description(
+    "List the instance's catalog agents (the built-in IBM i agents as manifests), or print one's manifest. An admin applies one with: ixora agents apply --catalog <id>",
+  )
+  .action(async (id: string | undefined, _options, cmd) => {
+    try {
+      const client = getClient(cmd);
+      if (id === undefined) {
+        const body = await client.request<{ agents: CatalogEntry[] }>("GET", "/catalog");
+        if (getOutputFormat(cmd) !== "table") {
+          printJson(body);
+          return;
+        }
+        const agents = body.agents ?? [];
+        if (agents.length === 0) {
+          process.stderr.write(`No catalog agents on ${instanceLabel(cmd)}.\n`);
+          return;
+        }
+        await writeTable(
+          catalogRows(agents),
+          {
+            columns: ["ID", "NAME", "SOURCES", "APPLIED"],
+            keys: ["id", "name", "sources", "applied"],
+            hints: { sources: { format: fmt.list } },
+          },
+          isWideOutput(cmd),
+        );
+        return;
+      }
+      const agent = await client.request<CatalogAgent>("GET", `/catalog/${encodeURIComponent(id)}`);
+      if (getOutputFormat(cmd) !== "table") {
+        printJson(agent);
+        return;
+      }
+      const text = agent.files?.[MANIFEST_FILE] ?? "";
+      process.stdout.write(text.endsWith("\n") ? text : `${text}\n`);
+    } catch (err) {
+      handleManifestError(err, cmd, { resource: "Catalog agent", identifier: id, listCommand: "ixora agents catalog" });
     }
   });
 
@@ -1856,15 +1938,16 @@ skillsSubCommand
 
 agentsCommand.addCommand(skillsSubCommand);
 
-// `agents toolsets ...` — browse the curated IBM i toolset catalog used by
-// a manifest's `tools.toolsets` key. Always emits raw JSON.
+// `agents toolsets ...` — browse the IBM i toolsets an ibmi source's
+// `prebuilt` entry names: the reserved sql, discovery and cl (the built-in
+// tools) first, then the curated SQL toolsets. Always emits raw JSON.
 const toolsetsSubCommand = new Command("toolsets").description(
-  "Browse the curated IBM i toolset catalog (always outputs JSON)",
+  "Browse the IBM i toolsets a prebuilt entry names: the reserved sql, discovery and cl, and the curated SQL toolsets (always outputs JSON)",
 );
 
 toolsetsSubCommand
   .command("list")
-  .description("List all curated IBM i toolsets (always JSON)")
+  .description("List the reserved IBM i toolsets (sql, discovery, cl) and the curated ones (always JSON)")
   .action(async (_options, cmd) => {
     try {
       const client = getClient(cmd);
@@ -1972,7 +2055,7 @@ function slotConnections(rows: BindingRow[]): Map<string, string> {
  */
 async function manifestAction(
   cmd: Command,
-  pathArg: string,
+  pathArg: string | undefined,
   mode: "apply" | "diff",
   options: ManifestOptions = {},
 ): Promise<void> {
@@ -1980,8 +2063,20 @@ async function manifestAction(
   const connections = options.connection ?? {};
   try {
     const client = getClient(cmd);
-    const loaded = loadManifest(pathArg);
-    const source = readGitSource(loaded.baseDir, bundlePaths(loaded));
+    let loaded: LoadedManifest;
+    let source: ManifestSource;
+    if (options.catalog !== undefined) {
+      // A catalog agent comes from the instance, not from a git checkout.
+      const entry = await client.request<CatalogAgent>(
+        "GET",
+        `/catalog/${encodeURIComponent(options.catalog)}`,
+      );
+      loaded = loadCatalogManifest(options.catalog, entry.files ?? {});
+      source = { ref: null, commit: null, dirty: false };
+    } else {
+      loaded = loadManifest(pathArg ?? ".");
+      source = readGitSource(loaded.baseDir, bundlePaths(loaded));
+    }
     let manifest: AgentManifest;
     // A v3 apply sends each `${NAME}` value and the IBM i pins of its inline
     // sources (a source remapped by --connection has neither); both are

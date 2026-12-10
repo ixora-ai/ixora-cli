@@ -765,6 +765,8 @@ describe("agents with ixora/v3 sources", () => {
     const calls = routeRequests();
     await run("prebuilt", "ibmi");
     expect(calls).toEqual([]);
+    expect(stdout()).toContain("attaches only the toolsets it names");
+    expect(stdout()).toContain("the reserved sql, discovery and cl give the built-in IBM i tools");
     expect(stdout()).toContain("ixora agents toolsets list");
     expect(process.exitCode).toBe(0);
   });

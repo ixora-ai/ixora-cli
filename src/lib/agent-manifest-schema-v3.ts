@@ -74,7 +74,7 @@ export const AGENT_MANIFEST_SCHEMA_V3 = {
             }
           ],
           "default": null,
-          "description": "Collections to attach (`all` = every tool). Default: the type's `data` collection when it has one, else every tool. For ibmi: curated toolsets (see GET /toolsets).",
+          "description": "Collections to attach (`all` = every tool). Default: the type's `data` collection when it has one, else every tool. For ibmi: curated toolsets (see GET /toolsets), and the reserved `sql`, `discovery` and `cl`, the only way to get the built-in IBM i tools.",
           "title": "Toolsets"
         },
         "exclude": {
