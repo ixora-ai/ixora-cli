@@ -515,7 +515,7 @@ describe("set-model commands", () => {
 
     it.each([
       ["agents", agentsListFn, "No agents on test. Create one first: ixora agents init <dir>, then ixora agents apply <dir>"],
-      ["teams", teamsListFn, "No teams on test. Create one first: ixora components create --name <name> --type team"],
+      ["teams", teamsListFn, "No teams on test. Create one first: ixora teams apply <manifest>"],
     ])("%s set-model with nothing to choose says what to create", async (group, listFn, message) => {
       listFn.mockResolvedValueOnce([]);
       const exitSpy = stubExit();

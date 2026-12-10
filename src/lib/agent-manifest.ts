@@ -341,6 +341,10 @@ export function validateManifest(spec: AgentManifest): void {
         : `Unsupported apiVersion '${String(spec.apiVersion)}'. Write the agent as an ${API_VERSION} manifest, with its databases in a sources: block.`,
     );
   }
+  // Before the key check, which would name a team's `mode` and `members`.
+  if (spec.kind === "Team") {
+    throw new ManifestError("This is a team manifest (kind: Team). Apply it with `ixora teams apply`.");
+  }
   const unknown = unknownKeys(spec, MANIFEST_KEYS);
   if (unknown.length > 0) {
     throw new ManifestError(
@@ -487,20 +491,20 @@ export function substituteSecrets(text: string, values: Record<string, string>):
 // Load: the manifest plus the files it references
 // ---------------------------------------------------------------------------
 
-/** `<file>` as given, or `<dir>/agent.yaml`, as an absolute path. */
-export function resolveManifestPath(pathArg: string): string {
+/** `<file>` as given, or `<dir>/agent.yaml` (`manifestFile`), as an absolute path. */
+export function resolveManifestPath(pathArg: string, manifestFile = MANIFEST_FILE): string {
   let isDir: boolean;
   try {
     isDir = statSync(pathArg).isDirectory();
   } catch {
     throw new ManifestError(`Manifest not found: ${pathArg}`);
   }
-  const file = isDir ? join(pathArg, MANIFEST_FILE) : pathArg;
+  const file = isDir ? join(pathArg, manifestFile) : pathArg;
   if (isDir) {
     try {
       statSync(file);
     } catch {
-      throw new ManifestError(`No ${MANIFEST_FILE} in ${pathArg}.`);
+      throw new ManifestError(`No ${manifestFile} in ${pathArg}.`);
     }
   }
   return resolve(file);
@@ -524,7 +528,7 @@ export function bundlePath(ref: string, field: string): string {
   return normalized;
 }
 
-function readText(path: string, what: string): string {
+export function readText(path: string, what: string): string {
   try {
     if (!statSync(path).isFile()) throw new ManifestError(`${what} is not a file: ${path}`);
     return readFileSync(path, "utf8");

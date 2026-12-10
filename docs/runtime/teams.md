@@ -1,8 +1,12 @@
 # `ixora teams`
 
-A team is a group of agents led by a coordinating model. `ixora teams` lists teams, runs them, and manages their runs. Teams come from the instance's packs or are stored as [components](components.md); this group does not create, edit, or delete them.
+A team is a group of agents led by a coordinating model. `ixora teams` defines teams of applied agents from a team manifest, lists teams, runs them, and manages their runs. Teams also come from the instance's packs (code-defined) or are stored as raw [components](components.md); `teams apply` and `teams delete` work only on stored teams.
 
 ```bash
+ixora teams apply <manifest|dir> [--dry-run] [--expect-version <n>]
+ixora teams diff <manifest|dir>
+ixora teams create <team_id> --member <agent_id> … [--name <name>] [--description <text>] [--instructions <text>] [--model <provider:model-id>] [--mode coordinate|route|broadcast]
+ixora teams delete <team_id> [--dry-run]
 ixora teams list
 ixora teams get [team_id]
 ixora teams set-model [team_id [provider:model-id]] [--member <member_id>]
@@ -31,6 +35,115 @@ Scheduled team runs use bindings only. See [`schedules`](schedules.md). For conn
 
 ---
 
+## Team manifests
+
+A team manifest is a YAML file (`apiVersion: ixora/v3`, `kind: Team`) that names agents already applied from `ixora/v3` manifests and gives the team's leader its instructions. The leader has no tools of its own, so it only delegates: each member runs on its own sources and connections and pauses for approval as it does when you run it alone. A folder argument stands for the `team.yaml` inside it.
+
+```yaml
+# shop-team/team.yaml
+apiVersion: ixora/v3
+kind: Team
+id: shop-team
+name: Shop Team
+description: Answers questions that span the sales database and the support database.
+instructions: { file: instructions.md }   # or an inline string
+model: anthropic:claude-sonnet-4-6        # used while the instance catalog holds it; otherwise the instance default runs
+mode: coordinate                          # coordinate (default), route or broadcast
+members:                                  # ids of applied ixora/v3 agents
+  - sales-analyst
+  - support-desk
+```
+
+The instance validates the manifest and refuses any key it does not know, such as `sources` or `tools`. A member must be an agent applied from an `ixora/v3` manifest that you may see. A code-defined agent, an agent built in Studio, and another team are refused. The instance's schema for editors is `docs/schemas/team-manifest.v3.schema.json` in the Ixora repository.
+
+Every apply pins each member at its current version, and the team runs those versions until it is applied again. When a member is applied again later, the team keeps running the version it pinned. If the member's new version changed its sources or tools, runs of the team are refused with `409 sources_changed` instead. Applying the same team file again pins the members' current versions and fixes both.
+
+### `apply <manifest|dir>`
+
+```bash
+ixora teams apply ./shop-team
+ixora teams apply ./shop-team --dry-run
+ixora teams apply ./shop-team --expect-version 3
+```
+
+```text
+Applied shop-team version 1 (main@4a814ca) on local
+  member     sales-analyst  Sales Analyst  pinned at version 2
+  member     support-desk   Support Desk   pinned at version 2
+Run it: ixora teams run shop-team '<message>'
+```
+
+The first line says what the apply did:
+
+| Line | When |
+|---|---|
+| `Applied <team> version <n>` | The team is new, or its definition changed. Content changes (name, description, instructions, model) and surface changes (mode, members) are listed under it. |
+| `Re-pinned <team> version <n>` | The definition is the same and a member has a newer version. The member line shows the move, such as `pinned at version 2 → 4`. |
+| `<team> unchanged at version <n>` | The definition is the same and every pin is current. Nothing is written. |
+
+- `--dry-run` shows what apply would do and writes nothing, the same as `teams diff`.
+- `--expect-version <n>` stops with `409 version_conflict` when the team's current version is not `n`.
+- The version records where the file came from in git, as `agents apply` does.
+- A warning, such as a model the instance catalog does not hold, prints on stderr.
+- `-o json` prints the instance's answer: `team_id`, `action` (`created`, `updated`, `repinned` or `unchanged`), `version`, `previous_version`, `source`, `previous_source`, `changes`, `warnings`, and `members[]` with `agent_id`, `name`, `pinned_version`, `previous_pinned_version`, `current_version` and `state`.
+
+Anyone who may apply an agent may apply a team. The first apply makes you the team's owner, and afterwards only the owner or an admin may apply to it or delete it.
+
+### `diff <manifest|dir>`
+
+```bash
+ixora teams diff ./shop-team
+```
+
+```text
+shop-team on local: new team → main@4a814ca
+  member     sales-analyst  Sales Analyst  would pin version 2
+  member     support-desk   Support Desk   would pin version 2
+```
+
+`diff` writes nothing. A member whose pin would move shows `would pin version 2 → 4`.
+
+### `create <team_id> --member <agent_id> …`
+
+`create` defines a new team from flags, with no file. It builds the same manifest that `apply` sends, checks with a diff that the id is free, and then applies it.
+
+```bash
+ixora teams create ops-team --member sales-analyst --member support-desk \
+  --instructions 'Send each question to the member whose database holds the answer.'
+```
+
+- `--member <agent_id>` is required and repeatable.
+- `--name` defaults to a name built from the id, such as `Ops Team` for `ops-team`.
+- `--description`, `--instructions`, `--model` and `--mode` set the manifest fields of the same name.
+- `--dry-run` prints the diff and writes nothing.
+- A team that already exists is refused: `create` only creates. To change a team, write its `team.yaml` and run `teams apply`.
+
+### `delete <team_id>`
+
+```bash
+ixora teams delete shop-team
+ixora teams delete shop-team --dry-run
+```
+
+`delete` archives a stored team. The team leaves `teams list`, its id stays taken, and its members, their versions and their connections do not change. `ixora components restore <team_id>` brings it back. The command checks first that the id is a stored team, so it never archives an agent, and a code-defined team cannot be deleted. An agent that a live team pins cannot be deleted until the team is deleted.
+
+### Refusals
+
+The instance's message prints as is, and the command exits `1`.
+
+| Refusal | When |
+|---|---|
+| `422 invalid_request` | The manifest has a key the instance does not know, no members, a member listed twice, or another mode. |
+| `400 manifest_invalid` | A member is not an applied `ixora/v3` agent you may see, the instructions file is missing, or the text holds a credential. |
+| `403 not_agent_owner` | Someone other than the team's owner or an admin applies to it. |
+| `409 team_id_taken` | The id belongs to an agent, a code-defined team, or a stored team that no team manifest defines. |
+| `409 team_archived` | The id belongs to an archived team. The CLI adds the `ixora components restore` command. |
+| `409 version_conflict` | `--expect-version` does not match the current version. |
+
+A team defined by a manifest is read-only through `ixora components`: an edit there is refused with `409 definition_managed`. There is no team rollback. To roll a team back, apply its earlier file from git.
+
+---
+
 ## `list`
 
 ```bash
@@ -51,6 +164,24 @@ ixora teams get ibmi-team --json members
 ```
 
 The table shows `ID`, `Name`, `Mode`, `Description`, `Model`, and `Members`: the member IDs, nested teams' members included. JSON output returns the whole team, including `members[]` and `tools[]`.
+
+For a stored team, a member table follows, with the version the team pins of each member, the member's current version and its state. A sentence under the table says what to do about each member that is not current:
+
+```text
+MEMBER         PINNED  CURRENT  STATE
+sales-analyst  2       4        blocked
+support-desk   2       2        current
+sales-analyst changed its sources or tools after shop-team pinned it, so runs of shop-team are refused. Pin its current version: ixora teams apply <manifest>
+```
+
+| State | Meaning |
+|---|---|
+| `current` | The team runs the member's current version. |
+| `stale` | The team pins an older version, which still runs. |
+| `blocked` | The pinned version has other sources or tools than the current one, so runs of the team are refused. |
+| `gone` | The member is archived. |
+
+With `-o json`, a stored team's answer also holds `member_pins[]`, in the shape of the members in `teams apply -o json`. A code-defined team has no member table and no `member_pins`.
 
 ---
 

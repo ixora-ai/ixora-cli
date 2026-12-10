@@ -26,7 +26,7 @@ Groups marked *gated* are hidden until you run `ixora features enable <group>`. 
 
 - [`chat`](chat.md): full-screen chat with an agent, team, or workflow (terminal only).
 - [`agents`](agents.md): run agents and manage their runs; define agents with `init`, `diff`, and `apply`, and see and call an `ixora/v3` agent's database sources with `sources`, `call` and `prebuilt`; `inspect` their effective settings; `bind` profile slots; `versions`, `rollback`, `set-model`, `set-approval`, `delete`; `skills` and `toolsets`.
-- [`teams`](teams.md): run teams and manage their runs; `set-model` (admin).
+- [`teams`](teams.md): define teams of applied agents from a team manifest (`apply`, `diff`, `create`, `delete`), run teams and manage their runs; `set-model` (admin).
 - [`acp`](acp.md): serve an agent or team to an Agent Client Protocol client, such as Zed, a JetBrains IDE, or `acpx`.
 - [`workflows`](workflows.md): run workflows and manage their runs. *Gated.*
 

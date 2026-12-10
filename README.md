@@ -74,7 +74,7 @@ The CLI never asks for IBM i credentials up front. `ixora connections add` shows
 | `agents list\|get\|run\|runs\|continue\|pending\|resume\|cancel` | Run agents, continue paused runs, and manage background runs |
 | `agents init\|apply\|diff\|sources\|call\|prebuilt\|inspect\|versions\|rollback\|set-model\|set-approval\|delete` | Create, apply, and version `ixora/v3` manifest agents; see an agent's database sources, call one of its tools, and list the prebuilt toolsets; inspect an agent's effective settings; set an agent's default model and approval mode, and the instance's default approval mode; archive an agent |
 | `agents skills push\|list\|get\|delete` / `agents toolsets list\|get` | Platform skills that manifests reference, in personal or instance scope; the IBM i toolsets a `prebuilt` entry names (the reserved `sql`, `discovery` and `cl`, and the curated ones) |
-| `teams list\|get\|run\|runs\|continue\|resume\|cancel\|compact\|set-model` | Run and manage teams |
+| `teams apply\|diff\|create\|delete\|list\|get\|run\|runs\|continue\|resume\|cancel\|compact\|set-model` | Define teams of applied agents from a team manifest, run and manage them |
 | `acp --agent <id>` / `acp --team <id>` | Serve an agent or team to an Agent Client Protocol client (Zed, JetBrains, `acpx`) over stdio; tool approvals become the client's permission requests |
 | `workflows list\|get\|run\|runs\|continue\|resume\|cancel` | Run and manage workflows (**gated**) |
 | `sessions list\|get\|create\|update\|delete\|delete-all\|runs\|compactions\|browse` | Manage sessions; `browse` is interactive |

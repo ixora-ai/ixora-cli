@@ -25,7 +25,23 @@ import {
   printJson,
   reportMutation,
   writeError,
+  writeWarning,
 } from "../lib/agentos-output.js";
+import { ManifestError } from "../lib/agent-manifest.js";
+import {
+  formatTeamReport,
+  loadTeamManifest,
+  memberNotes,
+  memberTable,
+  submitTeamBundle,
+  TEAM_MODES,
+  teamBundle,
+  teamMembers,
+  titleFromId,
+  type TeamApplyResponse,
+  type TeamBundle,
+  type TeamManifest,
+} from "../lib/team-manifest.js";
 import {
   componentChoices,
   MODEL_REFUSALS,
@@ -117,13 +133,16 @@ teamsCommand
       const client = getClient(cmd);
       teamId ??= await chooseTeam(cmd, client);
       const team = await client.teams.get(teamId);
+      // A stored team's pins; null for a code-defined team.
+      const pins = await teamMembers(client, teamId);
 
       const format = getOutputFormat(cmd);
       if (format === "json") {
-        outputDetail(cmd, team as Record<string, unknown>, {
-          labels: [],
-          keys: [],
-        });
+        outputDetail(
+          cmd,
+          { ...(team as Record<string, unknown>), ...(pins ? { member_pins: pins } : {}) },
+          { labels: [], keys: [] },
+        );
         return;
       }
 
@@ -144,6 +163,9 @@ teamsCommand
           keys: ["id", "name", "mode", "description", "model", "members"],
         },
       );
+      if (pins && pins.length > 0) {
+        process.stdout.write(`\n${[...memberTable(pins), ...memberNotes(teamId, pins)].join("\n")}\n`);
+      }
     } catch (err) {
       if (isPromptCancellation(err)) throw err;
       handleError(err, {
@@ -617,10 +639,215 @@ teamsCommand
     }
   });
 
+// ---------------------------------------------------------------------------
+// Team manifests (ixora/v3, kind: Team): apply, diff, create, delete
+// ---------------------------------------------------------------------------
+
+teamsCommand
+  .command("apply")
+  .argument("<manifest>", "Team manifest file, or a folder holding team.yaml")
+  .description(
+    "Apply a team manifest: a new team version when the definition changed or a member has a newer version",
+  )
+  .option("--dry-run", "Show what apply would change without writing (same as `teams diff`)")
+  .option(
+    "--expect-version <n>",
+    "Stop if the team's current version is not N (another apply landed first)",
+    parsePositiveInt,
+  )
+  .action(async (manifest: string, options: { expectVersion?: number }, cmd) => {
+    await teamManifestAction(cmd, manifest, isDryRun(cmd) ? "diff" : "apply", options.expectVersion);
+  });
+
+teamsCommand
+  .command("diff")
+  .argument("<manifest>", "Team manifest file, or a folder holding team.yaml")
+  .description("Show what `teams apply` would change on the instance, and each member's pin (writes nothing)")
+  .action(async (manifest: string, _options, cmd) => {
+    await teamManifestAction(cmd, manifest, "diff");
+  });
+
+function collectMember(value: string, previous: string[] = []): string[] {
+  return [...previous, value];
+}
+
+teamsCommand
+  .command("create")
+  .argument("<team_id>", "Id of the new team")
+  .description(
+    "Create a team of applied agents from flags, with no manifest file (create only: change it later with `teams apply`)",
+  )
+  .requiredOption("--member <agent_id>", "An applied ixora/v3 agent the leader delegates to (repeatable)", collectMember)
+  .option("--name <name>", "Display name (default: from the id, e.g. shop-team → Shop Team)")
+  .option("--description <text>", "What the team is for")
+  .option("--instructions <text>", "The leader's instructions")
+  .option("--model <provider:model-id>", "The leader's model, used while the instance catalog holds it")
+  .option("--mode <mode>", `How the leader works with its members: ${TEAM_MODES.join(", ")}`)
+  .option("--dry-run", "Show what create would do without writing")
+  .action(
+    async (
+      teamId: string,
+      options: {
+        member: string[];
+        name?: string;
+        description?: string;
+        instructions?: string;
+        model?: string;
+        mode?: string;
+      },
+      cmd,
+    ) => {
+      try {
+        if (options.mode !== undefined && !(TEAM_MODES as readonly string[]).includes(options.mode)) {
+          throw new ManifestError(`--mode must be one of ${TEAM_MODES.join(", ")}, not '${options.mode}'.`);
+        }
+        const manifest: TeamManifest = {
+          apiVersion: "ixora/v3",
+          kind: "Team",
+          id: teamId,
+          name: options.name ?? titleFromId(teamId),
+          ...(options.description !== undefined ? { description: options.description } : {}),
+          ...(options.instructions !== undefined ? { instructions: options.instructions } : {}),
+          ...(options.model !== undefined ? { model: options.model } : {}),
+          ...(options.mode !== undefined ? { mode: options.mode as TeamManifest["mode"] } : {}),
+          members: options.member,
+        };
+        const bundle: TeamBundle = { manifest, files: {}, source: { ref: null, commit: null, dirty: false } };
+        const client = getClient(cmd);
+        // Diff first: create never changes a team that exists.
+        const planned = await submitTeamBundle(client, bundle, "diff");
+        if (planned.previous_version != null) {
+          writeError(
+            `Team '${teamId}' exists at version ${planned.previous_version}. \`teams create\` only creates a team: change it by applying its manifest with \`ixora teams apply <manifest>\`.`,
+          );
+          process.exitCode = 1;
+          return;
+        }
+        if (isDryRun(cmd)) {
+          reportTeamResult(cmd, planned, "diff");
+          return;
+        }
+        reportTeamResult(cmd, await submitTeamBundle(client, bundle, "apply"), "apply");
+      } catch (err) {
+        handleTeamManifestError(err, cmd, teamId);
+      }
+    },
+  );
+
+teamsCommand
+  .command("delete")
+  .argument("<team_id>", "Id of a stored team to archive")
+  .description(
+    "Archive a stored team (its id stays taken; undo with `components restore`). Its member agents are unchanged",
+  )
+  .option("--dry-run", "Verify the team exists and emit the plan as JSON")
+  .action(async (teamId: string, _options, cmd) => {
+    try {
+      const client = getClient(cmd);
+      // Only a stored team: never an agent or workflow by mistake, and a
+      // code-defined team has no component to archive.
+      let type: string | null | undefined;
+      try {
+        type = (await client.components.get(teamId)).component_type;
+      } catch (err) {
+        if (!isNotFoundError(err)) throw err;
+        writeError(
+          `Stored team '${teamId}' not found. \`teams delete\` archives a team stored on the instance; a code-defined team cannot be deleted. Run \`ixora teams list\` to see team IDs.`,
+        );
+        process.exitCode = 1;
+        return;
+      }
+      if (type !== "team") {
+        writeError(
+          `'${teamId}' is a${type === "agent" ? "n" : ""} ${type ?? "component"}, not a team. Archive an agent with \`ixora agents delete ${teamId}\`.`,
+        );
+        process.exitCode = 1;
+        return;
+      }
+      if (isDryRun(cmd)) {
+        emitDryRunPlan({ action: "teams.delete", target: teamId });
+        return;
+      }
+      await client.components.delete(teamId);
+      reportMutation(
+        cmd,
+        { team_id: teamId, action: "archived" },
+        `Team ${teamId} archived (restore with \`ixora components restore ${teamId}\`). Its id stays taken, and its members are unchanged.`,
+      );
+    } catch (err) {
+      handleError(err, {
+        resource: "Team",
+        identifier: teamId,
+        listCommand: "ixora teams list",
+        ...urlContext(cmd),
+      });
+    }
+  });
+
+/** `teams apply` / `diff`: load the manifest and its instructions file, then let the server compile, pin and (apply) write. */
+async function teamManifestAction(
+  cmd: Command,
+  pathArg: string,
+  mode: "apply" | "diff",
+  expectVersion?: number,
+): Promise<void> {
+  let teamId: string | undefined;
+  try {
+    const loaded = loadTeamManifest(pathArg);
+    teamId = typeof loaded.manifest.id === "string" ? loaded.manifest.id : undefined;
+    const client = getClient(cmd);
+    reportTeamResult(cmd, await submitTeamBundle(client, teamBundle(loaded, expectVersion), mode), mode);
+  } catch (err) {
+    handleTeamManifestError(err, cmd, teamId);
+  }
+}
+
+/** JSON in a pipe; else the report on stdout and the server's warnings on stderr. */
+function reportTeamResult(cmd: Command, result: TeamApplyResponse, mode: "apply" | "diff"): void {
+  if (getOutputFormat(cmd) !== "table") {
+    printJson(result);
+    return;
+  }
+  const lines = formatTeamReport(result, { mode, instance: instanceLabel(cmd) });
+  if (mode === "apply" && result.action === "created") {
+    lines.push(`Run it: ixora teams run ${result.team_id} '<message>'`);
+  }
+  process.stdout.write(`${lines.join("\n")}\n`);
+  for (const warning of result.warnings) writeWarning(warning);
+}
+
+/**
+ * A manifest the CLI cannot read, a manifest the server refuses
+ * (`manifest_invalid`) and a 409 (an id another component holds, an archived
+ * team, an apply that landed first) print the sentence as is. An archived
+ * team's sentence names agno's route, so it gets the command that restores it.
+ */
+function handleTeamManifestError(err: unknown, cmd: Command, teamId?: string): void {
+  if (
+    err instanceof ManifestError ||
+    (err instanceof APIError && (err.status === 409 || err.errorId === "manifest_invalid"))
+  ) {
+    const message = err instanceof APIError ? sanitizeServerMessage(err.message) : err.message;
+    const hint =
+      err instanceof APIError && err.errorId === "team_archived" && teamId
+        ? `\n  Restore it with \`ixora components restore ${teamId}\`, or choose another id.`
+        : "";
+    writeError(`${message}${hint}`);
+    process.exitCode = 1;
+    return;
+  }
+  handleError(err, {
+    resource: "Team",
+    identifier: teamId,
+    listCommand: "ixora teams list",
+    ...urlContext(cmd),
+  });
+}
+
 /** `set-model` with no team_id: choose in a terminal with table output; otherwise it is required. */
 async function chooseTeam(cmd: Command, client: AgentOSClient): Promise<string> {
   if (!canPick(cmd)) throw needArgument("a team ID", "ixora teams list");
   return pickOne("Team", componentChoices(await client.teams.list()), {
-    empty: `No teams on ${instanceLabel(cmd)}. Create one first: ixora components create --name <name> --type team`,
+    empty: `No teams on ${instanceLabel(cmd)}. Create one first: ixora teams apply <manifest>`,
   });
 }

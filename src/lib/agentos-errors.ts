@@ -433,6 +433,10 @@ const SOURCE_REFUSALS: Record<string, { exitCode: number; hint?: (agent?: string
   // neither prints a hint.
   agent_id_reserved: { exitCode: 1 },
   connection_required: { exitCode: 1 },
+  // Team manifests (ixora-tb phase 3): the server's sentence names the id and
+  // what to do; `teams apply` adds the restore command to team_archived.
+  team_id_taken: { exitCode: 1 },
+  team_archived: { exitCode: 1 },
   agent_needs_conversion: {
     exitCode: 1,
     hint: () =>

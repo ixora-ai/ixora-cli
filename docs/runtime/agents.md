@@ -661,7 +661,7 @@ skills: [ibmi]                       # a name, {name, scope, version}, or {path:
 | Key | Purpose |
 |---|---|
 | `apiVersion` | `ixora/v3`. Required. The CLI refuses any other value before it sends anything, and the instance refuses an `ixora/v2` manifest (`manifest_invalid`) with a message that says to convert it. |
-| `kind` | `Agent`. Required. |
+| `kind` | `Agent`. Required. A team manifest (`kind: Team`) is refused here and applied with [`ixora teams apply`](teams.md#team-manifests). |
 | `id` | Stable agent id. Required. No whitespace, and none of `/ \ ? # %`. |
 | `name` | Display name. Required. |
 | `description` | Description. |
