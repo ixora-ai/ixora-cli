@@ -1052,61 +1052,45 @@ describe("connection documents", () => {
   it.each([
     ["bigquery", { project: "p" }, "p"],
     ["cloud-sql-postgres", { project: "p", region: "r", instance: "i", database: "db", user: "u" }, "u@p/i/db"],
-    ["mongodb", { uri: "mongodb://u:hunter2@h:27017/db" }, "mongodb://u@h:27017/db"],
-    ["mongodb", { uri: "mongodb://u:${MONGO_PW}@h/db" }, "mongodb://u:${MONGO_PW}@h/db"],
-    ["elasticsearch", { addresses: ["https://es:9200", "https://es2:9200"], apikey: "${K}" }, "https://es:9200"],
+    ["elasticsearch", { hosts: ["es1:9200", "es2:9200"] }, "es1:9200"],
     ["falkordb", { host: "h", port: 6379, username: "fk", password: "${P}", graph: "g" }, "fk@h"],
-    ["looker", { base_url: "https://looker.example.com", client_id: "c" }, "https://looker.example.com"],
-    ["oracle", { user: "scott", connectionString: "db:1521/ORCL" }, "scott@db:1521/ORCL"],
-    ["http", { baseUrl: "https://api.example.com" }, "https://api.example.com"],
-  ])("connectionTarget of a %s connection reads the endpoint keys it has", (type, document, target) => {
+    ["postgres", { host: "fe80::1", user: "u" }, "u@fe80::1"],
+    ["postgres", { host: "[fe80::1]" }, "[fe80::1]"],
+    ["postgres", { host: "db-${ENV}.example.com", database: "${DB}" }, "db-${ENV}.example.com/${DB}"],
+    ["postgres", { host: "${H}", user: "${U}" }, "${U}@${H}"],
+    ["mysql", { host: "10.0.0.5", user: 42, database: "sales.v2-db" }, "42@10.0.0.5/sales.v2-db"],
+  ])("connectionTarget of a %s connection shows its discrete endpoint fields", (type, document, target) => {
+    expect(connectionTarget({ type, document: document as Record<string, unknown> })).toBe(target);
+  });
+
+  it.each([
+    ["mongodb", { uri: "mongodb://u:s3cr3t@h:27017/db" }, "(uri)"],
+    ["mongodb", { uri: "mongodb://u:${MONGO_PW}@h/db" }, "(uri)"],
+    ["elasticsearch", { addresses: ["https://es:9200"], apikey: "${K}" }, "(addresses)"],
+    ["looker", { base_url: "https://looker.example.com", client_id: "c" }, "(base_url)"],
+    ["oracle", { user: "scott", connectionString: "db:1521/ORCL" }, "scott@(connectionString)"],
+    ["http", { baseUrl: "https://api.example.com/v1?token=s3cr3t#frag" }, "(baseUrl)"],
+    ["http", { url: "https://h:443/;AccountKey=s3cr3t" }, "(url)"],
+    ["http", { url: "https://s3cr3t@h/x" }, "(url)"],
+    ["http", { url: "https://h/s3cr3t/x" }, "(url)"],
+    ["postgres", { uri: "postgres://u:ab@cd/s3cr3t@h/db" }, "(uri)"],
+    ["postgres", { uri: "postgres://u:ab#cds3cr3t@h/db" }, "(uri)"],
+    ["postgres", { uri: "postgres://u:ab?cds3cr3t@h/db" }, "(uri)"],
+    ["mssql", { connectionString: "jdbc:sqlserver://h:1433;databaseName=d;password=s3cr3t" }, "(connectionString)"],
+    ["mssql", { user: "u", connectionString: "Password=s3cr3t;Encrypt=true" }, "u@(connectionString)"],
+    ["mssql", { connectionString: "Server=h;Password=x;Server=s3cr3t" }, "(connectionString)"],
+    ["postgres", { connectionString: "host=h password='x host=s3cr3t'" }, "(connectionString)"],
+    ["spanner", { apiEndpoint: "https://s3cr3t.example.com" }, "(apiEndpoint)"],
+    ["dgraph", { dgraphUrl: "https://u:s3cr3t@h" }, "(dgraphUrl)"],
+    ["postgres", { host: "h;Password=s3cr3t" }, "(host)"],
+    ["postgres", { host: "u:s3cr3t@h", uri: "postgres://h" }, "(host)"],
+    ["postgres", { host: "h", user: "u:s3cr3t" }, "h"],
+    ["elasticsearch", { hosts: ["u:s3cr3t@es"] }, "(hosts)"],
+    ["postgres", { host: "h", database: "d?password=s3cr3t" }, "h"],
+  ])("connectionTarget of a %s connection names a URL or connection-string field and shows nothing from its value", (type, document, target) => {
     const out = connectionTarget({ type, document: document as Record<string, unknown> });
     expect(out).toBe(target);
-    expect(out).not.toContain("hunter2");
-  });
-
-  it.each([
-    ["http", { baseUrl: "https://api.example.com/v1?token=s3cr3t#frag" }, "https://api.example.com/v1"],
-    ["mongodb", { uri: "mongodb://u:s3cr3t@h:27017/db?authSource=admin&password=s3cr3t" }, "mongodb://u@h:27017/db"],
-    ["mssql", { connectionString: "Server=h;Password=s3cr3t" }, "h"],
-    ["mssql", { user: "sa", connectionString: "Data Source=tcp:h,1433;User ID=sa;Pwd=s3cr3t" }, "sa@tcp:h,1433"],
-    ["postgres", { connectionString: "host=h port=5432 password=s3cr3t" }, "h"],
-    ["oracle", { connectionString: "(DESCRIPTION=(ADDRESS=(HOST=h)(PORT=1521)))" }, "h"],
-    ["mssql", { user: "u", connectionString: "Password=s3cr3t;Encrypt=true" }, "u@(connectionString not shown)"],
-    ["mssql", { connectionString: "Server=tcp://h;Password=s3cr3t" }, "tcp://h"],
-    ["http", { connectionString: "Endpoint=https://h:443/;AccountKey=s3cr3t" }, "https://h:443/"],
-    ["http", { url: "https://h:443/;AccountKey=s3cr3t" }, "https://h:443/"],
-    ["mssql", { connectionString: "jdbc:sqlserver://h:1433;databaseName=d;password=s3cr3t" }, "(connectionString not shown)"],
-    ["postgres", { connectionString: "host=h password='x host=s3cr3t'" }, "(connectionString not shown)"],
-    ["postgres", { connectionString: 'Server=h;Password="x;Server=s3cr3t"' }, "(connectionString not shown)"],
-  ])("connectionTarget of a %s connection shows no query string, fragment or connection-string secret", (type, document, target) => {
-    const out = connectionTarget({ type, document: document as Record<string, unknown> });
-    expect(out).toBe(target);
-    expect(out).not.toContain("s3cr3t");
-  });
-
-  it.each([
-    ["postgres://u:ab#cdSECRET@h/db", "postgres://…"],
-    ["postgres://u:ab?cdSECRET@h/db", "postgres://…"],
-    ["postgres://u:ab/cdSECRET@h/db", "postgres://…"],
-    ["postgres://u:p@ssSECRET@h/db", "postgres://…"],
-    ["postgres://u:pw@h/db?x=a@SECRET", "postgres://…"],
-    ["https://h:443/x?t=a@SECRET", "https://…"],
-    ["postgres://u:SECRET@bad host/db", "postgres://…"],
-  ])("connectionTarget of the URL %s shows only its scheme when its user info or host does not parse", (uri, target) => {
-    const out = connectionTarget({ type: "postgres", document: { uri } });
-    expect(out).toBe(target);
-    expect(out).not.toContain("SECRET");
-  });
-
-  it.each([
-    ["host", { host: "h;Password=SECRET" }, "(host not shown)"],
-    ["addresses", { addresses: ["u:SECRET@es"] }, "(addresses[0] not shown)"],
-    ["connectionString", { user: "u", connectionString: "SECRET only" }, "u@(connectionString not shown)"],
-  ])("connectionTarget names the %s field instead of a value that is not a host", (_key, document, target) => {
-    const out = connectionTarget({ type: "postgres", document: document as Record<string, unknown> });
-    expect(out).toBe(target);
-    expect(out).not.toContain("SECRET");
+    expect(out).not.toMatch(/s3cr3t|MONGO_PW|:\/\/|ORCL|example\.com|es:9200/);
   });
 
   it("documentReferences lists each ${NAME} once, in order", () => {
@@ -1227,6 +1211,14 @@ describe("connection documents", () => {
         api_key: "false",
         headers: { "X-Api-Key": " TRUE " },
       });
+    });
+
+    it("strips the whitespace Python's str.strip() strips before reading true or false", () => {
+      expect(withSet({}, { token: '"\\u0085true\\u001f"', api_key: '" \\u3000False\\t"' })).toEqual({
+        token: "\u0085true\u001f",
+        api_key: " \u3000False\t",
+      });
+      expect(() => withSet({}, { token: '"\\ufefftrue"' })).toThrow("--set token holds a credential as literal text.");
     });
 
     it("checks only the --set values, not the document they are applied to", () => {

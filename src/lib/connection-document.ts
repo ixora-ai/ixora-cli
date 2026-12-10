@@ -76,101 +76,57 @@ export const SQLITE = "sqlite";
 export const PASSWORD = "PASSWORD";
 export const DEFAULT_IBMI_PORT = 8076;
 
-/** The keys that name where a source is, in the order `connectionTarget` reads them. */
-const ENDPOINT_KEYS = ["host", "uri", "url", "connectionString", "baseUrl", "base_url"];
+/** The fields that hold a URL or a connection string; TARGET shows only the field's name, never its value. */
+const URL_KEYS = ["uri", "url", "connectionString", "baseUrl", "base_url", "apiEndpoint", "dgraphUrl"];
 
-/** The server key of a `key=value` connection string (ADO `Server=`, libpq `host=`, an Oracle descriptor's `(HOST=`, Azure `Endpoint=`) and its value. */
-const SERVER_PART = /(?:^|[;\s(])\s*(?:server|data source|host|hostname|hostaddr|addr|address|endpoint)\s*=\s*([^;\s()]+)/i;
-
-const URL_SCHEME = /^([a-z][a-z0-9+.-]*):\/\//i;
-/** A host as a TARGET may show it: a `${NAME}`, a hostname or IPv4 address, or a bracketed IPv6 address, with an optional port. */
-const HOST = /^(?:\$\{[A-Z][A-Z0-9_]*\}|[A-Za-z0-9_][A-Za-z0-9_.-]*|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$/;
-/** A connection string's server value: a host, optionally after `tcp:` and with a `,port` (SQL Server). */
-const SERVER = /^(?:tcp:)?(?:[A-Za-z0-9_][A-Za-z0-9_.-]*|\[[0-9A-Fa-f:.]+\])(?:[:,]\d{1,5})?$/;
-/** A path whose segments hold only unreserved characters. */
-const PATH = /^(?:\/[A-Za-z0-9._~%-]*)*$/;
+/** A user TARGET may show: plain text with no `:`, at most 128 characters. */
+const USER = /^[A-Za-z0-9._\-\\$@{}]{1,128}$/;
+/** A host TARGET may show: hostname characters and `${NAME}` references (a hostname, an IPv4 address), or an IPv6 address, bare or in brackets. */
+const HOST = /^(?:(?:[A-Za-z0-9_.-]|\$\{[A-Z][A-Z0-9_]*\})+|[0-9A-Fa-f.]*:[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*|\[[0-9A-Fa-f:.]+\])$/;
+/** A project or instance name. */
+const NAME = /^[A-Za-z0-9_.-]+$/;
+/** A database name: identifier characters, dots and hyphens, or a `${NAME}` reference. */
+const DATABASE = /^(?:[A-Za-z0-9_.-]+|\$\{[A-Z][A-Z0-9_]*\})$/;
 
 /**
- * A URL as a TARGET shows it: `scheme://user@host[:port][/path]`, with a
- * `${NAME}` password kept as written, built only from the parts this parser
- * extracts. The user info ends at the last `@`; when the user holds any of
- * `:/?#@`, a password holds any of `/?#@`, or the host fails `HOST`, the
- * split is ambiguous and the result is `scheme://…`. A path that fails
- * `PATH` is left out, and nothing after a `?`, `#` or `;` is shown.
- */
-function printableUrl(value: string, scheme: string): string {
-  const rest = value.slice(scheme.length + 3);
-  const fallback = `${scheme}://…`;
-  const at = rest.lastIndexOf("@");
-  const server = rest.slice(at + 1);
-  const hostEnd = server.search(/[/?#;]/);
-  const host = hostEnd < 0 ? server : server.slice(0, hostEnd);
-  if (!HOST.test(host)) return fallback;
-  let userinfo = "";
-  if (at >= 0) {
-    const info = rest.slice(0, at);
-    const colon = info.indexOf(":");
-    const user = colon < 0 ? info : info.slice(0, colon);
-    const password = colon < 0 ? "" : info.slice(colon + 1);
-    if (/[:/?#@]/.test(user) || /[/?#@]/.test(password)) return fallback;
-    if (user) userinfo = WHOLE_REF.test(password) ? `${user}:${password}@` : `${user}@`;
-  }
-  const tail = hostEnd < 0 ? "" : server.slice(hostEnd);
-  const pathEnd = tail.search(/[?#;]/);
-  const path = pathEnd < 0 ? tail : tail.slice(0, pathEnd);
-  return `${scheme}://${userinfo}${host}${PATH.test(path) ? path : ""}`;
-}
-
-/**
- * The part of an endpoint that is safe to print, or null when the value does
- * not parse strictly. A URL goes through `printableUrl`. Text with a `=` in it
- * is a connection string and shows only its server value, as a URL or a
- * `SERVER`; one with a quote or a brace shows nothing, because a quoted value
- * can hide a `host=` inside a password. Any other text shows when it is a
- * `HOST` with an optional `PATH`.
- */
-function printableEndpoint(endpoint: string): string | null {
-  const scheme = URL_SCHEME.exec(endpoint);
-  if (scheme) return printableUrl(endpoint, scheme[1] as string);
-  if (endpoint.includes("=")) {
-    if (/['"{]/.test(endpoint)) return null;
-    const server = SERVER_PART.exec(endpoint)?.[1];
-    if (!server) return null;
-    const url = URL_SCHEME.exec(server);
-    if (url) return printableUrl(server, url[1] as string);
-    return SERVER.test(server) ? server : null;
-  }
-  const slash = endpoint.indexOf("/");
-  const host = slash < 0 ? endpoint : endpoint.slice(0, slash);
-  const path = slash < 0 ? "" : endpoint.slice(slash);
-  return HOST.test(host) && PATH.test(path) ? endpoint : null;
-}
-
-/**
- * `user@endpoint/database` from whichever of these keys a document has:
- * `user` or `username`; the first of the endpoint keys, `addresses[0]` or
- * `hosts[0]`, else `project` with `/instance` when present; then
- * `/database`. The endpoint shows only what `printableEndpoint` builds, and
- * `(<field> not shown)` when the field's value does not parse as a host.
- * `USER@host` for ibmi, the file for sqlite.
+ * `user@endpoint/database`, built only from discrete fields that are not
+ * credentials; no URL or connection string is parsed or printed. The user is
+ * `user` or `username` when it is a number or a `USER`. The endpoint is the
+ * first present of `host` (a `HOST`), `addresses[0]` or `hosts[0]` (a `HOST`
+ * with an optional `:port`), and `project` with `/instance`; a value that
+ * fails its test shows as the field's name, such as `(host)`. Without any of
+ * them, a URL or connection-string field shows as its name, such as `(uri)`.
+ * The database follows when it is a `DATABASE`. `USER@host` for ibmi, the
+ * file for sqlite.
  */
 export function connectionTarget(conn: Pick<ConnectionView, "type" | "document">): string {
   const doc = conn.document;
   const text = (value: unknown): string => (typeof value === "string" || typeof value === "number" ? String(value) : "");
   if (conn.type === SQLITE) return text(doc.database);
-  const user = text(doc.user) || text(doc.username);
-  const first = (key: string): string => (Array.isArray(doc[key]) ? text((doc[key] as unknown[])[0]) : "");
-  const fields: [string, string][] = [
-    ...ENDPOINT_KEYS.map((key): [string, string] => [key, text(doc[key])]),
-    ["addresses[0]", first("addresses")],
-    ["hosts[0]", first("hosts")],
-    ["project", [text(doc.project), text(doc.instance)].filter(Boolean).join("/")],
-  ];
-  const [field, value] = fields.find(([, v]) => v) ?? ["", ""];
-  const endpoint = value ? (printableEndpoint(value) ?? `(${field} not shown)`) : "";
+  const present = (value: unknown): boolean => value !== undefined && value !== null && value !== "";
+  const userValue = present(doc.user) ? doc.user : doc.username;
+  const user =
+    typeof userValue === "number" || (typeof userValue === "string" && USER.test(userValue)) ? String(userValue) : "";
+  const endpoint = ((): string => {
+    if (present(doc.host)) return typeof doc.host === "string" && HOST.test(doc.host) ? doc.host : "(host)";
+    for (const key of ["addresses", "hosts"]) {
+      const list = doc[key];
+      if (!Array.isArray(list) || !present(list[0])) continue;
+      const first = list[0];
+      const ok = typeof first === "string" && (HOST.test(first) || HOST.test(first.replace(/:\d{1,5}$/, "")));
+      return ok ? first : `(${key})`;
+    }
+    if (present(doc.project)) {
+      if (typeof doc.project !== "string" || !NAME.test(doc.project)) return "(project)";
+      const instance = typeof doc.instance === "string" && NAME.test(doc.instance) ? `/${doc.instance}` : "";
+      return `${doc.project}${instance}`;
+    }
+    const named = URL_KEYS.find((key) => typeof doc[key] === "string" && doc[key] !== "");
+    return named ? `(${named})` : "";
+  })();
   const at = user && endpoint ? `${user}@${endpoint}` : endpoint || user;
   if (conn.type === IBMI) return at;
-  const database = text(doc.database);
+  const database = typeof doc.database === "string" && DATABASE.test(doc.database) ? doc.database : "";
   return database ? `${at}/${database}` : at;
 }
 
@@ -286,6 +242,8 @@ function setValue(raw: string): unknown {
 
 const WHOLE_REF = /^\$\{[A-Z][A-Z0-9_]*\}$/;
 const HAS_REF = /\$\{[A-Z][A-Z0-9_]*\}/;
+/** The whitespace at either end that Python's `str.strip()` removes; unlike JavaScript's `trim()`, it keeps U+FEFF and removes U+001C-U+001F and U+0085. */
+const PY_STRIP = /^[\t\n\v\f\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t\n\v\f\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g;
 
 /**
  * Where the password of a URL written as `scheme://user:password@host` sits
@@ -330,12 +288,12 @@ function credentialKey(key: string): boolean {
  * non-empty text at a credential key without a `${NAME}`, or a URL whose
  * password is not one. As the platform's `credential_text` reads it, a
  * number counts as its text, and a boolean or the text `true` or `false` in
- * any case, around any whitespace, is never a credential.
+ * any case, around the whitespace Python's `str.strip()` removes, is never a credential.
  */
 function literalCredential(value: unknown, path: string, key: string | null): string | null {
   if (typeof value === "number") return key !== null && credentialKey(key) ? path : null;
   if (typeof value === "string") {
-    const flag = ["true", "false"].includes(value.trim().toLowerCase());
+    const flag = ["true", "false"].includes(value.replace(PY_STRIP, "").toLowerCase());
     if (key !== null && credentialKey(key) && value !== "" && !flag && !HAS_REF.test(value)) return path;
     const url = urlPassword(value);
     return url && !WHOLE_REF.test(url.password) ? path : null;
