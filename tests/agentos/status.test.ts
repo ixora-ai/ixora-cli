@@ -172,7 +172,7 @@ describe("status", () => {
     );
     expect(out).toContain("→ ixora agents apply <manifest> --connection <source>=<name>");
     expect(out).toContain("jobs  not runnable: the built-in agent ibmi-agent is not applied");
-    expect(out).toContain("→ an admin applies it: ixora agents apply --catalog ibmi-agent --connection system=<connection>");
+    expect(out).toContain("→ an admin applies it from the Ixora repository: ixora agents apply examples/ibmi-agents/ibmi-agent --connection system=<connection>");
     expect(out).toContain("helper  not runnable: it uses IBM i tools without a sources: block");
     expect(out).not.toMatch(/agents bind|connections default/);
   });

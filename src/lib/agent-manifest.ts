@@ -557,46 +557,12 @@ export function loadManifest(pathArg: string): LoadedManifest {
   const file = resolveManifestPath(pathArg);
   const baseDir = dirname(file);
   const manifest = parseManifestYaml(readText(file, "Manifest"), pathArg);
-  return resolveReferences(manifest, file, baseDir, (key, field) => readText(join(baseDir, key), field));
-}
-
-/**
- * A catalog agent (`GET /catalog/{id}`) as a loaded manifest: its
- * `agent.yaml` is read from `files`, and so is each file it references, so
- * the bundle holds only what the manifest names, as a local apply's does.
- */
-export function loadCatalogManifest(id: string, files: Record<string, string>): LoadedManifest {
-  const label = `catalog agent ${id}`;
-  const text = files[MANIFEST_FILE];
-  if (typeof text !== "string") throw new ManifestError(`The ${label} has no ${MANIFEST_FILE}.`);
-  const manifest = parseManifestYaml(text, label);
-  if (manifest.skills?.some((ref) => typeof ref !== "string" && ref.path)) {
-    // A skill folder is pushed from disk, and a catalog agent has none.
-    throw new ManifestError(`The ${label} names a skill by path; a catalog agent names skills by name.`);
-  }
-  return resolveReferences(manifest, MANIFEST_FILE, "", (key, field) => {
-    const body = files[key];
-    if (typeof body !== "string") throw new ManifestError(`${field} not found in the ${label}: ${key}`);
-    return body;
-  });
-}
-
-/**
- * Validate a parsed manifest and read every file it references through
- * `read` (keyed by its normalized bundle path).
- */
-function resolveReferences(
-  manifest: AgentManifest,
-  file: string,
-  baseDir: string,
-  read: (key: string, field: string) => string,
-): LoadedManifest {
   validateManifest(manifest);
 
   const files: Record<string, string> = {};
   const include = (ref: string, field: string): string => {
     const key = bundlePath(ref, field);
-    files[key] = read(key, field);
+    files[key] = readText(join(baseDir, key), field);
     return key;
   };
 

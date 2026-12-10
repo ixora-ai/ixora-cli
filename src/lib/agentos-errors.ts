@@ -428,19 +428,16 @@ const SOURCE_REFUSALS: Record<string, { exitCode: number; hint?: (agent?: string
   agent_needs_apply: { exitCode: 1, hint: () => "Apply the agent's manifest again: ixora agents apply <manifest>" },
   connection_in_use: { exitCode: 1, hint: () => CONNECTION_IN_USE_HINT },
   // Built-in agents (ixora-tb phase 2, S3).
-  // The server's sentence names the --catalog command.
+  // The server's sentence says who applies an agent with a reserved id, and
+  // which command applies ibmi-agent from the Ixora repository's examples, so
+  // neither prints a hint.
   agent_id_reserved: { exitCode: 1 },
-  connection_required: {
-    exitCode: 1,
-    hint: () =>
-      "An admin applies the built-in agent: ixora agents apply --catalog ibmi-agent --connection system=<connection>",
-  },
+  connection_required: { exitCode: 1 },
   agent_needs_conversion: {
     exitCode: 1,
     hint: () =>
       "Write the agent as an ixora/v3 manifest with a sources: block and apply it: ixora agents apply <manifest>",
   },
-  catalog_agent_not_found: { exitCode: 1 },
   // IBM i on the same path (ixora-tb phase 2, S4).
   tool_needs_approval: {
     exitCode: 1,

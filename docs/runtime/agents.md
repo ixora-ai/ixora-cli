@@ -14,9 +14,7 @@ ixora agents pending [run_id]
 ixora agents resume <agent_id> <run_id>
 ixora agents cancel <agent_id> <run_id>
 ixora agents init <dir> [--name <name>] [--source-type postgres|mysql|sqlite|ibmi]
-ixora agents catalog [id]
 ixora agents apply <manifest|dir> [--dry-run] [--expect-version <n>] [--connection <source>=<name> …] [--yes] [--trust <source>=sha256:…]
-ixora agents apply --catalog <id> [--dry-run] [--connection <source>=<name> …] [--yes]
 ixora agents diff <manifest|dir> [--connection <source>=<name> …] [--yes] [--trust <source>=sha256:…]
 ixora agents sources <agent_id>
 ixora agents sources check <agent_id>
@@ -53,9 +51,12 @@ show member` lists what your instance's role holds.
 - **The agent's owner or an admin** can apply new versions, roll back, set
   the default model, set the approval mode, and delete (archive) it. The owner
   is whoever first applied the agent. Anyone else gets `403 not_agent_owner`.
-- **Built-in agents** have no owner. Only an admin applies a catalog agent or
-  sets a built-in agent's model or approval mode. No manifest can take a
-  built-in agent's id.
+- **Built-in agents** have no owner. Only an admin sets a built-in agent's
+  model or approval mode. No manifest can take a built-in agent's id.
+- **The IBM i example agents** (`ibmi-agent`, `ibmi-security-agent`,
+  `ibmi-sysadmin-agent`, `ibmi-knowledge-agent`) have ids that the built-in
+  IBM i team depends on, so only an admin applies an agent with one of those
+  ids. Anyone else gets `403 agent_id_reserved`.
 
 Sign-in and roles: [`access.md`](access.md).
 
@@ -839,17 +840,22 @@ personal scope, and says so on stderr.
   manifest defined (`agent_id_taken`, `agent_archived`);
 - an agent you do not own (`403 not_agent_owner`).
 
-**A catalog agent.** `apply --catalog <id>` applies one of the instance's
-catalog agents (see [`catalog`](#catalog-id)) in place of a local manifest. The
-CLI reads the agent's files from `GET /catalog/{id}` and sends its manifest and
-the files the manifest references through `POST /manifests:apply`, so every
-rule above holds, `--connection`, `--yes` and `--dry-run` included. The bundle
-carries no git source. Only an admin applies a catalog agent; anyone else gets
-`403 agent_id_reserved`. Name a manifest or `--catalog`, not both.
+**The IBM i example agents.** The Ixora repository keeps four IBM i agents as
+manifests in `examples/ibmi-agents/`, one folder per agent with its
+`agent.yaml` and `instructions.md`. You apply one from a checkout of that
+repository like any other manifest, and `--connection` names the stored IBM i
+connection that its `system` source runs on (the knowledge agent has no source
+and needs no `--connection`):
 
 ```bash
-ixora agents apply --catalog ibmi-agent --connection system=acmedev_ro
+ixora agents apply examples/ibmi-agents/ibmi-agent --connection system=acmedev
 ```
+
+The built-in IBM i team runs on source `system` of the applied `ibmi-agent`, so
+until an admin applies it a team run is refused with `409 connection_required`.
+Only an admin applies an agent under one of these ids, and anyone else gets
+`403 agent_id_reserved`; a member can apply a copy after changing its `id`. The
+folder's README lists what each agent needs from the instance.
 
 **Read-only on the instance.** An agent applied from a manifest refuses
 definition edits through [`components`](components.md) or the UI
@@ -1210,23 +1216,6 @@ curated SQL toolsets; `ixora agents toolsets list` lists them all.
 ixora agents prebuilt
 ixora agents prebuilt postgres
 ```
-
-## `catalog [id]`
-
-The instance's catalog holds the built-in IBM i agents (`ibmi-agent`,
-`ibmi-security-agent`, `ibmi-sysadmin-agent`, `ibmi-knowledge-agent`) as
-`ixora/v3` manifests. Without an id the command lists them with the columns
-`ID`, `NAME`, `SOURCES` and `APPLIED`; with an id it prints that agent's
-`agent.yaml`. `-o json` prints the route's answer unchanged.
-
-```bash
-ixora agents catalog
-ixora agents catalog ibmi-agent
-```
-
-An admin applies one with `ixora agents apply --catalog <id>`. The built-in
-IBM i team runs on source `system` of the applied `ibmi-agent`, so until an
-admin applies it a team run is refused with `409 connection_required`.
 
 ## `versions <agent_id>` / `rollback <agent_id> <version>`
 

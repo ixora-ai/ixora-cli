@@ -174,7 +174,7 @@ function runFix(rt: AgentRuntime): Attention {
     return {
       subject: rt.id,
       problem: "not runnable: the built-in agent ibmi-agent is not applied",
-      fix: "an admin applies it: ixora agents apply --catalog ibmi-agent --connection system=<connection>",
+      fix: "an admin applies it from the Ixora repository: ixora agents apply examples/ibmi-agents/ibmi-agent --connection system=<connection>",
     };
   }
   if (rt.source === "stored") {
