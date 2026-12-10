@@ -56,6 +56,8 @@ Added connection crm_ro (postgres, instance).
 Give this login only the grants your agents need.
 ```
 
+The server's check of the document can return warnings, which `add` and `update` print on stderr as `agents apply` does for an inline source, for example that `access: read_only` is not enforced for the type, or that the document writes a credential as literal text. With `-o json` they are in the response's `warnings` field.
+
 ### The document
 
 Without `-f`, `--type` is required and the CLI builds the document from the flags:

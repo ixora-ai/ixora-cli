@@ -21,6 +21,7 @@ import {
 import { parsePositiveInt } from "../lib/agentos-options.js";
 import { canPick, confirmAction, needArgument, pickOne } from "../lib/agentos-pick.js";
 import {
+  type AddedView,
   type CheckResult,
   type ConnectionView,
   type IbmiProfile,
@@ -305,7 +306,7 @@ connectionsCommand
       }
       const secrets = await secretValues(documentReferences(doc), piped, name);
       warnIfWritable(doc);
-      const conn = await client.request<ConnectionView>(
+      const conn = await client.request<AddedView>(
         "POST",
         "/connections",
         jsonBody({ name, scope: opts.scope, document: doc, secrets }),
@@ -321,6 +322,7 @@ connectionsCommand
         "Give this login only the grants your agents need.",
       ];
       process.stdout.write(`${lines.join("\n")}\n`);
+      for (const warning of conn.warnings ?? []) writeWarning(warning);
     } catch (err) {
       if (isPromptCancellation(err)) throw err;
       if (reportRefusal(err)) return;
@@ -596,6 +598,7 @@ connectionsCommand
       }
       for (const agent of narrow) lines.push(`${agent} keeps read_only access until it is applied again.`);
       process.stdout.write(`${lines.join("\n")}\n`);
+      for (const warning of updated.warnings ?? []) writeWarning(warning);
     } catch (err) {
       if (isPromptCancellation(err)) throw err;
       if (reportRefusal(err, ref)) return;

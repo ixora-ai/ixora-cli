@@ -50,9 +50,16 @@ export interface ConnectionView {
   last_used_at: string | null;
 }
 
+/** `POST /connections`: what checking the document reported, such as a type whose read_only is not enforced. */
+export interface AddedView extends ConnectionView {
+  warnings?: string[];
+}
+
 /** `PATCH /connections/{ref}`. */
 export interface UpdatedView extends ConnectionView {
   replaced: { agents: string[]; processes: number; agents_kept_narrow: string[] };
+  /** What checking a sent document reported; empty when only secrets change. */
+  warnings?: string[];
 }
 
 /** `POST /connections/{ref}/check`. */

@@ -281,6 +281,20 @@ describe("connections commands", () => {
       expect(stdout() + stderr()).not.toContain("s3cret");
     });
 
+    it("prints the warnings the server's document check reported, after the Added line", async () => {
+      pipeStdin("s3cret\n");
+      const warning = "document: access: read_only is not enforced for type mssql; use a login or identity whose grants are read-only, or the type's own read-only field.";
+      requestFn.mockResolvedValueOnce({ ...PG, name: "sales", type: "mssql", warnings: [warning] });
+
+      await run([
+        "connections", "add", "sales", "--type", "mssql", "--host", "db.example.com", "--database", "sales",
+        "--user", "app", "--password-stdin", "-o", "table",
+      ]);
+
+      expect(stdout()).toContain("Added connection sales (mssql, instance).");
+      expect(stderr()).toContain(`Warning: ${warning}`);
+    });
+
     it("splits --database-url into host, port, user and database, and --set and --access into the document", async () => {
       pipeStdin("pw");
       requestFn.mockResolvedValueOnce(PG);
@@ -692,6 +706,19 @@ describe("connections commands", () => {
         secrets: { PASSWORD: "new-pw" },
       });
       expect(stdout()).toBe("Updated crm_ro. Restarted 2 Toolbox processes (agents: revenue-analyst).\n");
+    });
+
+    it("prints the warnings of a changed document after the Updated line", async () => {
+      vi.stubEnv("PASSWORD", "env-pw");
+      const warning = "document: access: read_write; what its tools may change is decided by the login's grants.";
+      requestFn
+        .mockResolvedValueOnce(PG)
+        .mockResolvedValueOnce({ ...PG, replaced: { agents: [], processes: 0, agents_kept_narrow: [] }, warnings: [warning] });
+
+      await run(["connections", "update", "crm_ro", "--set", "access=read_write", "-o", "table"]);
+
+      expect(stdout()).toBe("Updated crm_ro.\n");
+      expect(stderr()).toContain(`Warning: ${warning}`);
     });
 
     it("asks for each secret a changed document references, from the environment or a prompt", async () => {
