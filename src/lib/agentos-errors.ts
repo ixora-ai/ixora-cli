@@ -453,6 +453,32 @@ const SOURCE_REFUSALS: Record<string, { exitCode: number; hint?: (agent?: string
     hint: () =>
       "Apply the agent's manifest again and name a connection: ixora agents apply <manifest> --connection <source>=<name>",
   },
+  // Override on a run, `agents run --connection` (ixora-tb phase 2, S5).
+  override_not_allowed: {
+    exitCode: 1,
+    hint: () => "The agent's author did not allow override (allow_override: true in its manifest)",
+  },
+  override_people_only: { exitCode: 1, hint: () => "Only a signed-in person can override a connection" },
+  override_type_mismatch: {
+    exitCode: 1,
+    hint: (agent) => `See the agent's sources and their types: ixora agents sources ${agent ?? "<agent>"}`,
+  },
+  override_unknown_source: {
+    exitCode: 1,
+    hint: (agent) => `See the agent's sources and their types: ixora agents sources ${agent ?? "<agent>"}`,
+  },
+  override_personal_toolkit: {
+    exitCode: 1,
+    hint: () => "Override is off while the agent uses a personal toolkit",
+  },
+  // A 400 the server words fully (a team run, a continue, a background run, or
+  // a source type whose override is not built); without this entry it would
+  // print as "Invalid request: …".
+  override_not_supported: { exitCode: 1 },
+  override_connection_gone: {
+    exitCode: 1,
+    hint: () => "The connection this run was started on is gone. Start the run again",
+  },
 };
 
 export function describeSourceRefusal(err: unknown, agent?: string): DescribedError | null {

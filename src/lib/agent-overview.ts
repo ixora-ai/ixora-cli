@@ -19,7 +19,7 @@ export interface AgentOverview {
   model: string;
   /** The approval mode, `confirm` or `bypass`; `-` when the agent has no runtime view. */
   approval: string;
-  /** `ready`, `not runnable`, with `· 2 schedules` when it has any. */
+  /** `ready`, `not runnable`, with `· override` when a person may override its connections and `· 2 schedules` when it has any. */
   state: string;
   runnable: boolean | null;
 }
@@ -77,7 +77,8 @@ function plural(n: number, noun: string): string {
 }
 
 export function agentState(runtime: AgentRuntime): string {
-  const state = runtime.runnable ? "ready" : "not runnable";
+  let state = runtime.runnable ? "ready" : "not runnable";
+  if (runtime.override_available) state += " · override";
   const schedules = runtime.schedules.length;
   return schedules > 0 ? `${state} · ${plural(schedules, "schedule")}` : state;
 }

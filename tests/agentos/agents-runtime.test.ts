@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 //   * get: agent detail + GET /agents/{id}/runtime (J5 layout; JSON merges it):
 //     Runnable, and a table of the sources with the connection each runs on
 //   * inspect: GET /agents/{id}/inspect (no agent_id in a TTY picks one), the
-//     common sections unless --all;
+//     common sections unless --all; the Override row from GET /agents/{id}/runtime;
 //     --changed keeps the settings not at agno's default (JSON too)
 //   * versions: GET /agents/{id}/versions, SOURCE as <ref>@<commit>; rollback: POST …/versions/{v}/current
 //   * rollback names the instance (host:port of --url)
@@ -143,6 +143,8 @@ describe("agents get/inspect/versions/rollback/list", () => {
     source_commit: "3f9c2e1",
     dirty: false,
     runnable: true,
+    allow_override: true,
+    override_available: true,
     sources: [source("shop", "shop_ro"), source("orders", "shop_rw", "personal", "devuser")],
     model: { id: "anthropic:claude-sonnet-4-6", rule: "default" },
     approval: { mode: "confirm", rule: "default" },
@@ -164,6 +166,7 @@ describe("agents get/inspect/versions/rollback/list", () => {
       "Approvals:  confirm (instance default)",
       "Schedules:  order-holds-daily  0 7 * * 1-5",
       "Runnable:  yes",
+      "Override:  allowed (agents run --connection <source>=<name>)",
       "",
       "SOURCE  TYPE  CONNECTION  SCOPE  ACCESS  STATE",
       "shop  postgres  shop_ro  instance  read_only  running",
@@ -291,14 +294,18 @@ describe("agents get/inspect/versions/rollback/list", () => {
   };
 
   it("inspect prints the common sections, each named once, and how to see the rest", async () => {
-    requestFn.mockResolvedValue(INSPECT);
+    requestFn.mockImplementation((_method: string, path: string) =>
+      Promise.resolve(path.endsWith("/runtime") ? { ...RUNTIME, allow_override: false, override_available: false } : INSPECT),
+    );
     await run("inspect", "order-holds");
     expect(requestFn).toHaveBeenCalledWith("GET", "/agents/order-holds/inspect");
+    expect(requestFn).toHaveBeenCalledWith("GET", "/agents/order-holds/runtime");
     expect(screen()).toEqual([
       "Agent:  order-holds",
       "Name:  Order Holds",
       "Version:  version 4 (manifest)",
       "agno:  3.1.0",
+      "Override:  not allowed",
       "",
       "SECTION  SETTING  VALUE  SOURCE  DEFAULT",
       "model  model  claude-sonnet-4-6 (Anthropic) max_tokens=8192  override  -",
@@ -309,6 +316,17 @@ describe("agents get/inspect/versions/rollback/list", () => {
       "",
     ]);
     expect(stderr()).toContain("2 more settings with --all");
+  });
+
+  it("inspect on an instance without the runtime route prints no Override row", async () => {
+    requestFn.mockImplementation((_method: string, path: string) =>
+      path.endsWith("/runtime")
+        ? Promise.reject(new APIError(404, "Not Found"))
+        : Promise.resolve(INSPECT),
+    );
+    await run("inspect", "order-holds");
+    expect(screen()).toContain("agno:  3.1.0");
+    expect(stdout()).not.toContain("Override");
   });
 
   it("inspect --changed shows the settings not at agno's default from every section", async () => {
@@ -454,7 +472,7 @@ describe("agents get/inspect/versions/rollback/list", () => {
     const lines = screen();
     expect(lines[0]).toBe("ID  RUNS AS  MODEL  APPROVALS  STATE");
     expect(lines).toContain(
-      "order-holds  shop: shop_ro, orders: shop_rw  anthropic:claude-sonnet-4-6  bypass  ready · 1 schedule",
+      "order-holds  shop: shop_ro, orders: shop_rw  anthropic:claude-sonnet-4-6  bypass  ready · override · 1 schedule",
     );
     expect(stdout()).not.toContain("Finds held orders.");
     expect(requestFn).toHaveBeenCalledTimes(1);

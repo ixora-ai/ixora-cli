@@ -48,7 +48,7 @@ Everything on the instance: ixora instances info prod
 | `RUNS AS` | The connection the agent runs on for you: a bound connection, `(your default)`, `no connection`, or `no IBM i` for an agent without a profile slot. An agent with several slots names each one |
 | `MODEL` | The model the agent resolves to: its override, its manifest preference, or the instance default |
 | `APPROVALS` | The agent's approval mode: `confirm` (confirmation-required tools pause the run) or `bypass` (they run without asking). [`agents get`](agents.md#get-agent_id) says whether the agent's setting or the instance default chose it. Set it with [`agents set-approval`](agents.md#set-approval-agent_id-mode----clear----default) (`--default` for the instance default) |
-| `STATE` | `ready` when you can run it, `not runnable` when a slot has no connection for you, and how many schedules it has |
+| `STATE` | `ready` when you can run it, `not runnable` when a slot has no connection for you, `· override` when you may run it on other connections with [`agents run --connection`](agents.md#run-agent_id-message), and how many schedules it has |
 | `NEEDS ATTENTION` | What to fix, each with the command that fixes it (below). `✓ Nothing needs attention.` when there is nothing |
 
 `NEEDS ATTENTION` lists:

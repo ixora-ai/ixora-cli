@@ -511,6 +511,12 @@ export const AGENT_MANIFEST_SCHEMA = {
       "title": "Company",
       "type": "boolean"
     },
+    "allow_override": {
+      "default": false,
+      "description": "`true` lets a person who runs the agent name another connection of a source's type for one run (`ixora agents run --connection <source>=<name>`). The run never gets wider access than the source was applied with.",
+      "title": "Allow Override",
+      "type": "boolean"
+    },
     "filesystem": {
       "$ref": "#/$defs/FileSystemSpec"
     },

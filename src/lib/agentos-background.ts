@@ -31,11 +31,20 @@ export interface StartBackgroundRunInput {
   userId?: string;
   /** A catalog model (`provider:model-id`) for this run only; agents only. */
   model?: string;
+  /** Another stored connection per source for this run only (`--connection`); agents only. */
+  connections?: Record<string, string>;
+}
+
+/** True when the run names a connection per source, which the SDK's run() cannot send. */
+export function hasConnections(input: StartBackgroundRunInput): boolean {
+  return Object.keys(input.connections ?? {}).length > 0;
 }
 
 /**
  * Build the multipart form for a run: the fields the SDK's `run()` /
- * `runStream()` send, plus `background` and `model`, which they lack.
+ * `runStream()` send, plus `background`, `model` and `connections`, which
+ * they lack. `connections` is one JSON object from source name to connection
+ * name, as the run guard reads it.
  */
 export function buildRunForm(
   input: StartBackgroundRunInput,
@@ -48,6 +57,7 @@ export function buildRunForm(
   if (input.sessionId) form.append("session_id", input.sessionId);
   if (input.userId) form.append("user_id", input.userId);
   if (input.model) form.append("model", input.model);
+  if (hasConnections(input)) form.append("connections", JSON.stringify(input.connections));
   return form;
 }
 

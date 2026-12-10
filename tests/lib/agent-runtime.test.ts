@@ -227,13 +227,15 @@ describe("runtimeDetail", () => {
     source_commit: "3f9c2e1",
     dirty: false,
     runnable: true,
+    allow_override: true,
+    override_available: true,
     sources: [],
     model: { id: "anthropic:claude-sonnet-4-6", rule: "default" },
     approval: { mode: "bypass", rule: "override" },
     schedules: [{ id: "s1", name: "order-holds-daily", cron: "0 7 * * 1-5", enabled: true }],
   };
 
-  it("J5: agent, name, description, version, model and approval mode with their rules, schedules, runnable", () => {
+  it("J5: agent, name, description, version, model and approval mode with their rules, schedules, runnable, override", () => {
     expect(runtimeDetail(runtime, "Reports orders stuck on hold.")).toEqual([
       ["Agent", "order-holds"],
       ["Name", "Order Holds"],
@@ -243,8 +245,18 @@ describe("runtimeDetail", () => {
       ["Approvals", "bypass (agent setting)"],
       ["Schedules", "order-holds-daily  0 7 * * 1-5"],
       ["Runnable", "yes"],
+      ["Override", "allowed (agents run --connection <source>=<name>)"],
     ]);
     expect(new Map(runtimeDetail({ ...runtime, runnable: false }, null)).get("Runnable")).toBe("no");
+  });
+
+  it("says whether a person may override the agent's connections", () => {
+    const override = (patch: Partial<AgentRuntime>) => new Map(runtimeDetail({ ...runtime, ...patch }, null)).get("Override");
+    expect(override({ allow_override: false, override_available: false })).toBe("not allowed");
+    expect(override({ override_available: false })).toBe("allowed, but off while the agent uses a personal toolkit");
+    // A code or Studio agent has no manifest to allow it: no row.
+    expect(override({ source: "code", allow_override: false, override_available: false })).toBeUndefined();
+    expect(override({ source: "stored", allow_override: false, override_available: false })).toBeUndefined();
   });
 
   it("names the instance default as the approval mode's source", () => {

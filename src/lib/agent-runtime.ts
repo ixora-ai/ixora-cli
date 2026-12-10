@@ -62,6 +62,10 @@ export interface AgentRuntime {
   dirty: boolean | null;
   /** It runs as it is: every source's connection exists and its owner is enabled. */
   runnable: boolean;
+  /** The manifest's `allow_override`: a person may name other connections for one run. */
+  allow_override: boolean;
+  /** An override is possible now: `allow_override` is on and the agent uses no personal toolkit. */
+  override_available: boolean;
   model: { id: string | null; rule: ModelWiring["rule"] };
   /** Whether confirmation-required tools pause the run, and which setting chose it. */
   approval: ApprovalView;
@@ -265,5 +269,19 @@ export function runtimeDetail(runtime: AgentRuntime, description: string | null)
           .join("\n"),
   ]);
   rows.push(["Runnable", runtime.runnable ? "yes" : "no"]);
+  const override = overrideText(runtime);
+  if (override) rows.push(["Override", override]);
   return rows;
+}
+
+/**
+ * Whether a person may run a manifest agent's sources on other connections
+ * (`agents run --connection`), for the `Override` row of `get` and `inspect`;
+ * null for a code or Studio agent, which has no manifest to allow it.
+ */
+export function overrideText(runtime: Pick<AgentRuntime, "source" | "allow_override" | "override_available">): string | null {
+  if (runtime.source !== "manifest") return null;
+  if (!runtime.allow_override) return "not allowed";
+  if (!runtime.override_available) return "allowed, but off while the agent uses a personal toolkit";
+  return "allowed (agents run --connection <source>=<name>)";
 }

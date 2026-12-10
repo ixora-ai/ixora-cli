@@ -7,7 +7,7 @@ the instance's image. An agent you build is a **manifest** that you apply to an 
 ixora agents list
 ixora agents get [agent_id]
 ixora agents inspect [agent_id] [--all | --changed]
-ixora agents run <agent_id> '<message>' [--stream | --background] [--bypass-confirmations] [--model <provider:model-id>]
+ixora agents run <agent_id> '<message>' [--stream | --background] [--bypass-confirmations] [--model <provider:model-id>] [--connection <source>=<name> …]
 ixora agents runs [run_id] [--watch]
 ixora agents continue <agent_id> <run_id> --session-id <session_id> [--confirm | --reject [note] | <tool_results>]
 ixora agents pending [run_id]
@@ -114,6 +114,7 @@ Approvals:    confirm (instance default)
 Files:        shared store acmedev-perf (read_write)
 Schedules:    order-holds-daily  0 7 * * 1-5
 Runnable:     yes
+Override:     not allowed
 
   SOURCE   TYPE   CONNECTION          SCOPE      ACCESS      STATE
  ──────────────────────────────────────────────────────────────────
@@ -138,6 +139,12 @@ How to read it:
   its sources were stored needs another apply, a source's connection was
   removed or its owner disabled, or a code agent's built-in `ibmi-agent` is
   not applied. [`ixora status`](status.md) names the fix.
+- **`Override`.** Whether a person may run the agent's sources on other
+  connections for one run with [`run --connection`](#run-agent_id-message):
+  `not allowed`, `allowed`, or allowed but off while the agent uses a personal
+  toolkit. The manifest's `allow_override: true` allows it. A code or Studio
+  agent has no `Override` row. `agents list` and `ixora status` add
+  `· override` to the state of an agent that a person may override now.
 - **The sources table.** Each source of the agent, the connection it runs on
   (`personal: <owner>` for a personal one), the access a call gets, and the
   source's state. Every user and every schedule runs on these connections.
@@ -145,7 +152,7 @@ How to read it:
 The JSON form is everything `GET /agents/{id}` returns (tools, model config,
 knowledge, …) plus `runtime`, the `GET /agents/{id}/runtime` payload:
 `source`, `version`, `source_ref`, `source_commit`, `dirty`, `runnable`,
-`sources`, `model`, `approval` (`{mode, rule}`, `rule` is `override` or
+`allow_override`, `override_available`, `sources`, `model`, `approval` (`{mode, rule}`, `rule` is `override` or
 `default`), `schedules`.
 
 On an instance without `GET /agents/{id}/runtime`, such as a plain AgentOS, `get` shows the plain agent: `ID`, `Name`, `Description`, and
@@ -172,6 +179,7 @@ Agent:    msgw-watch
 Name:     MSGW Watch
 Version:  version 1 (manifest)
 agno:     3.1.0
+Override: not allowed
 
   SECTION   SETTING                  VALUE                          SOURCE    DEFAULT
  ──────────────────────────────────────────────────────────────────────────────────────
@@ -182,6 +190,9 @@ agno:     3.1.0
   …
 ```
 
+- **`Override`.** Read from `GET /agents/{id}/runtime`, as in
+  [`get`](#get-agent_id): whether a person may override the agent's
+  connections for one run. A code or Studio agent has no `Override` row.
 - **Sections.** `model`, `history`, `memory`, `knowledge`, `tools`, `context`,
   `response`, and `streaming` hold the settings agents usually tune. Every
   other agno setting is in `other`, which `--all` adds. `--changed` shows the
@@ -206,7 +217,8 @@ The JSON form is `GET /agents/{id}/inspect`: `id`, `name`, `source`,
 `version`, `agno_version`, and `settings`, one entry per agno setting with
 `name`, `section`, `value`, `default`, and `source`. `--changed` filters it
 too. A model never includes its API key or endpoint URL, and the agent's
-`dependencies` (Ixora's wiring) are left out.
+`dependencies` (Ixora's wiring) are left out, so the JSON form has no
+`allow_override`: read it with `agents get --json`.
 
 Reading it needs read access to the agent (`agents:read`, or
 `agents:<id>:read`).
@@ -227,6 +239,7 @@ ixora agents run ibmi-agent '...' -o compact
 ixora agents run ibmi-agent '...' --background
 ixora agents run ibmi-agent '...' --background --bypass-confirmations
 ixora agents run ibmi-agent '...' --model anthropic:claude-opus-4-6
+ixora agents run order-holds '...' --connection system=devuser_acmedev
 ```
 
 | Flag | Effect |
@@ -237,6 +250,7 @@ ixora agents run ibmi-agent '...' --model anthropic:claude-opus-4-6
 | `--session-id <id>` | Continue an existing session and its conversation. |
 | `--user-id <id>` | Tag the run with a user id. When you are signed in, the server tags the run with your user and ignores this flag. |
 | `--model <provider:model-id>` | Run once with this model from the instance catalog (`ixora models list`). The agent's default does not change. A model outside the catalog is refused with `model_not_in_catalog` (an admin adds one with `ixora models add`); one that cannot be built (for example, the image lacks its provider's package) with `model_unavailable`. |
+| `--connection <source>=<name>` | Run the source on another stored connection for this run only (repeatable). The connection must be one you may name, a personal connection of yours or an instance connection, of the source's type. The agent's manifest must set `allow_override: true`, and the run never gets wider access than the source was applied with. Only a signed-in person can override, and only on an agent's foreground run; `continue` takes no `--connection`, because a paused run continues on the connections it paused on. Override of a Toolbox source (`postgres`, `mysql`, `sqlite`) is not built yet and is refused with `override_not_supported`. |
 | `--dry-run` | Check the agent exists and print the request as JSON. Nothing runs. |
 
 For a conversation with streaming, tool rendering, and per-tool confirmations,
@@ -247,6 +261,19 @@ before its sources were stored (`agent_needs_apply`), a source whose connection
 was removed (`source_connection_gone`) or whose owner is disabled
 (`connection_owner_disabled`), or a code agent whose built-in `ibmi-agent` is
 not applied (`connection_required`).
+
+A run with `--connection` is refused before it starts, with the instance's
+reason and a hint: the manifest does not allow override
+(`override_not_allowed`); the caller is a service account or a schedule
+(`override_people_only`); the agent uses a personal toolkit
+(`override_personal_toolkit`); the source is not one of the agent's
+(`override_unknown_source`); you may not name the connection
+(`connection_not_found`); its type is not the source's
+(`override_type_mismatch`); its owner is disabled (`connection_owner_disabled`);
+or the run cannot take an override (`override_not_supported`: a background
+run, or a source type whose override is not built yet). A `continue` of an
+overridden run whose connection was removed meanwhile is refused with
+`override_connection_gone`.
 
 ### Output
 

@@ -69,6 +69,7 @@ import {
 } from "../lib/agent-sources.js";
 import {
   formatManifestReport,
+  overrideText,
   runtimeDetail,
   type AgentRuntime,
   type AgentVersion,
@@ -135,6 +136,7 @@ import {
   buildConfirmPayload,
   buildRejectPayload,
   buildRunForm,
+  hasConnections,
   isFinishedStatus,
   pollBackgroundRun,
   startBackgroundRun,
@@ -364,6 +366,8 @@ agentsCommand
         return;
       }
       const detail = inspectDetail(view);
+      const override = await inspectOverride(client, agentId);
+      if (override) detail.push(["Override", override]);
       outputDetail(cmd, Object.fromEntries(detail), {
         labels: detail.map(([label]) => label),
         keys: detail.map(([label]) => label),
@@ -419,6 +423,11 @@ agentsCommand
     "Run with this catalog model (see `ixora models list`); the agent's default is unchanged",
     parseRunModel,
   )
+  .option(
+    "--connection <source=name>",
+    "Run a source on another stored connection of its type for this run only (repeatable), e.g. --connection shop=my_shop. The agent's manifest must set allow_override: true",
+    collectConnectionMap,
+  )
   .action(async (agentId: string, message: string, options, cmd) => {
     // Set once a run request that waits for the run to finish is sent, so a
     // timeout on it is reported as a run that may still be going.
@@ -442,6 +451,7 @@ agentsCommand
             session_id: options.sessionId,
             user_id: options.userId,
             model: options.model,
+            connections: options.connection,
             stream: options.background ? false : Boolean(options.stream),
             background: Boolean(options.background),
             bypass_confirmations: Boolean(options.bypassConfirmations),
@@ -455,6 +465,7 @@ agentsCommand
         sessionId: options.sessionId,
         userId: options.userId,
         model: options.model,
+        connections: options.connection,
       };
       if (options.background) {
         const start = await startBackgroundRun(client, "agent", agentId, input);
@@ -531,6 +542,13 @@ agentsCommand
     } catch (err) {
       if (runSent && isTimeoutError(err)) {
         reportRunTimeout("agent", agentId, options.sessionId);
+        return;
+      }
+      if (err instanceof APIError && err.errorId === "connection_not_found") {
+        // A --connection name that does not resolve for the caller: the 404
+        // is about the connection, not the agent.
+        writeError(`${sanitizeServerMessage(err.message)}\n  List the connections you may name: ixora connections list`);
+        process.exitCode = 1;
         return;
       }
       handleError(err, {
@@ -1911,11 +1929,15 @@ function parseRunModel(value: string): string {
   return value;
 }
 
-// The SDK's run() / runStream() send no `model` field, so a run with a
-// per-run model posts the same form itself.
+// The SDK's run() / runStream() send no `model` or `connections` field, so a
+// run with a per-run model or connection posts the same form itself.
+
+function ownForm(input: StartBackgroundRunInput): boolean {
+  return Boolean(input.model) || hasConnections(input);
+}
 
 function runAgent(client: AgentOSClient, agentId: string, input: StartBackgroundRunInput): Promise<AgentRun> {
-  if (!input.model) return client.agents.run(agentId, input);
+  if (!ownForm(input)) return client.agents.run(agentId, input);
   return client.request<AgentRun>("POST", `/agents/${encodeURIComponent(agentId)}/runs`, {
     body: buildRunForm(input, { stream: false }),
   });
@@ -1926,13 +1948,28 @@ async function runAgentStream(
   agentId: string,
   input: StartBackgroundRunInput,
 ): Promise<AgentStream> {
-  if (!input.model) return client.agents.runStream(agentId, input);
+  if (!ownForm(input)) return client.agents.runStream(agentId, input);
   const controller = new AbortController();
   const response = await client.requestStream("POST", `/agents/${encodeURIComponent(agentId)}/runs`, {
     body: buildRunForm(input, { stream: true }),
     signal: controller.signal,
   });
   return AgentStream.fromSSEResponse(response, controller);
+}
+
+/**
+ * The `Override` row of `agents inspect`, from the runtime view (the inspect
+ * view lists agno's settings, and allow_override is Ixora's). Null for a code
+ * or Studio agent, or an instance without the runtime route.
+ */
+async function inspectOverride(client: AgentOSClient, agentId: string): Promise<string | null> {
+  try {
+    const runtime = await client.request<AgentRuntime>("GET", `/agents/${encodeURIComponent(agentId)}/runtime`);
+    return overrideText(runtime);
+  } catch (err) {
+    if (isNotFoundError(err)) return null;
+    throw err;
+  }
 }
 
 function printLines(lines: string[]): void {

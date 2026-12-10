@@ -435,6 +435,58 @@ describe("handleError — auth and the instance's guards", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  // `agents run --connection` (ixora-tb phase 2, S5): the hint texts are PLAN.md 7.4's.
+  it.each([
+    [
+      403,
+      "override_not_allowed",
+      "Agent order-holds does not allow its connections to be overridden (its manifest does not set allow_override: true).",
+      "The agent's author did not allow override (allow_override: true in its manifest)",
+    ],
+    [403, "override_people_only", "Only a signed-in person can name other connections for a run.", "Only a signed-in person can override a connection"],
+    [
+      400,
+      "override_type_mismatch",
+      "Source shop of agent order-holds is a postgres source and connection my_support is a mysql connection.",
+      "See the agent's sources and their types: ixora agents sources order-holds",
+    ],
+    [
+      400,
+      "override_unknown_source",
+      "Agent order-holds has no source 'nope'. Its sources: shop, shop_rw.",
+      "See the agent's sources and their types: ixora agents sources order-holds",
+    ],
+    [
+      409,
+      "override_personal_toolkit",
+      "Agent order-holds uses the personal toolkit github, so its connections cannot be overridden.",
+      "Override is off while the agent uses a personal toolkit",
+    ],
+    [
+      409,
+      "override_connection_gone",
+      "Run r1 of agent order-holds was started on a connection that is gone.",
+      "The connection this run was started on is gone. Start the run again",
+    ],
+  ])("%i %s prints the server's detail and the fix", (status, errorId, detail, hint) => {
+    const err = new APIError(status, detail, undefined, undefined, { errorId });
+
+    expect(() => handleError(err, { resource: "Agent", identifier: "order-holds" })).toThrow("__exit__");
+
+    expect(stderr()).toBe(`Error: ${detail}\n  ${hint}\n`);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("400 override_not_supported prints the server's detail bare, not as an invalid request", () => {
+    const detail = "override of a postgres source is not built yet";
+    const err = new BadRequestError(detail, undefined, undefined, { errorId: "override_not_supported" });
+
+    expect(() => handleError(err, { resource: "Agent", identifier: "order-holds" })).toThrow("__exit__");
+
+    expect(stderr()).toBe(`Error: ${detail}\n`);
+    expect(process.exitCode).toBe(1);
+  });
+
   it("definition_managed prints the definition guard's message as is", () => {
     const detail = "'order-holds' is defined by a manifest; change it with ixora agents apply.";
     const err = new ConflictError(detail, undefined, undefined, { errorId: "definition_managed" });
