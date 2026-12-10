@@ -287,7 +287,14 @@ describe("agents with ixora/v3 sources", () => {
     process.env.PROD_PASSWORD = SECRET;
     const calls = routeRequests({
       "GET /agents/sales/sources": [
-        { name: "prod", type: "ibmi", engine: "ibmi", connection: "sales.prod", config: { host: "ibmi.example.com", port: 8076 } },
+        {
+          name: "prod",
+          type: "ibmi",
+          engine: "ibmi",
+          connection: "sales.prod",
+          config: { host: "ibmi.example.com", port: 8076 },
+          endpoint: { host: "ibmi.example.com", port: 8076 },
+        },
       ],
     });
     write("agent.yaml", IBMI_MANIFEST);
@@ -301,7 +308,14 @@ describe("agents with ixora/v3 sources", () => {
     process.env.PROD_PASSWORD = SECRET;
     const calls = routeRequests({
       "GET /agents/sales/sources": [
-        { name: "prod", type: "ibmi", engine: "ibmi", connection: "sales.prod", config: { host: "ibmi.example.com", port: 8076 } },
+        {
+          name: "prod",
+          type: "ibmi",
+          engine: "ibmi",
+          connection: "sales.prod",
+          config: { host: "ibmi.example.com", port: 8076 },
+          endpoint: { host: "ibmi.example.com", port: 8076 },
+        },
       ],
     });
     write("agent.yaml", IBMI_MANIFEST);
@@ -323,13 +337,13 @@ describe("agents with ixora/v3 sources", () => {
     expect(stderr()).not.toContain("Invalid request");
     expect(process.exitCode).toBe(1);
 
+    // Outside an agent command (a team run) the message names the agent, and
+    // no hint with a placeholder is added.
     const unavailable = describeError(
       new APIError(502, "Toolbox for agent 'sales' did not start.", undefined, undefined, { errorId: "toolbox_unavailable" }),
+      { resource: "Team", identifier: "t1" },
     );
-    expect(unavailable).toEqual({
-      message: "Toolbox for agent 'sales' did not start.\n  Check the agent's sources: ixora agents sources check <agent>",
-      exitCode: 2,
-    });
+    expect(unavailable).toEqual({ message: "Toolbox for agent 'sales' did not start.", exitCode: 2 });
     // With the agent known, the hint names it.
     expect(
       describeError(
@@ -456,6 +470,13 @@ describe("agents with ixora/v3 sources", () => {
     await run("prebuilt", "ibmi");
     expect(calls).toEqual([]);
     expect(stdout()).toContain("ixora agents toolsets list");
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("prebuilt ibmi -o json prints a JSON object", async () => {
+    routeRequests();
+    await run("prebuilt", "ibmi", "-o", "json");
+    expect(JSON.parse(stdout())).toEqual({ type: "ibmi", engine: "ibmi", see: "ixora agents toolsets list" });
     expect(process.exitCode).toBe(0);
   });
 

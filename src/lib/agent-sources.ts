@@ -44,6 +44,8 @@ export interface SourceView {
   config: Record<string, unknown>;
   /** The `${NAME}`s the source references. */
   secrets: string[];
+  /** An ibmi source's managed connection's stored host and port; null when there is none. */
+  endpoint?: { host: string; port: number } | null;
   state: "running" | "stopped" | "error" | "bound";
   tools: Array<{ name: string; description?: string }>;
   ok?: boolean;
@@ -159,7 +161,8 @@ export interface PinOptions {
  *
  * 1. The manifest's `fingerprint:` is the pin; nothing is probed.
  * 2. When the agent's managed connection for the source already points at
- *    the same host and port (`GET /agents/{id}/sources`), nothing is probed:
+ *    the same host and port (its `endpoint` in `GET /agents/{id}/sources`),
+ *    nothing is probed:
  *    without `--trust` no pin is sent and the server keeps the stored one;
  *    with `--trust <source>=…` that fingerprint is sent, and the server signs
  *    on through it when it differs from the stored one.
@@ -169,8 +172,8 @@ export interface PinOptions {
  *    prompt.
  *
  * The host may itself be a `${NAME}` reference, so it is read after `secrets`
- * are resolved, and the stored source's host (which the server returns with
- * its references as text) is resolved the same way before the comparison.
+ * are resolved and compared with the host the managed connection stores. A
+ * source with no stored endpoint counts as moved and is probed.
  */
 export async function resolvePins(
   client: AgentOSClient,
@@ -207,7 +210,7 @@ export async function resolvePins(
     }
     const trust = opts.trust?.[name];
     current ??= await currentSources(client, manifest.id ?? "");
-    if (current.some((s) => s.name === name && s.connection && sameEndpoint(s.config, host, port, secrets))) {
+    if (current.some((s) => s.name === name && s.connection && sameEndpoint(s.endpoint, host, port))) {
       if (trust !== undefined) pins[name] = `sha256:${fingerprintHex(trust)}`;
       continue;
     }
@@ -236,16 +239,10 @@ async function currentSources(client: AgentOSClient, agentId: string): Promise<S
   }
 }
 
-function sameEndpoint(
-  config: Record<string, unknown> | undefined,
-  host: string,
-  port: number,
-  secrets: Record<string, string>,
-): boolean {
-  if (!config) return false;
-  const storedPort = Number(config.port ?? DEFAULT_MAPEPIRE_PORT);
-  const storedHost = substituteSecrets(String(config.host ?? ""), secrets).trim();
-  return storedHost.toLowerCase() === host.toLowerCase() && storedPort === port;
+function sameEndpoint(endpoint: SourceView["endpoint"], host: string, port: number): boolean {
+  if (!endpoint) return false;
+  const norm = (h: string) => h.trim().toLowerCase().replace(/\.$/, "");
+  return norm(String(endpoint.host ?? "")) === norm(host) && Number(endpoint.port ?? DEFAULT_MAPEPIRE_PORT) === port;
 }
 
 // ---------------------------------------------------------------------------

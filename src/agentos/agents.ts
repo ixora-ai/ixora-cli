@@ -1194,6 +1194,10 @@ agentsCommand
         // An ibmi source's prebuilt entry runs natively, not on Toolbox: a bare
         // entry attaches the built-in IBM i tools, and `toolsets:` names curated
         // IBM i toolsets.
+        if (getOutputFormat(cmd) !== "table") {
+          printJson({ type: "ibmi", engine: "ibmi", see: "ixora agents toolsets list" });
+          return;
+        }
         printLines([
           "ibmi: a bare `prebuilt: [<source>]` entry attaches the built-in IBM i tools to that source;",
           "`toolsets: [...]` adds curated IBM i toolsets. List them: ixora agents toolsets list",

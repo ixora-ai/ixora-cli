@@ -367,7 +367,7 @@ function formatMigrationRequired(err: InternalServerError): string | null {
  * would prefix it, with a hint on what to do. 502 `toolbox_unavailable` is a
  * system fault (exit 2); the rest are the user's to fix (exit 1).
  */
-const SOURCE_REFUSALS: Record<string, { exitCode: number; hint?: (agent?: string) => string }> = {
+const SOURCE_REFUSALS: Record<string, { exitCode: number; hint?: (agent?: string) => string | undefined }> = {
   secret_missing: {
     exitCode: 1,
     hint: () => "Export each name before `ixora agents apply`, or run it in a terminal to be asked.",
@@ -395,7 +395,9 @@ const SOURCE_REFUSALS: Record<string, { exitCode: number; hint?: (agent?: string
   },
   toolbox_unavailable: {
     exitCode: 2,
-    hint: (agent) => `Check the agent's sources: ixora agents sources check ${agent ?? "<agent>"}`,
+    // Outside an agent command (a team run) the failing agent is named only in
+    // the message, so there is no hint.
+    hint: (agent) => (agent ? `Check the agent's sources: ixora agents sources check ${agent}` : undefined),
   },
   connection_managed: { exitCode: 1 },
   sources_changed: { exitCode: 1 },

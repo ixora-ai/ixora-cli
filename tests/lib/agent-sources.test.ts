@@ -176,14 +176,14 @@ describe("resolvePins", () => {
     ).rejects.toThrow(/not the one passed with --trust/);
   });
 
-  it("skips the probe when the managed connection already points at the same host and port", async () => {
-    sources = [{ name: "prod", connection: "sales.prod", config: { host: "IBMI.example.com", port: 8076 } }];
-    expect(await resolvePins(client, ibmi(), { PROD_HOST: "ibmi.example.com" })).toEqual({});
-    expect(calls).toEqual(["GET /agents/sales/sources"]);
-  });
+  // The stored source keeps `${PROD_HOST}` as text; `endpoint` is what the
+  // managed connection holds.
+  const stored = (endpoint: unknown) => [
+    { name: "prod", connection: "sales.prod", config: { host: "${PROD_HOST}", port: 8076 }, endpoint },
+  ];
 
-  it("compares a stored ${NAME} host by its value", async () => {
-    sources = [{ name: "prod", connection: "sales.prod", config: { host: "${PROD_HOST}", port: 8076 } }];
+  it("skips the probe when the managed connection already points at the same host and port", async () => {
+    sources = stored({ host: "IBMI.example.com.", port: 8076 });
     expect(await resolvePins(client, ibmi(), { PROD_HOST: "ibmi.example.com" })).toEqual({});
     expect(calls).toEqual(["GET /agents/sales/sources"]);
     // --trust on the same endpoint is sent as given, with no probe.
@@ -193,8 +193,27 @@ describe("resolvePins", () => {
     expect(calls).not.toContain("POST /connections/probe");
   });
 
+  it("probes a ${NAME} host moved to a new value, though the stored reference text is the same", async () => {
+    sources = stored({ host: "ibmi.example.com", port: 8076 });
+    expect(await resolvePins(client, ibmi(), { PROD_HOST: "other.example.com" }, { yes: true })).toEqual({
+      prod: `sha256:${FP}`,
+    });
+    expect(calls).toEqual(["GET /agents/sales/sources", "POST /connections/probe"]);
+  });
+
+  it("probes when the stored endpoint is null or missing, or the port moved", async () => {
+    for (const endpoint of [null, undefined, { host: "ibmi.example.com", port: 9471 }]) {
+      calls = [];
+      sources = stored(endpoint);
+      expect(await resolvePins(client, ibmi(), { PROD_HOST: "ibmi.example.com" }, { yes: true })).toEqual({
+        prod: `sha256:${FP}`,
+      });
+      expect(calls).toContain("POST /connections/probe");
+    }
+  });
+
   it("probes a moved source and trusts it with --yes; without a terminal it names the --trust value", async () => {
-    sources = [{ name: "prod", connection: "sales.prod", config: { host: "old", port: 8076 } }];
+    sources = stored({ host: "old", port: 8076 });
     expect(await resolvePins(client, ibmi(), { PROD_HOST: "new" }, { yes: true })).toEqual({ prod: `sha256:${FP}` });
     await expect(resolvePins(client, ibmi(), { PROD_HOST: "new" }, { interactive: false })).rejects.toThrow(
       `pass --trust prod=sha256:${FP}`,

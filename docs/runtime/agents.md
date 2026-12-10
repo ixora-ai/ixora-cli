@@ -929,10 +929,11 @@ services or a loopback address (`source_host_refused`).
 certificate pin before it sends anything, in this order:
 
 1. A `fingerprint: sha256:…` in the source is the pin, and nothing is probed.
-2. When the agent's connection for the source already points at the same host
-   and port (a `${NAME}` host is compared by its value), nothing is probed: the
-   instance keeps its pin, or, with `--trust <source>=sha256:…`, signs on
-   through that pin when it differs from the kept one.
+2. When the agent's connection for the source already stores the host and port
+   that the source resolves to now (a `${NAME}` host is read with the value you
+   pass to this apply), nothing is probed: the instance keeps its pin, or,
+   with `--trust <source>=sha256:…`, signs on through that pin when it
+   differs from the kept one.
 3. For a new or moved source, `--trust <source>=sha256:…` probes the
    certificate and accepts it only if it matches.
 4. Otherwise the CLI shows the certificate and asks, or accepts it with
@@ -964,7 +965,7 @@ certificate.
 | `sources_changed` | 1 | A `rollback` to a version whose sources differ from the current ones, or a run pinned to a version whose Toolbox tools differ from the current ones |
 | `tool_not_found` | 1 | `call` names a tool the agent's Toolbox sources do not serve |
 | `type_not_found` | 1 | `prebuilt` names a source type with no prebuilt tools |
-| `connection_managed` | 1 | A `connections update`, `remove` or `default` on a connection an agent manifest manages |
+| `connection_managed` | 1 | A `connections update`, `remove` or `default` on a connection an agent manifest manages, or `agents bind <agent> <managed-connection>` (409) |
 | `toolbox_unavailable` | 2 | The agent's Toolbox process is not running and cannot start (on `run`, `continue` and `call`, and on a team run with such a member) |
 
 ### Manifest limits
