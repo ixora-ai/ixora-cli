@@ -292,8 +292,9 @@ export function withSet(doc: Record<string, unknown>, set: Record<string, string
     const value = setValue(raw);
     const path = literalCredential(value, key, key);
     if (path !== null) {
+      const where = path === key ? `such as --set ${key}='\${NAME}'` : `at ${path} inside the --set ${key} value, such as '\${NAME}'`;
       throw new DocumentError(
-        `--set ${path} holds a credential as literal text. Write it as a reference, such as --set ${key}='\${NAME}' with NAME exported or typed at the masked prompt, or \${${PASSWORD}} with --password-stdin; a key that is not a secret goes in a document passed with -f.`,
+        `--set ${path} holds a credential as literal text. Write it as a reference, ${where} with NAME exported or typed at the masked prompt, or \${${PASSWORD}} with --password-stdin; a key that is not a secret goes in a document passed with -f.`,
       );
     }
     out[key] = value;

@@ -1143,6 +1143,12 @@ describe("connection documents", () => {
       expect(message).not.toContain(secret);
     });
 
+    it("says a nested credential's reference goes at its path inside the value", () => {
+      expect(() => withSet({}, { headers: '{"Authorization":"Bearer x"}' })).toThrow(
+        "Write it as a reference, at headers.Authorization inside the --set headers value, such as '${NAME}' with NAME exported",
+      );
+    });
+
     it("passes a reference, an empty value, and a URL whose password is a reference", () => {
       expect(withSet({}, { uri: "mongodb://u:${MONGO_PW}@h/db" })).toEqual({ uri: "mongodb://u:${MONGO_PW}@h/db" });
       expect(withSet({}, { apikey: "${ES_KEY}", token: "" })).toEqual({ apikey: "${ES_KEY}", token: "" });
