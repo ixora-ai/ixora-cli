@@ -328,13 +328,15 @@ function credentialKey(key: string): boolean {
 /**
  * The path of the first literal credential in a `--set` value: a number or a
  * non-empty text at a credential key without a `${NAME}`, or a URL whose
- * password is not one. A number counts as its text, as the platform's
- * `credential_text` reads it; only a boolean is never a credential.
+ * password is not one. As the platform's `credential_text` reads it, a
+ * number counts as its text, and a boolean or the text `true` or `false` in
+ * any case, around any whitespace, is never a credential.
  */
 function literalCredential(value: unknown, path: string, key: string | null): string | null {
   if (typeof value === "number") return key !== null && credentialKey(key) ? path : null;
   if (typeof value === "string") {
-    if (key !== null && credentialKey(key) && value !== "" && !HAS_REF.test(value)) return path;
+    const flag = ["true", "false"].includes(value.trim().toLowerCase());
+    if (key !== null && credentialKey(key) && value !== "" && !flag && !HAS_REF.test(value)) return path;
     const url = urlPassword(value);
     return url && !WHOLE_REF.test(url.password) ? path : null;
   }
@@ -353,8 +355,8 @@ function literalCredential(value: unknown, path: string, key: string | null): st
 }
 
 /**
- * Apply `--set` pairs to a document. Each value is parsed first (a boolean
- * is never a credential here). A text or a number at a credential key, at
+ * Apply `--set` pairs to a document. Each value is parsed first (a boolean,
+ * or the text `true` or `false`, is never a credential here). A text or a number at a credential key, at
  * any depth, takes only a `${NAME}` reference, and a URL's password must be
  * one; a literal is refused by its path without being echoed. The instance
  * itself refuses only a literal `password` and stores any other literal

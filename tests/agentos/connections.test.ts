@@ -1221,6 +1221,14 @@ describe("connection documents", () => {
       expect(withSet({}, { use_client_oauth: "true", token: "false" })).toEqual({ use_client_oauth: true, token: false });
     });
 
+    it("never refuses the text true or false at a credential key, in any case, as the platform's credential_text reads it", () => {
+      expect(withSet({}, { token: "True", api_key: '"false"', headers: '{"X-Api-Key":" TRUE "}' })).toEqual({
+        token: "True",
+        api_key: "false",
+        headers: { "X-Api-Key": " TRUE " },
+      });
+    });
+
     it("checks only the --set values, not the document they are applied to", () => {
       expect(withSet({ apikey: "***" }, { host: "es" })).toEqual({ apikey: "***", host: "es" });
     });
