@@ -471,9 +471,8 @@ const SOURCE_REFUSALS: Record<string, { exitCode: number; hint?: (agent?: string
     exitCode: 1,
     hint: () => "Override is off while the agent uses a personal toolkit",
   },
-  // A 400 the server words fully (a team run, a continue, a background run, or
-  // a source type whose override is not built); without this entry it would
-  // print as "Invalid request: …".
+  // A 400 the server words fully (a team or workflow run, a continue, or a
+  // background run); without this entry it would print as "Invalid request: …".
   override_not_supported: { exitCode: 1 },
   override_connection_gone: {
     exitCode: 1,

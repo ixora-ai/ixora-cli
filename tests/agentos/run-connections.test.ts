@@ -260,3 +260,92 @@ describe("agents run --connection", () => {
     expect(process.exitCode).toBe(1);
   });
 });
+
+// Override on Toolbox sources (ixora-tb phase 2, S7 and C7): the same flag and
+// form serve a postgres, mysql or sqlite source as an ibmi one; the server
+// starts the override process, and the CLI only words its refusals.
+describe("agents run --connection on Toolbox sources", () => {
+  let stderr: string[];
+
+  beforeEach(() => {
+    resetClient();
+    clearAgentOSContext();
+    for (const fn of [requestFn, requestStreamFn, runFn, runStreamFn]) fn.mockReset();
+    process.exitCode = 0;
+    stderr = [];
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    vi.spyOn(process.stderr, "write").mockImplementation((s) => {
+      stderr.push(String(s));
+      return true;
+    });
+    vi.spyOn(process, "exit").mockImplementation((() => {
+      throw new Error("__exit__");
+    }) as never);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    process.exitCode = 0;
+  });
+
+  async function runAgent(agent: string, ...args: string[]): Promise<void> {
+    await createProgram().parseAsync([
+      "node", "ixora", "agents", "run", agent, "Who am I?", ...args, "--url", "http://test",
+    ]);
+  }
+
+  it.each([
+    ["postgres-sales", "shop=my_shop", '{"shop":"my_shop"}', "shop_member"],
+    ["mysql-support", "support=my_support", '{"support":"my_support"}', "support_member@%"],
+    ["sqlite-inventory", "inventory=inventory_copy", '{"inventory":"inventory_copy"}', "42 items"],
+  ])("%s with --connection %s posts the form and prints the answer", async (agent, flag, sent, answer) => {
+    requestFn.mockResolvedValueOnce({ ...COMPLETED, agent_id: agent, content: answer });
+
+    await runAgent(agent, "--connection", flag, "-o", "json");
+
+    expect(runFn).not.toHaveBeenCalled();
+    const call = requestFn.mock.calls[0];
+    expect(call?.slice(0, 2)).toEqual(["POST", `/agents/${agent}/runs`]);
+    expect(formOf(call).connections).toBe(sent);
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("--stream sends the override of a Toolbox source on the stream", async () => {
+    requestStreamFn.mockRejectedValueOnce(
+      refusal(400, "Source support of agent mysql-support is a mysql source and connection my_shop is a postgres connection.", "override_type_mismatch"),
+    );
+
+    await expect(runAgent("mysql-support", "--connection", "support=my_shop", "--stream")).rejects.toThrow("__exit__");
+
+    expect(formOf(requestStreamFn.mock.calls[0])).toMatchObject({
+      stream: "true",
+      connections: '{"support":"my_shop"}',
+    });
+    expect(errorText(stderr)).toBe(
+      "Error: Source support of agent mysql-support is a mysql source and connection my_shop is a postgres connection.\n" +
+        "  See the agent's sources and their types: ixora agents sources mysql-support\n",
+    );
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("503 toolbox_at_capacity on an override prints the hint and exits 2", async () => {
+    const detail = "Every one of the 3 Toolbox processes is busy. Try again in a few seconds.";
+    requestFn.mockRejectedValueOnce(refusal(503, detail, "toolbox_at_capacity"));
+
+    await expect(runAgent("postgres-sales", "--connection", "shop=my_shop")).rejects.toThrow("__exit__");
+
+    expect(errorText(stderr)).toBe(`Error: ${detail}\n  Every Toolbox process is busy. Try again in a few seconds\n`);
+    expect(process.exitCode).toBe(2);
+  });
+
+  it("403 sqlite_admin_only when a member names a SQLite connection", async () => {
+    const detail =
+      "Connection 'inventory' is a SQLite file: only an admin adds, changes, checks or explores one. A SQLite file has no login, so a statement can create and write any file the instance can write.";
+    requestFn.mockRejectedValueOnce(refusal(403, detail, "sqlite_admin_only"));
+
+    await expect(runAgent("sqlite-inventory", "--connection", "inventory=inventory")).rejects.toThrow("__exit__");
+
+    expect(errorText(stderr)).toBe(`Error: ${detail}\n  Only an admin adds, explores or builds on a SQLite connection\n`);
+    expect(process.exitCode).toBe(1);
+  });
+});

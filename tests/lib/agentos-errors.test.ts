@@ -499,7 +499,7 @@ describe("handleError — auth and the instance's guards", () => {
   });
 
   it("400 override_not_supported prints the server's detail bare, not as an invalid request", () => {
-    const detail = "override of a postgres source is not built yet";
+    const detail = "A continue takes no connections: a paused run continues on the connections it paused on.";
     const err = new BadRequestError(detail, undefined, undefined, { errorId: "override_not_supported" });
 
     expect(() => handleError(err, { resource: "Agent", identifier: "order-holds" })).toThrow("__exit__");

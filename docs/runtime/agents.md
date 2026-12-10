@@ -250,7 +250,7 @@ ixora agents run order-holds '...' --connection system=devuser_acmedev
 | `--session-id <id>` | Continue an existing session and its conversation. |
 | `--user-id <id>` | Tag the run with a user id. When you are signed in, the server tags the run with your user and ignores this flag. |
 | `--model <provider:model-id>` | Run once with this model from the instance catalog (`ixora models list`). The agent's default does not change. A model outside the catalog is refused with `model_not_in_catalog` (an admin adds one with `ixora models add`); one that cannot be built (for example, the image lacks its provider's package) with `model_unavailable`. |
-| `--connection <source>=<name>` | Run the source on another stored connection for this run only (repeatable). The connection must be one you may name, a personal connection of yours or an instance connection, of the source's type. The agent's manifest must set `allow_override: true`, and the run never gets wider access than the source was applied with. Only a signed-in person can override, and only on an agent's foreground run; `continue` takes no `--connection`, because a paused run continues on the connections it paused on. Override of a Toolbox source (`postgres`, `mysql`, `sqlite`) is not built yet and is refused with `override_not_supported`. |
+| `--connection <source>=<name>` | Run the source on another stored connection for this run only (repeatable). It works for a source of every type (`ibmi`, `postgres`, `mysql`, `sqlite`), named or inline. See [Running a source on another connection](#running-a-source-on-another-connection). |
 | `--dry-run` | Check the agent exists and print the request as JSON. Nothing runs. |
 
 For a conversation with streaming, tool rendering, and per-tool confirmations,
@@ -262,18 +262,56 @@ was removed (`source_connection_gone`) or whose owner is disabled
 (`connection_owner_disabled`), or a code agent whose built-in `ibmi-agent` is
 not applied (`connection_required`).
 
+### Running a source on another connection
+
+`--connection <source>=<name>` runs one source of the agent on another stored
+connection for this run only, so the agent's tools sign on with that
+connection's login. The agent and its other sources do not change, and other
+people's runs keep the agent's own connections. The connection you name must be
+one you may name (a personal connection of yours or an instance connection) and
+must have the source's type; its host and database may differ. For example, a
+member runs the sales agent on their own Postgres login and the support agent's
+inline MySQL source on their own MySQL login:
+
+```bash
+ixora agents run postgres-sales 'Run whoami' --connection shop=my_shop
+ixora agents run mysql-support 'Run whoami' --connection support=my_support
+```
+
+The agent's manifest must set `allow_override: true`; `agents get` shows it in
+the `Override` row. Only a signed-in person can override, on an agent's
+foreground run (with or without `--stream`). Only an admin may name a `sqlite`
+connection. The run never gets wider access than the source was applied with:
+when the connection you name is `read_write` and the source was applied
+`read_only`, the run is read only. On `ibmi` that is a cap the instance enforces;
+on `postgres` and `mysql` it is the read-only default of each session, so the
+login's own grants are what really bounds the run.
+
+A paused run continues on the connections it was started with, whoever
+approves it, so `continue` takes no `--connection`. On a Toolbox source
+(`postgres`, `mysql`, `sqlite`) the instance runs the override in a process of
+its own, which people who name the same connections share; when every Toolbox
+process is busy the run is refused with `toolbox_at_capacity` (exit 2) and
+nothing runs.
+
 A run with `--connection` is refused before it starts, with the instance's
-reason and a hint: the manifest does not allow override
-(`override_not_allowed`); the caller is a service account or a schedule
-(`override_people_only`); the agent uses a personal toolkit
-(`override_personal_toolkit`); the source is not one of the agent's
-(`override_unknown_source`); you may not name the connection
-(`connection_not_found`); its type is not the source's
-(`override_type_mismatch`); its owner is disabled (`connection_owner_disabled`);
-or the run cannot take an override (`override_not_supported`: a background
-run, or a source type whose override is not built yet). A `continue` of an
-overridden run whose connection was removed meanwhile is refused with
-`override_connection_gone`.
+reason and a hint:
+
+| Error id | When |
+|---|---|
+| `override_not_allowed` | The manifest does not set `allow_override: true` |
+| `override_people_only` | The caller is a service account or a schedule |
+| `override_personal_toolkit` | The agent uses a personal toolkit |
+| `override_unknown_source` | The source is not one of the agent's |
+| `connection_not_found` | You may not name the connection, or it does not exist |
+| `override_type_mismatch` | The connection's type is not the source's |
+| `sqlite_admin_only` | A member named a `sqlite` connection |
+| `connection_owner_disabled` | The connection's owner is disabled |
+| `override_not_supported` | The run cannot take an override: a `--background` run |
+| `toolbox_at_capacity` | Every Toolbox process is busy; try again in a few seconds |
+
+A `continue` of an overridden run whose connection was removed meanwhile is
+refused with `override_connection_gone`.
 
 ### Output
 
