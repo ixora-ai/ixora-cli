@@ -1054,8 +1054,10 @@ agentsCommand
   .command("diff")
   .argument("<manifest>", "Manifest file, or a folder holding agent.yaml")
   .description("Show what `agents apply` would change on the instance (writes nothing)")
-  .action(async (manifest: string, _options, cmd) => {
-    await manifestAction(cmd, manifest, "diff");
+  .option("--yes", "Accepted for symmetry with apply; diff checks no certificate")
+  .option("--trust <source=fingerprint>", "Accepted for symmetry with apply; diff checks no certificate", collectSourceTrust)
+  .action(async (manifest: string, options: { yes?: boolean; trust?: Record<string, string> }, cmd) => {
+    await manifestAction(cmd, manifest, "diff", options);
   });
 
 // ---------------------------------------------------------------------------
@@ -1124,7 +1126,9 @@ agentsCommand
   .command("call")
   .argument("<agent_id>", "Agent ID")
   .argument("<tool>", "A Toolbox tool of the agent (ixora agents sources <agent_id> lists them)")
-  .description("Call one Toolbox tool of an agent with parameters, without a model (owner or admin)")
+  .description(
+    "Call one Toolbox tool of an agent with parameters, without a model (owner or admin). The call runs at once: a tool marked confirm, or one that writes, does not pause for approval",
+  )
   .option(
     "-p, --param <key=value>",
     "A parameter (repeatable); a value that reads as JSON (10, true, [1,2]) is sent typed, anything else as a string",
@@ -1184,6 +1188,16 @@ agentsCommand
           },
           isWideOutput(cmd),
         );
+        return;
+      }
+      if (type === "ibmi") {
+        // An ibmi source's prebuilt entry runs natively, not on Toolbox: a bare
+        // entry attaches the built-in IBM i tools, and `toolsets:` names curated
+        // IBM i toolsets.
+        printLines([
+          "ibmi: a bare `prebuilt: [<source>]` entry attaches the built-in IBM i tools to that source;",
+          "`toolsets: [...]` adds curated IBM i toolsets. List them: ixora agents toolsets list",
+        ]);
         return;
       }
       const entry = await client.request<PrebuiltType>("GET", `/toolbox/prebuilt/${encodeURIComponent(type)}`);
@@ -1566,7 +1580,7 @@ agentsCommand
   .command("delete")
   .argument("<agent_id>", "Agent ID to archive")
   .description(
-    "Archive an agent (the id stays reserved; undo with `components restore`). A team or workflow is archived with `components delete`",
+    "Archive an agent (the id stays reserved; undo with `components restore`). An ixora/v3 agent's sources, their secrets and managed connections are removed: after a restore, run `agents apply` with the secrets. A team or workflow is archived with `components delete`",
   )
   .option("--dry-run", "Verify the agent exists and emit the plan as JSON")
   .action(async (agentId: string, _options, cmd) => {
@@ -1580,6 +1594,11 @@ agentsCommand
       }
 
       await client.agents.get(agentId);
+      // An ixora/v3 agent loses its sources with the archive; say so, since a
+      // restore alone does not bring them back.
+      const sources = await client
+        .request<SourceView[]>("GET", `/agents/${encodeURIComponent(agentId)}/sources`)
+        .catch(() => [] as SourceView[]);
       // The builder route archives (agno 3.0 component semantics): the id
       // stays reserved and `POST /components/{id}/restore` brings the agent
       // back; the schedules the archive disabled stay disabled until resumed.
@@ -1588,7 +1607,9 @@ agentsCommand
       reportMutation(
         cmd,
         { agent_id: agentId, action: "archived" },
-        `Agent ${agentId} archived (restore with \`ixora components restore ${agentId}\`).`,
+        Array.isArray(sources) && sources.length > 0
+          ? `Agent ${agentId} archived, and its sources, secrets and managed connections removed (restore with \`ixora components restore ${agentId}\`, then \`ixora agents apply <dir>\` with the secrets).`
+          : `Agent ${agentId} archived (restore with \`ixora components restore ${agentId}\`).`,
       );
     } catch (err) {
       if (err instanceof APIError && err.status === 404) {
@@ -1922,7 +1943,7 @@ async function manifestAction(
     } else if (options.trust || options.yes) {
       writeWarning(
         mode === "diff"
-          ? "--yes and --trust apply only to apply; diff checks no certificate."
+          ? "--yes and --trust are ignored: diff and --dry-run check no certificate."
           : "--yes and --trust apply only to an ixora/v3 manifest with type: ibmi sources.",
       );
     }
@@ -2181,7 +2202,7 @@ function handleManifestError(
   cmd: Command,
   ctx: { resource: string; identifier?: string; listCommand?: string },
 ): void {
-  const refusal = describeSourceRefusal(err);
+  const refusal = describeSourceRefusal(err, ctx.resource === "Agent" ? ctx.identifier : undefined);
   if (refusal) {
     writeError(refusal.message);
     process.exitCode = refusal.exitCode;

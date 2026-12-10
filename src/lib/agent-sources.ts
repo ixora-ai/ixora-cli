@@ -158,15 +158,19 @@ export interface PinOptions {
  * The pin (`sha256:<hex>`) of each `type: ibmi` source, in this order:
  *
  * 1. The manifest's `fingerprint:` is the pin; nothing is probed.
- * 2. With `--trust <source>=…`, the certificate is probed and must match.
- * 3. When the agent's managed connection for the source already points at
- *    the same host and port (`GET /agents/{id}/sources`), no pin is sent: the
- *    server keeps the stored one.
+ * 2. When the agent's managed connection for the source already points at
+ *    the same host and port (`GET /agents/{id}/sources`), nothing is probed:
+ *    without `--trust` no pin is sent and the server keeps the stored one;
+ *    with `--trust <source>=…` that fingerprint is sent, and the server signs
+ *    on through it when it differs from the stored one.
+ * 3. With `--trust` on a new or moved source, the certificate is probed and
+ *    must match.
  * 4. Otherwise the certificate is probed, shown, and trusted by `--yes` or a
  *    prompt.
  *
- * Host and port may themselves be `${NAME}` references, so they are read
- * after `secrets` are resolved.
+ * The host may itself be a `${NAME}` reference, so it is read after `secrets`
+ * are resolved, and the stored source's host (which the server returns with
+ * its references as text) is resolved the same way before the comparison.
  */
 export async function resolvePins(
   client: AgentOSClient,
@@ -202,9 +206,10 @@ export async function resolvePins(
       continue;
     }
     const trust = opts.trust?.[name];
-    if (trust === undefined) {
-      current ??= await currentSources(client, manifest.id ?? "");
-      if (current.some((s) => s.name === name && s.connection && sameEndpoint(s.config, host, port))) continue;
+    current ??= await currentSources(client, manifest.id ?? "");
+    if (current.some((s) => s.name === name && s.connection && sameEndpoint(s.config, host, port, secrets))) {
+      if (trust !== undefined) pins[name] = `sha256:${fingerprintHex(trust)}`;
+      continue;
     }
     const cert = await probeCertificate(client, host, port);
     await trustCertificate(
@@ -231,10 +236,16 @@ async function currentSources(client: AgentOSClient, agentId: string): Promise<S
   }
 }
 
-function sameEndpoint(config: Record<string, unknown> | undefined, host: string, port: number): boolean {
+function sameEndpoint(
+  config: Record<string, unknown> | undefined,
+  host: string,
+  port: number,
+  secrets: Record<string, string>,
+): boolean {
   if (!config) return false;
   const storedPort = Number(config.port ?? DEFAULT_MAPEPIRE_PORT);
-  return String(config.host ?? "").trim().toLowerCase() === host.toLowerCase() && storedPort === port;
+  const storedHost = substituteSecrets(String(config.host ?? ""), secrets).trim();
+  return storedHost.toLowerCase() === host.toLowerCase() && storedPort === port;
 }
 
 // ---------------------------------------------------------------------------

@@ -223,6 +223,30 @@ describe("agents with ixora/v3 sources", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it("diff accepts --yes and --trust, ignores them, and probes nothing", async () => {
+    const calls = routeRequests();
+    write("agent.yaml", IBMI_MANIFEST);
+    await run("diff", tmpDir, "--yes", "--trust", `prod=sha256:${FP}`);
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /manifests:diff"]);
+    expect(calls[0]?.body).not.toHaveProperty("pins");
+    expect(stderr()).toContain("--yes and --trust are ignored: diff and --dry-run check no certificate.");
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("a diff does not advise binding an ibmi source's slot", async () => {
+    routeRequests({
+      "POST /manifests:diff": applied({
+        unbound: ["prod"],
+        bind_command: "ixora agents bind sales prod=<connection>",
+        sources: [{ name: "prod", type: "ibmi", engine: "ibmi", status: "created", connection: "sales.prod", tools: [] }],
+      }),
+    });
+    write("agent.yaml", IBMI_MANIFEST);
+    await run("diff", tmpDir);
+    expect(stdout()).not.toContain("ixora agents bind");
+    expect(stdout()).not.toContain("connections default");
+  });
+
   it("diff and apply --dry-run send no secrets, need none, and probe nothing", async () => {
     const calls = routeRequests();
     write("agent.yaml", IBMI_MANIFEST);
@@ -249,10 +273,28 @@ describe("agents with ixora/v3 sources", () => {
     });
     write("agent.yaml", IBMI_MANIFEST);
     await run("apply", tmpDir, "--trust", `prod=sha256:${FP}`);
-    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /connections/probe", "POST /manifests:apply"]);
-    expect(calls[0]?.body).toEqual({ host: "ibmi.example.com", port: 8076 });
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      "GET /agents/sales/sources",
+      "POST /connections/probe",
+      "POST /manifests:apply",
+    ]);
+    expect(calls[1]?.body).toEqual({ host: "ibmi.example.com", port: 8076 });
+    expect(calls[2]?.body?.pins).toEqual({ prod: `sha256:${FP}` });
+    expect(calls[2]?.body?.secrets).toEqual({ PROD_PASSWORD: SECRET });
+  });
+
+  it("apply --trust on an unchanged ibmi source sends the pin without probing", async () => {
+    process.env.PROD_PASSWORD = SECRET;
+    const calls = routeRequests({
+      "GET /agents/sales/sources": [
+        { name: "prod", type: "ibmi", engine: "ibmi", connection: "sales.prod", config: { host: "ibmi.example.com", port: 8076 } },
+      ],
+    });
+    write("agent.yaml", IBMI_MANIFEST);
+    await run("apply", tmpDir, "--trust", `prod=sha256:${FP}`);
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(["GET /agents/sales/sources", "POST /manifests:apply"]);
     expect(calls[1]?.body?.pins).toEqual({ prod: `sha256:${FP}` });
-    expect(calls[1]?.body?.secrets).toEqual({ PROD_PASSWORD: SECRET });
+    expect(stdout()).not.toContain("CN=ibmi");
   });
 
   it("apply skips the probe when the managed connection already points at the same host and port", async () => {
@@ -288,6 +330,19 @@ describe("agents with ixora/v3 sources", () => {
       message: "Toolbox for agent 'sales' did not start.\n  Check the agent's sources: ixora agents sources check <agent>",
       exitCode: 2,
     });
+    // With the agent known, the hint names it.
+    expect(
+      describeError(
+        new APIError(502, "down", undefined, undefined, { errorId: "toolbox_unavailable" }),
+        { resource: "Agent", identifier: "sales" },
+      ).message,
+    ).toBe("down\n  Check the agent's sources: ixora agents sources check sales");
+    for (const errorId of ["secret_invalid", "sqlite_admin_only", "source_host_refused", "sources_changed", "connection_managed"]) {
+      expect(describeError(new APIError(400, `refused: ${errorId}`, undefined, undefined, { errorId }))).toEqual({
+        message: `refused: ${errorId}`,
+        exitCode: 1,
+      });
+    }
     expect(
       describeError(new APIError(422, "password authentication failed", undefined, undefined, { errorId: "toolbox_rejected" })),
     ).toEqual({ message: "password authentication failed", exitCode: 1 });
@@ -394,6 +449,14 @@ describe("agents with ixora/v3 sources", () => {
     await run("prebuilt", "postgres");
     expect(stdout()).toContain("postgres: a bare `prebuilt: [<source>]` entry attaches the 'data' toolset");
     expect(stdout()).toMatch(/data\s+list_tables\s+Lists tables\./);
+  });
+
+  it("prebuilt ibmi points at the IBM i toolsets instead of a 404", async () => {
+    const calls = routeRequests();
+    await run("prebuilt", "ibmi");
+    expect(calls).toEqual([]);
+    expect(stdout()).toContain("ixora agents toolsets list");
+    expect(process.exitCode).toBe(0);
   });
 
   it("get shows the sources table after the details", async () => {

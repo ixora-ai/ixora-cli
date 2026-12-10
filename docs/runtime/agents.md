@@ -15,7 +15,7 @@ ixora agents resume <agent_id> <run_id>
 ixora agents cancel <agent_id> <run_id>
 ixora agents init <dir> [--name <name>] [--source-type postgres|mysql|sqlite|ibmi]
 ixora agents apply <manifest|dir> [--dry-run] [--expect-version <n>] [--yes] [--trust <source>=sha256:…]
-ixora agents diff <manifest|dir>
+ixora agents diff <manifest|dir> [--yes] [--trust <source>=sha256:…]
 ixora agents sources <agent_id>
 ixora agents sources check <agent_id>
 ixora agents call <agent_id> <tool> [-p key=value …] [--params <json>]
@@ -915,16 +915,26 @@ resolved first, and an empty value counts as unset. When a value is missing,
 `apply` asks for it at a masked prompt in a terminal, and otherwise lists every
 missing name and exits `1` before it sends anything. The values travel only in
 the apply request, never in `diff`, and the CLI never prints them. The instance
-keeps them in its vault.
+keeps them in its vault, and reuses a kept value only for a source whose
+settings, values and pin have not changed: an apply that moves a source must
+send its values again (`secret_missing`).
+
+**Who may declare what.** A `type: sqlite` source is for admins only
+(`sqlite_admin_only`): a SQLite file has no login, so the instance's own files
+are its boundary, and `ATTACH` through `execute_sql` can write any file the
+instance can write. A member's database source may not name the instance's own
+services or a loopback address (`source_host_refused`).
 
 **IBM i certificates.** For each `type: ibmi` source, `apply` settles the TLS
 certificate pin before it sends anything, in this order:
 
 1. A `fingerprint: sha256:…` in the source is the pin, and nothing is probed.
-2. `--trust <source>=sha256:…` probes the certificate and accepts it only if
-   it matches.
-3. When the agent's connection for the source already points at the same host
-   and port, nothing is probed and the instance keeps its pin.
+2. When the agent's connection for the source already points at the same host
+   and port (a `${NAME}` host is compared by its value), nothing is probed: the
+   instance keeps its pin, or, with `--trust <source>=sha256:…`, signs on
+   through that pin when it differs from the kept one.
+3. For a new or moved source, `--trust <source>=sha256:…` probes the
+   certificate and accepts it only if it matches.
 4. Otherwise the CLI shows the certificate and asks, or accepts it with
    `--yes` (never an expired one).
 
@@ -934,20 +944,28 @@ certificate pin before it sends anything, in this order:
 ```text
 Applied sales version 1 on prod
   source     shop (postgres via Toolbox) created, 5 tools
-  source     prod (ibmi) unchanged, connection sales.prod
+  source     prod (ibmi) unchanged, 15 tools, connection sales.prod
 ```
+
+`diff` accepts `--yes` and `--trust` and ignores them, because it checks no
+certificate.
 
 **Refusals.** Each prints the instance's reason:
 
 | Error | Exit | When |
 |---|---|---|
-| `secret_missing` | 1 | A `${NAME}` has no value |
+| `secret_missing` | 1 | A `${NAME}` has no value, or a moved source did not send its values again |
+| `secret_invalid` | 1 | A value is empty or holds a tab or a line break |
+| `sqlite_admin_only` | 1 | A member declared a `type: sqlite` source |
+| `source_host_refused` | 1 | A member's source names the instance's own service or a loopback address |
 | `source_pin_required` | 1 | A new IBM i source came without a certificate pin |
 | `toolbox_rejected` | 1 | Toolbox refused the configuration: a bad field, an unreachable database or a refused login |
 | `toolbox_not_installed` | 1 | The instance's image has no Toolbox binary |
-| `sources_changed` | 1 | A `rollback` to a version whose sources differ from the current ones |
+| `sources_changed` | 1 | A `rollback` to a version whose sources differ from the current ones, or a run pinned to a version whose Toolbox tools differ from the current ones |
+| `tool_not_found` | 1 | `call` names a tool the agent's Toolbox sources do not serve |
+| `type_not_found` | 1 | `prebuilt` names a source type with no prebuilt tools |
 | `connection_managed` | 1 | A `connections update`, `remove` or `default` on a connection an agent manifest manages |
-| `toolbox_unavailable` | 2 | The agent's Toolbox process is not running and cannot start (on `run` and `call`) |
+| `toolbox_unavailable` | 2 | The agent's Toolbox process is not running and cannot start (on `run`, `continue` and `call`, and on a team run with such a member) |
 
 ### Manifest limits
 
@@ -1121,13 +1139,18 @@ ixora agents sources check sales
 ```text
 SOURCE  TYPE      ENGINE   CONNECTION  STATE    SECRETS        TOOLS
 shop    postgres  toolbox  -           running  SHOP_PASSWORD  top_customers +4
-prod    ibmi      ibmi     sales.prod  bound    PROD_PASSWORD
+prod    ibmi      ibmi     sales.prod  bound    PROD_PASSWORD  validate_and_run_sql +14
 ```
+
+`config` in `-o json` shows each source as its manifest wrote it, with any
+credential written as literal text replaced by `***`.
 
 ## `call <agent_id> <tool>`
 
 Call one Toolbox tool of an agent without a model, and print the rows it
-returns. Only the agent's owner or an admin may call it.
+returns. Only the agent's owner or an admin may call it. The call runs at once:
+a tool marked `confirm`, and a tool that writes, does not pause for approval,
+and no approval is recorded.
 
 ```bash
 ixora agents call sales top_customers -p limit=5
@@ -1146,6 +1169,11 @@ List the prebuilt toolsets Toolbox offers for each source type, and the one a
 bare `prebuilt: [<source>]` entry attaches. With a type, list each toolset's
 tools and their descriptions. A manifest's `prebuilt` entry names these
 toolsets, and an unknown name is refused with the valid ones.
+
+An `ibmi` source's prebuilt entry runs natively, not on Toolbox:
+`ixora agents prebuilt ibmi` says that a bare entry attaches the built-in IBM i
+tools and that `toolsets:` names curated IBM i toolsets, which
+`ixora agents toolsets list` lists.
 
 ```bash
 ixora agents prebuilt
@@ -1463,6 +1491,8 @@ the same semantics as [`components delete`](components.md#delete-component_id):
 
 - The agent drops out of `list` and `get`. Its id stays **reserved**.
 - Its profile bindings are removed.
+- For an `ixora/v3` agent, its sources, their secrets, its managed IBM i
+  connections and its Toolbox process are removed too.
 - Every schedule that targets it is disabled
   (`disabled_reason=target_archived:agent:<id>`) and refuses
   `schedules resume` until the agent is back.
@@ -1470,7 +1500,9 @@ the same semantics as [`components delete`](components.md#delete-component_id):
 To undo:
 
 1. `ixora components restore <id>` brings back the agent and its versions.
-2. `ixora agents bind <id> …` binds its slots again.
+2. `ixora agents bind <id> …` binds its slots again. For an `ixora/v3` agent,
+   run `ixora agents apply <dir>` with the secrets instead: it recreates the
+   sources.
 3. `ixora schedules resume <schedule_id>` re-enables each schedule.
 
 A delete blocked by a live team that still includes the agent exits `1` with

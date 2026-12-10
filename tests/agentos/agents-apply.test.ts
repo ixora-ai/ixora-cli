@@ -509,9 +509,20 @@ describe("agents apply/diff (manifest v2)", () => {
     agentsGetFn.mockResolvedValue({ id: "order-holds" });
     routeRequests();
     await run("delete", "order-holds");
-    const [method, path] = requestFn.mock.calls[0] ?? [];
-    expect(method).toBe("DELETE");
-    expect(path).toBe("/agents/order-holds");
+    const deletes = requestFn.mock.calls.filter(([method]) => method === "DELETE");
+    expect(deletes.map(([, path]) => path)).toEqual(["/agents/order-holds"]);
+    expect(stdout() + stderr()).not.toContain("sources");
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("delete of an ixora/v3 agent says a restore needs an apply with the secrets", async () => {
+    agentsGetFn.mockResolvedValue({ id: "sales" });
+    requestFn.mockImplementation(async (method: string, path: string) =>
+      method === "GET" && path === "/agents/sales/sources" ? [{ name: "shop" }] : undefined,
+    );
+    await run("delete", "sales");
+    expect(stdout() + stderr()).toContain("its sources, secrets and managed connections removed");
+    expect(stdout() + stderr()).toContain("ixora agents apply <dir>");
     expect(process.exitCode).toBe(0);
   });
 });

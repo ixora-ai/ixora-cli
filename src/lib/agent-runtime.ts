@@ -326,7 +326,12 @@ export function formatReadiness(agentId: string, rows: BindingRow[], runnable: b
  * line), or, with no default, they keep the agent from running.
  */
 function formatApplyUnbound(result: ApplyResponse): string[] {
-  const { defaulted, default_connection: yourDefault, unbound, bind_command: bindCommand } = result;
+  const { defaulted, default_connection: yourDefault, bind_command: bindCommand } = result;
+  // An ixora/v3 ibmi source is bound by apply to its managed connection, never
+  // by `agents bind` or a default: a diff shows it unbound only because the
+  // apply has not run yet.
+  const managed = new Set((result.sources ?? []).filter((s) => s.engine === "ibmi").map((s) => s.name));
+  const unbound = result.unbound.filter((slot) => !managed.has(slot));
   if (defaulted.length > 0 && yourDefault) {
     const lines = [`  runs as you  ${defaulted.join(", ")} → your default ${yourDefault}`];
     if (bindCommand) lines.push(`  for other users and schedules: ${bindCommand}`);

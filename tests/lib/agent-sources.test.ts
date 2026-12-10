@@ -170,7 +170,7 @@ describe("resolvePins", () => {
   it("--trust probes the substituted host and must match", async () => {
     const pins = await resolvePins(client, ibmi(), { PROD_HOST: "ibmi.example.com" }, { trust: { prod: FP } });
     expect(pins).toEqual({ prod: `sha256:${FP}` });
-    expect(calls).toEqual(["POST /connections/probe"]);
+    expect(calls).toEqual(["GET /agents/sales/sources", "POST /connections/probe"]);
     await expect(
       resolvePins(client, ibmi(), { PROD_HOST: "h" }, { trust: { prod: "cd".repeat(32) } }),
     ).rejects.toThrow(/not the one passed with --trust/);
@@ -180,6 +180,17 @@ describe("resolvePins", () => {
     sources = [{ name: "prod", connection: "sales.prod", config: { host: "IBMI.example.com", port: 8076 } }];
     expect(await resolvePins(client, ibmi(), { PROD_HOST: "ibmi.example.com" })).toEqual({});
     expect(calls).toEqual(["GET /agents/sales/sources"]);
+  });
+
+  it("compares a stored ${NAME} host by its value", async () => {
+    sources = [{ name: "prod", connection: "sales.prod", config: { host: "${PROD_HOST}", port: 8076 } }];
+    expect(await resolvePins(client, ibmi(), { PROD_HOST: "ibmi.example.com" })).toEqual({});
+    expect(calls).toEqual(["GET /agents/sales/sources"]);
+    // --trust on the same endpoint is sent as given, with no probe.
+    expect(await resolvePins(client, ibmi(), { PROD_HOST: "ibmi.example.com" }, { trust: { prod: FP } })).toEqual({
+      prod: `sha256:${FP}`,
+    });
+    expect(calls).not.toContain("POST /connections/probe");
   });
 
   it("probes a moved source and trusts it with --yes; without a terminal it names the --trust value", async () => {

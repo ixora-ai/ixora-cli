@@ -367,42 +367,47 @@ function formatMigrationRequired(err: InternalServerError): string | null {
  * would prefix it, with a hint on what to do. 502 `toolbox_unavailable` is a
  * system fault (exit 2); the rest are the user's to fix (exit 1).
  */
-const SOURCE_REFUSALS: Record<string, { exitCode: number; hint?: string }> = {
+const SOURCE_REFUSALS: Record<string, { exitCode: number; hint?: (agent?: string) => string }> = {
   secret_missing: {
     exitCode: 1,
-    hint: "Export each name before `ixora agents apply`, or run it in a terminal to be asked.",
+    hint: () => "Export each name before `ixora agents apply`, or run it in a terminal to be asked.",
   },
+  secret_invalid: { exitCode: 1 },
   source_pin_required: {
     exitCode: 1,
-    hint: "Run `ixora agents apply` in a terminal to check the certificate, or pass --trust <source>=sha256:… (or --yes), or add fingerprint: to the source.",
+    hint: () =>
+      "Run `ixora agents apply` in a terminal to check the certificate, or pass --trust <source>=sha256:… (or --yes), or add fingerprint: to the source.",
   },
+  sqlite_admin_only: { exitCode: 1 },
+  source_host_refused: { exitCode: 1 },
   toolbox_rejected: { exitCode: 1 },
   tool_error: { exitCode: 1 },
   // 404s that name a tool or a source type, not the agent: without this they
   // would read as "Agent '<id>' not found".
-  tool_not_found: { exitCode: 1, hint: "List the agent's tools: ixora agents sources <agent>" },
-  type_not_found: { exitCode: 1, hint: "List the types: ixora agents prebuilt" },
+  tool_not_found: {
+    exitCode: 1,
+    hint: (agent) => `List the agent's tools: ixora agents sources ${agent ?? "<agent>"}`,
+  },
+  type_not_found: { exitCode: 1 },
   toolbox_not_installed: {
     exitCode: 1,
-    hint: "This instance's image has no MCP Toolbox binary; only type: ibmi sources run on it.",
+    hint: () => "This instance's image has no MCP Toolbox binary; only type: ibmi sources run on it.",
   },
   toolbox_unavailable: {
     exitCode: 2,
-    hint: "Check the agent's sources: ixora agents sources check <agent>",
+    hint: (agent) => `Check the agent's sources: ixora agents sources check ${agent ?? "<agent>"}`,
   },
-  connection_managed: { exitCode: 1, hint: "Change it in the agent's manifest and run `ixora agents apply`." },
-  sources_changed: {
-    exitCode: 1,
-    hint: "Apply the older manifest instead: its sources differ from the current ones.",
-  },
+  connection_managed: { exitCode: 1 },
+  sources_changed: { exitCode: 1 },
 };
 
-export function describeSourceRefusal(err: unknown): DescribedError | null {
+export function describeSourceRefusal(err: unknown, agent?: string): DescribedError | null {
   if (!(err instanceof APIError) || !err.errorId) return null;
   const refusal = SOURCE_REFUSALS[err.errorId];
   if (!refusal) return null;
   const message = sanitizeServerMessage(err.message);
-  return { message: refusal.hint ? `${message}\n  ${refusal.hint}` : message, exitCode: refusal.exitCode };
+  const hint = refusal.hint?.(agent);
+  return { message: hint ? `${message}\n  ${hint}` : message, exitCode: refusal.exitCode };
 }
 
 /**
@@ -423,7 +428,7 @@ export interface DescribedError {
 export function describeError(err: unknown, ctx?: ErrorContext): DescribedError {
   const auth = describeAuthRefusal(err, ctx);
   if (auth) return auth;
-  const source = describeSourceRefusal(err);
+  const source = describeSourceRefusal(err, ctx?.resource === "Agent" ? ctx.identifier : undefined);
   if (source) return source;
   if (err instanceof NotFoundError) {
     return { message: formatNotFound(ctx), exitCode: 1 };
