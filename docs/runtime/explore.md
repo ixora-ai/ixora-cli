@@ -76,13 +76,13 @@ A connection of any type but `ibmi` runs on a Toolbox process that the instance 
 
 | Command | postgres | mysql | sqlite | other types |
 |---|---|---|---|---|
-| `schemas` | The schemas (`list_schemas`) | The databases (`SHOW DATABASES`) | Refused with `explore_op_unsupported` | The type's `list_schemas` tool where it has one, its rows as the tool returns them; else `explore_op_unsupported` |
+| `schemas` | The schemas (`list_schemas`) | The databases (`SHOW DATABASES`) | Refused with `explore_op_unsupported` | The type's `list_schemas` tool where it has one: shaped and filtered as on postgres when the tool is Postgres's own kind (`alloydb-postgres`, `cloud-sql-postgres`), else its rows as the tool returns them (`bigtable`); else `explore_op_unsupported` |
 | `tables [schema]` | `list_tables`, kept to the schema when you name one | The same | The same; the schema is `main` | `list_tables` where the type has it; a row of another shape comes back as the tool returns it |
 | `columns <schema> <table>` | `information_schema.columns` | The same | `pragma_table_info`; any schema name, such as `main` | Refused with `explore_op_unsupported` |
 | `sql` | `execute_sql` | `execute_sql` | `execute_sql` | The type's read-only execute-sql tool when it has one (Spanner's `execute_sql_readonly`), else `execute_sql`; refused with `explore_op_unsupported` when it has neither |
 | `tool` | One tool of the manifest | The same | The same | The same |
 
-Which tools a type has comes from its prebuilt toolset in MCP Toolbox; a type without one has none of these commands.
+Which built-in tools a type has comes from its prebuilt toolset in MCP Toolbox. A type without one has only `tool`, which runs a tool of your manifest.
 
 ```bash
 ixora explore -c shop_ro tables public
