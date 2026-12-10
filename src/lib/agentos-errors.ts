@@ -367,6 +367,10 @@ function formatMigrationRequired(err: InternalServerError): string | null {
  * would prefix it, with a hint on what to do. 502 `toolbox_unavailable` is a
  * system fault (exit 2); the rest are the user's to fix (exit 1).
  */
+/** PLAN.md 7.4's hint for 409 `connection_in_use`, also printed by `connections remove`. */
+export const CONNECTION_IN_USE_HINT =
+  "Point the agents at another connection first: ixora agents apply <manifest> --connection <source>=<name>";
+
 const SOURCE_REFUSALS: Record<string, { exitCode: number; hint?: (agent?: string) => string | undefined }> = {
   secret_missing: {
     exitCode: 1,
@@ -405,6 +409,24 @@ const SOURCE_REFUSALS: Record<string, { exitCode: number; hint?: (agent?: string
       "This connection belongs to an agent. Change it with ixora agents apply, or remove it with ixora agents delete",
   },
   sources_changed: { exitCode: 1 },
+  // Named sources (ixora-tb phase 2): the hint texts are fixed by PLAN.md 7.4.
+  source_connection_not_found: {
+    exitCode: 1,
+    hint: () =>
+      "List the connections you may name: ixora connections list. Or map the source: ixora agents apply <manifest> --connection <source>=<name>",
+  },
+  source_type_mismatch: {
+    exitCode: 1,
+    hint: () => "The source's type must be the connection's type: ixora connections get <name>",
+  },
+  source_access_widened: {
+    exitCode: 1,
+    hint: () => "A manifest can only narrow access. Remove access: read_write, or use a read_write connection",
+  },
+  remap_unknown_source: { exitCode: 1 },
+  lend_confirmation_required: { exitCode: 1, hint: () => "Pass --yes to confirm" },
+  agent_needs_apply: { exitCode: 1, hint: () => "Apply the agent's manifest again: ixora agents apply <manifest>" },
+  connection_in_use: { exitCode: 1, hint: () => CONNECTION_IN_USE_HINT },
 };
 
 export function describeSourceRefusal(err: unknown, agent?: string): DescribedError | null {

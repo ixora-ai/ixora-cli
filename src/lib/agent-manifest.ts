@@ -81,7 +81,11 @@ export interface AgentManifest {
   company?: boolean;
   options?: Record<string, unknown>;
   metadata?: Record<string, unknown>;
-  /** v3: Toolbox source documents keyed by source name. */
+  /**
+   * v3: sources keyed by source name: an inline document (Toolbox or
+   * `type: ibmi`), or `{type, connection: <name>, access?}` naming a stored
+   * connection.
+   */
   sources?: Record<string, Record<string, unknown>>;
   /** v3: files holding more `tools:` maps, relative to the manifest. */
   tool_files?: string[];
@@ -124,6 +128,10 @@ export interface ManifestBundle {
   secrets?: Record<string, string>;
   /** v3 apply only: the TLS pin (`sha256:<hex>`) of each ibmi source. */
   pins?: Record<string, string>;
+  /** v3: `--connection <source>=<name>`: run the source on this stored connection instead. */
+  connections?: Record<string, string>;
+  /** v3 apply only: the ids of the personal connections the applier agreed to lend. */
+  confirm_lend?: string[];
 }
 
 export type ChangeClass = "content" | "surface" | "authority";
@@ -189,6 +197,17 @@ export interface ApplyResponse {
   toolkits: ApplyToolkit[];
   /** v3: each source and what apply did with it (diff: would do). */
   sources?: ApplySource[];
+  /** v3: the personal connections the apply lent (diff: would lend). */
+  lends?: Lend[];
+}
+
+/** The connection a source runs on: a stored one, or the source's own (agent-owned) one. */
+export interface SourceConnection {
+  id: string;
+  name: string;
+  scope: "personal" | "instance";
+  owner: string;
+  agent_owned: boolean;
 }
 
 /** A v3 source in an apply or diff report. */
@@ -197,9 +216,23 @@ export interface ApplySource {
   type: string;
   engine: "toolbox" | "ibmi";
   status: "created" | "updated" | "unchanged" | "removed" | "new" | "changed";
-  /** The managed IBM i connection; null for a Toolbox source. */
-  connection: string | null;
+  /** Null for a removed source, and on a diff for an inline source. */
+  connection: SourceConnection | null;
+  /** The effective access at apply; null for a removed source. */
+  access: "read_only" | "read_write" | null;
+  /** What enforces `access`: the IBM i statement gate, or the login's grants. */
+  enforced_by: "statement_gate" | "grants";
   tools: string[];
+}
+
+/** A personal connection an apply makes usable by everyone who may run the agent. */
+export interface Lend {
+  source: string;
+  connection: string;
+  connection_id: string;
+  type: string;
+  /** Who may then run on it, e.g. `every member with agents:sales:run`. */
+  runners: string;
 }
 
 /** A skill an agent pins: `owner` is the person for a personal skill, else null. */

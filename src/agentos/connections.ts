@@ -12,7 +12,7 @@ import {
 } from "../lib/certificates.js";
 import { connectionChoices } from "../lib/agent-runtime.js";
 import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
-import { ConfigError, handleError, sanitizeServerMessage } from "../lib/agentos-errors.js";
+import { CONNECTION_IN_USE_HINT, ConfigError, handleError, sanitizeServerMessage } from "../lib/agentos-errors.js";
 import { parsePositiveInt } from "../lib/agentos-options.js";
 import { canPick, confirmAction, needArgument, pickOne } from "../lib/agentos-pick.js";
 import {
@@ -645,11 +645,10 @@ connectionsCommand
           } else if (err.errorId === "connection_in_use") {
             // The 409 body names the agents, but the SDK keeps only `detail`.
             const agents = await usedBy(client, ref, scope);
-            failed.push({
-              name,
-              error: agents.length ? `Connection '${name}' is used by ${agents.join(", ")}.` : sanitizeServerMessage(err.message),
-              agents,
-            });
+            const what = agents.length
+              ? `Connection '${name}' is used by ${agents.join(", ")}.`
+              : sanitizeServerMessage(err.message);
+            failed.push({ name, error: `${what}\n  ${CONNECTION_IN_USE_HINT}`, agents });
           } else {
             throw err;
           }

@@ -13,11 +13,21 @@ import { join } from "node:path";
 
 const requestFn = vi.fn();
 const agentsGetFn = vi.fn();
+const agentsRunFn = vi.fn();
+const confirmFn = vi.fn();
+
+vi.mock("@inquirer/prompts", () => ({
+  confirm: confirmFn,
+  password: vi.fn(),
+  input: vi.fn(),
+  select: vi.fn(),
+  checkbox: vi.fn(),
+}));
 
 vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
-    agents = { get: agentsGetFn };
+    agents = { get: agentsGetFn, run: agentsRunFn };
   }
   class StubError extends Error {}
   class APIError extends Error {
@@ -93,6 +103,37 @@ sources:
 
 type Call = { method: string; path: string; body?: Record<string, unknown> };
 
+const OWN_SHOP = { id: "c-own", name: "sales.shop", scope: "personal", owner: "devuser", agent_owned: true };
+const SHOP_RO = { id: "c-ro", name: "shop_ro", scope: "instance", owner: "admin", agent_owned: false };
+const SHOP_RW = { id: "c-rw", name: "shop_rw", scope: "personal", owner: "devuser", agent_owned: false };
+
+const NAMED_MANIFEST = `apiVersion: ixora/v3
+kind: Agent
+id: sales
+name: Sales
+sources:
+  shop:
+    type: postgres
+    connection: shop_ro
+  shop_rw:
+    type: postgres
+    connection: shop_rw
+  support:
+    type: mysql
+    host: mysql
+    database: support
+    user: ro
+    password: \${SUPPORT_PASSWORD}
+`;
+
+const LEND = {
+  source: "shop_rw",
+  connection: "shop_rw",
+  connection_id: "c-rw",
+  type: "postgres",
+  runners: "every member with agents:sales:run",
+};
+
 function applied(patch: Record<string, unknown> = {}) {
   return {
     agent_id: "sales",
@@ -113,7 +154,19 @@ function applied(patch: Record<string, unknown> = {}) {
     references: [],
     skills: [],
     toolkits: [],
-    sources: [{ name: "shop", type: "postgres", engine: "toolbox", status: "created", connection: null, tools: ["top", "execute_sql"] }],
+    sources: [
+      {
+        name: "shop",
+        type: "postgres",
+        engine: "toolbox",
+        status: "created",
+        connection: OWN_SHOP,
+        access: "read_only",
+        enforced_by: "grants",
+        tools: ["top", "execute_sql"],
+      },
+    ],
+    lends: [],
     ...patch,
   };
 }
@@ -161,6 +214,7 @@ describe("agents with ixora/v3 sources", () => {
     process.exitCode = 0;
     requestFn.mockReset();
     agentsGetFn.mockReset();
+    confirmFn.mockReset();
     delete process.env.SHOP_PASSWORD;
     delete process.env.PROD_PASSWORD;
     tmpDir = mkdtempSync(join(tmpdir(), "ixora-v3-"));
@@ -198,7 +252,9 @@ describe("agents with ixora/v3 sources", () => {
     expect((calls[0]?.body?.manifest as Record<string, Record<string, Record<string, unknown>>>).sources?.shop?.password).toBe(
       "${SHOP_PASSWORD}",
     );
-    expect(stdout()).toContain("  source     shop (postgres via Toolbox) created, 2 tools");
+    expect(stdout()).toMatch(/SOURCE\s+TYPE\s+CONNECTION\s+SCOPE\s+ACCESS\s+ENFORCED BY\s+STATUS/);
+    expect(stdout()).toMatch(/shop\s+postgres\s+sales\.shop\s+agent\s+read_only\s+grants\s+created/);
+    expect(stdout()).toContain("Give sales.shop only the grants this agent's tools need.");
     expect(stdout() + stderr()).not.toContain(SECRET);
     expect(process.exitCode).toBe(0);
   });
@@ -229,7 +285,7 @@ describe("agents with ixora/v3 sources", () => {
     await run("diff", tmpDir, "--yes", "--trust", `prod=sha256:${FP}`);
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /manifests:diff"]);
     expect(calls[0]?.body).not.toHaveProperty("pins");
-    expect(stderr()).toContain("--yes and --trust are ignored: diff and --dry-run check no certificate.");
+    expect(stderr()).toContain("--yes and --trust are ignored: diff and --dry-run lend nothing and check no certificate.");
     expect(process.exitCode).toBe(0);
   });
 
@@ -238,7 +294,18 @@ describe("agents with ixora/v3 sources", () => {
       "POST /manifests:diff": applied({
         unbound: ["prod"],
         bind_command: "ixora agents bind sales prod=<connection>",
-        sources: [{ name: "prod", type: "ibmi", engine: "ibmi", status: "created", connection: "sales.prod", tools: [] }],
+        sources: [
+          {
+            name: "prod",
+            type: "ibmi",
+            engine: "ibmi",
+            status: "new",
+            connection: null,
+            access: "read_only",
+            enforced_by: "statement_gate",
+            tools: [],
+          },
+        ],
       }),
     });
     write("agent.yaml", IBMI_MANIFEST);
@@ -291,9 +358,8 @@ describe("agents with ixora/v3 sources", () => {
           name: "prod",
           type: "ibmi",
           engine: "ibmi",
-          connection: "sales.prod",
-          config: { host: "ibmi.example.com", port: 8076 },
-          endpoint: { host: "ibmi.example.com", port: 8076 },
+          connection: { ...OWN_SHOP, name: "sales.prod" },
+          document: { type: "ibmi", host: "ibmi.example.com", port: 8076, password: "${PROD_PASSWORD}" },
         },
       ],
     });
@@ -304,7 +370,7 @@ describe("agents with ixora/v3 sources", () => {
     expect(stdout()).not.toContain("CN=ibmi");
   });
 
-  it("apply skips the probe when the managed connection already points at the same host and port", async () => {
+  it("apply skips the probe when the agent-owned connection already points at the same host and port", async () => {
     process.env.PROD_PASSWORD = SECRET;
     const calls = routeRequests({
       "GET /agents/sales/sources": [
@@ -312,9 +378,8 @@ describe("agents with ixora/v3 sources", () => {
           name: "prod",
           type: "ibmi",
           engine: "ibmi",
-          connection: "sales.prod",
-          config: { host: "ibmi.example.com", port: 8076 },
-          endpoint: { host: "ibmi.example.com", port: 8076 },
+          connection: { ...OWN_SHOP, name: "sales.prod" },
+          document: { type: "ibmi", host: "ibmi.example.com", port: 8076, password: "${PROD_PASSWORD}" },
         },
       ],
     });
@@ -377,21 +442,27 @@ describe("agents with ixora/v3 sources", () => {
       name: "shop",
       type: "postgres",
       engine: "toolbox",
-      connection: null,
-      config: { host: "pg" },
-      secrets: ["SHOP_PASSWORD"],
+      access: "read_only",
+      connection: SHOP_RO,
+      document: null,
+      secrets: null,
       state: "running",
+      processes: 1,
       tools: [{ name: "top" }, { name: "execute_sql" }],
+      error: null,
     },
     {
-      name: "prod",
-      type: "ibmi",
-      engine: "ibmi",
-      connection: "sales.prod",
-      config: { host: "ibmi" },
-      secrets: ["PROD_PASSWORD"],
-      state: "bound",
+      name: "shop_rw",
+      type: "postgres",
+      engine: "toolbox",
+      access: "read_write",
+      connection: SHOP_RW,
+      document: { type: "postgres", host: "pg", password: "${PASSWORD}" },
+      secrets: ["PASSWORD"],
+      state: "stopped",
+      processes: 0,
       tools: [],
+      error: null,
     },
   ];
 
@@ -400,20 +471,235 @@ describe("agents with ixora/v3 sources", () => {
       "GET /agents/sales/sources": SOURCES,
       "POST /agents/sales/sources:check": [
         { ...SOURCES[0], ok: true, detail: null },
-        { ...SOURCES[1], ok: false, detail: "Sign-on failed: password incorrect" },
+        { ...SOURCES[1], ok: false, detail: "password authentication failed" },
       ],
     });
     await run("sources", "sales");
-    expect(stdout()).toMatch(/SOURCE\s+TYPE\s+ENGINE\s+CONNECTION\s+STATE\s+SECRETS\s+TOOLS/);
-    expect(stdout()).toMatch(/shop\s+postgres\s+toolbox\s+-\s+running\s+SHOP_PASSWORD\s+top \+1/);
+    expect(stdout()).toMatch(/SOURCE\s+TYPE\s+CONNECTION\s+SCOPE\s+ACCESS\s+STATE\s+TOOLS/);
+    expect(stdout()).toMatch(/shop\s+postgres\s+shop_ro\s+instance\s+read_only\s+running\s+top \+1/);
+    expect(stdout()).toMatch(/shop_rw\s+postgres\s+shop_rw\s+personal: devuser\s+read_write\s+stopped/);
     expect(process.exitCode).toBe(0);
     await run("sources", "check", "sales");
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
       "GET /agents/sales/sources",
       "POST /agents/sales/sources:check",
     ]);
-    expect(stdout()).toMatch(/prod\s+ibmi\s+ibmi\s+failed\s+Sign-on failed/);
+    expect(stdout()).toMatch(/OK\s+DETAIL/);
+    expect(stdout()).toMatch(/shop_rw\s+postgres\s+shop_rw\s+personal: devuser\s+read_write\s+stopped\s+-?\s*failed\s+password authentication failed/);
     expect(process.exitCode).toBe(1);
+  });
+
+  it("apply of named sources asks no secret for them; --connection remaps a source and is sent as connections", async () => {
+    process.env.SUPPORT_PASSWORD = SECRET;
+    const calls = routeRequests();
+    write("agent.yaml", NAMED_MANIFEST);
+    await run("apply", tmpDir, "--connection", "shop_rw=my_shop");
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /manifests:apply"]);
+    expect(calls[0]?.body?.secrets).toEqual({ SUPPORT_PASSWORD: SECRET });
+    expect(calls[0]?.body?.connections).toEqual({ shop_rw: "my_shop" });
+    expect(calls[0]?.body).not.toHaveProperty("confirm_lend");
+    delete process.env.SUPPORT_PASSWORD;
+
+    // A remapped inline source needs no value either.
+    const remapped = routeRequests();
+    await run("apply", tmpDir, "--connection", "support=my_support");
+    expect(remapped[0]?.body).not.toHaveProperty("secrets");
+    expect(remapped[0]?.body?.connections).toEqual({ support: "my_support" });
+    expect(process.exitCode).toBe(0);
+  });
+
+  const lendRefusal = () =>
+    new APIError(
+      409,
+      "Applying sales makes your personal connection shop_rw usable by everyone who may run the agent.",
+      undefined,
+      undefined,
+      { errorId: "lend_confirmation_required" },
+    );
+
+  it("a lend without --yes and without a terminal prints the lend and the hint, and exits 1", async () => {
+    process.env.SUPPORT_PASSWORD = SECRET;
+    const calls = routeRequests({
+      "POST /manifests:apply": lendRefusal(),
+      "POST /manifests:diff": applied({ lends: [LEND] }),
+    });
+    write("agent.yaml", NAMED_MANIFEST);
+    await run("apply", tmpDir, "-o", "json");
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /manifests:apply", "POST /manifests:diff"]);
+    // The diff that lists the lends sends no secret.
+    expect(calls[1]?.body).not.toHaveProperty("secrets");
+    expect(stderr()).toContain(
+      "sales would lend your connection shop_rw (source shop_rw, postgres) to every member with agents:sales:run.",
+    );
+    expect(stderr()).toContain("usable by everyone who may run the agent.\n  Pass --yes to confirm");
+    expect(stdout()).toBe("");
+    expect(stdout() + stderr()).not.toContain(SECRET);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("--yes confirms the lend: the same bundle goes again with confirm_lend, and the report names the lend", async () => {
+    process.env.SUPPORT_PASSWORD = SECRET;
+    let applies = 0;
+    const calls = routeRequests({
+      "POST /manifests:apply": () => {
+        applies += 1;
+        if (applies === 1) throw lendRefusal();
+        return applied({
+          sources: [
+            { name: "shop", type: "postgres", engine: "toolbox", status: "created", connection: SHOP_RO, access: "read_only", enforced_by: "grants", tools: ["top"] },
+            { name: "shop_rw", type: "postgres", engine: "toolbox", status: "created", connection: SHOP_RW, access: "read_write", enforced_by: "grants", tools: [] },
+          ],
+          lends: [LEND],
+          warnings: ["tools.top: a warning"],
+        });
+      },
+      "POST /manifests:diff": applied({ lends: [LEND] }),
+    });
+    write("agent.yaml", NAMED_MANIFEST);
+    await run("apply", tmpDir, "--yes");
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      "POST /manifests:apply",
+      "POST /manifests:diff",
+      "POST /manifests:apply",
+    ]);
+    const { confirm_lend, ...second } = calls[2]?.body ?? {};
+    expect(confirm_lend).toEqual(["c-rw"]);
+    expect(second).toEqual(calls[0]?.body);
+    expect(stdout()).toMatch(/shop_rw\s+postgres\s+shop_rw\s+personal: devuser\s+read_write\s+grants\s+created/);
+    expect(stdout()).toContain("Lent your connection shop_rw (source shop_rw) to every member with agents:sales:run.");
+    expect(stdout()).toContain("Give shop_ro only the grants this agent's tools need.");
+    expect(stderr()).toContain("tools.top: a warning");
+    expect(stdout() + stderr()).not.toContain(SECRET);
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("in a terminal the CLI asks 'Lend it?': yes sends the apply again with confirm_lend", async () => {
+    process.env.SUPPORT_PASSWORD = SECRET;
+    Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+    confirmFn.mockResolvedValueOnce(true);
+    let applies = 0;
+    const calls = routeRequests({
+      "POST /manifests:apply": () => {
+        applies += 1;
+        if (applies === 1) throw lendRefusal();
+        return applied({ lends: [LEND] });
+      },
+      "POST /manifests:diff": applied({ lends: [LEND] }),
+    });
+    write("agent.yaml", NAMED_MANIFEST);
+    await run("apply", tmpDir);
+    expect(confirmFn).toHaveBeenCalledTimes(1);
+    expect(confirmFn.mock.calls[0]?.[0]).toMatchObject({ message: "Lend it?", default: false });
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      "POST /manifests:apply",
+      "POST /manifests:diff",
+      "POST /manifests:apply",
+    ]);
+    expect(calls[2]?.body?.confirm_lend).toEqual(["c-rw"]);
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("in a terminal, no to 'Lend it?' sends nothing more and exits 1", async () => {
+    process.env.SUPPORT_PASSWORD = SECRET;
+    Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+    confirmFn.mockResolvedValueOnce(false);
+    const calls = routeRequests({
+      "POST /manifests:apply": lendRefusal(),
+      "POST /manifests:diff": applied({ lends: [LEND] }),
+    });
+    write("agent.yaml", NAMED_MANIFEST);
+    await run("apply", tmpDir);
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /manifests:apply", "POST /manifests:diff"]);
+    expect(stderr()).toContain("Nothing changed.");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("diff sends --connection as connections, lists a lend as would-be and exits 0", async () => {
+    const calls = routeRequests({ "POST /manifests:diff": applied({ lends: [LEND] }) });
+    write("agent.yaml", NAMED_MANIFEST);
+    await run("diff", tmpDir, "--connection", "shop=my_shop");
+    expect(calls[0]?.body?.connections).toEqual({ shop: "my_shop" });
+    expect(calls[0]?.body).not.toHaveProperty("secrets");
+    expect(stdout()).toContain("Would lend your connection shop_rw to everyone who may run sales.");
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("rollback confirms a lend with --yes, naming the caller's own connection by id", async () => {
+    let posts = 0;
+    const calls = routeRequests({
+      "POST /agents/sales/versions/1/current": () => {
+        posts += 1;
+        if (posts === 1) throw lendRefusal();
+        return { agent_id: "sales", version: 1, previous_version: 2, source: { ref: null, commit: null, dirty: false } };
+      },
+      "GET /connections?scope=personal": [
+        { id: "c-rw", name: "shop_rw", agent: null },
+        { id: "c-other", name: "other", agent: null },
+        { id: "c-own", name: "shop_rw", agent: { id: "x", source: "s" } },
+      ],
+    });
+    await run("rollback", "sales", "1", "--yes");
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      "POST /agents/sales/versions/1/current",
+      "GET /connections?scope=personal",
+      "POST /agents/sales/versions/1/current",
+    ]);
+    expect(calls[2]?.body).toEqual({ confirm_lend: ["c-rw"] });
+    expect(stderr()).toContain("sales would lend your connection shop_rw to everyone who may run the agent.");
+    expect(stdout() + stderr()).toContain("Agent 'sales' now runs version 1");
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("rollback of a lend without --yes and without a terminal exits 1 with the hint", async () => {
+    routeRequests({
+      "POST /agents/sales/versions/1/current": lendRefusal(),
+      "GET /connections?scope=personal": [{ id: "c-rw", name: "shop_rw", agent: null }],
+    });
+    await expect(run("rollback", "sales", "1")).rejects.toThrow("__exit__");
+    expect(stderr()).toContain("usable by everyone who may run the agent.\n  Pass --yes to confirm");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("agents run of an agent applied before its sources were stored prints the refusal and the apply hint", async () => {
+    agentsGetFn.mockResolvedValue({ id: "sales", name: "Sales" });
+    agentsRunFn.mockRejectedValueOnce(
+      new APIError(
+        409,
+        "Agent sales was applied before its sources were stored with the version. Apply its manifest again.",
+        undefined,
+        undefined,
+        { errorId: "agent_needs_apply" },
+      ),
+    );
+    routeRequests();
+    await expect(run("run", "sales", "hi")).rejects.toThrow("__exit__");
+    expect(stderr()).toContain(
+      "Apply its manifest again.\n  Apply the agent's manifest again: ixora agents apply <manifest>",
+    );
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("the named-source refusals print bare with the contract's hints", () => {
+    const hints: Record<string, string> = {
+      source_connection_not_found:
+        "List the connections you may name: ixora connections list. Or map the source: ixora agents apply <manifest> --connection <source>=<name>",
+      source_type_mismatch: "The source's type must be the connection's type: ixora connections get <name>",
+      source_access_widened: "A manifest can only narrow access. Remove access: read_write, or use a read_write connection",
+      lend_confirmation_required: "Pass --yes to confirm",
+      agent_needs_apply: "Apply the agent's manifest again: ixora agents apply <manifest>",
+      connection_in_use:
+        "Point the agents at another connection first: ixora agents apply <manifest> --connection <source>=<name>",
+    };
+    for (const [errorId, hint] of Object.entries(hints)) {
+      expect(describeError(new APIError(400, "refused", undefined, undefined, { errorId }))).toEqual({
+        message: `refused\n  ${hint}`,
+        exitCode: 1,
+      });
+    }
+    expect(describeError(new APIError(400, "no source x", undefined, undefined, { errorId: "remap_unknown_source" }))).toEqual({
+      message: "no source x",
+      exitCode: 1,
+    });
   });
 
   it("call posts typed params and prints the rows", async () => {
@@ -510,12 +796,12 @@ describe("agents with ixora/v3 sources", () => {
         model: { id: null, rule: "default" },
         approval: { mode: "confirm", rule: "default" },
         schedules: [],
-        sources: [{ name: "shop", type: "postgres", engine: "toolbox", connection: null, state: "stopped" }],
+        sources: [{ ...SOURCES[0], state: "stopped" }],
       },
     });
     await run("get", "sales");
     expect(stdout()).toMatch(/SOURCE\s+TYPE\s+ENGINE\s+CONNECTION\s+STATE/);
-    expect(stdout()).toMatch(/shop\s+postgres\s+toolbox\s+-\s+stopped/);
+    expect(stdout()).toMatch(/shop\s+postgres\s+toolbox\s+shop_ro\s+stopped/);
   });
 
   it("init --source-type writes a v3 starter; plain init stays v2", async () => {

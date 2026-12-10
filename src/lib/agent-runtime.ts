@@ -12,7 +12,7 @@ import {
   type Scope,
 } from "./agent-manifest.js";
 import type { TableSpec } from "./agentos-output.js";
-import { sourceLine, type RuntimeSource } from "./agent-sources.js";
+import type { SourceView } from "./agent-sources.js";
 import { modelRuleLabel, type ModelWiring } from "./agentos-set-model.js";
 import { approvalText, type ApprovalView } from "./approval-mode.js";
 import { connectionTarget, type ConnectionView } from "./connection-document.js";
@@ -137,7 +137,7 @@ export interface AgentRuntime {
   schedules: Array<{ id: string; name: string; cron: string; enabled: boolean }>;
   filesystem: FileSystemView;
   /** A v3 agent's database sources; absent for a v2 agent. */
-  sources?: RuntimeSource[];
+  sources?: SourceView[];
 }
 
 /** `GET /agents/{id}/versions` row. */
@@ -387,7 +387,6 @@ export function formatManifestReport(
   for (const change of result.changes) {
     lines.push(`  ${change.class.padEnd(9)}  ${change.summary}`);
   }
-  lines.push(...(result.sources ?? []).map(sourceLine));
   lines.push(...result.skills.map(skillLine));
   lines.push(...result.toolkits.map(toolkitLine));
   lines.push(...formatFindings(result.findings, ctx.connections));

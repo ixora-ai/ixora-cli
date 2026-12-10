@@ -1,8 +1,11 @@
 /**
  * A v3 manifest's database sources on the client side: the `${NAME}` values
- * `agents apply` sends (`bundle.secrets`), the certificate pins of its IBM i
- * sources (`bundle.pins`), and how `agents sources`, `agents get`, the apply
- * report and `agents prebuilt` show sources and tools.
+ * `agents apply` sends (`bundle.secrets`), the certificate pins of its inline
+ * IBM i sources (`bundle.pins`), the `--connection` remap (`bundle.connections`),
+ * and how `agents sources`, `agents get`, the apply report and
+ * `agents prebuilt` show sources and tools. A source that names a stored
+ * connection (`connection: <name>`) needs no value and no pin: the connection
+ * holds both.
  *
  * The CLI never prints a secret value: it reads it from the environment (or a
  * `ref+…` the environment names), else from a masked prompt, and sends it only
@@ -17,6 +20,8 @@ import {
   substituteSecrets,
   type AgentManifest,
   type ApplySource,
+  type Lend,
+  type SourceConnection,
 } from "./agent-manifest.js";
 import {
   fingerprintHex,
@@ -32,32 +37,30 @@ const DEFAULT_MAPEPIRE_PORT = 8076;
 // Server shapes (ixora PLAN.md section 4)
 // ---------------------------------------------------------------------------
 
-/** `GET /agents/{id}/sources` row; `POST /agents/{id}/sources:check` adds `ok` and `detail`. */
+/**
+ * `GET /agents/{id}/sources` row, also each `sources` row of the runtime view;
+ * `POST /agents/{id}/sources:check` adds `ok` and `detail`.
+ */
 export interface SourceView {
   name: string;
   type: string;
   engine: "toolbox" | "ibmi";
-  /** The managed IBM i connection (`<agent>.<source>`); null for a Toolbox source. */
-  connection: string | null;
-  /** The source document without secret values; `${NAME}` references stay as text. */
-  config: Record<string, unknown>;
-  /** The `${NAME}`s the source references. */
-  secrets: string[];
-  /** An ibmi source's managed connection's stored host and port; null when there is none. */
-  endpoint?: { host: string; port: number } | null;
-  state: "running" | "stopped" | "error" | "bound";
+  /** The access a call runs with: the narrower of the applied access and the connection's current one. */
+  access: string | null;
+  connection: SourceConnection | null;
+  /**
+   * The connection's document (`${NAME}` references stay as text, a literal
+   * credential is masked); null for a caller who may not read the connection.
+   */
+  document: Record<string, unknown> | null;
+  /** The `${NAME}`s the document references; null with `document`. */
+  secrets: string[] | null;
+  state: "running" | "stopped" | "draining" | "error" | "ready";
+  processes: number;
   tools: Array<{ name: string; description?: string }>;
+  error?: string | null;
   ok?: boolean;
   detail?: string | null;
-}
-
-/** `GET /agents/{id}/runtime` `sources` row. */
-export interface RuntimeSource {
-  name: string;
-  type: string;
-  engine: "toolbox" | "ibmi";
-  connection: string | null;
-  state: string;
 }
 
 /** `GET /toolbox/prebuilt` row; `GET /toolbox/prebuilt/{type}` adds `tools` with each tool's description. */
@@ -69,13 +72,56 @@ export interface PrebuiltType {
 }
 
 // ---------------------------------------------------------------------------
+// Named sources and `--connection`
+// ---------------------------------------------------------------------------
+
+/** A source that names a stored connection (`{type, connection: <name>}`) rather than carrying a document. */
+export function isNamedSource(doc: Record<string, unknown>): boolean {
+  return typeof doc.connection === "string";
+}
+
+/** `--connection <source>=<name>`, repeatable → `{source: name}` (the bundle's `connections`). */
+export function collectConnectionMap(
+  value: string,
+  previous: Record<string, string> = {},
+): Record<string, string> {
+  const eq = value.indexOf("=");
+  const source = value.slice(0, eq).trim();
+  const name = value.slice(eq + 1).trim();
+  if (eq <= 0 || !name) {
+    throw new InvalidArgumentError("Expected <source>=<connection>, e.g. --connection shop=my_shop.");
+  }
+  return { ...previous, [source]: name };
+}
+
+/**
+ * The manifest as the server will compile it after `--connection`: each
+ * remapped source becomes `{type, connection: <name>}`, so the CLI asks for
+ * no `${NAME}` value and probes no certificate for it. A remap of a source
+ * the manifest lacks is left to the server (`remap_unknown_source`).
+ */
+export function remapSources(manifest: AgentManifest, connections: Record<string, string> = {}): AgentManifest {
+  const sources = manifest.sources;
+  if (!sources || Object.keys(connections).length === 0) return manifest;
+  return {
+    ...manifest,
+    sources: Object.fromEntries(
+      Object.entries(sources).map(([name, doc]) => {
+        const target = connections[name];
+        return [name, target === undefined ? doc : { type: doc.type, connection: target }];
+      }),
+    ),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Secrets
 // ---------------------------------------------------------------------------
 
 export type { SecretIO } from "./connection-document.js";
 
 /**
- * The value of every `${NAME}` the manifest's sources reference: from the
+ * The value of every `${NAME}` the manifest's inline sources reference: from the
  * environment (a `ref+keyring://` or `ref+cmd://` value is resolved), else a
  * masked prompt on a terminal. An empty value counts as unset. Without a
  * terminal, every missing name is listed in one error before anything is
@@ -115,12 +161,13 @@ export interface PinOptions {
 }
 
 /**
- * The pin (`sha256:<hex>`) of each `type: ibmi` source, in this order:
+ * The pin (`sha256:<hex>`) of each inline `type: ibmi` source (a named one
+ * keeps its connection's pin), in this order:
  *
  * 1. The manifest's `fingerprint:` is the pin; nothing is probed.
- * 2. When the agent's managed connection for the source already points at
- *    the same host and port (its `endpoint` in `GET /agents/{id}/sources`),
- *    nothing is probed:
+ * 2. When the source's agent-owned connection already points at the same
+ *    host and port (its `document` in `GET /agents/{id}/sources`), nothing is
+ *    probed:
  *    without `--trust` no pin is sent and the server keeps the stored one;
  *    with `--trust <source>=…` that fingerprint is sent, and the server signs
  *    on through it when it differs from the stored one.
@@ -130,8 +177,9 @@ export interface PinOptions {
  *    prompt.
  *
  * The host may itself be a `${NAME}` reference, so it is read after `secrets`
- * are resolved and compared with the host the managed connection stores. A
- * source with no stored endpoint counts as moved and is probed.
+ * are resolved and compared with the host the connection stores. A source
+ * whose document the caller cannot read, or that runs on a stored connection
+ * today, counts as moved and is probed.
  */
 export async function resolvePins(
   client: AgentOSClient,
@@ -139,11 +187,13 @@ export async function resolvePins(
   secrets: Record<string, string>,
   opts: PinOptions = {},
 ): Promise<Record<string, string>> {
-  const ibmi = Object.entries(manifest.sources ?? {}).filter(([, doc]) => doc.type === IBMI_SOURCE_TYPE);
+  const ibmi = Object.entries(manifest.sources ?? {}).filter(
+    ([, doc]) => doc.type === IBMI_SOURCE_TYPE && !isNamedSource(doc),
+  );
   const unknown = Object.keys(opts.trust ?? {}).filter((name) => !ibmi.some(([source]) => source === name));
   if (unknown.length > 0) {
     throw new ManifestError(
-      `--trust names ${unknown.map((n) => `'${n}'`).join(", ")}, which ${unknown.length === 1 ? "is not an ibmi source" : "are not ibmi sources"} in this manifest.`,
+      `--trust names ${unknown.map((n) => `'${n}'`).join(", ")}, which ${unknown.length === 1 ? "is not an inline ibmi source" : "are not inline ibmi sources"} in this manifest.`,
     );
   }
   if (ibmi.length === 0) return {};
@@ -168,7 +218,7 @@ export async function resolvePins(
     }
     const trust = opts.trust?.[name];
     current ??= await currentSources(client, manifest.id ?? "");
-    if (current.some((s) => s.name === name && s.connection && sameEndpoint(s.endpoint, host, port))) {
+    if (current.some((s) => s.name === name && s.connection?.agent_owned && sameEndpoint(s.document, host, port))) {
       if (trust !== undefined) pins[name] = `sha256:${fingerprintHex(trust)}`;
       continue;
     }
@@ -197,11 +247,13 @@ async function currentSources(client: AgentOSClient, agentId: string): Promise<S
   }
 }
 
-function sameEndpoint(endpoint: SourceView["endpoint"], host: string, port: number): boolean {
-  if (!endpoint) return false;
+function sameEndpoint(document: SourceView["document"], host: string, port: number): boolean {
+  if (!document) return false;
   // Compared as the server compares it (whitespace trimmed, nothing else), so
   // a host the server would treat as moved is probed here.
-  return String(endpoint.host ?? "").trim() === host.trim() && Number(endpoint.port ?? DEFAULT_MAPEPIRE_PORT) === port;
+  return (
+    String(document.host ?? "").trim() === host.trim() && Number(document.port ?? DEFAULT_MAPEPIRE_PORT) === port
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -272,22 +324,52 @@ export function rowCells(rows: Array<Record<string, unknown>>): { keys: string[]
 // Rendering
 // ---------------------------------------------------------------------------
 
-/** `postgres via Toolbox` / `ibmi`. */
-function engineLabel(source: { type: string; engine: string }): string {
-  return source.engine === "toolbox" ? `${source.type} via Toolbox` : source.type;
+/** `instance`, `personal: devuser`, or `agent` for a source's own (agent-owned) connection. */
+function connectionScope(connection: SourceConnection | null): string {
+  if (!connection) return "-";
+  if (connection.agent_owned) return "agent";
+  return connection.scope === "personal" ? `personal: ${connection.owner}` : connection.scope;
+}
+
+/** The connection's name; an inline source on a diff has none yet. */
+function connectionName(connection: SourceConnection | null): string {
+  return connection?.name ?? "(inline)";
+}
+
+/** The apply and diff report's sources table. */
+export const APPLY_SOURCES_TABLE = {
+  columns: ["SOURCE", "TYPE", "CONNECTION", "SCOPE", "ACCESS", "ENFORCED BY", "STATUS"],
+  keys: ["name", "type", "connection", "scope", "access", "enforced_by", "status"],
+};
+
+export function applySourceRows(sources: ApplySource[]): Array<Record<string, unknown>> {
+  return sources.map((s) => ({
+    name: s.name,
+    type: s.type,
+    connection: s.status === "removed" ? "-" : connectionName(s.connection),
+    scope: connectionScope(s.connection),
+    access: s.access ?? "-",
+    enforced_by: s.enforced_by === "statement_gate" ? "statement gate" : s.enforced_by,
+    status: s.status,
+  }));
 }
 
 /**
- * The apply and diff report's line for one source:
- *
- *   source     shop (postgres via Toolbox) created, 4 tools
- *   source     prod (ibmi) updated, connection sales.prod
+ * The lines after the apply and diff report's sources table: each lend, then
+ * (apply only) for each new source the reminder to keep its login narrow.
  */
-export function sourceLine(source: ApplySource): string {
-  const what = [`${source.status}`];
-  if (source.tools.length > 0) what.push(`${source.tools.length} tool${source.tools.length === 1 ? "" : "s"}`);
-  if (source.connection) what.push(`connection ${source.connection}`);
-  return `  ${"source".padEnd(9)}  ${source.name} (${engineLabel(source)}) ${what.join(", ")}`;
+export function lendLines(lends: Lend[], agentId: string, mode: "apply" | "diff"): string[] {
+  return lends.map((lend) =>
+    mode === "diff"
+      ? `Would lend your connection ${lend.connection} to everyone who may run ${agentId}.`
+      : `Lent your connection ${lend.connection} (source ${lend.source}) to ${lend.runners}.`,
+  );
+}
+
+export function grantsReminders(sources: ApplySource[]): string[] {
+  return sources
+    .filter((s) => s.status === "created" && s.connection)
+    .map((s) => `Give ${s.connection?.name} only the grants this agent's tools need.`);
 }
 
 /** The `agents get` sources table. */
@@ -296,8 +378,8 @@ export const RUNTIME_SOURCES_TABLE = {
   keys: ["name", "type", "engine", "connection", "state"],
 };
 
-export function runtimeSourceRows(sources: RuntimeSource[]): Array<Record<string, unknown>> {
-  return sources.map((s) => ({ ...s, connection: s.connection ?? "-" }));
+export function runtimeSourceRows(sources: SourceView[]): Array<Record<string, unknown>> {
+  return sources.map((s) => ({ ...s, connection: s.connection?.name ?? "-" }));
 }
 
 /** `agents sources` rows; `check` adds OK and DETAIL. */
@@ -305,13 +387,13 @@ export function sourceRows(sources: SourceView[]): Array<Record<string, unknown>
   return sources.map((s) => ({
     name: s.name,
     type: s.type,
-    engine: s.engine,
-    connection: s.connection ?? "-",
+    connection: s.connection?.name ?? "-",
+    scope: connectionScope(s.connection),
+    access: s.access ?? "-",
     state: s.state,
-    secrets: s.secrets ?? [],
     tools: (s.tools ?? []).map((t) => t.name),
     ok: s.ok === undefined ? undefined : s.ok ? "ok" : "failed",
-    detail: s.detail ?? "",
+    detail: s.detail ?? s.error ?? "",
   }));
 }
 

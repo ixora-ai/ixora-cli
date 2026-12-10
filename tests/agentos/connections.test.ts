@@ -824,7 +824,9 @@ describe("connections commands", () => {
 
       await run(["connections", "remove", "crm_ro"]);
 
-      expect(stderr()).toContain("Connection 'crm_ro' is used by revenue-analyst.");
+      expect(stderr()).toContain(
+        "Connection 'crm_ro' is used by revenue-analyst.\n  Point the agents at another connection first: ixora agents apply <manifest> --connection <source>=<name>",
+      );
       expect(process.exitCode).toBe(1);
     });
 

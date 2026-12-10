@@ -396,7 +396,7 @@ export const AGENT_MANIFEST_SCHEMA_V3 = {
       "title": "Followup Model"
     },
     "sources": {
-      "description": "Database connections keyed by name: Toolbox source documents (`type: postgres`, …) or `type: ibmi` (host, port, user, password, fingerprint, options). Secrets are `${NAME}` references; the CLI sends their values. `access: read_only|read_write` (default read_only) on a Toolbox source; the login's grants are the boundary.",
+      "description": "Database connections keyed by name. Either a stored connection (`{type, connection: <name>}`, with an optional `access` that may only narrow the connection's), or an inline document: a Toolbox source (`type: postgres`, …) or `type: ibmi` (host, port, user, password, fingerprint, options). Inline secrets are `${NAME}` references; the CLI sends their values. `access: read_only|read_write` (default read_only) on an inline Toolbox source; the login's grants are the boundary.",
       "maxProperties": 32,
       "patternProperties": {
         "^[a-z][a-z0-9_]{0,29}$": {

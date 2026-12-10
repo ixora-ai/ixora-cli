@@ -19,7 +19,12 @@ import {
   resolvePins,
   resolveSecrets,
   rowCells,
-  sourceLine,
+  applySourceRows,
+  collectConnectionMap,
+  grantsReminders,
+  lendLines,
+  remapSources,
+  sourceRows,
 } from "../../src/lib/agent-sources.js";
 import { resolveRef } from "../../src/lib/secrets.js";
 
@@ -176,20 +181,20 @@ describe("resolvePins", () => {
     ).rejects.toThrow(/not the one passed with --trust/);
   });
 
-  // The stored source keeps `${PROD_HOST}` as text; `endpoint` is what the
-  // managed connection holds.
-  const stored = (endpoint: unknown) => [
-    { name: "prod", connection: "sales.prod", config: { host: "${PROD_HOST}", port: 8076 }, endpoint },
+  // The agent-owned connection's document is the source as the manifest
+  // wrote it: a `${NAME}` host stays text there.
+  const OWN = { id: "c1", name: "sales.prod", scope: "personal", owner: "devuser", agent_owned: true };
+  const stored = (document: unknown, connection: Record<string, unknown> = OWN) => [
+    { name: "prod", type: "ibmi", engine: "ibmi", connection, document },
   ];
+  const literal = () => ibmi({ host: "ibmi.example.com" });
 
-  it("skips the probe when the managed connection already points at the same host and port", async () => {
-    sources = stored({ host: "ibmi.example.com", port: 8076 });
-    expect(await resolvePins(client, ibmi(), { PROD_HOST: "ibmi.example.com" })).toEqual({});
+  it("skips the probe when the agent-owned connection already points at the same host and port", async () => {
+    sources = stored({ type: "ibmi", host: "ibmi.example.com", port: 8076 });
+    expect(await resolvePins(client, literal(), {})).toEqual({});
     expect(calls).toEqual(["GET /agents/sales/sources"]);
     // --trust on the same endpoint is sent as given, with no probe.
-    expect(await resolvePins(client, ibmi(), { PROD_HOST: "ibmi.example.com" }, { trust: { prod: FP } })).toEqual({
-      prod: `sha256:${FP}`,
-    });
+    expect(await resolvePins(client, literal(), {}, { trust: { prod: FP } })).toEqual({ prod: `sha256:${FP}` });
     expect(calls).not.toContain("POST /connections/probe");
   });
 
@@ -197,28 +202,38 @@ describe("resolvePins", () => {
     for (const host of ["IBMI.example.com", "ibmi.example.com."]) {
       calls.length = 0;
       sources = stored({ host, port: 8076 });
-      await resolvePins(client, ibmi(), { PROD_HOST: "ibmi.example.com" }, { yes: true });
+      await resolvePins(client, literal(), {}, { yes: true });
       expect(calls).toContain("POST /connections/probe");
     }
   });
 
-  it("probes a ${NAME} host moved to a new value, though the stored reference text is the same", async () => {
-    sources = stored({ host: "ibmi.example.com", port: 8076 });
-    expect(await resolvePins(client, ibmi(), { PROD_HOST: "other.example.com" }, { yes: true })).toEqual({
+  it("probes a ${NAME} host: the stored document keeps the reference, not the value it had", async () => {
+    sources = stored({ host: "${PROD_HOST}", port: 8076 });
+    expect(await resolvePins(client, ibmi(), { PROD_HOST: "ibmi.example.com" }, { yes: true })).toEqual({
       prod: `sha256:${FP}`,
     });
     expect(calls).toEqual(["GET /agents/sales/sources", "POST /connections/probe"]);
   });
 
-  it("probes when the stored endpoint is null or missing, or the port moved", async () => {
-    for (const endpoint of [null, undefined, { host: "ibmi.example.com", port: 9471 }]) {
+  it("probes when the document is hidden, the port moved, or the source runs on a stored connection today", async () => {
+    const cases: Array<[unknown, Record<string, unknown>]> = [
+      [null, OWN],
+      [{ host: "ibmi.example.com", port: 9471 }, OWN],
+      [{ host: "ibmi.example.com", port: 8076 }, { ...OWN, name: "prod_ro", agent_owned: false }],
+    ];
+    for (const [document, connection] of cases) {
       calls = [];
-      sources = stored(endpoint);
-      expect(await resolvePins(client, ibmi(), { PROD_HOST: "ibmi.example.com" }, { yes: true })).toEqual({
-        prod: `sha256:${FP}`,
-      });
+      sources = stored(document, connection);
+      expect(await resolvePins(client, literal(), {}, { yes: true })).toEqual({ prod: `sha256:${FP}` });
       expect(calls).toContain("POST /connections/probe");
     }
+  });
+
+  it("a named ibmi source needs no pin: nothing is read or probed, and --trust for it is refused", async () => {
+    const named = v3({ sources: { prod: { type: "ibmi", connection: "prod_ro" } } });
+    expect(await resolvePins(client, named, {})).toEqual({});
+    expect(calls).toEqual([]);
+    await expect(resolvePins(client, named, {}, { trust: { prod: FP } })).rejects.toThrow(/not an inline ibmi source/);
   });
 
   it("probes a moved source and trusts it with --yes; without a terminal it names the --trust value", async () => {
@@ -264,14 +279,64 @@ describe("agents call parameters", () => {
   });
 });
 
-describe("the apply report's source line", () => {
-  it("names the engine, the status, the tools and the managed connection", () => {
+describe("named sources and the apply report", () => {
+  const SHARED = { id: "c1", name: "shop_ro", scope: "instance" as const, owner: "admin", agent_owned: false };
+  const MINE = { id: "c2", name: "shop_rw", scope: "personal" as const, owner: "devuser", agent_owned: false };
+  const OWN = { id: "c3", name: "sales.support", scope: "personal" as const, owner: "devuser", agent_owned: true };
+
+  it("parses --connection <source>=<name>", () => {
+    expect(collectConnectionMap("shop=my_shop", { crm: "crm_ro" })).toEqual({ crm: "crm_ro", shop: "my_shop" });
+    for (const bad of ["shop", "=x", "shop="]) expect(() => collectConnectionMap(bad)).toThrow(/<source>=<connection>/);
+  });
+
+  it("a remapped source asks for no ${NAME}: it becomes {type, connection}", () => {
+    const remapped = remapSources(v3(), { shop: "my_shop" });
+    expect(remapped.sources).toEqual({ shop: { type: "postgres", connection: "my_shop" } });
+    expect([...secretReferences(remapped).keys()]).toEqual([]);
+    expect(remapSources(v3(), {})).toEqual(v3());
+  });
+
+  it("the sources table names the connection, its scope, access and what enforces it", () => {
+    const rows = applySourceRows([
+      { name: "shop", type: "postgres", engine: "toolbox", status: "created", connection: SHARED, access: "read_only", enforced_by: "grants", tools: [] },
+      { name: "shop_rw", type: "postgres", engine: "toolbox", status: "unchanged", connection: MINE, access: "read_write", enforced_by: "grants", tools: [] },
+      { name: "support", type: "mysql", engine: "toolbox", status: "new", connection: null, access: "read_only", enforced_by: "grants", tools: [] },
+      { name: "prod", type: "ibmi", engine: "ibmi", status: "removed", connection: null, access: null, enforced_by: "statement_gate", tools: [] },
+    ]);
+    expect(rows).toEqual([
+      { name: "shop", type: "postgres", connection: "shop_ro", scope: "instance", access: "read_only", enforced_by: "grants", status: "created" },
+      { name: "shop_rw", type: "postgres", connection: "shop_rw", scope: "personal: devuser", access: "read_write", enforced_by: "grants", status: "unchanged" },
+      { name: "support", type: "mysql", connection: "(inline)", scope: "-", access: "read_only", enforced_by: "grants", status: "new" },
+      { name: "prod", type: "ibmi", connection: "-", scope: "-", access: "-", enforced_by: "statement gate", status: "removed" },
+    ]);
+  });
+
+  it("lends read as done on apply and as would-be on diff; only new sources get the grants reminder", () => {
+    const lend = { source: "shop_rw", connection: "shop_rw", connection_id: "c2", type: "postgres", runners: "every member with agents:sales:run" };
+    expect(lendLines([lend], "sales", "apply")).toEqual([
+      "Lent your connection shop_rw (source shop_rw) to every member with agents:sales:run.",
+    ]);
+    expect(lendLines([lend], "sales", "diff")).toEqual(["Would lend your connection shop_rw to everyone who may run sales."]);
     expect(
-      sourceLine({ name: "shop", type: "postgres", engine: "toolbox", status: "created", connection: null, tools: ["a", "b"] }),
-    ).toBe("  source     shop (postgres via Toolbox) created, 2 tools");
+      grantsReminders([
+        { name: "shop", type: "postgres", engine: "toolbox", status: "created", connection: SHARED, access: "read_only", enforced_by: "grants", tools: [] },
+        { name: "support", type: "mysql", engine: "toolbox", status: "created", connection: OWN, access: "read_only", enforced_by: "grants", tools: [] },
+        { name: "shop_rw", type: "postgres", engine: "toolbox", status: "unchanged", connection: MINE, access: "read_write", enforced_by: "grants", tools: [] },
+      ]),
+    ).toEqual([
+      "Give shop_ro only the grants this agent's tools need.",
+      "Give sales.support only the grants this agent's tools need.",
+    ]);
+  });
+
+  it("agents sources rows: an agent-owned connection reads as scope agent; an error shows as the detail", () => {
     expect(
-      sourceLine({ name: "prod", type: "ibmi", engine: "ibmi", status: "unchanged", connection: "sales.prod", tools: [] }),
-    ).toBe("  source     prod (ibmi) unchanged, connection sales.prod");
+      sourceRows([
+        { name: "support", type: "mysql", engine: "toolbox", access: "read_only", connection: OWN, document: null, secrets: null, state: "error", processes: 0, tools: [{ name: "t" }], error: "boom" },
+      ]),
+    ).toEqual([
+      { name: "support", type: "mysql", connection: "sales.support", scope: "agent", access: "read_only", state: "error", tools: ["t"], ok: undefined, detail: "boom" },
+    ]);
   });
 });
 

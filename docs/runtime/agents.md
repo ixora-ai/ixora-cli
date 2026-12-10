@@ -14,15 +14,15 @@ ixora agents pending [run_id]
 ixora agents resume <agent_id> <run_id>
 ixora agents cancel <agent_id> <run_id>
 ixora agents init <dir> [--name <name>] [--source-type postgres|mysql|sqlite|ibmi]
-ixora agents apply <manifest|dir> [--dry-run] [--expect-version <n>] [--yes] [--trust <source>=sha256:…]
-ixora agents diff <manifest|dir> [--yes] [--trust <source>=sha256:…]
+ixora agents apply <manifest|dir> [--dry-run] [--expect-version <n>] [--connection <source>=<name> …] [--yes] [--trust <source>=sha256:…]
+ixora agents diff <manifest|dir> [--connection <source>=<name> …] [--yes] [--trust <source>=sha256:…]
 ixora agents sources <agent_id>
 ixora agents sources check <agent_id>
 ixora agents call <agent_id> <tool> [-p key=value …] [--params <json>]
 ixora agents prebuilt [type]
 ixora agents bind [agent_id [[slot=]<connection> ...]] [--allow-override]
 ixora agents versions <agent_id>
-ixora agents rollback <agent_id> <version>
+ixora agents rollback <agent_id> <version> [--yes]
 ixora agents set-model [agent_id [provider:model-id]] [--clear]
 ixora agents set-approval [agent_id [confirm|bypass]] [--clear]
 ixora agents set-approval --default [confirm|bypass] [--clear]
@@ -898,6 +898,32 @@ prebuilt:
 toolkits: [web]                    # external MCP servers (v2 `tools.toolkits`)
 ```
 
+A source can instead name a connection stored on the instance
+(`ixora connections add`). The applier's personal connection of that name is
+used, else the instance connection of that name. `access` beside `connection`
+may only narrow the connection's own access. Such a source needs no secret
+value and no certificate pin, because the connection holds both.
+
+```yaml
+sources:
+  shop:
+    type: postgres
+    connection: shop_ro            # a stored connection's name
+    access: read_only              # optional; may only narrow
+```
+
+`--connection <source>=<name>` (repeatable) runs a source on another stored
+connection for this apply, for example when your connection has another name
+than the manifest's: `ixora agents apply ./sales --connection shop=my_shop`.
+
+**Lending a personal connection.** When a source names your personal
+connection and the agent does not use that connection yet, everyone who may
+run the agent runs on it. `apply` prints one line per such connection and asks
+`Lend it?`. `--yes` confirms without asking. Without a terminal and without
+`--yes`, `apply` prints the lines and exits `1` (`lend_confirmation_required`).
+`diff` prints `Would lend your connection <name> to everyone who may run
+<agent>.` and exits `0`.
+
 `ixora agents prebuilt` lists the toolsets each source type offers, and
 `ixora agents prebuilt <type>` lists their tools.
 
@@ -925,31 +951,39 @@ are its boundary, and `ATTACH` through `execute_sql` can write any file the
 instance can write. A member's database source may not name the instance's own
 services or a loopback address (`source_host_refused`).
 
-**IBM i certificates.** For each `type: ibmi` source, `apply` settles the TLS
+**IBM i certificates.** For each inline `type: ibmi` source, `apply` settles the TLS
 certificate pin before it sends anything, in this order:
 
 1. A `fingerprint: sha256:…` in the source is the pin, and nothing is probed.
-2. When the agent's connection for the source already stores the host and port
-   that the source resolves to now (a `${NAME}` host is read with the value you
-   pass to this apply), nothing is probed: the instance keeps its pin, or,
-   with `--trust <source>=sha256:…`, signs on through that pin when it
-   differs from the kept one.
+2. When the source's own connection already stores the host and port that the
+   source names now, nothing is probed: the instance keeps its pin, or, with
+   `--trust <source>=sha256:…`, signs on through that pin when it differs from
+   the kept one. A host written as a `${NAME}` reference is always probed,
+   because the instance shows the reference and not the value it had.
 3. For a new or moved source, `--trust <source>=sha256:…` probes the
    certificate and accepts it only if it matches.
 4. Otherwise the CLI shows the certificate and asks, or accepts it with
    `--yes` (never an expired one).
 
-**The report** adds one line per source, with what `apply` did to it
-(`diff`: would do):
+**The report** adds a table of the sources, with the connection each runs on,
+its scope (`agent` for an inline source's own connection), the access, what
+enforces that access (the IBM i statement gate, or the login's grants on every
+other type) and what `apply` did to the source (`diff`: would do). The lends
+follow, then the warnings, then a reminder for each new source:
 
 ```text
 Applied sales version 1 on prod
-  source     shop (postgres via Toolbox) created, 5 tools
-  source     prod (ibmi) unchanged, 15 tools, connection sales.prod
+ SOURCE   TYPE      CONNECTION  SCOPE             ACCESS      ENFORCED BY  STATUS
+ ─────────────────────────────────────────────────────────────────────────────────
+ shop     postgres  shop_ro     instance          read_only   grants       created
+ shop_rw  postgres  shop_rw     personal: devuser read_write  grants       created
+Lent your connection shop_rw (source shop_rw) to every member with agents:sales:run.
+Give shop_ro only the grants this agent's tools need.
+Give shop_rw only the grants this agent's tools need.
 ```
 
-`diff` accepts `--yes` and `--trust` and ignores them, because it checks no
-certificate.
+`diff` accepts `--yes` and `--trust` and ignores them, because it lends nothing
+and checks no certificate.
 
 **Refusals.** Each prints the instance's reason:
 
@@ -957,7 +991,13 @@ certificate.
 |---|---|---|
 | `secret_missing` | 1 | A `${NAME}` has no value, or a moved source did not send its values again |
 | `secret_invalid` | 1 | A value is empty, or holds a control character such as a tab or a line break |
-| `sqlite_admin_only` | 1 | A member declared a `type: sqlite` source |
+| `sqlite_admin_only` | 1 | A member declared a `type: sqlite` source, or named a SQLite connection |
+| `source_connection_not_found` | 1 | A source's `connection` names no personal or instance connection of yours |
+| `source_type_mismatch` | 1 | A source's `type` is not its connection's type |
+| `source_access_widened` | 1 | `access: read_write` beside a `read_only` connection |
+| `remap_unknown_source` | 1 | `--connection` names a source the manifest does not have |
+| `lend_confirmation_required` | 1 | The apply or rollback lends your personal connection, without `--yes` and without a terminal |
+| `agent_needs_apply` | 1 | A run of an agent applied before its sources were stored with its version; apply the manifest again |
 | `source_host_refused` | 1 | A member's source names the instance's own service or a loopback address |
 | `source_pin_required` | 1 | A new IBM i source came without a certificate pin |
 | `toolbox_rejected` | 1 | Toolbox refused the configuration: a bad field, an unreachable database or a refused login |
@@ -1126,11 +1166,11 @@ returns them when it writes.
 
 ## `sources <agent_id>` / `sources check <agent_id>`
 
-`sources` lists an `ixora/v3` agent's database sources: the engine that runs
-each one (`toolbox` or `ibmi`), its managed IBM i connection, its state, the
-`${NAME}`s it references, and its tools. `sources check` starts each Toolbox
-source or signs on to each IBM i source, prints the result per source, and exits
-`1` when any source fails.
+`sources` lists an `ixora/v3` agent's database sources: the connection each
+runs on, its scope (`agent` for an inline source's own connection), the access
+a call runs with, the state, and the tools. `sources check` signs on to each
+source's connection, adds `OK` and `DETAIL`, and exits `1` when any source
+fails.
 
 ```bash
 ixora agents sources sales
@@ -1138,13 +1178,14 @@ ixora agents sources check sales
 ```
 
 ```text
-SOURCE  TYPE      ENGINE   CONNECTION  STATE    SECRETS        TOOLS
-shop    postgres  toolbox  -           running  SHOP_PASSWORD  top_customers +4
-prod    ibmi      ibmi     sales.prod  bound    PROD_PASSWORD  validate_and_run_sql +14
+SOURCE   TYPE      CONNECTION  SCOPE             ACCESS      STATE    TOOLS
+shop     postgres  shop_ro     instance          read_only   running  top_customers +4
+shop_rw  postgres  shop_rw     personal: devuser read_write  stopped  refund_order
 ```
 
-`config` in `-o json` shows each source as its manifest wrote it, with any
-credential written as literal text replaced by `***`.
+`document` in `-o json` shows each connection's document to its owner or an
+admin (null for anyone else), with a credential written as literal text
+replaced by `***` for everyone but the owner.
 
 ## `call <agent_id> <tool>`
 
@@ -1317,6 +1358,9 @@ Success: Agent 'order-holds' now runs version 3 (v1.0.0@9a1b2c3) on prod.
   [bind](#bind-agent_id-slotconnection)).
 - An unknown version exits `1` and points at `versions`. A draft version is
   refused (`invalid_version`).
+- A version that names your personal connection, which the agent does not use
+  now, lends it as `apply` does: the CLI asks `Lend it?`, and `--yes` confirms
+  without asking.
 - `-o json` prints `{agent_id, version, previous_version, source}`.
 
 ---

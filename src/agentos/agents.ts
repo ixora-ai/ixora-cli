@@ -41,18 +41,26 @@ import {
   withSkillNames,
   type AgentManifest,
   type ApplyResponse,
+  type Lend,
   type LoadedManifest,
+  type ManifestBundle,
   type Scope,
   type SourceType,
 } from "../lib/agent-manifest.js";
 import {
+  APPLY_SOURCES_TABLE,
+  applySourceRows,
   callParams,
   collectCallParam,
+  collectConnectionMap,
   collectSourceTrust,
+  grantsReminders,
+  lendLines,
   prebuiltRows,
   prebuiltToolRows,
   resolvePins,
   resolveSecrets,
+  remapSources,
   rowCells,
   RUNTIME_SOURCES_TABLE,
   runtimeSourceRows,
@@ -85,7 +93,7 @@ import {
   settingRows,
   type AgentInspect,
 } from "../lib/agent-inspect.js";
-import { formatTimestamp, isPromptCancellation, jsonBody } from "../lib/agentos-admin.js";
+import { confirmPrompt, formatTimestamp, isPromptCancellation, jsonBody } from "../lib/agentos-admin.js";
 import { canPick, needArgument, pickArgument, pickOne, rowChoices } from "../lib/agentos-pick.js";
 import {
   deleteSkill,
@@ -1024,6 +1032,16 @@ agentsCommand
     ]);
   });
 
+type ManifestOptions = {
+  expectVersion?: number;
+  yes?: boolean;
+  trust?: Record<string, string>;
+  connection?: Record<string, string>;
+};
+
+const CONNECTION_FLAG = "--connection <source=name>";
+const CONNECTION_HELP = "v3: run a source on this stored connection instead (repeatable), e.g. --connection shop=my_shop";
+
 agentsCommand
   .command("apply")
   .argument("<manifest>", "Manifest file, or a folder holding agent.yaml")
@@ -1034,29 +1052,28 @@ agentsCommand
     "Stop if the agent's current version is not N (another apply landed first)",
     parsePositiveInt,
   )
-  .option("--yes", "v3: trust the certificate each new IBM i source presents, without a prompt")
+  .option(CONNECTION_FLAG, CONNECTION_HELP, collectConnectionMap)
+  .option(
+    "--yes",
+    "v3: lend your personal connections to the agent's runners, and trust the certificate each new inline IBM i source presents, without a prompt",
+  )
   .option(
     "--trust <source=fingerprint>",
-    "v3: trust an IBM i source's certificate only if its fingerprint is this sha256:… value (repeatable)",
+    "v3: trust an inline IBM i source's certificate only if its fingerprint is this sha256:… value (repeatable)",
     collectSourceTrust,
   )
-  .action(
-    async (
-      manifest: string,
-      options: { expectVersion?: number; yes?: boolean; trust?: Record<string, string> },
-      cmd,
-    ) => {
-      await manifestAction(cmd, manifest, isDryRun(cmd) ? "diff" : "apply", options);
-    },
-  );
+  .action(async (manifest: string, options: ManifestOptions, cmd) => {
+    await manifestAction(cmd, manifest, isDryRun(cmd) ? "diff" : "apply", options);
+  });
 
 agentsCommand
   .command("diff")
   .argument("<manifest>", "Manifest file, or a folder holding agent.yaml")
   .description("Show what `agents apply` would change on the instance (writes nothing)")
-  .option("--yes", "Accepted for symmetry with apply; diff checks no certificate")
+  .option(CONNECTION_FLAG, CONNECTION_HELP, collectConnectionMap)
+  .option("--yes", "Accepted for symmetry with apply; diff lends nothing and checks no certificate")
   .option("--trust <source=fingerprint>", "Accepted for symmetry with apply; diff checks no certificate", collectSourceTrust)
-  .action(async (manifest: string, options: { yes?: boolean; trust?: Record<string, string> }, cmd) => {
+  .action(async (manifest: string, options: ManifestOptions, cmd) => {
     await manifestAction(cmd, manifest, "diff", options);
   });
 
@@ -1066,14 +1083,14 @@ agentsCommand
 // ---------------------------------------------------------------------------
 
 const SOURCES_TABLE: TableSpec = {
-  columns: ["SOURCE", "TYPE", "ENGINE", "CONNECTION", "STATE", "SECRETS", "TOOLS"],
-  keys: ["name", "type", "engine", "connection", "state", "secrets", "tools"],
-  hints: { secrets: { format: fmt.list }, tools: { format: fmt.list } },
+  columns: ["SOURCE", "TYPE", "CONNECTION", "SCOPE", "ACCESS", "STATE", "TOOLS"],
+  keys: ["name", "type", "connection", "scope", "access", "state", "tools"],
+  hints: { tools: { format: fmt.list } },
 };
 
 const SOURCES_CHECK_TABLE: TableSpec = {
-  columns: ["SOURCE", "TYPE", "ENGINE", "CHECK", "TOOLS", "DETAIL"],
-  keys: ["name", "type", "engine", "ok", "tools", "detail"],
+  columns: ["SOURCE", "TYPE", "CONNECTION", "SCOPE", "ACCESS", "STATE", "TOOLS", "OK", "DETAIL"],
+  keys: ["name", "type", "connection", "scope", "access", "state", "tools", "ok", "detail"],
   hints: { tools: { format: fmt.list }, detail: { overflow: "wrap" } },
 };
 
@@ -1093,7 +1110,7 @@ async function writeSources(cmd: Command, sources: SourceView[], spec: TableSpec
 const sourcesCommand = agentsCommand
   .command("sources")
   .argument("<agent_id>", "Agent ID")
-  .description("Show an agent's database sources: engine, managed connection, state, secrets it references, tools")
+  .description("Show an agent's database sources: the connection each runs on, its scope and access, state, tools")
   .action(async (agentId: string, _options, cmd) => {
     try {
       const client = getClient(cmd);
@@ -1107,7 +1124,7 @@ const sourcesCommand = agentsCommand
 sourcesCommand
   .command("check")
   .argument("<agent_id>", "Agent ID")
-  .description("Start each source (Toolbox) or sign on (IBM i) and report what it answers; exit 1 if any fails")
+  .description("Sign on to each source's connection and report what it answers; exit 1 if any fails")
   .action(async (agentId: string, _options, cmd) => {
     try {
       const client = getClient(cmd);
@@ -1345,13 +1362,25 @@ agentsCommand
   .argument("<agent_id>", "Agent ID")
   .argument("<version>", "Version to make current (see `ixora agents versions`)", parsePositiveInt)
   .description("Make an earlier version the one that runs")
-  .action(async (agentId: string, version: number, _options, cmd) => {
+  .option("--yes", "Lend your personal connections that the version names to the agent's runners, without a prompt")
+  .action(async (agentId: string, version: number, options: { yes?: boolean }, cmd) => {
     try {
       const client = getClient(cmd);
-      const result = await client.request<RollbackResult>(
-        "POST",
-        `/agents/${encodeURIComponent(agentId)}/versions/${version}/current`,
-      );
+      const path = `/agents/${encodeURIComponent(agentId)}/versions/${version}/current`;
+      let result: RollbackResult;
+      try {
+        result = await client.request<RollbackResult>("POST", path);
+      } catch (err) {
+        if (!isLendRefusal(err)) throw err;
+        const lends = await rollbackLends(client, err);
+        if (lends.length === 0) throw err;
+        if (!(await confirmLends(lends, agentId, options.yes, err))) return;
+        result = await client.request<RollbackResult>(
+          "POST",
+          path,
+          jsonBody({ confirm_lend: lends.map((l) => l.connection_id) }),
+        );
+      }
       const source = sourceLabel(result.source);
       const label = source ? ` (${source})` : "";
       reportMutation(
@@ -1360,6 +1389,7 @@ agentsCommand
         `Agent '${agentId}' now runs version ${result.version}${label} on ${instanceLabel(cmd)}.`,
       );
     } catch (err) {
+      if (isPromptCancellation(err)) throw err;
       if (err instanceof APIError && err.errorId === "version_not_found") {
         writeError(
           `Agent '${agentId}' has no version ${version}. Run \`ixora agents versions ${agentId}\` to see them.`,
@@ -1375,6 +1405,23 @@ agentsCommand
       });
     }
   });
+
+/**
+ * The lends a rollback refusal names. Rollback has no diff, and the SDK keeps
+ * only the refusal's detail, which names the lent connections: each is the
+ * caller's own personal connection (PLAN 2.7 rule 4), so its id comes from
+ * the caller's connection list.
+ */
+async function rollbackLends(
+  client: AgentOSClient,
+  refusal: APIError,
+): Promise<Array<Pick<Lend, "connection" | "connection_id">>> {
+  const own = await client.request<ConnectionView[]>("GET", "/connections?scope=personal");
+  const named = (refusal.message.match(/connections? (.+) usable by /)?.[1] ?? "").split(", ");
+  return own
+    .filter((conn) => conn.agent === null && named.includes(conn.name))
+    .map((conn) => ({ connection: conn.name, connection_id: conn.id }));
+}
 
 agentsCommand
   .command("set-model")
@@ -1919,27 +1966,32 @@ function slotConnections(rows: BindingRow[]): Map<string, string> {
 /**
  * `apply` / `diff`: load the manifest and the files it references, record
  * where it came from in git, push local skill folders (apply only), then let
- * the server compile, classify and (for apply) write a version.
+ * the server compile, classify and (for apply) write a version. An apply that
+ * lends a personal connection is refused until the applier confirms the lend
+ * (`confirmLends`), and is then sent again with `confirm_lend`.
  */
 async function manifestAction(
   cmd: Command,
   pathArg: string,
   mode: "apply" | "diff",
-  options: { expectVersion?: number; yes?: boolean; trust?: Record<string, string> } = {},
+  options: ManifestOptions = {},
 ): Promise<void> {
   const expectVersion = options.expectVersion;
+  const connections = options.connection ?? {};
   try {
     const client = getClient(cmd);
     const loaded = loadManifest(pathArg);
     const source = readGitSource(loaded.baseDir, bundlePaths(loaded));
     let manifest: AgentManifest;
-    // A v3 apply sends each `${NAME}` value and the IBM i pins; both are
+    // A v3 apply sends each `${NAME}` value and the IBM i pins of its inline
+    // sources (a source remapped by --connection has neither); both are
     // settled before a skill is pushed, so a missing value or an untrusted
     // certificate changes nothing. Diff sends neither.
     let sourceFields: { secrets?: Record<string, string>; pins?: Record<string, string> } = {};
     if (mode === "apply" && isV3(loaded.manifest)) {
-      const secrets = await resolveSecrets(loaded.manifest);
-      const pins = await resolvePins(client, loaded.manifest, secrets, { trust: options.trust, yes: options.yes });
+      const compiled = remapSources(loaded.manifest, connections);
+      const secrets = await resolveSecrets(compiled);
+      const pins = await resolvePins(client, compiled, secrets, { trust: options.trust, yes: options.yes });
       sourceFields = {
         ...(Object.keys(secrets).length ? { secrets } : {}),
         ...(Object.keys(pins).length ? { pins } : {}),
@@ -1947,8 +1999,8 @@ async function manifestAction(
     } else if (options.trust || options.yes) {
       writeWarning(
         mode === "diff"
-          ? "--yes and --trust are ignored: diff and --dry-run check no certificate."
-          : "--yes and --trust apply only to an ixora/v3 manifest with type: ibmi sources.",
+          ? "--yes and --trust are ignored: diff and --dry-run lend nothing and check no certificate."
+          : "--yes and --trust apply only to an ixora/v3 manifest.",
       );
     }
     if (mode === "apply") {
@@ -1961,32 +2013,75 @@ async function manifestAction(
         );
       }
     }
-    const result = await submitBundle(
-      client,
-      {
-        manifest,
-        files: loaded.files,
-        source,
-        ...(expectVersion === undefined ? {} : { expected_version: expectVersion }),
-        ...sourceFields,
-      },
-      mode,
-    );
+    const bundle: ManifestBundle = {
+      manifest,
+      files: loaded.files,
+      source,
+      ...(expectVersion === undefined ? {} : { expected_version: expectVersion }),
+      ...(Object.keys(connections).length ? { connections } : {}),
+      ...sourceFields,
+    };
+    let result: ApplyResponse;
+    try {
+      result = await submitBundle(client, bundle, mode);
+    } catch (err) {
+      if (mode !== "apply" || !isLendRefusal(err)) throw err;
+      // The refusal's body lists the lends, but the SDK keeps only its
+      // detail: a diff of the same bundle lists them with their ids.
+      const { secrets: _secrets, pins: _pins, ...diffBundle } = bundle;
+      const lends = (await submitBundle(client, diffBundle, "diff")).lends ?? [];
+      if (lends.length === 0) throw err;
+      if (!(await confirmLends(lends, bundle.manifest.id ?? "", options.yes, err))) return;
+      result = await submitBundle(client, { ...bundle, confirm_lend: lends.map((l) => l.connection_id) }, "apply");
+    }
     if (getOutputFormat(cmd) !== "table") {
       printJson(result);
       return;
     }
-    for (const warning of result.warnings) writeWarning(warning);
-    const connections = result.findings.some((f) => f.status !== "ok")
+    const slotNames = result.findings.some((f) => f.status !== "ok")
       ? await slotConnectionNames(client, result)
       : new Map<string, string>();
-    printLines(
-      formatManifestReport(result, { mode, instance: instanceLabel(cmd), connections }),
-    );
+    printLines(formatManifestReport(result, { mode, instance: instanceLabel(cmd), connections: slotNames }));
+    const sources = result.sources ?? [];
+    if (sources.length > 0) await writeTable(applySourceRows(sources), APPLY_SOURCES_TABLE, isWideOutput(cmd));
+    const lent = lendLines(result.lends ?? [], result.agent_id, mode);
+    if (lent.length > 0) printLines(lent);
+    for (const warning of result.warnings) writeWarning(warning);
+    const reminders = mode === "apply" ? grantsReminders(sources) : [];
+    if (reminders.length > 0) printLines(reminders);
   } catch (err) {
     if (isPromptCancellation(err)) throw err;
     handleManifestError(err, cmd, { resource: "Agent" });
   }
+}
+
+function isLendRefusal(err: unknown): err is APIError {
+  return err instanceof APIError && err.errorId === "lend_confirmation_required";
+}
+
+/**
+ * Show what an apply or rollback lends, one line per lend, and ask "Lend
+ * it?". `--yes` confirms without asking. Without a terminal and without
+ * `--yes`, the refusal is printed with its hint (pass --yes) and the command
+ * exits 1. False when nothing is to be sent again.
+ */
+async function confirmLends(
+  lends: Array<Pick<Lend, "connection"> & Partial<Lend>>,
+  agentId: string,
+  yes: boolean | undefined,
+  refusal: APIError,
+): Promise<boolean> {
+  for (const lend of lends) {
+    const what = lend.source ? ` (source ${lend.source}, ${lend.type})` : "";
+    const who = lend.runners ?? "everyone who may run the agent";
+    process.stderr.write(`${agentId} would lend your connection ${lend.connection}${what} to ${who}.\n`);
+  }
+  if (yes) return true;
+  if (!process.stdin.isTTY) throw refusal;
+  if (await confirmPrompt("Lend it?")) return true;
+  process.stderr.write("Nothing changed.\n");
+  process.exitCode = 1;
+  return false;
 }
 
 /**
