@@ -6,7 +6,7 @@ import {
   isPromptCancellation,
   jsonBody,
 } from "../lib/agentos-admin.js";
-import type { Connection } from "../lib/agent-runtime.js";
+import type { ConnectionView } from "../lib/connection-document.js";
 import { getBaseUrl, getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { ConfigError, handleError } from "../lib/agentos-errors.js";
 import {
@@ -386,7 +386,7 @@ async function disablePlan(cmd: Command, name: string): Promise<string[]> {
   const [users, accounts, connections] = await Promise.all([
     client.request<UserRow[]>("GET", "/auth/users"),
     listServiceAccounts(client, { includeRevoked: false }),
-    client.request<Connection[]>("GET", "/connections?all=true"),
+    client.request<ConnectionView[]>("GET", "/connections?all=true"),
   ]);
   if (!users.some((u) => u.name === name)) throw notFound(name);
   const now = Date.now() / 1000;
@@ -395,7 +395,7 @@ async function disablePlan(cmd: Command, name: string): Promise<string[]> {
     .map((a) => a.name);
   const bound = connections
     .filter((c) => c.owner === name)
-    .flatMap((c) => (c.bound_agents ?? []).map((agent) => `${agent} → ${name}/${c.name}`));
+    .flatMap((c) => (c.used_by ?? []).map((agent) => `${agent} → ${name}/${c.name}`));
   const plan = [`  - sign ${name} out everywhere`];
   if (owned.length) {
     plan.push(

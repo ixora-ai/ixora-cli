@@ -6,6 +6,7 @@ import {
   unusedConnections,
 } from "../../src/lib/agent-overview.js";
 import type { AgentRuntime, BindingRow, Connection } from "../../src/lib/agent-runtime.js";
+import type { ConnectionView } from "../../src/lib/connection-document.js";
 
 // The per-agent overview `ixora status` and `ixora agents list` print: who an
 // agent runs as for the caller, its state, and what needs attention.
@@ -174,11 +175,15 @@ describe("findAttention", () => {
 });
 
 describe("unusedConnections", () => {
-  it("lists connections bound to no agent that are not the default", () => {
+  /** The `/connections` view of a connection: only the fields unusedConnections reads matter. */
+  const view = (name: string, extra: Partial<ConnectionView>): ConnectionView =>
+    ({ id: name, name, type: "ibmi", scope: "personal", is_default: false, used_by: [], ...extra }) as ConnectionView;
+
+  it("lists connections no agent uses that are not the default", () => {
     const list = [
-      conn("a@acmedev", { is_default: true, bound_agents: [] }),
-      conn("b@acmedev", { bound_agents: ["x"] }),
-      conn("c@acmedev", { bound_agents: [] }),
+      view("a@acmedev", { is_default: true }),
+      view("b@acmedev", { used_by: ["x"] }),
+      view("c@acmedev", {}),
     ];
     expect(unusedConnections(list)).toEqual(["c@acmedev"]);
   });

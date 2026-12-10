@@ -127,11 +127,10 @@ function serve(overrides: Record<string, unknown> = {}): void {
     "/connections": [
       {
         name: "alice@acme",
-        host: "acme.example.com",
-        port: 8076,
-        user: "ALICE",
+        type: "ibmi",
+        scope: "personal",
+        document: { type: "ibmi", host: "acme.example.com", port: 8076, user: "ALICE", options: { access: "read call" } },
         is_default: true,
-        options: { access: "read call" },
       },
     ],
     "/toolkits": [{ name: "web", scope: "builtin" }],
@@ -312,7 +311,7 @@ describe("instances info", () => {
     expect(info.teams).toEqual([{ id: "ibmi-team", model: "claude-sonnet-4-6" }]);
     expect(info.workflows).toEqual([]);
     expect(info.connections).toEqual([
-      { name: "alice@acme", host: "acme.example.com", port: 8076, user: "ALICE", default: true },
+      { name: "alice@acme", type: "ibmi", scope: "personal", target: "ALICE@acme.example.com", default: true },
     ]);
     expect(info.toolkits).toEqual({ count: 1, by_scope: { builtin: 1 } });
     expect(info.schedules).toEqual({ count: 3 });

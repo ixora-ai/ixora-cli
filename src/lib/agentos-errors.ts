@@ -378,7 +378,7 @@ const SOURCE_REFUSALS: Record<string, { exitCode: number; hint?: (agent?: string
     hint: () =>
       "Run `ixora agents apply` in a terminal to check the certificate, or pass --trust <source>=sha256:… (or --yes), or add fingerprint: to the source.",
   },
-  sqlite_admin_only: { exitCode: 1 },
+  sqlite_admin_only: { exitCode: 1, hint: () => "Only an admin adds, explores or builds on a SQLite connection" },
   source_host_refused: { exitCode: 1 },
   toolbox_rejected: { exitCode: 1 },
   tool_error: { exitCode: 1 },
@@ -399,7 +399,11 @@ const SOURCE_REFUSALS: Record<string, { exitCode: number; hint?: (agent?: string
     // the message, so there is no hint.
     hint: (agent) => (agent ? `Check the agent's sources: ixora agents sources check ${agent}` : undefined),
   },
-  connection_managed: { exitCode: 1 },
+  connection_managed: {
+    exitCode: 1,
+    hint: () =>
+      "This connection belongs to an agent. Change it with ixora agents apply, or remove it with ixora agents delete",
+  },
   sources_changed: { exitCode: 1 },
 };
 

@@ -11,7 +11,8 @@ import {
   type Attention,
   type ProviderKey,
 } from "../lib/agent-overview.js";
-import type { AgentRuntime, Connection } from "../lib/agent-runtime.js";
+import type { AgentRuntime } from "../lib/agent-runtime.js";
+import type { ConnectionView } from "../lib/connection-document.js";
 import { getBaseUrl, getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { getAgentOSContext } from "../lib/agentos-context.js";
 import { handleError } from "../lib/agentos-errors.js";
@@ -78,7 +79,7 @@ export const statusCommand = new Command("status")
         fetchAgentsWithRuntime(client),
         optional(client.teams.list()),
         optional(client.workflows.list()),
-        optional(client.request<Connection[]>("GET", "/connections")),
+        optional(client.request<ConnectionView[]>("GET", "/connections")),
         optional(client.request<ProviderKey[]>("GET", "/model-providers")),
         optional(client.request<DefaultApproval>("GET", "/approval-mode")),
         optional(client.request<Embedder>("GET", "/models/embedder")),

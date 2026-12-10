@@ -309,9 +309,9 @@ describe("users commands", () => {
       }
       if (path === "/connections?all=true") {
         return [
-          { owner: "bob", name: "prod-ro", bound_agents: ["ibmi-sysadmin"] },
-          { owner: "bob", name: "dev", bound_agents: [] },
-          { owner: "alice", name: "devuser@acmedev", bound_agents: ["jobs-monitor"] },
+          { owner: "bob", name: "prod-ro", used_by: ["ibmi-sysadmin"] },
+          { owner: "bob", name: "dev", used_by: [] },
+          { owner: "alice", name: "devuser@acmedev", used_by: ["jobs-monitor"] },
         ];
       }
       if (method === "POST" && path === "/auth/users/bob:disable") {

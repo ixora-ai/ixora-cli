@@ -3,7 +3,7 @@ import chalk from "chalk";
 import { Command, InvalidArgumentError } from "commander";
 import { parse } from "yaml";
 import { isV3, type LoadedManifest, loadManifest, ManifestError } from "../lib/agent-manifest.js";
-import type { Connection } from "../lib/agent-runtime.js";
+import type { ConnectionView } from "../lib/connection-document.js";
 import { jsonBody } from "../lib/agentos-admin.js";
 import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { handleError, sanitizeServerMessage } from "../lib/agentos-errors.js";
@@ -218,7 +218,7 @@ function toolBody(tool: string, path: string, options: ToolOptions): ExploreBody
 async function connectionRef(cmd: Command, client: AgentOSClient): Promise<string> {
   const given = cmd.optsWithGlobals<{ connection?: string }>().connection;
   if (given !== undefined) return given;
-  const conn = await client.request<Connection>("GET", "/connections:default");
+  const conn = await client.request<ConnectionView>("GET", "/connections:default");
   return conn.id;
 }
 

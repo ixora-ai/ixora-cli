@@ -10,7 +10,6 @@
  */
 import type { AgentOSClient } from "@ibm/agentos-sdk";
 import { InvalidArgumentError } from "commander";
-import { promptSecret } from "./agentos-admin.js";
 import {
   IBMI_SOURCE_TYPE,
   ManifestError,
@@ -25,7 +24,7 @@ import {
   probeCertificate,
   trustCertificate,
 } from "./certificates.js";
-import { isRef, resolveRef } from "./secrets.js";
+import { resolveNamedSecrets, type SecretIO } from "./connection-document.js";
 
 const DEFAULT_MAPEPIRE_PORT = 8076;
 
@@ -73,18 +72,7 @@ export interface PrebuiltType {
 // Secrets
 // ---------------------------------------------------------------------------
 
-export interface SecretIO {
-  env: NodeJS.ProcessEnv;
-  /** A terminal to ask on. */
-  interactive: boolean;
-  prompt: (message: string) => Promise<string>;
-}
-
-const defaultIO = (): SecretIO => ({
-  env: process.env,
-  interactive: Boolean(process.stdin.isTTY),
-  prompt: promptSecret,
-});
+export type { SecretIO } from "./connection-document.js";
 
 /**
  * The value of every `${NAME}` the manifest's sources reference: from the
@@ -93,44 +81,14 @@ const defaultIO = (): SecretIO => ({
  * terminal, every missing name is listed in one error before anything is
  * sent.
  */
-export async function resolveSecrets(
-  manifest: AgentManifest,
-  io: SecretIO = defaultIO(),
-): Promise<Record<string, string>> {
+export async function resolveSecrets(manifest: AgentManifest, io?: SecretIO): Promise<Record<string, string>> {
   const refs = secretReferences(manifest);
-  const values: Record<string, string> = {};
-  const missing: string[] = [];
-  for (const name of refs.keys()) {
-    const raw = io.env[name];
-    if (raw) {
-      if (isRef(raw)) {
-        try {
-          values[name] = resolveRef(raw);
-        } catch (err) {
-          throw new ManifestError(`Could not resolve ${name} from its ref: ${(err as Error).message}`);
-        }
-      } else {
-        values[name] = raw;
-      }
-      if (!values[name]) throw new ManifestError(`${name} resolved to an empty value.`);
-    } else {
-      missing.push(name);
-    }
-  }
-  if (missing.length === 0) return values;
-  if (!io.interactive) {
-    const lines = missing.map((name) => `  ${name} (source ${(refs.get(name) ?? []).join(", ")})`);
-    throw new ManifestError(
-      [
-        `No value for ${missing.length === 1 ? "this reference" : "these references"}; export ${missing.length === 1 ? "it" : "them"}, or run apply in a terminal to be asked:`,
-        ...lines,
-      ].join("\n"),
-    );
-  }
-  for (const name of missing) {
-    values[name] = await io.prompt(`${name} (source ${(refs.get(name) ?? []).join(", ")}):`);
-  }
-  return values;
+  return resolveNamedSecrets(refs.keys(), {
+    io,
+    label: (name) => `source ${(refs.get(name) ?? []).join(", ")}`,
+    ask: "run apply in a terminal to be asked",
+    fail: (message) => new ManifestError(message),
+  });
 }
 
 // ---------------------------------------------------------------------------

@@ -351,12 +351,22 @@ describe("agents with ixora/v3 sources", () => {
         { resource: "Agent", identifier: "sales" },
       ).message,
     ).toBe("down\n  Check the agent's sources: ixora agents sources check sales");
-    for (const errorId of ["secret_invalid", "sqlite_admin_only", "source_host_refused", "sources_changed", "connection_managed"]) {
+    for (const errorId of ["secret_invalid", "source_host_refused", "sources_changed"]) {
       expect(describeError(new APIError(400, `refused: ${errorId}`, undefined, undefined, { errorId }))).toEqual({
         message: `refused: ${errorId}`,
         exitCode: 1,
       });
     }
+    // The two that carry the fixed hint text of the contract (PLAN.md 7.4).
+    expect(describeError(new APIError(403, "refused", undefined, undefined, { errorId: "sqlite_admin_only" }))).toEqual({
+      message: "refused\n  Only an admin adds, explores or builds on a SQLite connection",
+      exitCode: 1,
+    });
+    expect(describeError(new APIError(409, "refused", undefined, undefined, { errorId: "connection_managed" }))).toEqual({
+      message:
+        "refused\n  This connection belongs to an agent. Change it with ixora agents apply, or remove it with ixora agents delete",
+      exitCode: 1,
+    });
     expect(
       describeError(new APIError(422, "password authentication failed", undefined, undefined, { errorId: "toolbox_rejected" })),
     ).toEqual({ message: "password authentication failed", exitCode: 1 });

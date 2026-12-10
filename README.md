@@ -28,7 +28,7 @@ Start a local instance with Docker or Podman ([Run Ixora locally](docs/local-ins
 ixora instances add --id local --agentos-url http://127.0.0.1:18000 --invite   # register it and sign in
 ixora models providers add anthropic                         # store a model provider key (admin)
 ixora models default anthropic:claude-sonnet-4-6             # the model agents run on
-ixora connections add --host acmedev.example.com --user DEVUSER   # store an IBM i sign-on; the first becomes your default
+ixora connections add devuser@acmedev --type ibmi --host acmedev.example.com --user DEVUSER   # store an IBM i sign-on; the first becomes your default
 ixora agents run ibmi-agent 'What OS version is this IBM i running?'
 ixora agents continue <run_id> --confirm                     # approve each SQL statement or CL command the agent runs
 ```
@@ -52,7 +52,7 @@ The CLI never asks for IBM i credentials up front. `ixora connections add` shows
 | `roles list\|show\|create\|edit\|delete\|reset\|scopes` | Define roles, the named scope sets users and service accounts hold; `list`, `show` and `scopes` are open to everyone, the rest need admin |
 | `service-accounts` (`sa`) `create\|role\|list\|revoke\|rotate` | Manage service accounts: `agno_pat_` tokens that hold a role, for scripts, CI, and products |
 | `mcp add <client>` | Connect an MCP client (`claude-code`, `bob`, `langflow`, `generic`): mint a service account that holds a role and print the client's configuration |
-| `connections add\|list\|get\|check\|update\|remove\|default` | Stored IBM i sign-ons that agents run under; the TLS certificate is pinned and the password kept in the instance vault |
+| `connections add\|list\|get\|check\|update\|remove\|default` | Stored database connections (IBM i, Postgres, MySQL, SQLite, …), personal or instance-wide; secrets kept in the instance vault, an IBM i certificate pinned |
 | `toolkits add\|list\|get\|update\|remove\|test` | External MCP servers agents call (data leaves the instance), in personal or instance scope; header values kept in the instance vault |
 | `secrets set\|list\|remove` | Instance secrets such as integration API keys, stored in the vault (admin; applied at restart) |
 | `interfaces add slack\|list\|remove slack` | Slack bots that let people message an agent or team; credentials kept in the vault (admin; applied at restart) |

@@ -1,0 +1,320 @@
+/**
+ * A connection's source document on the client side: the server's view of a
+ * stored connection, the document that `connections add` and `update` build
+ * from flags or read from a file, and the values of the `${NAME}` references
+ * it carries.
+ *
+ * The CLI never prints a secret value. It reads each one from the
+ * environment (or a `ref+…` reference the environment names), else from a
+ * masked prompt, and sends it only in the request's `secrets`.
+ */
+import { readFileSync } from "node:fs";
+import { InvalidArgumentError } from "commander";
+import { parse } from "yaml";
+import { promptSecret } from "./agentos-admin.js";
+import { isRef, resolveRef } from "./secrets.js";
+
+// ---------------------------------------------------------------------------
+// Server shapes (ixora PLAN.md section 4.1)
+// ---------------------------------------------------------------------------
+
+/** What an IBM i reported at the last sign-on. */
+export interface IbmiProfile {
+  system_name: string | null;
+  release: string | null;
+  special_authorities: string[];
+  group_profile: string | null;
+}
+
+/** A stored connection as `/connections` returns it; never a secret value. */
+export interface ConnectionView {
+  id: string;
+  name: string;
+  type: string;
+  scope: "personal" | "instance";
+  owner: string;
+  /** Set on a connection an ixora/v3 agent's inline source owns. */
+  agent: { id: string; source: string } | null;
+  access: "read_only" | "read_write";
+  /** The source document; `${NAME}` references stay text, other people's literal credentials read `***`. */
+  document: Record<string, unknown>;
+  /** The names the document references. */
+  secrets: string[];
+  ibmi: IbmiProfile | null;
+  /** Agents whose sources use the connection, among those the caller may read. */
+  used_by: string[];
+  /** The owner's default connection (a personal IBM i one). */
+  is_default: boolean;
+  credential_version: number;
+  created_at: string;
+  updated_at: string;
+  last_checked_at: string | null;
+  last_used_at: string | null;
+}
+
+/** `PATCH /connections/{ref}`. */
+export interface UpdatedView extends ConnectionView {
+  replaced: { agents: string[]; processes: number; agents_kept_narrow: string[] };
+}
+
+/** `POST /connections/{ref}/check`. */
+export interface CheckResult {
+  ok: boolean;
+  type: string;
+  checked_at: string | null;
+  ibmi: IbmiProfile | null;
+}
+
+export const IBMI = "ibmi";
+export const SQLITE = "sqlite";
+/** The reference a document built from flags uses for its password. */
+export const PASSWORD = "PASSWORD";
+export const DEFAULT_IBMI_PORT = 8076;
+
+/** `USER@host` (ibmi), `user@host/database`, or the file (sqlite). */
+export function connectionTarget(conn: Pick<ConnectionView, "type" | "document">): string {
+  const doc = conn.document;
+  const text = (key: string): string => (typeof doc[key] === "string" || typeof doc[key] === "number" ? String(doc[key]) : "");
+  if (conn.type === SQLITE) return text("database");
+  const host = text("host");
+  const user = text("user");
+  const at = user && host ? `${user}@${host}` : host || user;
+  if (conn.type === IBMI) return at;
+  const database = text("database");
+  return database ? `${at}/${database}` : at;
+}
+
+// ---------------------------------------------------------------------------
+// References and their values
+// ---------------------------------------------------------------------------
+
+const SECRET_REF = /\$\{([A-Z][A-Z0-9_]*)\}/g;
+
+/** The `${NAME}`s a document references, in order of first use. */
+export function documentReferences(doc: unknown): string[] {
+  const names: string[] = [];
+  const walk = (value: unknown): void => {
+    if (typeof value === "string") {
+      for (const match of value.matchAll(SECRET_REF)) {
+        const name = match[1] as string;
+        if (!names.includes(name)) names.push(name);
+      }
+    } else if (Array.isArray(value)) {
+      for (const item of value) walk(item);
+    } else if (value !== null && typeof value === "object") {
+      for (const item of Object.values(value)) walk(item);
+    }
+  };
+  walk(doc);
+  return names;
+}
+
+export interface SecretIO {
+  env: NodeJS.ProcessEnv;
+  /** A terminal to ask on. */
+  interactive: boolean;
+  prompt: (message: string) => Promise<string>;
+}
+
+export const defaultSecretIO = (): SecretIO => ({
+  env: process.env,
+  interactive: Boolean(process.stdin.isTTY),
+  prompt: promptSecret,
+});
+
+/**
+ * The value of each name: from the environment (a `ref+keyring://` or
+ * `ref+cmd://` value is resolved), else a masked prompt on a terminal. An
+ * empty value counts as unset. Without a terminal, every missing name is
+ * listed in one error before anything is sent. `label` says where a name is
+ * used (`source shop`), `ask` how to get a terminal, `fail` builds the
+ * caller's error.
+ */
+export async function resolveNamedSecrets(
+  names: Iterable<string>,
+  opts: {
+    io?: SecretIO;
+    label: (name: string) => string;
+    ask: string;
+    fail: (message: string) => Error;
+  },
+): Promise<Record<string, string>> {
+  const io = opts.io ?? defaultSecretIO();
+  const values: Record<string, string> = {};
+  const missing: string[] = [];
+  for (const name of names) {
+    const raw = io.env[name];
+    if (!raw) {
+      missing.push(name);
+      continue;
+    }
+    if (isRef(raw)) {
+      try {
+        values[name] = resolveRef(raw);
+      } catch (err) {
+        throw opts.fail(`Could not resolve ${name} from its ref: ${(err as Error).message}`);
+      }
+    } else {
+      values[name] = raw;
+    }
+    if (!values[name]) throw opts.fail(`${name} resolved to an empty value.`);
+  }
+  if (missing.length === 0) return values;
+  if (!io.interactive) {
+    const one = missing.length === 1;
+    throw opts.fail(
+      [
+        `No value for ${one ? "this reference" : "these references"}; export ${one ? "it" : "them"}, or ${opts.ask}:`,
+        ...missing.map((name) => `  ${name} (${opts.label(name)})`),
+      ].join("\n"),
+    );
+  }
+  for (const name of missing) values[name] = await io.prompt(`${name} (${opts.label(name)}):`);
+  return values;
+}
+
+// ---------------------------------------------------------------------------
+// Documents from flags and files
+// ---------------------------------------------------------------------------
+
+/** `--set key=value` / `--option key=value`, repeatable → `{key: value}`. */
+export function collectPair(value: string, previous: Record<string, string> = {}): Record<string, string> {
+  const eq = value.indexOf("=");
+  const key = eq > 0 ? value.slice(0, eq).trim() : "";
+  if (!key) throw new InvalidArgumentError("Expected key=value.");
+  return { ...previous, [key]: value.slice(eq + 1).trim() };
+}
+
+/** A `--set` value as the document holds it: a JSON number, boolean or null as that value, else the text. */
+function setValue(raw: string): unknown {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed === null || typeof parsed !== "object" ? parsed : raw;
+  } catch {
+    return raw;
+  }
+}
+
+/** Apply `--set` pairs to a document. */
+export function withSet(doc: Record<string, unknown>, set: Record<string, string> = {}): Record<string, unknown> {
+  const out = { ...doc };
+  for (const [key, raw] of Object.entries(set)) out[key] = setValue(raw);
+  return out;
+}
+
+export interface DocumentFlags {
+  type: string;
+  host?: string;
+  port?: number;
+  user?: string;
+  database?: string;
+  url?: string;
+  access?: string;
+  set?: Record<string, string>;
+  option?: Record<string, string>;
+}
+
+export class DocumentError extends Error {}
+
+/** `--database-url postgres://user@host:port/database` → its parts; a URL with a password is refused. */
+export function splitUrl(url: string): { host?: string; port?: number; user?: string; database?: string } {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new DocumentError("--database-url must be a URL such as postgres://user@host:5432/database.");
+  }
+  if (parsed.password) throw new DocumentError("The URL carries a password. Remove it and pass --password-stdin.");
+  const database = decodeURIComponent(parsed.pathname.replace(/^\//, ""));
+  return {
+    ...(parsed.hostname ? { host: parsed.hostname } : {}),
+    ...(parsed.port ? { port: Number(parsed.port) } : {}),
+    ...(parsed.username ? { user: decodeURIComponent(parsed.username) } : {}),
+    ...(database ? { database } : {}),
+  };
+}
+
+/**
+ * The document `connections add` sends when no file is given. An `ibmi`
+ * document has exactly host, port, user, password and options (the
+ * fingerprint is added after the certificate is trusted). Every other type
+ * is the Toolbox source document; each but `sqlite` gets `password:
+ * ${PASSWORD}`.
+ */
+export function documentFromFlags(flags: DocumentFlags): Record<string, unknown> {
+  const { type } = flags;
+  if (flags.url !== undefined && type !== "postgres" && type !== "mysql") {
+    throw new DocumentError("--database-url is for postgres and mysql connections.");
+  }
+  const fromUrl = flags.url === undefined ? {} : splitUrl(flags.url);
+  const host = flags.host ?? fromUrl.host;
+  const port = flags.port ?? fromUrl.port;
+  const user = flags.user ?? fromUrl.user;
+  const database = flags.database ?? fromUrl.database;
+  if (type === IBMI) {
+    if (flags.database !== undefined || flags.set !== undefined || flags.access !== undefined) {
+      throw new DocumentError(
+        "An ibmi connection takes --host, --user, --port and --option; set its access with --option access='read only' (or 'read call', 'all').",
+      );
+    }
+    if (!host || !user) throw new DocumentError("An ibmi connection needs --host and --user.");
+    return {
+      type,
+      host,
+      port: port ?? DEFAULT_IBMI_PORT,
+      user: user.toUpperCase(),
+      password: `\${${PASSWORD}}`,
+      options: flags.option ?? {},
+    };
+  }
+  if (flags.option !== undefined) throw new DocumentError("--option sets IBM i JDBC options; use --set for this type.");
+  if (flags.access !== undefined && flags.access !== "read_only" && flags.access !== "read_write") {
+    throw new DocumentError("--access must be read_only or read_write.");
+  }
+  const doc: Record<string, unknown> = { type };
+  if (host !== undefined) doc.host = host;
+  if (port !== undefined) doc.port = port;
+  if (database !== undefined) doc.database = database;
+  if (user !== undefined) doc.user = user;
+  if (type !== SQLITE) doc.password = `\${${PASSWORD}}`;
+  const out = withSet(doc, flags.set);
+  if (flags.access !== undefined) out.access = flags.access;
+  return out;
+}
+
+/** A YAML or JSON source document from a file. */
+export function readDocumentFile(path: string): Record<string, unknown> {
+  let raw: string;
+  try {
+    raw = readFileSync(path, "utf8");
+  } catch {
+    throw new DocumentError(`Cannot read ${path}.`);
+  }
+  let parsed: unknown;
+  try {
+    parsed = parse(raw);
+  } catch {
+    throw new DocumentError(`${path} is not valid YAML or JSON.`);
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new DocumentError(`${path} must hold one source document (a mapping with a type).`);
+  }
+  const doc = parsed as Record<string, unknown>;
+  if (typeof doc.type !== "string" || !doc.type) throw new DocumentError(`${path}: the document needs a type.`);
+  return doc;
+}
+
+/** Structural equality of two documents (key order ignored). */
+export function sameDocument(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameDocument(v, b[i]));
+  }
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  return (
+    ka.length === kb.length &&
+    ka.every((k) => sameDocument((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
+  );
+}

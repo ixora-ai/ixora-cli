@@ -1,67 +1,98 @@
 # `ixora connections`
 
-A connection is an IBM i sign-on stored on the instance: one system, one user profile, that profile's password, JDBC options, and the pinned TLS certificate of the system's Mapepire daemon (the IBM i database server the API connects to, port `8076` by default). Agents run their IBM i tools under connections.
+A connection is a database sign-on stored on the instance. Each one has a type (`ibmi`, `postgres`, `mysql`, `sqlite`, or another [MCP Toolbox](https://github.com/googleapis/genai-toolbox) source type) and a source document that says where the database is and which login to use. The document names its secrets as `${NAME}` references, such as `password: ${PASSWORD}`, and the instance keeps their values in its vault. An IBM i connection also pins the TLS certificate of the system's Mapepire daemon (the IBM i database server the API connects to, port `8076` by default).
 
-Each profile slot an agent declares runs on the first of these that applies:
+A connection has one of two scopes:
 
-1. The connection **bound** to the slot with [`ixora agents bind`](agents.md#bind-agent_id-slotconnection). A binding applies to every user and to schedules. When it allows [override](agents.md#override), you run on your default connection instead, if you have one.
-2. Your **default connection** ([`default`](#default-name----clear)), when you run a built-in agent or an agent you applied.
-3. Nothing. The run is refused with a message that names the fix.
+- A **personal** connection belongs to the user who added it. Only its owner reads, changes, checks and removes it, and an admin can read it.
+- An **instance** connection is added and changed by an admin. Every member sees it in `list`, reads it and checks it. It keeps working after the admin who added it is disabled.
 
-Working alone, you need no bindings: your first connection becomes your default, and the built-in agents and your own agents run on it. Bind a slot when:
-
-- other users run the agent;
-- a slot must run under a specific profile, such as a service profile;
-- the agent runs on a [schedule](schedules.md). Schedules never use a default.
+An agent's inline source (`sources:` in an `ixora/v3` manifest) is stored as an **agent-owned** connection. It shows in `list --all` for admins, is named by its ID, and changes only through `ixora agents apply` and `ixora agents delete`.
 
 Rules that apply to every command:
 
-- A connection belongs to the user who added it. Names are unique per owner.
-- Only the owner can bind a connection or make it their default.
-- Defaults are per user and per instance. Nothing syncs between instances; pass `-i/--instance` to set one on each.
-- `<name>` also accepts the connection's ID. An admin reaches another user's connection as `<owner>/<name>`.
-- The password goes from your prompt, or stdin, to the instance, which stores it encrypted in its vault. The CLI never writes it to disk, and no command prints it.
-- "Stored password" means the copy on the instance. No command changes the password on the IBM i.
-- Commands that change something name the instance in their output (`… on <instance>`).
+- `<name>` also accepts the connection's ID. A name means your personal connection, else the instance one; `--scope personal` or `--scope instance` picks one when both exist. An admin reaches another user's personal connection as `<owner>/<name>`.
+- The CLI never writes a secret to disk and no command prints one. `${PASSWORD}` comes from `--password-stdin` or a masked prompt. Every other `${NAME}` comes from the environment (a `ref+keyring://` or `ref+cmd://` value is resolved), else a masked prompt.
+- "Stored password" means the copy on the instance. No command changes a password on the database.
+- Give each login only the grants your agents need. On a Toolbox type, Ixora does not check statements, so `access: read_only` is a session default and the login's grants are the real limit.
 
 ```bash
-ixora connections add [--host <host>] [--user <USER>] [--port 8076] [--name <name>] [--option key=value]... [--password-stdin] [--trust <sha256:…> | --yes]
-ixora connections list [--all]
-ixora connections get [name]
-ixora connections check [name]
-ixora connections update [name] [--option key=value]... [--unset-option key]... [--password-stdin] [--trust-new-certificate [--trust <sha256:…> | --yes]]
-ixora connections remove [name...]
+ixora connections add <name> --type <type> [--host <host>] [--port <port>] [--user <user>] [--database <db>]
+                             [--database-url <url>] [--set key=value]... [--access read_only|read_write]
+                             [--option key=value]... [--scope personal|instance]
+                             [--password-stdin] [--trust <sha256:…> | --yes]
+ixora connections add <name> -f <document.yaml> [--scope personal|instance] [--password-stdin] [--trust <sha256:…> | --yes]
+ixora connections list [--all] [--type <type>] [--scope personal|instance]
+ixora connections get [name] [--scope …]
+ixora connections check [name] [--scope …]
+ixora connections update [name] [-f <file> | --set key=value… --unset key… --option key=value… --unset-option key…]
+                                [--secret NAME]... [--password-stdin] [--trust-new-certificate [--trust <sha256:…> | --yes]] [--scope …]
+ixora connections remove [name...] [--scope …]
 ixora connections default [name | --clear]
 ```
 
-To read the IBM i as one of your connections while you build an agent, see [`ixora explore`](explore.md).
+To read an IBM i as one of your connections while you build an agent, see [`ixora explore`](explore.md).
 
 ---
 
 ## In a terminal
 
-With a terminal and table output, you can leave out what a command needs:
+With a terminal and table output, `get`, `check`, `update` and `remove` without a name let you choose one of the connections you can see. A picked removal asks for confirmation (default no). `default` without a name lets you choose one of your personal IBM i connections, or clear the default.
 
-| Command | Left out | What happens |
-|---|---|---|
-| `add` | `--host`, `--user` | Asked for, then the certificate and password steps run as usual |
-| `get` | `<name>` | Choose one of your connections |
-| `check` | `<name>` | Choose one of your connections |
-| `update` | `<name>` | Choose one of your connections. With no flags, then choose what to change: stored password, JDBC options, or pinned certificate |
-| `remove` | `<name>...` | Choose one of your connections, then confirm (default no) |
-| `default` | `<name>` | Choose one of your connections, or clear the default. Your current default is marked |
-
-- Prompts write to stderr. Ctrl-C stops the command and changes nothing.
-- With no connections, the command exits `1` and says to run `ixora connections add` first.
-- A removal by an explicit name does not ask for confirmation.
-- Without a terminal, or with `-o json` or `-o compact`, nothing is asked. A missing name or `--host`/`--user` exits `1` with an error that names it. `default` without a name shows your default.
+Without a terminal, or with `-o json`, nothing is asked: a missing name exits `1` with an error that names it.
 
 ---
 
-## `add`
+## `add <name>`
+
+`add` builds the document, signs on with it, and stores the connection only if the sign-on succeeds.
 
 ```bash
-ixora connections add --host acmedev.example.com --user DEVUSER
+printf '%s' "$CRM_PASSWORD" | ixora connections add crm_ro --type postgres \
+  --host db.example.com --port 5432 --database crm --user crm_ro --scope instance --password-stdin
+```
+
+```text
+Added connection crm_ro (postgres, instance).
+Give this login only the grants your agents need.
+```
+
+### The document
+
+Without `-f`, `--type` is required and the CLI builds the document from the flags:
+
+| Flag | Purpose |
+|---|---|
+| `--type <type>` | `ibmi`, `postgres`, `mysql`, `sqlite`, or another Toolbox source type |
+| `--host`, `--port`, `--user`, `--database` | The matching document keys. For `sqlite`, `--database` is the file |
+| `--database-url <url>` | `postgres` and `mysql` only: `postgres://user@host:5432/database` is split into host, port, user and database. A URL with a password is refused before any request |
+| `--set key=value` | Any other document key, repeatable. A number, `true`, `false` or `null` is sent as that value |
+| `--access <level>` | `read_only` (the default) or `read_write`. Not for `ibmi`, whose access is the JDBC option `access` |
+| `--option key=value` | `ibmi` only: a JDBC option, repeatable ([below](#jdbc-options)) |
+
+Every type but `sqlite` gets `password: ${PASSWORD}`, and the CLI reads its value from `--password-stdin` or a masked prompt. The flag is `--database-url` because the global `--url` names the instance.
+
+With `-f <file>`, the file is the whole document, in YAML or JSON, and the type flags are refused beside it:
+
+```yaml
+type: mysql
+host: db.example.com
+port: 3306
+database: support
+user: support_ro
+password: ${SUPPORT_RO_PASSWORD}
+```
+
+The CLI resolves each `${NAME}` from the environment or a prompt. Without a terminal, it lists every name it could not resolve and sends nothing. `--password-stdin` with `-f` supplies `${PASSWORD}` and is refused when the file does not reference it.
+
+### Scope and who may add
+
+`--scope instance` needs an admin (`403 admin_required`). A `sqlite` connection is admin only on every surface (`403 sqlite_admin_only`), because SQL on a SQLite file can write any file the instance can write. A member's document may not point at the instance's own addresses, such as `127.0.0.1`, link-local and metadata addresses, or the stack's services (`400 source_host_refused`). The same check applies to an admin's instance connection.
+
+### An IBM i connection
+
+```bash
+ixora connections add devuser@acmedev --type ibmi --host acmedev.example.com --user DEVUSER
 ```
 
 ```text
@@ -71,66 +102,35 @@ Certificate presented by acmedev.example.com:8076
   Expires      2030-01-01T00:00:00Z
   Fingerprint  sha256:3f9c2e1d…
 ? Trust this certificate for acmedev.example.com? Yes
-? Password for DEVUSER on acmedev.example.com: ********
-Signed on to ACMEDEV (7.5) as DEVUSER
+? PASSWORD (connection devuser@acmedev): ********
+Added connection devuser@acmedev (ibmi, personal).
+  System               ACMEDEV (7.5)
   Special authorities  *ALLOBJ *JOBCTL
   Group profile        (none)
-Added connection devuser@acmedev on default
+Give this login only the grants your agents need.
 Default connection: devuser@acmedev
 ```
 
-What `add` does:
+1. The instance fetches the certificate the Mapepire daemon at `host:port` presents, and the CLI shows it.
+2. You trust it at the prompt, or with `--trust <fingerprint>` (which must match) or `--yes`. A document from `-f` that already has `fingerprint:` is not probed.
+3. The instance signs on as the user profile, reads the system name, release, special authorities and group profile, and stores the connection with the certificate pinned. Every later sign-on checks the pin.
+4. Your first personal IBM i connection becomes your default (`Default connection: <name>`).
 
-1. The instance fetches the certificate the Mapepire daemon at `host:port` presents. The CLI shows its subject, issuer, expiry, and SHA-256 fingerprint.
-2. You trust the certificate: answer the prompt, or pass `--trust <fingerprint>` (must match) or `--yes`. If you do not trust it, nothing is stored.
-3. You enter the password at a masked prompt, or pipe it with `--password-stdin`.
-4. The instance signs on as the user profile and reads the system name, release, special authorities, and group profile. It then stores the connection with the certificate pinned. Every later sign-on checks the pin.
-5. If you had no default connection, this one becomes your default, and the output ends with `Default connection: <name>`.
-
-A failed sign-on stores nothing. Its message says only whether the IBM i rejected the sign-on, the sign-on query failed, or the host could not be reached ([Errors](#errors)). The IBM i's own reason goes to the instance's log.
-
-The instance looks a host name up with a 3-second limit. A name that takes longer reads as an unreachable host, so add a host with slow DNS by its IP address. When the instance is busy looking up other addresses, `add`, `check`, `update`, and agents' jobs on the connection fail with `the server is busy looking up other addresses; try again in a moment`. Run the command again in a moment.
-
-| Flag | Default | Purpose |
-|---|---|---|
-| `--host <host>` | required; asked for in a terminal | Host running the Mapepire daemon |
-| `--user <USER>` | required; asked for in a terminal | IBM i user profile: up to 10 letters, digits, `$`, `#`, `@`, or `_`, starting with a letter, `$`, `#`, or `@`; upper-cased |
-| `--port <port>` | `8076` | Mapepire daemon port |
-| `--name <name>` | `<user>@<system>` | Connection name, lower case, from the system name the IBM i reports (`devuser@acmedev`) |
-| `--option key=value` | `access=read call` | JDBC option, repeatable ([below](#jdbc-options)) |
-| `--password-stdin` | off | Read the password from stdin: all of it, minus one trailing newline |
-| `--trust <fingerprint>` | none | Trust the certificate only if its fingerprint matches; no prompt |
-| `--yes` | off | Trust the presented certificate; no prompt. A warning on stderr names the fingerprint it pins and the `--trust` value that pins only that one. An expired certificate is refused: pass `--trust` for it |
-
-- A connection name is up to 64 letters, digits, `_`, `$`, `#`, `@`, `.`, or `-`. It cannot contain `/` or be a UUID.
-- There is no `--password` flag: a password on the command line ends up in shell history.
-
-### Scripts and CI
-
-Without a terminal:
-
-- `--host` and `--user` are required.
-- The password must come from `--password-stdin`.
-- The certificate needs `--trust` (or `--yes`), because stdin carries the password and cannot answer a prompt. Prefer `--trust` with the fingerprint you verified: `--yes` pins whatever certificate is presented.
-- Without either, `add` prints the certificate to stderr, stores nothing, and exits `1` with the `--trust sha256:…` value to pass.
-
-Prefer `--trust`: get the fingerprint out of band and pin exactly that certificate.
+Without a terminal, the password must come from `--password-stdin` and the certificate needs `--trust` (or `--yes`). Get the fingerprint out of band and pin exactly that certificate:
 
 ```bash
-# Read the fingerprint from a machine you trust. --trust also accepts this AB:CD:… form.
 openssl s_client -connect acmedev.example.com:8076 </dev/null 2>/dev/null \
   | openssl x509 -noout -fingerprint -sha256
 
-printf '%s' "$DEVUSER_PASSWORD" | ixora connections add \
-  --host acmedev.example.com --user DEVUSER \
-  --password-stdin --trust sha256:3f9c2e1d…
+printf '%s' "$DEVUSER_PASSWORD" | ixora connections add devuser@acmedev --type ibmi \
+  --host acmedev.example.com --user DEVUSER --password-stdin --trust sha256:3f9c2e1d…
 ```
 
-Piped or with `-o json`, `add` prints the stored connection as JSON on stdout. The certificate details and prompts go to stderr.
+A failed IBM i sign-on stores nothing. Its message says only whether the IBM i rejected the sign-on, the sign-on query failed, or the host could not be reached; the IBM i's own reason goes to the instance's log. The instance looks a host name up with a 3-second limit, so add a host with slow DNS by its IP address.
 
 ### JDBC options
 
-Options apply to every IBM i job opened through the connection. The instance passes any option the IBM i JDBC driver accepts. Keys and values cannot contain `;` or `=`. Common options:
+Options apply to every IBM i job opened through the connection. Keys and values cannot contain `;` or `=`. Common options:
 
 | Key | Values |
 |---|---|
@@ -139,7 +139,9 @@ Options apply to every IBM i job opened through the connection. The instance pas
 | `naming` | `system` or `sql` |
 | `date format` | For example `iso`. Quote keys with spaces: `--option 'date format=iso'` |
 
-`access` sets the connection's read-only floor, and the agent toolkit's statement check follows it for `validate_and_run_sql` and `run_write_tool`. `run_tool` runs only one SELECT, WITH, or VALUES statement, whatever the access. `access=all` opens writes, limited only by the user profile's authority, and the CLI warns when you set it. For writes, prefer SQL procedures called under `read call`.
+`access` sets the connection's read-only floor, and the connection's `access` shows `read_write` only for `all`. `access=all` opens writes, limited only by the user profile's authority, and the CLI warns when you set it.
+
+Piped or with `-o json`, `add` prints the stored connection as JSON on stdout. Certificate details and prompts go to stderr.
 
 ---
 
@@ -147,162 +149,153 @@ Options apply to every IBM i job opened through the connection. The instance pas
 
 ```bash
 ixora connections list
-ixora connections list --all          # every owner's connections (admin only)
-ixora connections list --json name,user,special_authorities
+ixora connections list --type postgres --scope instance
+ixora connections list --all          # every owner's connections, agent-owned ones too (admin only)
 ```
 
 ```text
-  NAME              SYSTEM    HOST                  USER      SPECIAL      ACCESS      AGENTS        DEFAULT
- ────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  devuser@acmedev   ACMEDEV   acmedev.example.com   DEVUSER   *ALLOBJ +1   read call   order-holds   *
-  devuser-ro        ACMEDEV   acmedev.example.com   DEVUSER   *ALLOBJ +1   read only
+  NAME              TYPE       SCOPE      OWNER     ACCESS      TARGET                      USED BY           DEFAULT
+ ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  crm_ro            postgres   instance   admin     read_only   crm_ro@db.example.com/crm   revenue-analyst
+  devuser@acmedev   ibmi       personal   devuser   read_only   DEVUSER@acmedev.example.com                   *
 ```
 
-- `HOST` includes `:port` when the port is not `8076`.
-- `SPECIAL` is the special authorities, `AGENTS` the agents bound to the connection, and `DEFAULT` marks your default with `*`.
-- `--all` adds an `OWNER` column. A member gets `403 admin_required`.
-- `-o wide` lists every special authority and agent.
-- `-o json` prints the full `{data}` payload. Each row carries `is_default` and `bound_agents`.
+- `TARGET` is `user@host/database`, `USER@host` for `ibmi`, or the file for `sqlite`.
+- `USED BY` lists the agents whose sources use the connection, among the agents you may read.
+- An agent-owned row shows as `<name> (agent <id>)`.
+- `--all` needs an admin (`403 admin_required`).
+- `-o json` prints `{data}` with each connection as the instance returns it.
 
 ---
 
-## `get <name>`
+## `get [name]`
 
 ```bash
-ixora connections get devuser@acmedev
-ixora connections get devuser2/devuser2@acmedev     # admin: another user's connection
+ixora connections get crm_ro
 ```
 
 ```text
-Name:                 devuser@acmedev
-ID:                   5f0b8a52-6a3e-4a0c-9d5e-2f1c0d9e8a71
-Owner:                admin
-Default:              yes
-System:               ACMEDEV
-Release:              7.5
-Host:                 acmedev.example.com
-Port:                 8076
-User:                 DEVUSER
-Special authorities:  *ALLOBJ *JOBCTL
-Group profile:        (none)
-JDBC options:         access=read call
-Bound agents:         order-holds
-TLS fingerprint:      sha256:3f9c2e1d…
-Created:              2026-09-23T10:22:05Z
-Updated:              2026-09-23T10:22:05Z
-Last checked:         2026-09-23T11:00:00Z
-Last used:            never
+Name:          crm_ro
+ID:            6f0c2b1e-…
+Type:          postgres
+Scope:         instance
+Owner:         admin
+Access:        read_only
+Secrets:       PASSWORD
+Used by:       revenue-analyst
+Created:       2026-12-09T10:00:00Z
+Updated:       2026-12-09T10:00:00Z
+Last checked:  never
+Last used:     never
+Document:
+  type: postgres
+  host: db.example.com
+  port: 5432
+  database: crm
+  user: crm_ro
+  password: ${PASSWORD}
+  access: read_only
 ```
+
+An IBM i connection adds its system, release, special authorities and group profile, and whether it is your default. A credential written as literal text in a document is shown only to the connection's owner (an admin for an instance connection); everyone else sees `***`.
 
 ---
 
 ## `check [name]`
 
-Signs on again with the stored password and refreshes the release, special authorities, and group profile. Run it after a change on the IBM i (a grant, a new group profile) or to confirm the stored password still works.
+Signs on again with the stored values. On an IBM i it also refreshes the release, special authorities and group profile.
 
 ```bash
-ixora connections check devuser@acmedev
-ixora connections check                        # in a terminal: choose the connection
+ixora connections check crm_ro
 ```
 
-- Prints the same summary as `add`, then `Checked connection <name>`.
+```text
+crm_ro: signed on (postgres).
+```
+
 - Exits `1` when the sign-on fails.
-- If the daemon now presents a different certificate, `check` fails with `certificate_mismatch` and prints the command that re-pins it.
+- A personal connection is checked by its owner; an instance connection by every member; a `sqlite` one by an admin only.
+- If an IBM i daemon now presents a different certificate, `check` fails with `certificate_mismatch` and prints the command that pins the new one.
 
 ---
 
 ## `update [name]`
 
-Changes the stored password, JDBC options, or pinned certificate.
+`update` reads the current document, applies the flags, and sends the whole document. A changed document must come with every secret it references, so the CLI asks for each one it was not given. A stored value never follows a document that moved.
 
 ```bash
-ixora connections update devuser@acmedev                          # prompt for the new stored password
-printf '%s' "$NEW" | ixora connections update devuser@acmedev --password-stdin
+ixora connections update crm_ro --set host=db2.example.com           # asks for ${PASSWORD} again
+ixora connections update crm_ro -f crm.yaml                          # a whole new document
+printf '%s' "$NEW" | ixora connections update crm_ro --password-stdin  # rotate the password only
+ixora connections update crm_ro --secret PASSWORD                    # rotate from the environment or a prompt
+ixora connections update crm_ro                                      # in a terminal: a new value for every secret
 ixora connections update devuser@acmedev --option libraries=ORDLIB,QGPL --unset-option naming
-ixora connections update devuser@acmedev --trust-new-certificate  # show the new certificate, confirm, pin it
-ixora connections update                                          # in a terminal: choose the connection, then what to change
+ixora connections update devuser@acmedev --trust-new-certificate     # show the new certificate, confirm, pin it
 ```
 
 ```text
-Success: Updated connection devuser@acmedev on default: stored password
+Updated crm_ro. Restarted 2 Toolbox processes (agents: revenue-analyst).
+revenue-analyst keeps read_only access until it is applied again.
 ```
-
-With no flags, `update` prompts for a new stored password. Run it after the password changes on the IBM i. With flags, it changes only what they name and does not ask for a password.
-
-With no name and no flags, in a terminal, you choose the connection and then what to change:
-
-- **Stored password:** the masked prompt, as with no flags.
-- **JDBC options:** type the options to set (`key=value`, separated by `;`) and the keys to remove (separated by `;`). They are checked like `--option` and `--unset-option`.
-- **Pinned certificate:** as `--trust-new-certificate`: the certificate is shown and pinned after you confirm.
-
-With no name and flags, you choose only the connection.
 
 | Flag | Purpose |
 |---|---|
-| `--option key=value` | Set a JDBC option (repeatable) |
-| `--unset-option <key>` | Remove a JDBC option (repeatable). Removing `access` restores `read call` |
-| `--password-stdin` | Read the new stored password from stdin |
-| `--trust-new-certificate` | Fetch the daemon's current certificate, show it, and pin it after you confirm. If it is already pinned, prints that it is unchanged and pins nothing |
-| `--trust <fingerprint>` / `--yes` | With `--trust-new-certificate`: confirm without a prompt. Required without a terminal. `--yes` warns with the fingerprint it pins and refuses an expired certificate |
+| `-f <file>` | A whole new document. Its type must be the connection's |
+| `--set key=value`, `--unset <key>` | Set or remove a document key (repeatable) |
+| `--option key=value`, `--unset-option <key>` | `ibmi` only: set or remove a JDBC option. Removing `access` restores `read call` |
+| `--password-stdin` | The new value of `${PASSWORD}` |
+| `--secret <NAME>` | Send this secret again, from the environment or a prompt (repeatable) |
+| `--trust-new-certificate` | `ibmi` only: fetch the daemon's current certificate, show it, and pin it after you confirm. If it is already pinned, nothing changes |
+| `--trust <fingerprint>` / `--yes` | With `--trust-new-certificate`: confirm without a prompt |
 
+- A personal connection is changed by its owner; an instance connection by an admin (`403 admin_required`). An agent-owned connection is refused before anything is asked.
+- An IBM i connection counts a change of options or certificate as a changed document, so it needs the password again.
 - The instance signs on with the new settings before it stores them. A failed sign-on changes nothing.
-- A change takes effect on the next IBM i job. Agents pick it up without a restart.
-- When `--option` and `--unset-option` leave the options as they were, `update` prints `The JDBC options are unchanged: <name> already has them.` and no `Updated connection` line. With other changes in the same call, the success line leaves out `JDBC options`.
+- The instance restarts the Toolbox processes of the agents that use the connection. An agent applied with narrower access keeps it until it is applied again.
+- When the flags leave the document as it was and name no secret, `update` sends nothing.
 
 ---
 
 ## `remove [name...]`
 
 ```bash
-ixora connections remove devuser-ro
-ixora connections remove                       # in a terminal: choose one, then confirm
+ixora connections remove crm_ro
 ```
 
 ```text
-Success: Removed connection devuser-ro on default
+Removed crm_ro.
 ```
 
-- Removes each connection and its stored password.
-- A connection an agent is bound to is not removed. The command names the agents, continues with the rest, and exits `1`. Bind those agents' slots to another connection (`ixora agents bind`) or delete the agents first.
-- Removing your default connection leaves you without one until you set another.
+- Removes each connection and its stored secrets.
+- A connection an agent uses is not removed. The command names the agents, continues with the rest, and exits `1`.
 - `-o json` prints `{"removed": [...], "failed": [{"name", "error", "agents"}]}`.
 
 ---
 
 ## `default [name] | --clear`
 
-Your default connection runs the unbound profile slots of built-in agents and of agents you applied (the version that runs was applied by you), and any agent's slot whose binding allows [override](agents.md#override). It never runs a scheduled run, and it runs another user's agent or an agent built in Studio only through such a binding.
+Your default connection is one of your personal IBM i connections. It runs the unbound profile slots of built-in agents and of agents you applied, and any slot whose binding allows [override](agents.md#override). It never runs a scheduled run.
 
 ```bash
 ixora connections default                     # in a terminal: choose one, or clear it; otherwise show it
 ixora connections default devuser@acmedev     # set it
 ixora connections default --clear             # remove it
-ixora connections default -o json             # show it
 ```
 
 ```text
-Default connection on default: devuser@acmedev (DEVUSER on ACMEDEV)
+Default connection on default: devuser@acmedev (DEVUSER@acmedev.example.com)
 ```
 
-- In a terminal, `default` with no name lists your connections, with the current default marked, and a choice to clear it. Choosing the current default changes nothing.
-
-- Only your own connection can be your default. An admin who names another user's connection gets `403 connection_not_owned`.
+- An instance connection, a connection of another type, or an agent-owned one cannot be a default (`422 invalid_connection`).
 - With no default, `default` exits `1` and says how to set one.
-- Set and `--clear` print what changed on stderr.
-- `-o json`: show and set print the connection (`is_default: true`); `--clear` prints `{"default_connection": null}`.
-- [`ixora whoami`](access.md#whoami) also shows your default.
 
 ---
 
 ## Sign-on limits
 
-The IBM i disables a user profile after a few rejected sign-ons in a row (`QMAXSIGN`, 3 as shipped), whoever signs on. So `add`, `check`, and `update` refuse a sign-on with `429 rate_limited`, without signing on, when:
+`add`, `update` and `check` sign on, whatever the type, and the instance limits sign-ons per person with `429 rate_limited`: one of your sign-ons at a time, and a pause after too many rejected ones in a short window. A Toolbox sign-on the database rejects (`toolbox_rejected`) counts as a rejected one.
 
-- 2 sign-ons in a row as that user profile on that IBM i were rejected. This hold applies to everyone. It ends when a sign-on as that profile succeeds through Ixora, 24 hours after the last rejection, or when the instance restarts.
-- Another of your sign-ons is still in progress.
-- The IBM i rejected 5 of your sign-ons in the last 15 minutes.
-
-A mistyped password costs one rejection and holds nothing. Agents keep running on stored connections during a hold. After the password changes on the IBM i, run `update` with the new password: two rejected `check`s first hold `update` too.
+An IBM i also disables a user profile after a few rejected sign-ons in a row (`QMAXSIGN`, 3 as shipped), so after 2 rejected sign-ons as one user profile on one IBM i, the instance holds further sign-ons as it for everyone. The hold ends when a sign-on as that profile succeeds through Ixora, 24 hours after the last rejection, or when the instance restarts. After a password changes on the IBM i, run `update` with the new password: two rejected `check`s first hold `update` too.
 
 ---
 
@@ -310,13 +303,21 @@ A mistyped password costs one rejection and holds nothing. Agents keep running o
 
 | Error id | Status | Meaning |
 |---|---|---|
-| `signon_failed` | 400 | The sign-on failed. The message says which of three: the IBM i rejected it (a wrong or expired password, or an unknown or disabled user profile; it does not say which), the sign-on query failed, or the host could not be reached as a Mapepire daemon within 30 seconds. The IBM i's own reason goes to the instance's log |
-| `rate_limited` | 429 | `add`, `check`, or `update` did not sign on: see [Sign-on limits](#sign-on-limits) |
-| `certificate_mismatch` | 400 | The daemon presents a certificate other than the pinned one. If the change is expected, run `update <name> --trust-new-certificate` |
-| `invalid_connection` | 422 | A host, user, name, fingerprint, or JDBC option is not acceptable |
-| `connection_not_found` | 404 | No connection you can reach has that name or ID. A member reaches only their own connections |
-| `connection_not_owned` | 403 | An admin named another user's connection where only your own counts: `default` or `explore` |
-| `connection_name_taken` | 409 | You already have a connection with that name. Pass `--name` |
-| `connection_in_use` | 409 | Agents are bound to the connection. Rebind them first |
-| `credential_unreadable` | 409 | The stored password no longer decrypts (the row was edited outside Ixora, or its vault key is gone). Remove the connection and add it again. On `add`, the message can instead say that you already keep 256 stored secrets (connection passwords and toolkit header values), the most one person may: remove a connection or a toolkit first |
+| `toolbox_rejected` | 422 | MCP Toolbox refused the document or could not sign on with it. A missing SQLite file is refused here too |
+| `toolbox_not_installed` | 501 | The instance's image has no MCP Toolbox binary; only `ibmi` connections work on it |
+| `signon_failed` | 400 | An IBM i sign-on failed: the IBM i rejected it, the sign-on query failed, or the host could not be reached |
+| `source_host_refused` | 400 | The document points at the instance's own addresses |
+| `secret_missing` | 400 | A referenced secret has no value. A changed document needs every value again |
+| `secret_invalid` | 400 | A value is empty or has a control character |
+| `admin_required` | 403 | An instance connection, or `list --all`, needs an admin |
+| `sqlite_admin_only` | 403 | Only an admin adds, changes, checks or explores a SQLite connection |
+| `connection_not_owned` | 403 | Another owner's personal connection, where only the owner may act |
+| `rate_limited` | 429 | A sign-on was held: see [Sign-on limits](#sign-on-limits) |
+| `certificate_mismatch` | 400 | The IBM i daemon presents a certificate other than the pinned one. If the change is expected, run `update <name> --trust-new-certificate` |
+| `invalid_connection` | 422 | The document, name, scope or a JDBC option is not acceptable, or the type would change |
+| `connection_not_found` | 404 | No connection you can reach has that name or ID |
+| `connection_name_taken` | 409 | A connection with that name already exists in that scope |
+| `connection_managed` | 409 | The connection belongs to an agent. Change it with `ixora agents apply`, or remove it with `ixora agents delete` |
+| `connection_in_use` | 409 | Agents use the connection |
+| `credential_unreadable` | 409 | A stored secret no longer decrypts (the row was edited outside Ixora, or its vault key is gone). Remove the connection and add it again |
 | `vault_unavailable` | 503 | The instance has no usable vault key file |

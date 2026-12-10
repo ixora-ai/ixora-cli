@@ -91,6 +91,17 @@ const ADAM = {
 };
 const OHINSPECT = { ...ADAM, name: "ohinspect@acmedev", user: "OHINSPECT", special_authorities: [] };
 const BOB = { ...ADAM, name: "bob@acmedev", user: "BOB", special_authorities: [] };
+/** `GET /connections` views of ADAM and OHINSPECT (a binding takes a personal ibmi connection). */
+const view = (c: typeof ADAM) => ({
+  id: `id-${c.name}`,
+  name: c.name,
+  type: "ibmi",
+  scope: "personal",
+  agent: null,
+  document: { type: "ibmi", host: c.host, user: c.user },
+});
+const ADAM_VIEW = view(ADAM);
+const OHINSPECT_VIEW = view(OHINSPECT);
 /** Another person's connection, as the server shows it to a caller who may not read it. */
 const ADMINS = { owner: "admin", name: "ohinspect@acmedev" };
 type Conn = typeof ADAM | typeof ADMINS;
@@ -316,7 +327,10 @@ describe("agents bind/get/versions/rollback", () => {
       if (method === "GET" && path === "/agents/order-holds/bindings") {
         return [slot("inspect", null, "Read orders"), slot("release", ADAM, "Release holds")];
       }
-      if (method === "GET" && path === "/connections") return [ADAM, OHINSPECT];
+      if (method === "GET" && path === "/connections") {
+        // An instance connection is not offered.
+        return [ADAM_VIEW, OHINSPECT_VIEW, { ...ADAM_VIEW, id: "x", name: "shared", scope: "instance" }];
+      }
       if (method === "PUT") {
         return { bindings: [slot("inspect", OHINSPECT), slot("release", ADAM)], findings: [], notes: [] };
       }
@@ -336,8 +350,8 @@ describe("agents bind/get/versions/rollback", () => {
       message: "inspect — Read orders",
       default: undefined,
       choices: [
-        { name: "adam@acmedev       ACMEDEV  ADAM       *ALLOBJ *JOBCTL", value: "adam@acmedev" },
-        { name: "ohinspect@acmedev  ACMEDEV  OHINSPECT  (none)", value: "ohinspect@acmedev" },
+        { name: "adam@acmedev       ibmi  personal  ADAM@acmedev.example.com", value: "adam@acmedev" },
+        { name: "ohinspect@acmedev  ibmi  personal  OHINSPECT@acmedev.example.com", value: "ohinspect@acmedev" },
       ],
     });
     expect(selectFn.mock.calls[1]?.[0]).toMatchObject({ message: "release — Release holds", default: "adam@acmedev" });
@@ -354,7 +368,7 @@ describe("agents bind/get/versions/rollback", () => {
   it("bind with no arguments asks once whether to allow override, defaulting to the current binding", async () => {
     requestFn.mockImplementation(async (method: string, path: string) => {
       if (method === "GET" && path === "/agents/jobs/bindings") return [overridable("default", ADAM)];
-      if (method === "GET" && path === "/connections") return [ADAM];
+      if (method === "GET" && path === "/connections") return [ADAM_VIEW];
       return { bindings: [slot("default", ADAM)], findings: [], notes: [] };
     });
     selectFn.mockResolvedValue("adam@acmedev");
@@ -404,7 +418,7 @@ describe("agents bind/get/versions/rollback", () => {
         throw refusal(404, "No agent 'helper'", "agent_not_found");
       }
       if (method === "GET" && path === "/agents/jobs/bindings") return [slot("default", null)];
-      if (method === "GET" && path === "/connections") return [ADAM];
+      if (method === "GET" && path === "/connections") return [ADAM_VIEW];
       return { bindings: [slot("default", ADAM)], findings: [], notes: [] };
     });
     selectFn.mockResolvedValueOnce("jobs").mockResolvedValueOnce("adam@acmedev");
@@ -495,7 +509,7 @@ describe("agents bind/get/versions/rollback", () => {
     );
     await run("bind", "jobs");
     expect(selectFn).not.toHaveBeenCalled();
-    expect(stderr()).toContain("ixora connections add --host <host> --user <USER>");
+    expect(stderr()).toContain("ixora connections add <name> --type ibmi --host <host> --user <USER>");
     expect(process.exitCode).toBe(1);
   });
 

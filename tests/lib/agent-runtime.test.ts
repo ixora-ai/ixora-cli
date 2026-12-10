@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ApplyResponse, ManifestSource } from "../../src/lib/agent-manifest.js";
+import type { ConnectionView } from "../../src/lib/connection-document.js";
 import {
   BindError,
   bindCommandFor,
@@ -122,14 +123,16 @@ describe("columns / connectionChoices", () => {
     expect(columns([["A", "BB", "C"], ["AAA", "", ""]])).toEqual(["A    BB  C", "AAA"]);
   });
 
-  it("shows each connection's system, user and special authorities", () => {
+  it("shows each connection's name, type, scope and target, and chooses it by id", () => {
+    const view = (id: string, name: string, type: string, scope: string, document: Record<string, unknown>) =>
+      ({ id, name, type, scope, document }) as unknown as ConnectionView;
     const choices = connectionChoices([
-      { ...OHINSPECT, name: "adam@acmedev", user: "ADAM", system_name: "ACMEDEV", special_authorities: ["*ALLOBJ", "*JOBCTL"] },
-      OHINSPECT,
+      view("1", "devuser@acmedev", "ibmi", "personal", { host: "acmedev.example.com", user: "DEVUSER" }),
+      view("2", "crm_ro", "postgres", "instance", { host: "db", user: "crm_ro", database: "crm" }),
     ]);
     expect(choices).toEqual([
-      { name: "adam@acmedev        ACMEDEV   ADAM       *ALLOBJ *JOBCTL", value: "adam@acmedev" },
-      { name: "ohinspect@acmeprod  ACMEPROD  OHINSPECT  (none)", value: "ohinspect@acmeprod" },
+      { name: "devuser@acmedev  ibmi      personal  DEVUSER@acmedev.example.com", value: "1" },
+      { name: "crm_ro           postgres  instance  crm_ro@db/crm", value: "2" },
     ]);
   });
 });

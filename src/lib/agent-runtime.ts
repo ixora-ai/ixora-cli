@@ -15,6 +15,7 @@ import type { TableSpec } from "./agentos-output.js";
 import { sourceLine, type RuntimeSource } from "./agent-sources.js";
 import { modelRuleLabel, type ModelWiring } from "./agentos-set-model.js";
 import { approvalText, type ApprovalView } from "./approval-mode.js";
+import { connectionTarget, type ConnectionView } from "./connection-document.js";
 
 /** One authority check of a bound connection against its slot's `requires` (warn only). */
 export interface Finding {
@@ -27,7 +28,7 @@ export interface Finding {
   fix: string | null;
 }
 
-/** A stored connection as the server shows it (never the password). */
+/** A connection as a binding row carries it (never the password); `/connections` returns a {@link ConnectionView}. */
 export interface Connection {
   id: string;
   owner: string;
@@ -229,14 +230,12 @@ export function specialAuthorities(connection: Connection): string {
     : "(none)";
 }
 
-/** One prompt choice per connection: name, system, user, special authorities, aligned. */
+/** One prompt choice per connection: name, type, scope and target, aligned; the value is its id. */
 export function connectionChoices(
-  connections: Connection[],
+  connections: ConnectionView[],
 ): Array<{ name: string; value: string }> {
-  const labels = columns(
-    connections.map((c) => [c.name, c.system_name ?? c.host, c.user, specialAuthorities(c)]),
-  );
-  return connections.map((c, i) => ({ name: labels[i] ?? c.name, value: c.name }));
+  const labels = columns(connections.map((c) => [c.name, c.type, c.scope, connectionTarget(c)]));
+  return connections.map((c, i) => ({ name: labels[i] ?? c.name, value: c.id }));
 }
 
 /** The profile table of `agents get` and `agents bind`. */

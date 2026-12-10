@@ -73,7 +73,7 @@ Agents now run on that model. See [runtime/models.md](runtime/models.md).
 A connection is an IBM i sign-on stored on the instance: host, user profile, password, and the pinned TLS certificate of the Mapepire server.
 
 ```bash
-ixora connections add --host acmedev.example.com --user DEVUSER
+ixora connections add devuser@acmedev --type ibmi --host acmedev.example.com --user DEVUSER
 ```
 
 ```text
@@ -82,9 +82,12 @@ Certificate presented by acmedev.example.com:8076
   Issuer       CN=acmedev.example.com (self-signed)
   Fingerprint  sha256:3f9c2e1d…
 ? Trust this certificate for acmedev.example.com? Yes
-? Password for DEVUSER on acmedev.example.com: ********
-Signed on to ACMEDEV (7.4) as DEVUSER
-Added connection devuser@acmedev on local
+? PASSWORD (connection devuser@acmedev): ********
+Added connection devuser@acmedev (ibmi, personal).
+  System               ACMEDEV (7.4)
+  Special authorities  (none)
+  Group profile        (none)
+Give this login only the grants your agents need.
 Default connection: devuser@acmedev
 ```
 

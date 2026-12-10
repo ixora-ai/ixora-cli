@@ -1,23 +1,25 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // `ixora connections` drives the instance's /connections routes through
 // client.request. Asserts:
-//   * add: probe → certificate shown → trust (prompt, --trust match, --yes)
-//     → password (masked prompt or --password-stdin) → POST, then the
-//     sign-on summary; no password source fails before any request, and
-//     without a terminal an unconfirmed certificate is shown, then refused
-//     naming its --trust value
-//   * list/get/check/update/remove: routes, bodies, table rows, and the
-//     refusal paths (400 sign-on, 409 in use with the bound agents)
-//   * default: show / set / --clear the caller's default connection
-//     (/connections:default); add, list and get mark it
-//   * mutations name the instance (host of --url)
-//   * interactive fallbacks: in a terminal with table output, add asks for a
-//     missing --host/--user; check/update/remove/default choose one of your
-//     connections (update then asks what to change; a picked removal
-//     confirms). Without a terminal, or with -o json, the argument stays
-//     required: the error names it and no request or prompt happens
+//   * add: a document built from --type and the flags (--database-url split, --set,
+//     --access, --option for ibmi) or read from -f; `${PASSWORD}` from
+//     --password-stdin or a masked prompt, every other `${NAME}` from the
+//     environment or a prompt; an IBM i certificate probed and trusted; the
+//     body {name, scope, document, secrets}; refusals printed bare
+//   * list/get/check: query parameters, the view's columns and fields
+//   * update: the current document with the flags applied (or -f) sent whole
+//     with every secret it references; a rotation sends only secrets; the
+//     replaced agents and processes reported
+//   * remove: per-name results, connection_in_use naming the agents
+//   * default: personal IBM i connections only (until C4 removes it)
+//   * interactive fallbacks: in a terminal a missing name is picked; without
+//     one it stays required and nothing is requested
+//   * the document helpers of src/lib/connection-document.ts
 
 const requestFn = vi.fn();
 const passwordFn = vi.fn();
@@ -88,6 +90,9 @@ const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import(
   "../../src/lib/agentos-context.js"
 );
+const { connectionTarget, documentReferences, DocumentError, splitUrl } = await import(
+  "../../src/lib/connection-document.js"
+);
 
 const BASE = ["--url", "http://test"];
 const HEX = "ab".repeat(32);
@@ -98,43 +103,88 @@ const CERT = {
   not_after: "2030-01-01T00:00:00Z",
   self_signed: true,
 };
-const CONN = {
-  id: "5f0b8a52-6a3e-4a0c-9d5e-2f1c0d9e8a71",
-  owner: "adam",
-  name: "adam@acmedev",
-  host: "acmedev.example.com",
-  port: 8076,
-  user: "ADAM",
-  system_name: "ACMEDEV",
-  release: "7.5",
-  special_authorities: ["*ALLOBJ", "*JOBCTL"],
-  group_profile: null,
-  options: { access: "read call" },
-  tls_fingerprint: CERT.fingerprint,
+const TIMES = {
   credential_version: 1,
-  created_at: "2026-09-23T10:22:05.123456Z",
-  updated_at: "2026-09-23T10:22:05.123456Z",
-  last_checked_at: "2026-09-23T11:00:00Z",
+  created_at: "2026-12-09T10:00:00Z",
+  updated_at: "2026-12-09T10:00:00Z",
+  last_checked_at: null,
   last_used_at: null,
-  is_default: false,
-  bound_agents: ["order-holds"],
 };
-
-const OTHER = {
-  ...CONN,
+/** The view of 4.1: an instance Postgres connection. */
+const PG = {
+  id: "6f0c2b1e-1111-4a0c-9d5e-2f1c0d9e8a71",
+  name: "crm_ro",
+  type: "postgres",
+  scope: "instance",
+  owner: "admin",
+  agent: null,
+  access: "read_only",
+  document: {
+    type: "postgres",
+    host: "db.example.com",
+    port: 5432,
+    database: "crm",
+    user: "crm_ro",
+    password: "${PASSWORD}",
+    access: "read_only",
+  },
+  secrets: ["PASSWORD"],
+  ibmi: null,
+  used_by: ["revenue-analyst"],
+  is_default: false,
+  ...TIMES,
+};
+const IBMI_CONN = {
+  id: "5f0b8a52-6a3e-4a0c-9d5e-2f1c0d9e8a71",
+  name: "devuser@acmedev",
+  type: "ibmi",
+  scope: "personal",
+  owner: "devuser",
+  agent: null,
+  access: "read_only",
+  document: {
+    type: "ibmi",
+    host: "acmedev.example.com",
+    port: 8076,
+    user: "DEVUSER",
+    password: "${PASSWORD}",
+    fingerprint: CERT.fingerprint,
+    options: { access: "read call" },
+  },
+  secrets: ["PASSWORD"],
+  ibmi: { system_name: "ACMEDEV", release: "7.5", special_authorities: ["*JOBCTL"], group_profile: null },
+  used_by: [],
+  is_default: true,
+  ...TIMES,
+};
+const SQLITE_CONN = {
+  ...PG,
   id: "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
-  name: "readonly",
-  options: { access: "read only", naming: "system" },
-  is_default: false,
-  bound_agents: [],
+  name: "inventory",
+  type: "sqlite",
+  document: { type: "sqlite", database: "/data/inventory.db", access: "read_only" },
+  secrets: [],
+  used_by: [],
 };
+const AGENT_OWNED = {
+  ...PG,
+  id: "9a9a9a9a-1111-4a0c-9d5e-2f1c0d9e8a71",
+  name: "sales.shop",
+  scope: "personal",
+  owner: "devuser",
+  agent: { id: "postgres-sales", source: "shop" },
+  document: { ...PG.document, password: "${SHOP_PASSWORD}" },
+  secrets: ["SHOP_PASSWORD"],
+};
+const REPLACED = { agents: [], processes: 0, agents_kept_narrow: [] };
+
 /** A Ctrl-C at an @inquirer prompt. */
 const cancelled = () => Object.assign(new Error("User force closed the prompt"), { name: "ExitPromptError" });
 const NEED_NAME = "Error: Give a connection name, or run in a terminal to be asked (ixora connections list)";
-const NO_CONNECTIONS = "Error: You have no connections on test. Add one first: ixora connections add";
 
 const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
 const realStdin = process.stdin;
+let scratch: string;
 
 /** Replace stdin with a pipe carrying `text` (not a TTY). */
 function pipeStdin(text: string): void {
@@ -168,36 +218,31 @@ async function run(args: string[]): Promise<void> {
 describe("connections commands", () => {
   let outSpy: ReturnType<typeof vi.spyOn>;
   let errSpy: ReturnType<typeof vi.spyOn>;
-  let exitSpy: ReturnType<typeof vi.spyOn>;
 
   const stdout = () => strip(outSpy.mock.calls.map((c) => String(c[0])).join(""));
   const stderr = () => strip(errSpy.mock.calls.map((c) => String(c[0])).join(""));
-  const bodyOf = (call: number) =>
-    (requestFn.mock.calls[call]?.[2] as { body: unknown }).body;
+  const bodyOf = (call: number) => (requestFn.mock.calls[call]?.[2] as { body: unknown }).body;
+  const routeOf = (call: number) => requestFn.mock.calls[call]?.slice(0, 2);
 
   beforeEach(() => {
     vi.clearAllMocks();
     resetClient();
     clearAgentOSContext();
     process.exitCode = 0;
-    outSpy = vi
-      .spyOn(process.stdout, "write")
-      .mockImplementation((() => true) as never);
-    errSpy = vi
-      .spyOn(process.stderr, "write")
-      .mockImplementation((() => true) as never);
-    exitSpy = vi.spyOn(process, "exit").mockImplementation((() => {
+    scratch = mkdtempSync(join(tmpdir(), "ixora-conn-"));
+    outSpy = vi.spyOn(process.stdout, "write").mockImplementation((() => true) as never);
+    errSpy = vi.spyOn(process.stderr, "write").mockImplementation((() => true) as never);
+    vi.spyOn(process, "exit").mockImplementation((() => {
       throw new Error("__exit__");
     }) as never);
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
-    Object.defineProperty(process, "stdin", {
-      value: realStdin,
-      configurable: true,
-    });
+    vi.unstubAllEnvs();
+    Object.defineProperty(process, "stdin", { value: realStdin, configurable: true });
     setStdinTTY(false);
+    rmSync(scratch, { recursive: true, force: true });
     process.exitCode = 0;
   });
 
@@ -210,1092 +255,674 @@ describe("connections commands", () => {
   });
 
   describe("add", () => {
-    it("shows the certificate, confirms it, prompts for the password, and prints the sign-on", async () => {
+    it("builds a Postgres document from flags, reads ${PASSWORD} from stdin, and adds it to the instance", async () => {
+      pipeStdin("s3cret\n");
+      requestFn.mockResolvedValueOnce(PG);
+
+      await run([
+        "connections", "add", "crm_ro", "--type", "postgres", "--host", "db.example.com", "--port", "5432",
+        "--database", "crm", "--user", "crm_ro", "--scope", "instance", "--password-stdin", "-o", "table",
+      ]);
+
+      expect(routeOf(0)).toEqual(["POST", "/connections"]);
+      expect(bodyOf(0)).toEqual({
+        name: "crm_ro",
+        scope: "instance",
+        document: {
+          type: "postgres",
+          host: "db.example.com",
+          port: 5432,
+          database: "crm",
+          user: "crm_ro",
+          password: "${PASSWORD}",
+        },
+        secrets: { PASSWORD: "s3cret" },
+      });
+      expect(stdout()).toBe(
+        "Added connection crm_ro (postgres, instance).\nGive this login only the grants your agents need.\n",
+      );
+      expect(stdout() + stderr()).not.toContain("s3cret");
+    });
+
+    it("splits --database-url into host, port, user and database, and --set and --access into the document", async () => {
+      pipeStdin("pw");
+      requestFn.mockResolvedValueOnce(PG);
+
+      await run([
+        "connections", "add", "crm", "--type", "mysql", "--database-url", "mysql://crm_ro@db.example.com:3306/crm",
+        "--set", "queryTimeout=30s", "--set", "maxOpenConns=4", "--access", "read_write", "--password-stdin",
+      ]);
+
+      expect(bodyOf(0)).toMatchObject({
+        scope: "personal",
+        document: {
+          type: "mysql",
+          host: "db.example.com",
+          port: 3306,
+          user: "crm_ro",
+          database: "crm",
+          password: "${PASSWORD}",
+          queryTimeout: "30s",
+          maxOpenConns: 4,
+          access: "read_write",
+        },
+      });
+    });
+
+    it("refuses a --database-url that carries a password before any request", async () => {
+      await run(["connections", "add", "crm", "--type", "postgres", "--database-url", "postgres://u:pw@db/crm"]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("The URL carries a password. Remove it and pass --password-stdin.");
+      expect(stderr()).not.toContain("pw@");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("refuses --database-url for a type other than postgres and mysql", async () => {
+      await run(["connections", "add", "x", "--type", "sqlite", "--database-url", "postgres://db/x"]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("--database-url is for postgres and mysql connections.");
+    });
+
+    it("sends a SQLite document without a password and asks for nothing", async () => {
+      requestFn.mockResolvedValueOnce(SQLITE_CONN);
+
+      await run(["connections", "add", "inventory", "--type", "sqlite", "--set", "database=/data/inventory.db"]);
+
+      expect(bodyOf(0)).toEqual({
+        name: "inventory",
+        scope: "personal",
+        document: { type: "sqlite", database: "/data/inventory.db" },
+        secrets: {},
+      });
+      expect(passwordFn).not.toHaveBeenCalled();
+    });
+
+    it("prompts for ${PASSWORD} in a terminal", async () => {
       setStdinTTY(true);
-      requestFn.mockResolvedValueOnce(CERT).mockResolvedValueOnce(CONN);
+      requestFn.mockResolvedValueOnce(PG);
+      passwordFn.mockResolvedValueOnce("pw");
+
+      await run(["connections", "add", "crm_ro", "--type", "postgres", "--host", "db", "--user", "crm_ro"]);
+
+      expect(passwordFn).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "PASSWORD (connection crm_ro):", mask: "*" }),
+        { output: process.stderr },
+      );
+      expect(bodyOf(0)).toMatchObject({ secrets: { PASSWORD: "pw" } });
+    });
+
+    it("without --type or -f says what to pass", async () => {
+      await run(["connections", "add", "crm"]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("Name the source type with --type <type>, or pass a document with -f <file>.");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("reads a document from -f and resolves each ${NAME} from the environment", async () => {
+      const file = join(scratch, "crm.yaml");
+      writeFileSync(
+        file,
+        "type: postgres\nhost: db.example.com\nport: 5432\ndatabase: crm\nuser: ${CRM_USER}\npassword: ${CRM_PASSWORD}\n",
+      );
+      vi.stubEnv("CRM_USER", "crm_ro");
+      vi.stubEnv("CRM_PASSWORD", "from-env");
+      requestFn.mockResolvedValueOnce(PG);
+
+      await run(["connections", "add", "crm", "-f", file]);
+
+      expect(bodyOf(0)).toEqual({
+        name: "crm",
+        scope: "personal",
+        document: {
+          type: "postgres",
+          host: "db.example.com",
+          port: 5432,
+          database: "crm",
+          user: "${CRM_USER}",
+          password: "${CRM_PASSWORD}",
+        },
+        secrets: { CRM_USER: "crm_ro", CRM_PASSWORD: "from-env" },
+      });
+    });
+
+    it("without a terminal lists every unresolved ${NAME} before any request", async () => {
+      const file = join(scratch, "crm.json");
+      writeFileSync(file, JSON.stringify({ type: "postgres", host: "db", user: "${A_USER}", password: "${A_PASSWORD}" }));
+
+      await run(["connections", "add", "crm", "-f", file]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("No value for these references; export them, or run the command in a terminal to be asked:");
+      expect(stderr()).toContain("A_USER (connection crm)");
+      expect(stderr()).toContain("A_PASSWORD (connection crm)");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("refuses flags beside -f", async () => {
+      const file = join(scratch, "crm.yaml");
+      writeFileSync(file, "type: sqlite\ndatabase: /x.db\n");
+
+      await run(["connections", "add", "crm", "-f", file, "--host", "db"]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("-f takes the whole document; leave out --host.");
+    });
+
+    it("refuses --password-stdin for a document without ${PASSWORD}", async () => {
+      pipeStdin("pw");
+      const file = join(scratch, "crm.yaml");
+      writeFileSync(file, "type: postgres\nhost: db\nuser: u\npassword: ${CRM_PASSWORD}\n");
+
+      await run(["connections", "add", "crm", "-f", file, "--password-stdin"]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("--password-stdin sets ${PASSWORD}, which this document does not reference.");
+    });
+
+    it("probes and pins an IBM i certificate, then sends the ibmi document and its password", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce(CERT).mockResolvedValueOnce(IBMI_CONN);
       confirmFn.mockResolvedValueOnce(true);
       passwordFn.mockResolvedValueOnce("pw");
 
       await run([
-        "connections",
-        "add",
-        "--host",
-        "acmedev.example.com",
-        "--user",
-        "adam",
-        "-o",
-        "table",
+        "connections", "add", "devuser@acmedev", "--type", "ibmi", "--host", "acmedev.example.com", "--user", "devuser",
+        "--option", "access=read call", "-o", "table",
       ]);
 
-      expect(requestFn).toHaveBeenNthCalledWith(
-        1,
-        "POST",
-        "/connections/probe",
-        expect.objectContaining({
-          body: { host: "acmedev.example.com", port: 8076 },
-        }),
-      );
-      expect(requestFn).toHaveBeenNthCalledWith(
-        2,
-        "POST",
-        "/connections",
-        expect.objectContaining({
-          body: {
-            host: "acmedev.example.com",
-            port: 8076,
-            user: "ADAM",
-            password: "pw",
-            fingerprint: CERT.fingerprint,
-          },
-        }),
-      );
-      // Prompts render on stderr so a piped stdout stays parseable.
-      expect(passwordFn).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: "Password for ADAM on acmedev.example.com:",
-          mask: "*",
-        }),
-        { output: process.stderr },
-      );
-      expect(stderr()).toContain("Subject      CN=acmedev.example.com");
-      expect(stderr()).toContain("CN=acmedev.example.com (self-signed)");
+      expect(routeOf(0)).toEqual(["POST", "/connections/probe"]);
+      expect(bodyOf(0)).toEqual({ host: "acmedev.example.com", port: 8076 });
+      expect(bodyOf(1)).toEqual({
+        name: "devuser@acmedev",
+        scope: "personal",
+        document: {
+          type: "ibmi",
+          host: "acmedev.example.com",
+          port: 8076,
+          user: "DEVUSER",
+          password: "${PASSWORD}",
+          options: { access: "read call" },
+          fingerprint: CERT.fingerprint,
+        },
+        secrets: { PASSWORD: "pw" },
+      });
       expect(stderr()).toContain(`Fingerprint  sha256:${HEX}`);
       expect(stdout()).toBe(
         [
-          "Signed on to ACMEDEV (7.5) as ADAM",
-          "  Special authorities  *ALLOBJ *JOBCTL",
+          "Added connection devuser@acmedev (ibmi, personal).",
+          "  System               ACMEDEV (7.5)",
+          "  Special authorities  *JOBCTL",
           "  Group profile        (none)",
-          "Added connection adam@acmedev on test",
+          "Give this login only the grants your agents need.",
+          "Default connection: devuser@acmedev",
           "",
         ].join("\n"),
       );
-      expect(process.exitCode).toBe(0);
     });
 
-    it("says when the new connection became the owner's default", async () => {
-      pipeStdin("pw\n");
-      requestFn.mockResolvedValueOnce(CERT).mockResolvedValueOnce({ ...CONN, is_default: true });
+    it("pins an IBM i certificate with --trust when it matches, without a prompt", async () => {
+      pipeStdin("pw");
+      requestFn.mockResolvedValueOnce(CERT).mockResolvedValueOnce(IBMI_CONN);
 
       await run([
-        "connections",
-        "add",
-        "--host",
-        "acmedev.example.com",
-        "--user",
-        "ADAM",
-        "--password-stdin",
-        "--yes",
-        "-o",
-        "table",
-      ]);
-
-      expect(stdout()).toContain(
-        "Added connection adam@acmedev on test\nDefault connection: adam@acmedev\n",
-      );
-    });
-
-    it("stores nothing when the certificate is not trusted", async () => {
-      setStdinTTY(true);
-      requestFn.mockResolvedValueOnce(CERT);
-      confirmFn.mockResolvedValueOnce(false);
-
-      await run(["connections", "add", "--host", "h", "--user", "ADAM"]);
-
-      expect(requestFn).toHaveBeenCalledTimes(1);
-      expect(passwordFn).not.toHaveBeenCalled();
-      expect(stderr()).toContain("Certificate not trusted");
-      expect(process.exitCode).toBe(1);
-    });
-
-    it("takes the password from stdin and a matching --trust without prompting", async () => {
-      pipeStdin("s3cret \n");
-      requestFn.mockResolvedValueOnce(CERT).mockResolvedValueOnce(CONN);
-
-      await run([
-        "connections",
-        "add",
-        "--host",
-        "acmedev.example.com",
-        "--user",
-        "ADAM",
-        "--port",
-        "9471",
-        "--name",
-        "dev",
-        "--option",
-        "access=read only",
-        "--option",
-        "naming=system",
-        "--password-stdin",
-        // openssl's colon-separated upper-case form matches too.
-        "--trust",
-        `SHA256:${HEX.toUpperCase().match(/../g)?.join(":")}`,
+        "connections", "add", "d", "--type", "ibmi", "--host", "h", "--user", "u", "--trust", `sha256:${HEX}`, "--password-stdin",
       ]);
 
       expect(confirmFn).not.toHaveBeenCalled();
-      expect(passwordFn).not.toHaveBeenCalled();
-      expect(bodyOf(0)).toEqual({ host: "acmedev.example.com", port: 9471 });
-      expect(bodyOf(1)).toEqual({
-        host: "acmedev.example.com",
-        port: 9471,
-        user: "ADAM",
-        // One trailing newline dropped; everything else kept.
-        password: "s3cret ",
-        fingerprint: CERT.fingerprint,
-        name: "dev",
-        options: { access: "read only", naming: "system" },
-      });
-      // Piped stdout → JSON: the created connection, never the password.
-      expect(JSON.parse(stdout())).toEqual(CONN);
+      expect(bodyOf(1)).toMatchObject({ document: { fingerprint: CERT.fingerprint }, secrets: { PASSWORD: "pw" } });
     });
 
-    it("refuses a certificate that does not match --trust", async () => {
-      pipeStdin("pw\n");
-      requestFn.mockResolvedValueOnce(CERT);
-
-      await run([
-        "connections",
-        "add",
-        "--host",
-        "h",
-        "--user",
-        "ADAM",
-        "--password-stdin",
-        "--trust",
-        `sha256:${"cd".repeat(32)}`,
-      ]);
-
-      expect(requestFn).toHaveBeenCalledTimes(1);
-      expect(stderr()).toContain(`fingerprint is sha256:${HEX}`);
-      expect(process.exitCode).toBe(1);
-    });
-
-    it("accepts the certificate with --yes", async () => {
-      pipeStdin("pw");
-      requestFn.mockResolvedValueOnce(CERT).mockResolvedValueOnce(CONN);
-
-      await run(["connections", "add", "--host", "h", "--user", "ADAM", "--password-stdin", "--yes"]);
-
-      expect(requestFn).toHaveBeenCalledTimes(2);
-      expect(bodyOf(1)).toMatchObject({ password: "pw", fingerprint: CERT.fingerprint });
-      expect(stderr()).toContain(
-        `Warning: --yes pins ${CERT.fingerprint} without checking it. To pin only the certificate you expect, pass --trust ${CERT.fingerprint} instead.`,
-      );
-    });
-
-    it("refuses --yes for an expired certificate, naming its --trust value", async () => {
-      pipeStdin("pw");
-      requestFn.mockResolvedValueOnce({ ...CERT, not_after: "2020-01-01T00:00:00Z" });
-
-      await run(["connections", "add", "--host", "h", "--user", "ADAM", "--password-stdin", "--yes"]);
-
-      // Only the probe: nothing is stored.
-      expect(requestFn).toHaveBeenCalledTimes(1);
-      expect(stderr()).toContain(
-        `The certificate expired on 2020-01-01T00:00:00Z: --yes does not trust an expired certificate. If it is the one you expect, pass --trust ${CERT.fingerprint}.`,
-      );
-      expect(process.exitCode).toBe(1);
-    });
-
-    it("fails before any request without a terminal or --password-stdin", async () => {
-      pipeStdin("pw\n");
-
-      await run(["connections", "add", "--host", "h", "--user", "ADAM"]);
+    it("refuses --access and --set on an ibmi connection", async () => {
+      await run(["connections", "add", "d", "--type", "ibmi", "--host", "h", "--user", "u", "--access", "read_write"]);
 
       expect(requestFn).not.toHaveBeenCalled();
-      expect(stderr()).toContain("--password-stdin");
-      expect(process.exitCode).toBe(1);
+      expect(stderr()).toContain("set its access with --option access='read only'");
     });
 
-    it("without a terminal, shows the certificate and names its --trust value", async () => {
-      pipeStdin("pw\n");
-      requestFn.mockResolvedValueOnce(CERT);
+    it("prints the server's refusals bare, with the hint for sqlite_admin_only", async () => {
+      requestFn.mockRejectedValueOnce(
+        refusal(403, "Only an admin adds a SQLite connection (x)", "sqlite_admin_only"),
+      );
 
-      await run(["connections", "add", "--host", "h", "--user", "ADAM", "--password-stdin"]);
+      await run(["connections", "add", "x", "--type", "sqlite", "--set", "database=/tmp/x.db"]);
 
-      // Only the probe: nothing is stored.
-      expect(requestFn).toHaveBeenCalledTimes(1);
-      expect(confirmFn).not.toHaveBeenCalled();
-      const err = stderr();
-      expect(err).toContain("Subject      CN=acmedev.example.com");
-      expect(err).toContain("Expires      2030-01-01T00:00:00Z");
-      expect(err).toContain(`Fingerprint  sha256:${HEX}`);
-      expect(err).toContain(`Error: Cannot confirm the certificate without a terminal`);
-      expect(err).toContain(`pass --trust sha256:${HEX}. Nothing was stored.`);
-      expect(err).not.toContain("--yes");
-      // The block comes before the error.
-      expect(err.indexOf("Fingerprint")).toBeLessThan(err.indexOf("Error:"));
+      expect(stderr()).toBe(
+        "Error: Only an admin adds a SQLite connection (x)\n  Only an admin adds, explores or builds on a SQLite connection\n",
+      );
       expect(process.exitCode).toBe(1);
     });
 
     it.each([
-      [["--option", "naming"], "Expected key=value"],
-      [["--option", "access=write"], "access must be one of"],
-      [["--user", "not-a-profile"], "IBM i user profile"],
-      [["--host", "db.acmedev.example.com/x"], "Must be a host name or address"],
-      [["--port", "70000"], "port number"],
-      [["--trust", "sha256:abc"], "SHA-256"],
-    ])("rejects %j before any request", async (flags, message) => {
-      await run(["connections", "add", "--host", "h", "--user", "ADAM", ...flags]);
+      [400, "source_host_refused", "host 127.0.0.1 is refused"],
+      [422, "toolbox_rejected", "password authentication failed for user crm_ro"],
+      [403, "admin_required", "Only an admin adds an instance connection"],
+      [422, "invalid_connection", "document.port: must be a port number"],
+    ])("prints a %i %s refusal as the server words it", async (status, errorId, message) => {
+      pipeStdin("pw");
+      requestFn.mockRejectedValueOnce(refusal(status, message, errorId));
 
-      expect(requestFn).not.toHaveBeenCalled();
-      expect(stderr()).toContain(message);
-      expect(exitSpy).toHaveBeenCalledWith(1);
-    });
+      await run(["connections", "add", "x", "--type", "postgres", "--host", "db", "--password-stdin"]);
 
-    it("prints the server's reason when the sign-on is refused", async () => {
-      pipeStdin("wrong\n");
-      requestFn
-        .mockResolvedValueOnce(CERT)
-        .mockRejectedValueOnce(
-          refusal(400, "Sign-on failed: CPF2234 Password not correct", "signon_failed"),
-        );
-
-      await run(["connections", "add", "--host", "h", "--user", "ADAM", "--password-stdin", "--yes"]);
-
-      expect(stderr()).toContain("Error: Sign-on failed: CPF2234 Password not correct");
-      expect(stderr()).not.toContain("wrong");
+      expect(stderr()).toBe(`Error: ${message}\n`);
       expect(process.exitCode).toBe(1);
     });
 
-    it("prints the server's reason when the name is taken", async () => {
-      pipeStdin("pw\n");
-      requestFn
-        .mockResolvedValueOnce(CERT)
-        .mockRejectedValueOnce(
-          refusal(409, "You already have a connection named adam@acmedev", "connection_name_taken"),
-        );
+    it("with -o json prints the view", async () => {
+      pipeStdin("pw");
+      requestFn.mockResolvedValueOnce(PG);
 
-      await run(["connections", "add", "--host", "h", "--user", "ADAM", "--password-stdin", "--yes"]);
+      await run(["connections", "add", "crm_ro", "--type", "postgres", "--host", "db", "--password-stdin", "-o", "json"]);
 
-      expect(stderr()).toContain("Error: You already have a connection named adam@acmedev");
-      expect(stderr()).not.toContain("API error");
-      expect(process.exitCode).toBe(1);
+      expect(JSON.parse(stdout())).toEqual(PG);
     });
   });
 
   describe("list", () => {
-    it("renders one row per connection, with OWNER under --all", async () => {
-      requestFn.mockResolvedValueOnce([
-        CONN,
-        {
-          ...CONN,
-          owner: "ops",
-          name: "ohinspect@acmeprod",
-          host: "acmeprod.example.com",
-          port: 9471,
-          user: "OHINSPECT",
-          system_name: "ACMEPROD",
-          special_authorities: [],
-          options: { access: "read only" },
-          is_default: true,
-          bound_agents: [],
-        },
-      ]);
+    it("shows name, type, scope, owner, access, target and the agents that use each", async () => {
+      requestFn.mockResolvedValueOnce([PG, IBMI_CONN, SQLITE_CONN]);
 
-      await run(["connections", "list", "--all", "-o", "table"]);
+      await run(["connections", "list", "-o", "table"]);
 
-      expect(requestFn).toHaveBeenCalledWith("GET", "/connections?all=true");
-      const out = stdout();
-      for (const header of ["OWNER", "NAME", "SYSTEM", "HOST", "USER", "SPECIAL", "ACCESS", "AGENTS", "DEFAULT"]) {
-        expect(out).toContain(header);
-      }
-      // DEFAULT is the last column: only ohinspect's row ends in its "*".
-      expect(out).toMatch(/ohinspect@acmeprod.*\s\*$/m);
-      expect(out).not.toMatch(/adam@acmedev.*\s\*$/m);
-      // A list cell shows its first item and a count of the rest.
-      expect(out).toContain("*ALLOBJ +1");
-      expect(out).toContain("order-holds");
-      expect(out).toContain("acmeprod.example.com:9471");
-      expect(out).toContain("(none)");
+      expect(routeOf(0)).toEqual(["GET", "/connections"]);
+      const lines = stdout()
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line && !line.startsWith("─"));
+      expect(lines[0]).toMatch(/^NAME\s+TYPE\s+SCOPE\s+OWNER\s+ACCESS\s+TARGET\s+USED BY\s+DEFAULT$/);
+      expect(lines[1]).toMatch(/^crm_ro\s+postgres\s+instance\s+admin\s+read_only\s+crm_ro@db\.example\.com\/crm\s+revenue-analyst/);
+      expect(lines[2]).toMatch(/^devuser@acmedev\s+ibmi\s+personal\s+devuser\s+read_only\s+DEVUSER@acmedev\.example\.com\s+\*$/);
+      expect(lines[3]).toMatch(/^inventory\s+sqlite\s+instance\s+admin\s+read_only\s+\/data\/inventory\.db/);
     });
 
-    it("passes the payload through as {data} in JSON mode", async () => {
-      requestFn.mockResolvedValueOnce([CONN]);
+    it("passes --all, --type and --scope as query parameters and marks agent-owned rows", async () => {
+      requestFn.mockResolvedValueOnce([AGENT_OWNED]);
 
-      await run(["connections", "list"]);
+      await run(["connections", "list", "--all", "--type", "postgres", "--scope", "personal", "-o", "table"]);
 
-      expect(requestFn).toHaveBeenCalledWith("GET", "/connections");
-      expect(JSON.parse(stdout())).toEqual({ data: [CONN] });
+      expect(routeOf(0)).toEqual(["GET", "/connections?all=true&type=postgres&scope=personal"]);
+      expect(stdout()).toContain("sales.shop (agent postgres-sales)");
+    });
+
+    it("prints the server's rows unchanged as JSON", async () => {
+      requestFn.mockResolvedValueOnce([PG]);
+
+      await run(["connections", "list", "-o", "json"]);
+
+      expect(JSON.parse(stdout())).toEqual({ data: [PG] });
     });
   });
 
   describe("get", () => {
-    it("shows the connection and encodes an admin's <owner>/<name> ref", async () => {
-      requestFn.mockResolvedValueOnce(CONN);
+    it("shows the key fields and the document as YAML", async () => {
+      requestFn.mockResolvedValueOnce(PG);
 
-      await run(["connections", "get", "adam/adam@acmedev", "-o", "table"]);
+      await run(["connections", "get", "crm_ro", "-o", "table"]);
 
-      expect(requestFn).toHaveBeenCalledWith(
-        "GET",
-        "/connections/adam%2Fadam%40acmedev",
-      );
+      expect(routeOf(0)).toEqual(["GET", "/connections/crm_ro"]);
       const out = stdout();
-      expect(out).toMatch(/Default:\s+no/);
-      expect(out).toMatch(/Special authorities:\s+\*ALLOBJ \*JOBCTL/);
-      expect(out).toMatch(/Group profile:\s+\(none\)/);
-      expect(out).toMatch(/JDBC options:\s+access=read call/);
-      expect(out).toMatch(/Bound agents:\s+order-holds/);
-      expect(out).toMatch(/Created:\s+2026-09-23T10:22:05Z/);
-      expect(out).toMatch(/Last used:\s+never/);
+      expect(out).toMatch(/Type:\s+postgres/);
+      expect(out).toMatch(/Scope:\s+instance/);
+      expect(out).toMatch(/Secrets:\s+PASSWORD/);
+      expect(out).toMatch(/Used by:\s+revenue-analyst/);
+      expect(out).toContain("Document:\n  type: postgres\n  host: db.example.com\n  port: 5432\n");
+      expect(out).toContain("  password: ${PASSWORD}\n");
+      expect(out).not.toContain("Default");
     });
 
-    it("points at `connections list` when the connection is unknown", async () => {
-      requestFn.mockRejectedValueOnce(new NotFoundError("not found"));
+    it("passes --scope and shows an IBM i connection's sign-on fields", async () => {
+      requestFn.mockResolvedValueOnce(IBMI_CONN);
 
-      await run(["connections", "get", "ghost"]);
+      await run(["connections", "get", "devuser@acmedev", "--scope", "personal", "-o", "table"]);
 
-      expect(stderr()).toContain("Connection 'ghost' not found");
-      expect(stderr()).toContain("ixora connections list");
+      expect(routeOf(0)).toEqual(["GET", "/connections/devuser%40acmedev?scope=personal"]);
+      expect(stdout()).toMatch(/System:\s+ACMEDEV/);
+      expect(stdout()).toMatch(/Special authorities:\s+\*JOBCTL/);
+      expect(stdout()).toMatch(/Default:\s+yes/);
+    });
+
+    it("names a missing connection and the list command", async () => {
+      requestFn.mockRejectedValueOnce(new NotFoundError("Connection 'nope' not found"));
+
+      await run(["connections", "get", "nope"]);
+
+      expect(stderr()).toContain("Connection 'nope' not found. Run `ixora connections list` to see available IDs.");
       expect(process.exitCode).toBe(1);
     });
   });
 
   describe("check", () => {
-    it("signs on again and prints the refreshed authorities", async () => {
-      requestFn.mockResolvedValueOnce({ ...CONN, special_authorities: [] });
+    it("prints the sign-on of a Toolbox connection", async () => {
+      requestFn.mockResolvedValueOnce({ ok: true, type: "postgres", checked_at: "2026-12-09T10:00:00Z", ibmi: null });
 
-      await run(["connections", "check", "adam@acmedev", "-o", "table"]);
+      await run(["connections", "check", "shop_ro", "-o", "table"]);
 
-      expect(requestFn).toHaveBeenCalledWith("POST", "/connections/adam%40acmedev/check");
-      expect(stdout()).toContain("Special authorities  (none)");
-      expect(stdout()).toContain("Checked connection adam@acmedev");
+      expect(routeOf(0)).toEqual(["POST", "/connections/shop_ro/check"]);
+      expect(stdout()).toBe("shop_ro: signed on (postgres).\n");
     });
 
-    it("exits 1 and suggests re-pinning when the certificate changed", async () => {
-      requestFn.mockRejectedValueOnce(
-        refusal(400, "The certificate changed", "certificate_mismatch"),
-      );
+    it("prints an IBM i's system, release and authorities", async () => {
+      requestFn.mockResolvedValueOnce({ ok: true, type: "ibmi", checked_at: null, ibmi: IBMI_CONN.ibmi });
 
-      await run(["connections", "check", "adam@acmedev"]);
+      await run(["connections", "check", "devuser@acmedev", "--scope", "personal", "-o", "table"]);
 
-      expect(stderr()).toContain("Error: The certificate changed");
-      expect(stderr()).toContain(
-        "ixora connections update adam@acmedev --trust-new-certificate",
-      );
-      expect(process.exitCode).toBe(1);
+      expect(routeOf(0)).toEqual(["POST", "/connections/devuser%40acmedev/check?scope=personal"]);
+      expect(stdout()).toContain("devuser@acmedev: signed on (ibmi).\n  System               ACMEDEV (7.5)\n");
     });
 
-    it("prints the server's reason when the stored password no longer decrypts", async () => {
-      const detail = "The stored password of adam@acmedev cannot be decrypted.";
-      requestFn.mockRejectedValueOnce(refusal(409, detail, "credential_unreadable"));
+    it("exits 1 with the server's reason when the sign-on fails", async () => {
+      requestFn.mockRejectedValueOnce(refusal(422, "password authentication failed", "toolbox_rejected"));
 
-      await run(["connections", "check", "adam@acmedev"]);
+      await run(["connections", "check", "shop_ro"]);
 
-      expect(stderr()).toBe(`Error: ${detail}\n`);
-      expect(exitSpy).toHaveBeenCalled();
+      expect(stderr()).toBe("Error: password authentication failed\n");
       expect(process.exitCode).toBe(1);
     });
   });
 
   describe("update", () => {
-    it("with no flags prompts for the new stored password", async () => {
-      setStdinTTY(true);
-      passwordFn.mockResolvedValueOnce("new-pw");
-      requestFn.mockResolvedValueOnce(CONN);
-
-      await run(["connections", "update", "adam@acmedev", "-o", "table"]);
-
-      expect(passwordFn).toHaveBeenCalledWith(
-        expect.objectContaining({ message: "New stored password for adam@acmedev:" }),
-        { output: process.stderr },
-      );
-      expect(requestFn).toHaveBeenCalledWith(
-        "PATCH",
-        "/connections/adam%40acmedev",
-        expect.objectContaining({ body: { password: "new-pw" } }),
-      );
-      expect(stderr()).toContain("Updated connection adam@acmedev on test: stored password");
-    });
-
-    it("with no flags and no terminal fails before any request", async () => {
-      await run(["connections", "update", "adam@acmedev"]);
-
-      expect(requestFn).not.toHaveBeenCalled();
-      expect(stderr()).toContain("Nothing to update");
-      expect(process.exitCode).toBe(1);
-    });
-
-    it("sets and unsets JDBC options without asking for a password", async () => {
-      const updated = { ...CONN, options: { access: "read call", libraries: "ORDLIB,QGPL" } };
-      requestFn.mockResolvedValueOnce(CONN).mockResolvedValueOnce(updated);
-
-      await run([
-        "connections",
-        "update",
-        "adam@acmedev",
-        "--option",
-        "libraries=ORDLIB,QGPL",
-        "--unset-option",
-        "naming",
-      ]);
-
-      expect(passwordFn).not.toHaveBeenCalled();
-      expect(requestFn).toHaveBeenNthCalledWith(1, "GET", "/connections/adam%40acmedev");
-      expect(bodyOf(1)).toEqual({
-        options: { libraries: "ORDLIB,QGPL" },
-        unset_options: ["naming"],
+    it("applies --set and --unset to the current document and sends every secret again", async () => {
+      pipeStdin("new-pw");
+      requestFn.mockResolvedValueOnce(PG).mockResolvedValueOnce({
+        ...PG,
+        replaced: { agents: ["revenue-analyst"], processes: 2, agents_kept_narrow: [] },
       });
-      expect(JSON.parse(stdout())).toEqual(updated);
-      expect(stderr()).not.toContain("Warning");
-    });
-
-    it("says nothing changed when the options already match", async () => {
-      requestFn.mockResolvedValueOnce(CONN).mockResolvedValueOnce(CONN);
 
       await run([
-        "connections",
-        "update",
-        "adam@acmedev",
-        "--option",
-        "access=read call",
-        "-o",
-        "table",
+        "connections", "update", "crm_ro", "--set", "host=db2.example.com", "--unset", "database", "--password-stdin", "-o", "table",
       ]);
 
-      expect(stderr()).toContain("The JDBC options are unchanged: adam@acmedev already has them.");
-      expect(stderr()).not.toContain("Updated connection");
-      expect(process.exitCode).toBe(0);
+      expect(routeOf(0)).toEqual(["GET", "/connections/crm_ro"]);
+      expect(routeOf(1)).toEqual(["PATCH", `/connections/${PG.id}`]);
+      expect(bodyOf(1)).toEqual({
+        document: {
+          type: "postgres",
+          host: "db2.example.com",
+          port: 5432,
+          user: "crm_ro",
+          password: "${PASSWORD}",
+          access: "read_only",
+        },
+        secrets: { PASSWORD: "new-pw" },
+      });
+      expect(stdout()).toBe("Updated crm_ro. Restarted 2 Toolbox processes (agents: revenue-analyst).\n");
     });
 
-    it("reports only the password when the options already match", async () => {
-      pipeStdin("rotated\n");
-      requestFn.mockResolvedValueOnce(CONN).mockResolvedValueOnce(CONN);
+    it("asks for each secret a changed document references, from the environment or a prompt", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce(PG).mockResolvedValueOnce({ ...PG, replaced: REPLACED });
+      passwordFn.mockResolvedValueOnce("typed");
+
+      await run(["connections", "update", "crm_ro", "--set", "access=read_write"]);
+
+      expect(passwordFn).toHaveBeenCalledWith(expect.objectContaining({ message: "PASSWORD (connection crm_ro):" }), {
+        output: process.stderr,
+      });
+      expect(bodyOf(1)).toMatchObject({ document: { access: "read_write" }, secrets: { PASSWORD: "typed" } });
+    });
+
+    it("names each agent kept at read_only after a widening", async () => {
+      vi.stubEnv("PASSWORD", "env-pw");
+      requestFn.mockResolvedValueOnce(PG).mockResolvedValueOnce({
+        ...PG,
+        replaced: { agents: ["revenue-analyst"], processes: 0, agents_kept_narrow: ["revenue-analyst"] },
+      });
+
+      await run(["connections", "update", "crm_ro", "--set", "access=read_write", "-o", "table"]);
+
+      expect(bodyOf(1)).toMatchObject({ secrets: { PASSWORD: "env-pw" } });
+      expect(stdout()).toBe("Updated crm_ro.\nrevenue-analyst keeps read_only access until it is applied again.\n");
+    });
+
+    it("rotates a secret without sending the document", async () => {
+      pipeStdin("rotated");
+      requestFn.mockResolvedValueOnce(PG).mockResolvedValueOnce({ ...PG, replaced: REPLACED });
+
+      await run(["connections", "update", "crm_ro", "--password-stdin"]);
+
+      expect(bodyOf(1)).toEqual({ secrets: { PASSWORD: "rotated" } });
+    });
+
+    it("sends a named --secret again", async () => {
+      vi.stubEnv("PASSWORD", "again");
+      requestFn.mockResolvedValueOnce(PG).mockResolvedValueOnce({ ...PG, replaced: REPLACED });
+
+      await run(["connections", "update", "crm_ro", "--secret", "PASSWORD"]);
+
+      expect(bodyOf(1)).toEqual({ secrets: { PASSWORD: "again" } });
+    });
+
+    it("refuses a --secret the document does not reference", async () => {
+      requestFn.mockResolvedValueOnce(PG);
+
+      await run(["connections", "update", "crm_ro", "--secret", "OTHER"]);
+
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(stderr()).toContain("The document does not reference ${OTHER}.");
+    });
+
+    it("sends a whole new document from -f", async () => {
+      vi.stubEnv("PASSWORD", "pw");
+      const file = join(scratch, "crm.yaml");
+      writeFileSync(file, "type: postgres\nhost: db3\nuser: crm_ro\npassword: ${PASSWORD}\n");
+      requestFn.mockResolvedValueOnce(PG).mockResolvedValueOnce({ ...PG, replaced: REPLACED });
+
+      await run(["connections", "update", "crm_ro", "-f", file]);
+
+      expect(bodyOf(1)).toEqual({
+        document: { type: "postgres", host: "db3", user: "crm_ro", password: "${PASSWORD}" },
+        secrets: { PASSWORD: "pw" },
+      });
+    });
+
+    it("changes IBM i JDBC options and sends the password again", async () => {
+      pipeStdin("pw");
+      requestFn.mockResolvedValueOnce(IBMI_CONN).mockResolvedValueOnce({ ...IBMI_CONN, replaced: REPLACED });
 
       await run([
-        "connections",
-        "update",
-        "adam@acmedev",
-        "--password-stdin",
-        "--option",
-        "access=read call",
-        "-o",
-        "table",
+        "connections", "update", "devuser@acmedev", "--option", "naming=system", "--unset-option", "access", "--password-stdin",
       ]);
 
-      expect(stderr()).toContain("Updated connection adam@acmedev on test: stored password\n");
+      expect(bodyOf(1)).toEqual({
+        document: { ...IBMI_CONN.document, options: { naming: "system" } },
+        secrets: { PASSWORD: "pw" },
+      });
     });
 
-    it("warns that access=all opens writes", async () => {
+    it("pins a new IBM i certificate", async () => {
+      pipeStdin("pw");
+      const newCert = { ...CERT, fingerprint: `sha256:${"cd".repeat(32)}` };
       requestFn
-        .mockResolvedValueOnce(CONN)
-        .mockResolvedValueOnce({ ...CONN, options: { access: "all" } });
+        .mockResolvedValueOnce(IBMI_CONN)
+        .mockResolvedValueOnce(newCert)
+        .mockResolvedValueOnce({ ...IBMI_CONN, replaced: REPLACED });
 
-      await run(["connections", "update", "adam@acmedev", "--option", "access=all"]);
+      await run(["connections", "update", "devuser@acmedev", "--trust-new-certificate", "--yes", "--password-stdin"]);
 
-      expect(bodyOf(1)).toEqual({ options: { access: "all" } });
-      expect(stderr()).toContain("Warning: access=all opens writes");
+      expect(routeOf(1)).toEqual(["POST", "/connections/probe"]);
+      expect(bodyOf(2)).toMatchObject({ document: { fingerprint: newCert.fingerprint }, secrets: { PASSWORD: "pw" } });
     });
 
-    it("reads the new stored password from stdin", async () => {
-      pipeStdin("rotated\r\n");
-      requestFn.mockResolvedValueOnce(CONN);
+    it("sends nothing when the certificate is unchanged and nothing else is", async () => {
+      requestFn.mockResolvedValueOnce(IBMI_CONN).mockResolvedValueOnce(CERT);
 
-      await run(["connections", "update", "adam@acmedev", "--password-stdin"]);
-
-      expect(bodyOf(0)).toEqual({ password: "rotated" });
-    });
-
-    it("re-pins a changed certificate with --trust-new-certificate --yes", async () => {
-      const next = { ...CERT, fingerprint: `sha256:${"cd".repeat(32)}` };
-      requestFn
-        .mockResolvedValueOnce({ ...CONN, port: 9471 })
-        .mockResolvedValueOnce(next)
-        .mockResolvedValueOnce(CONN);
-
-      await run(["connections", "update", "adam@acmedev", "--trust-new-certificate", "--yes"]);
-
-      expect(requestFn).toHaveBeenNthCalledWith(1, "GET", "/connections/adam%40acmedev");
-      expect(bodyOf(1)).toEqual({ host: "acmedev.example.com", port: 9471 });
-      expect(requestFn).toHaveBeenNthCalledWith(
-        3,
-        "PATCH",
-        "/connections/adam%40acmedev",
-        expect.objectContaining({ body: { fingerprint: next.fingerprint } }),
-      );
-    });
-
-    it("without a terminal, shows a changed certificate and names its --trust value", async () => {
-      const next = { ...CERT, fingerprint: `sha256:${"cd".repeat(32)}` };
-      requestFn.mockResolvedValueOnce(CONN).mockResolvedValueOnce(next);
-
-      await run(["connections", "update", "adam@acmedev", "--trust-new-certificate"]);
+      await run(["connections", "update", "devuser@acmedev", "--trust-new-certificate", "--yes"]);
 
       expect(requestFn).toHaveBeenCalledTimes(2);
-      expect(stderr()).toContain(`Fingerprint  ${next.fingerprint}`);
-      expect(stderr()).toContain(`pass --trust ${next.fingerprint}`);
+      expect(stderr()).toContain(`The certificate is unchanged: devuser@acmedev already pins ${CERT.fingerprint}.`);
+      expect(stderr()).toContain("Nothing changed");
+    });
+
+    it("refuses IBM i flags on a Toolbox connection", async () => {
+      requestFn.mockResolvedValueOnce(PG);
+
+      await run(["connections", "update", "crm_ro", "--option", "naming=system"]);
+
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(stderr()).toContain("--option, --unset-option and --trust-new-certificate are for IBM i connections.");
+    });
+
+    it("refuses an agent-owned connection before asking for anything", async () => {
+      requestFn.mockResolvedValueOnce(AGENT_OWNED);
+
+      await run(["connections", "update", AGENT_OWNED.id, "--set", "host=x"]);
+
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(stderr()).toContain("belongs to agent postgres-sales (source shop). Change it with ixora agents apply");
       expect(process.exitCode).toBe(1);
     });
 
-    it("sends nothing when the certificate is unchanged", async () => {
-      requestFn.mockResolvedValueOnce(CONN).mockResolvedValueOnce(CERT);
+    it("without flags or a terminal says what to pass", async () => {
+      requestFn.mockResolvedValueOnce(PG);
 
-      await run(["connections", "update", "adam@acmedev", "--trust-new-certificate", "--yes"]);
+      await run(["connections", "update", "crm_ro"]);
 
-      expect(requestFn).toHaveBeenCalledTimes(2);
-      expect(stderr()).toContain("The certificate is unchanged");
-      expect(process.exitCode).toBe(0);
+      expect(stderr()).toContain("Nothing to update. Pass -f, --set");
+      expect(process.exitCode).toBe(1);
     });
 
-    it("rejects --yes without --trust-new-certificate", async () => {
-      await run(["connections", "update", "adam@acmedev", "--yes", "--option", "naming=sql"]);
+    it("without flags in a terminal prompts for a new value of each secret", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce(PG).mockResolvedValueOnce({ ...PG, replaced: REPLACED });
+      passwordFn.mockResolvedValueOnce("fresh");
 
-      expect(requestFn).not.toHaveBeenCalled();
-      expect(stderr()).toContain("apply only with --trust-new-certificate");
+      await run(["connections", "update", "crm_ro"]);
+
+      expect(bodyOf(1)).toEqual({ secrets: { PASSWORD: "fresh" } });
+    });
+
+    it("passes the admin_required refusal through", async () => {
+      vi.stubEnv("PASSWORD", "pw");
+      requestFn.mockResolvedValueOnce(PG).mockRejectedValueOnce(
+        refusal(403, "Only an admin changes or removes an instance connection", "admin_required"),
+      );
+
+      await run(["connections", "update", "crm_ro", "--set", "host=x"]);
+
+      expect(stderr()).toBe("Error: Only an admin changes or removes an instance connection\n");
       expect(process.exitCode).toBe(1);
     });
   });
 
   describe("remove", () => {
-    it("removes each named connection", async () => {
-      requestFn.mockResolvedValue(undefined);
+    it("removes each connection and names it", async () => {
+      requestFn.mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined);
 
-      await run(["connections", "remove", "a@x", "b@x", "-o", "table"]);
+      await run(["connections", "remove", "a", "b", "--scope", "instance", "-o", "table"]);
 
-      expect(requestFn).toHaveBeenCalledWith("DELETE", "/connections/a%40x");
-      expect(requestFn).toHaveBeenCalledWith("DELETE", "/connections/b%40x");
-      expect(stderr()).toContain("Removed connection a@x on test");
-      expect(stderr()).toContain("Removed connection b@x on test");
-      expect(process.exitCode).toBe(0);
+      expect(routeOf(0)).toEqual(["DELETE", "/connections/a?scope=instance"]);
+      expect(routeOf(1)).toEqual(["DELETE", "/connections/b?scope=instance"]);
+      expect(stdout()).toBe("Removed a.\nRemoved b.\n");
     });
 
-    it("names the bound agents on 409, keeps going, and exits 1", async () => {
-      requestFn.mockImplementation(async (method: string, path: string) => {
-        if (method === "DELETE" && path === "/connections/in-use") {
-          throw refusal(409, "Connection is bound to agent(s): order-holds, audit", "connection_in_use");
-        }
-        if (method === "GET") return { ...CONN, bound_agents: ["order-holds", "audit"] };
-        if (method === "DELETE" && path === "/connections/ghost") {
-          throw refusal(404, "No connection 'ghost'", "connection_not_found");
-        }
-        return undefined;
-      });
+    it("on connection_in_use names the agents that use it and exits 1", async () => {
+      requestFn
+        .mockRejectedValueOnce(refusal(409, "in use", "connection_in_use"))
+        .mockResolvedValueOnce(PG);
 
-      await run(["connections", "remove", "in-use", "ghost", "free"]);
+      await run(["connections", "remove", "crm_ro"]);
 
-      expect(requestFn).toHaveBeenCalledWith("DELETE", "/connections/free");
-      expect(JSON.parse(stdout())).toEqual({
-        removed: ["free"],
-        failed: [
-          {
-            name: "in-use",
-            error: expect.stringContaining("bound to order-holds, audit"),
-            agents: ["order-holds", "audit"],
-          },
-          { name: "ghost", error: expect.stringContaining("not found") },
-        ],
-      });
-      expect(stderr()).toContain("Connection 'in-use' is bound to order-holds, audit");
-      expect(stderr()).toContain("Connection 'ghost' not found");
+      expect(stderr()).toContain("Connection 'crm_ro' is used by revenue-analyst.");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("passes a refusal it does not word through handleError", async () => {
+      requestFn.mockRejectedValueOnce(refusal(403, "Only an admin changes or removes an instance connection", "admin_required"));
+
+      await run(["connections", "remove", "shop_ro"]);
+
+      expect(stderr()).toBe("Error: Only an admin changes or removes an instance connection\n");
       expect(process.exitCode).toBe(1);
     });
   });
 
   describe("default", () => {
-    it("shows the caller's default connection", async () => {
-      requestFn.mockResolvedValueOnce({ ...CONN, is_default: true });
+    it("shows the default connection with its target", async () => {
+      requestFn.mockResolvedValueOnce(IBMI_CONN);
 
       await run(["connections", "default", "-o", "table"]);
 
-      expect(requestFn).toHaveBeenCalledWith("GET", "/connections:default");
-      expect(stdout()).toBe("Default connection on test: adam@acmedev (ADAM on ACMEDEV)\n");
+      expect(stdout()).toBe("Default connection on test: devuser@acmedev (DEVUSER@acmedev.example.com)\n");
     });
 
-    it("passes the connection through in JSON mode", async () => {
-      requestFn.mockResolvedValueOnce({ ...CONN, is_default: true });
+    it("offers only personal IBM i connections in a terminal", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce([PG, IBMI_CONN, AGENT_OWNED]);
+      selectFn.mockResolvedValueOnce(IBMI_CONN.id);
 
-      await run(["connections", "default"]);
+      await run(["connections", "default", "-o", "table"]);
 
-      expect(JSON.parse(stdout())).toEqual({ ...CONN, is_default: true });
-    });
-
-    it("exits 1 and says how to set one when there is none", async () => {
-      requestFn.mockRejectedValueOnce(
-        refusal(404, "You have no default connection", "no_default_connection"),
-      );
-
-      await run(["connections", "default"]);
-
-      expect(stdout()).toBe("");
-      expect(stderr()).toBe(
-        "Error: You have no default connection on test. Set one: ixora connections default <name>\n",
-      );
-      expect(process.exitCode).toBe(1);
-    });
-
-    it("sets the default and names the instance", async () => {
-      requestFn.mockResolvedValueOnce({ ...CONN, is_default: true });
-
-      await run(["connections", "default", "adam@acmedev", "-o", "table"]);
-
-      expect(requestFn).toHaveBeenCalledWith(
-        "PUT",
-        "/connections:default",
-        expect.objectContaining({ body: { connection: "adam@acmedev" } }),
-      );
-      expect(stderr()).toContain("Success: Your default connection on test is now adam@acmedev");
-      expect(process.exitCode).toBe(0);
-    });
-
-    it("prints the server's reason for another owner's connection", async () => {
-      const detail = "Connection bob/bob@acmedev belongs to bob: a default must be your own.";
-      requestFn.mockRejectedValueOnce(refusal(403, detail, "connection_not_owned"));
-
-      await run(["connections", "default", "bob/bob@acmedev"]);
-
-      expect(stderr()).toBe(`Error: ${detail}\n`);
-      expect(process.exitCode).toBe(1);
-    });
-
-    it("points at `connections list` for an unknown connection", async () => {
-      requestFn.mockRejectedValueOnce(new NotFoundError("not found"));
-
-      await run(["connections", "default", "ghost"]);
-
-      expect(stderr()).toContain("Connection 'ghost' not found");
-      expect(stderr()).toContain("ixora connections list");
-      expect(process.exitCode).toBe(1);
-    });
-
-    it("clears the default", async () => {
-      requestFn.mockResolvedValueOnce(undefined);
-
-      await run(["connections", "default", "--clear", "-o", "table"]);
-
-      expect(requestFn).toHaveBeenCalledWith("DELETE", "/connections:default");
-      expect(stderr()).toContain("Success: Cleared your default connection on test");
-    });
-
-    it("refuses a name together with --clear before any request", async () => {
-      await run(["connections", "default", "adam@acmedev", "--clear"]);
-
-      expect(requestFn).not.toHaveBeenCalled();
-      expect(stderr()).toContain("Pass a connection or --clear, not both.");
-      expect(process.exitCode).toBe(1);
+      const choices = selectFn.mock.calls[0]?.[0].choices as Array<{ value: unknown }>;
+      expect(choices.map((c) => c.value)).toEqual([IBMI_CONN.id, null]);
+      expect(stderr()).toContain("devuser@acmedev is already your default connection on test.");
     });
   });
+
   describe("interactive fallbacks", () => {
-    /** The choices the n-th select was given, labels without color. */
-    const choicesOf = (call = 0) =>
-      (selectFn.mock.calls[call]?.[0].choices as Array<{ name: string; value: unknown; disabled?: unknown }>).map(
-        (c) => ({ ...c, name: strip(c.name) }),
-      );
+    it("check chooses one of the connections in a terminal and checks it by id", async () => {
+      setStdinTTY(true);
+      requestFn
+        .mockResolvedValueOnce([PG, AGENT_OWNED, SQLITE_CONN])
+        .mockResolvedValueOnce({ ok: true, type: "sqlite", checked_at: null, ibmi: null });
+      selectFn.mockResolvedValueOnce(SQLITE_CONN.id);
 
-    describe("add", () => {
-      it("asks for the host and the user in a terminal, then the certificate and password", async () => {
-        setStdinTTY(true);
-        inputFn.mockResolvedValueOnce(" acmedev.example.com ").mockResolvedValueOnce("adam");
-        requestFn.mockResolvedValueOnce(CERT).mockResolvedValueOnce(CONN);
-        confirmFn.mockResolvedValueOnce(true);
-        passwordFn.mockResolvedValueOnce("pw");
+      await run(["connections", "check", "-o", "table"]);
 
-        await run(["connections", "add", "-o", "table"]);
-
-        expect(inputFn).toHaveBeenCalledTimes(2);
-        expect(inputFn.mock.calls[0]?.[1]).toEqual({ output: process.stderr });
-        const hostCheck = inputFn.mock.calls[0]?.[0].validate as (v: string) => true | string;
-        expect(hostCheck("bad host/x")).toBe("Must be a host name or address, without spaces or / ? # @.");
-        expect(hostCheck("admin@acmedev")).not.toBe(true);
-        expect(hostCheck("")).not.toBe(true);
-        expect(hostCheck("10.0.0.5")).toBe(true);
-        const userCheck = inputFn.mock.calls[1]?.[0].validate as (v: string) => true | string;
-        expect(userCheck("not-a-profile")).toContain("IBM i user profile");
-        expect(userCheck("adam")).toBe(true);
-        expect(bodyOf(0)).toEqual({ host: "acmedev.example.com", port: 8076 });
-        expect(bodyOf(1)).toMatchObject({ host: "acmedev.example.com", user: "ADAM", password: "pw" });
-        expect(passwordFn).toHaveBeenCalledWith(
-          expect.objectContaining({ message: "Password for ADAM on acmedev.example.com:" }),
-          { output: process.stderr },
-        );
-        expect(stdout()).toContain("Added connection adam@acmedev on test");
-      });
-
-      it("asks only for what is missing", async () => {
-        setStdinTTY(true);
-        inputFn.mockResolvedValueOnce("ADAM");
-        requestFn.mockResolvedValueOnce(CERT).mockResolvedValueOnce(CONN);
-        confirmFn.mockResolvedValueOnce(true);
-        passwordFn.mockResolvedValueOnce("pw");
-
-        await run(["connections", "add", "--host", "h", "-o", "table"]);
-
-        expect(inputFn).toHaveBeenCalledTimes(1);
-        expect(bodyOf(1)).toMatchObject({ host: "h", user: "ADAM" });
-      });
-
-      it("without a terminal names the missing options before any request", async () => {
-        pipeStdin("pw\n");
-
-        await run(["connections", "add", "--password-stdin", "--yes"]);
-
-        expect(requestFn).not.toHaveBeenCalled();
-        expect(inputFn).not.toHaveBeenCalled();
-        expect(stderr()).toContain("Error: Give --host <host> and --user <user>");
-        expect(process.exitCode).toBe(1);
-      });
-
-      it("with -o json in a terminal does not prompt", async () => {
-        setStdinTTY(true);
-
-        await run(["connections", "add", "--host", "h", "-o", "json"]);
-
-        expect(requestFn).not.toHaveBeenCalled();
-        expect(inputFn).not.toHaveBeenCalled();
-        expect(stderr()).toContain("Error: Give --user <user>");
-        expect(process.exitCode).toBe(1);
-      });
+      const choices = (selectFn.mock.calls[0]?.[0].choices as Array<{ name: string }>).map((c) => strip(c.name));
+      expect(choices).toEqual([
+        "crm_ro     postgres  instance  crm_ro@db.example.com/crm",
+        "inventory  sqlite    instance  /data/inventory.db",
+      ]);
+      expect(routeOf(1)).toEqual(["POST", `/connections/${SQLITE_CONN.id}/check`]);
+      expect(stdout()).toBe("inventory: signed on (sqlite).\n");
     });
 
-    describe("check", () => {
-      it("chooses one of your connections in a terminal", async () => {
-        setStdinTTY(true);
-        requestFn.mockResolvedValueOnce([CONN, OTHER]).mockResolvedValueOnce(OTHER);
-        selectFn.mockResolvedValueOnce("readonly");
+    it("without a terminal the name stays required and nothing is requested", async () => {
+      await run(["connections", "check"]);
 
-        await run(["connections", "check", "-o", "table"]);
-
-        expect(requestFn).toHaveBeenNthCalledWith(1, "GET", "/connections");
-        expect(selectFn.mock.calls[0]?.[0].message).toBe("Connection to check");
-        expect(selectFn.mock.calls[0]?.[1]).toEqual({ output: process.stderr });
-        expect(choicesOf().map((c) => c.name)).toEqual([
-          "adam@acmedev  ACMEDEV  ADAM  *ALLOBJ *JOBCTL",
-          "readonly      ACMEDEV  ADAM  *ALLOBJ *JOBCTL",
-        ]);
-        expect(requestFn).toHaveBeenNthCalledWith(2, "POST", "/connections/readonly/check");
-        expect(stdout()).toContain("Checked connection readonly");
-      });
-
-      it("without a terminal the name stays required and nothing is requested", async () => {
-        await run(["connections", "check"]);
-
-        expect(requestFn).not.toHaveBeenCalled();
-        expect(selectFn).not.toHaveBeenCalled();
-        expect(stderr()).toBe(`${NEED_NAME}\n`);
-        expect(process.exitCode).toBe(1);
-      });
-
-      it("with -o json in a terminal does not prompt", async () => {
-        setStdinTTY(true);
-
-        await run(["connections", "check", "-o", "json"]);
-
-        expect(requestFn).not.toHaveBeenCalled();
-        expect(selectFn).not.toHaveBeenCalled();
-        expect(stderr()).toContain(NEED_NAME);
-      });
-
-      it("says to add a connection first when you have none", async () => {
-        setStdinTTY(true);
-        requestFn.mockResolvedValueOnce([]);
-
-        await run(["connections", "check", "-o", "table"]);
-
-        expect(selectFn).not.toHaveBeenCalled();
-        expect(requestFn).toHaveBeenCalledTimes(1);
-        expect(stderr()).toBe(`${NO_CONNECTIONS}\n`);
-        expect(process.exitCode).toBe(1);
-      });
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toBe(`${NEED_NAME}\n`);
+      expect(process.exitCode).toBe(1);
     });
 
-    describe("update", () => {
-      it("chooses the connection, then the stored password", async () => {
-        setStdinTTY(true);
-        requestFn.mockResolvedValueOnce([CONN]).mockResolvedValueOnce(CONN);
-        selectFn.mockResolvedValueOnce("adam@acmedev").mockResolvedValueOnce("password");
-        passwordFn.mockResolvedValueOnce("new-pw");
+    it("remove confirms a picked connection and keeps it on no", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce([PG]);
+      selectFn.mockResolvedValueOnce(PG.id);
+      confirmFn.mockResolvedValueOnce(false);
 
-        await run(["connections", "update", "-o", "table"]);
+      await run(["connections", "remove", "-o", "table"]);
 
-        expect(selectFn.mock.calls[1]?.[0].message).toBe("What to change");
-        expect(choicesOf(1).map((c) => c.value)).toEqual(["password", "options", "certificate"]);
-        expect(passwordFn).toHaveBeenCalledWith(
-          expect.objectContaining({ message: "New stored password for adam@acmedev:" }),
-          { output: process.stderr },
-        );
-        expect(requestFn).toHaveBeenNthCalledWith(
-          2,
-          "PATCH",
-          "/connections/adam%40acmedev",
-          expect.objectContaining({ body: { password: "new-pw" } }),
-        );
-        expect(stderr()).toContain("Updated connection adam@acmedev on test: stored password");
-      });
-
-      it("chooses JDBC options: sets and removes what is typed", async () => {
-        setStdinTTY(true);
-        const updated = { ...OTHER, options: { access: "read only", libraries: "ORDLIB,QGPL", "date format": "iso" } };
-        requestFn
-          .mockResolvedValueOnce([OTHER])
-          .mockResolvedValueOnce(OTHER)
-          .mockResolvedValueOnce(updated);
-        selectFn.mockResolvedValueOnce("readonly").mockResolvedValueOnce("options");
-        inputFn
-          .mockResolvedValueOnce("libraries=ORDLIB,QGPL; date format=iso")
-          .mockResolvedValueOnce("naming");
-
-        await run(["connections", "update", "-o", "table"]);
-
-        expect(inputFn.mock.calls[0]?.[0].message).toContain("now: access=read only; naming=system");
-        expect(passwordFn).not.toHaveBeenCalled();
-        expect(requestFn).toHaveBeenNthCalledWith(2, "GET", "/connections/readonly");
-        expect(bodyOf(2)).toEqual({
-          options: { libraries: "ORDLIB,QGPL", "date format": "iso" },
-          unset_options: ["naming"],
-        });
-        expect(stderr()).toContain("Updated connection readonly on test: JDBC options");
-      });
-
-      it("validates typed JDBC options like --option and --unset-option", async () => {
-        setStdinTTY(true);
-        requestFn.mockResolvedValueOnce([CONN]).mockResolvedValueOnce(CONN).mockResolvedValueOnce(CONN);
-        selectFn.mockResolvedValueOnce("adam@acmedev").mockResolvedValueOnce("options");
-        inputFn.mockResolvedValueOnce("").mockResolvedValueOnce("naming");
-
-        await run(["connections", "update", "-o", "table"]);
-
-        const setCheck = inputFn.mock.calls[0]?.[0].validate as (v: string) => true | string;
-        expect(setCheck("access=write")).toContain("access must be one of");
-        expect(setCheck("naming")).toContain("Expected key=value");
-        expect(setCheck("")).toBe(true);
-        // Nothing to set: something must be removed.
-        const unsetCheck = inputFn.mock.calls[1]?.[0].validate as (v: string) => true | string;
-        expect(unsetCheck("")).toBe("Give an option to set or remove");
-        expect(unsetCheck("naming")).toBe(true);
-        expect(bodyOf(2)).toEqual({ unset_options: ["naming"] });
-      });
-
-      it("chooses the certificate: fetches, confirms and pins it", async () => {
-        setStdinTTY(true);
-        const next = { ...CERT, fingerprint: `sha256:${"cd".repeat(32)}` };
-        requestFn
-          .mockResolvedValueOnce([CONN])
-          .mockResolvedValueOnce(CONN)
-          .mockResolvedValueOnce(next)
-          .mockResolvedValueOnce(CONN);
-        selectFn.mockResolvedValueOnce("adam@acmedev").mockResolvedValueOnce("certificate");
-        confirmFn.mockResolvedValueOnce(true);
-
-        await run(["connections", "update", "-o", "table"]);
-
-        expect(confirmFn).toHaveBeenCalledWith(
-          expect.objectContaining({ message: "Trust this certificate for acmedev.example.com?" }),
-          { output: process.stderr },
-        );
-        expect(requestFn).toHaveBeenNthCalledWith(
-          4,
-          "PATCH",
-          "/connections/adam%40acmedev",
-          expect.objectContaining({ body: { fingerprint: next.fingerprint } }),
-        );
-      });
-
-      it("with flags chooses only the connection", async () => {
-        setStdinTTY(true);
-        requestFn
-          .mockResolvedValueOnce([CONN])
-          .mockResolvedValueOnce(CONN)
-          .mockResolvedValueOnce({ ...CONN, options: { access: "read call", naming: "sql" } });
-        selectFn.mockResolvedValueOnce("adam@acmedev");
-
-        await run(["connections", "update", "--option", "naming=sql", "-o", "table"]);
-
-        expect(selectFn).toHaveBeenCalledTimes(1);
-        expect(bodyOf(2)).toEqual({ options: { naming: "sql" } });
-      });
-
-      it("without a terminal the name stays required and nothing is requested", async () => {
-        await run(["connections", "update", "--option", "naming=sql"]);
-
-        expect(requestFn).not.toHaveBeenCalled();
-        expect(stderr()).toBe(`${NEED_NAME}\n`);
-        expect(process.exitCode).toBe(1);
-      });
-
-      it("with -o json in a terminal does not prompt", async () => {
-        setStdinTTY(true);
-
-        await run(["connections", "update", "-o", "json"]);
-
-        expect(requestFn).not.toHaveBeenCalled();
-        expect(selectFn).not.toHaveBeenCalled();
-        expect(passwordFn).not.toHaveBeenCalled();
-        expect(stderr()).toContain(NEED_NAME);
-      });
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(stderr()).toContain("Nothing changed.");
     });
 
-    describe("remove", () => {
-      it("chooses a connection and removes it after you confirm", async () => {
-        setStdinTTY(true);
-        requestFn.mockResolvedValueOnce([CONN, OTHER]).mockResolvedValueOnce(undefined);
-        selectFn.mockResolvedValueOnce("readonly");
-        confirmFn.mockResolvedValueOnce(true);
+    it("a Ctrl-C at the picker ends quietly", async () => {
+      setStdinTTY(true);
+      requestFn.mockResolvedValueOnce([PG]);
+      selectFn.mockRejectedValueOnce(cancelled());
 
-        await run(["connections", "remove", "-o", "table"]);
-
-        expect(confirmFn).toHaveBeenCalledWith(
-          { message: "Remove connection readonly on test?", default: false },
-          { output: process.stderr },
-        );
-        expect(requestFn).toHaveBeenNthCalledWith(2, "DELETE", "/connections/readonly");
-        expect(stderr()).toContain("Removed connection readonly on test");
-        expect(process.exitCode).toBe(0);
-      });
-
-      it("removes nothing when you decline", async () => {
-        setStdinTTY(true);
-        requestFn.mockResolvedValueOnce([CONN]);
-        selectFn.mockResolvedValueOnce("adam@acmedev");
-        confirmFn.mockResolvedValueOnce(false);
-
-        await run(["connections", "remove", "-o", "table"]);
-
-        expect(requestFn).toHaveBeenCalledTimes(1);
-        expect(stderr()).toBe("Nothing changed.\n");
-        expect(process.exitCode).toBe(0);
-      });
-
-      it("does not confirm a removal by an explicit name", async () => {
-        setStdinTTY(true);
-        requestFn.mockResolvedValueOnce(undefined);
-
-        await run(["connections", "remove", "readonly", "-o", "table"]);
-
-        expect(confirmFn).not.toHaveBeenCalled();
-        expect(selectFn).not.toHaveBeenCalled();
-        expect(requestFn).toHaveBeenCalledWith("DELETE", "/connections/readonly");
-      });
-
-      it("without a terminal the name stays required and nothing is requested", async () => {
-        await run(["connections", "remove"]);
-
-        expect(requestFn).not.toHaveBeenCalled();
-        expect(stderr()).toBe(`${NEED_NAME}\n`);
-        expect(process.exitCode).toBe(1);
-      });
-
-      it("with -o json in a terminal does not prompt", async () => {
-        setStdinTTY(true);
-
-        await run(["connections", "remove", "-o", "json"]);
-
-        expect(requestFn).not.toHaveBeenCalled();
-        expect(selectFn).not.toHaveBeenCalled();
-        expect(stderr()).toContain(NEED_NAME);
-      });
-
-      it("says to add a connection first when you have none", async () => {
-        setStdinTTY(true);
-        requestFn.mockResolvedValueOnce([]);
-
-        await run(["connections", "remove", "-o", "table"]);
-
-        expect(selectFn).not.toHaveBeenCalled();
-        expect(stderr()).toBe(`${NO_CONNECTIONS}\n`);
-        expect(process.exitCode).toBe(1);
-      });
-
-      it("propagates Ctrl-C at the picker and removes nothing", async () => {
-        setStdinTTY(true);
-        requestFn.mockResolvedValueOnce([CONN]);
-        selectFn.mockRejectedValueOnce(cancelled());
-
-        await expect(run(["connections", "remove", "-o", "table"])).rejects.toMatchObject({
-          name: "ExitPromptError",
-        });
-        expect(requestFn).toHaveBeenCalledTimes(1);
-        expect(stderr()).toBe("");
-      });
+      await expect(run(["connections", "get", "-o", "table"])).rejects.toThrow("User force closed the prompt");
+      expect(requestFn).toHaveBeenCalledTimes(1);
     });
+  });
+});
 
-    describe("default", () => {
-      it("chooses one of your connections, marking the current default", async () => {
-        setStdinTTY(true);
-        requestFn
-          .mockResolvedValueOnce([{ ...CONN, is_default: true }, OTHER])
-          .mockResolvedValueOnce({ ...OTHER, is_default: true });
-        selectFn.mockResolvedValueOnce("readonly");
+describe("connection documents", () => {
+  it("connectionTarget: USER@host for ibmi, user@host/database, the file for sqlite", () => {
+    expect(connectionTarget(IBMI_CONN)).toBe("DEVUSER@acmedev.example.com");
+    expect(connectionTarget(PG)).toBe("crm_ro@db.example.com/crm");
+    expect(connectionTarget(SQLITE_CONN)).toBe("/data/inventory.db");
+  });
 
-        await run(["connections", "default", "-o", "table"]);
+  it("documentReferences lists each ${NAME} once, in order", () => {
+    expect(documentReferences({ a: "${B}", b: ["x ${A} ${B}"], c: { d: "${C}" } })).toEqual(["B", "A", "C"]);
+  });
 
-        expect(choicesOf()).toEqual([
-          { name: "adam@acmedev  ACMEDEV  ADAM  *ALLOBJ *JOBCTL  (default)", value: "adam@acmedev" },
-          { name: "readonly      ACMEDEV  ADAM  *ALLOBJ *JOBCTL", value: "readonly" },
-          { name: "Clear the default", value: null, disabled: false },
-        ]);
-        expect(requestFn).toHaveBeenNthCalledWith(
-          2,
-          "PUT",
-          "/connections:default",
-          expect.objectContaining({ body: { connection: "readonly" } }),
-        );
-        expect(stderr()).toContain("Success: Your default connection on test is now readonly");
-      });
-
-      it("clears the default when you choose to", async () => {
-        setStdinTTY(true);
-        requestFn.mockResolvedValueOnce([{ ...CONN, is_default: true }]).mockResolvedValueOnce(undefined);
-        selectFn.mockResolvedValueOnce(null);
-
-        await run(["connections", "default", "-o", "table"]);
-
-        expect(requestFn).toHaveBeenNthCalledWith(2, "DELETE", "/connections:default");
-        expect(stderr()).toContain("Success: Cleared your default connection on test");
-      });
-
-      it("sends nothing when you choose the current default", async () => {
-        setStdinTTY(true);
-        requestFn.mockResolvedValueOnce([{ ...CONN, is_default: true }]);
-        selectFn.mockResolvedValueOnce("adam@acmedev");
-
-        await run(["connections", "default", "-o", "table"]);
-
-        expect(requestFn).toHaveBeenCalledTimes(1);
-        expect(stderr()).toBe("adam@acmedev is already your default connection on test.\n");
-        expect(process.exitCode).toBe(0);
-      });
-
-      it("disables clearing when you have no default", async () => {
-        setStdinTTY(true);
-        requestFn.mockResolvedValueOnce([CONN]).mockResolvedValueOnce({ ...CONN, is_default: true });
-        selectFn.mockResolvedValueOnce("adam@acmedev");
-
-        await run(["connections", "default", "-o", "table"]);
-
-        expect(choicesOf()[1]).toEqual({ name: "Clear the default", value: null, disabled: "you have no default" });
-        expect(requestFn).toHaveBeenNthCalledWith(2, "PUT", "/connections:default", expect.anything());
-      });
-
-      it("says to add a connection first when you have none", async () => {
-        setStdinTTY(true);
-        requestFn.mockResolvedValueOnce([]);
-
-        await run(["connections", "default", "-o", "table"]);
-
-        expect(selectFn).not.toHaveBeenCalled();
-        expect(stderr()).toBe(`${NO_CONNECTIONS}\n`);
-        expect(process.exitCode).toBe(1);
-      });
-
-      it("with -o json in a terminal shows the default instead of prompting", async () => {
-        setStdinTTY(true);
-        requestFn.mockResolvedValueOnce({ ...CONN, is_default: true });
-
-        await run(["connections", "default", "-o", "json"]);
-
-        expect(selectFn).not.toHaveBeenCalled();
-        expect(requestFn).toHaveBeenCalledWith("GET", "/connections:default");
-        expect(JSON.parse(stdout())).toEqual({ ...CONN, is_default: true });
-      });
-
-      it("with --clear in a terminal does not prompt", async () => {
-        setStdinTTY(true);
-        requestFn.mockResolvedValueOnce(undefined);
-
-        await run(["connections", "default", "--clear", "-o", "table"]);
-
-        expect(selectFn).not.toHaveBeenCalled();
-        expect(requestFn).toHaveBeenCalledWith("DELETE", "/connections:default");
-      });
-    });
+  it("splitUrl decodes a URL's parts and refuses a password", () => {
+    expect(splitUrl("postgres://u%40x@db:5433/my%20db")).toEqual({ host: "db", port: 5433, user: "u@x", database: "my db" });
+    expect(() => splitUrl("postgres://u:p@db/x")).toThrow(DocumentError);
   });
 });

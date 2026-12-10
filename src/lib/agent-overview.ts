@@ -6,7 +6,8 @@
 import type { AgentOSClient } from "@ibm/agentos-sdk";
 import chalk from "chalk";
 import { isNotFoundError } from "./agentos-errors.js";
-import { bindCommandFor, type AgentRuntime, type Connection } from "./agent-runtime.js";
+import { bindCommandFor, type AgentRuntime } from "./agent-runtime.js";
+import type { ConnectionView } from "./connection-document.js";
 import { parseModelId } from "./models.js";
 
 export interface AgentOverview {
@@ -129,7 +130,7 @@ const KEYLESS_PROVIDERS = new Set(["ollama"]);
 export function findAttention(input: {
   runtimes: AgentRuntime[];
   me: { default_connection: string | null } | null;
-  connections: Connection[] | null;
+  connections: ConnectionView[] | null;
   providers: ProviderKey[] | null;
 }): Attention[] {
   const out: Attention[] = [];
@@ -194,10 +195,10 @@ function runFix(
   return "ixora connections add";
 }
 
-/** Your connections no agent is bound to and that are not your default: nothing runs on them. */
-export function unusedConnections(connections: Connection[]): string[] {
+/** Your connections no agent uses and that are not your default: nothing runs on them. */
+export function unusedConnections(connections: ConnectionView[]): string[] {
   return connections
-    .filter((c) => !c.is_default && (c.bound_agents?.length ?? 0) === 0)
+    .filter((c) => !c.is_default && (c.used_by?.length ?? 0) === 0)
     .map((c) => c.name);
 }
 

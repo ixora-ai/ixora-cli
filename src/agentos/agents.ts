@@ -75,9 +75,9 @@ import {
   type AgentVersion,
   type BindResponse,
   type BindingRow,
-  type Connection,
   type RollbackResult,
 } from "../lib/agent-runtime.js";
+import type { ConnectionView } from "../lib/connection-document.js";
 import { approvalCell, fetchAgentsWithRuntime, overviewRow, stateText } from "../lib/agent-overview.js";
 import {
   inspectDetail,
@@ -2121,13 +2121,17 @@ async function promptBindings(
     process.exitCode = 1;
     return null;
   }
-  const connections = await client.request<Connection[]>("GET", "/connections");
+  // A binding takes a personal IBM i connection that no agent owns.
+  const connections = (await client.request<ConnectionView[]>("GET", "/connections")).filter(
+    (c) => c.type === "ibmi" && c.scope === "personal" && c.agent === null,
+  );
   if (connections.length === 0) {
-    writeError("No connections to bind. Add one: ixora connections add --host <host> --user <USER>");
+    writeError("No connections to bind. Add one: ixora connections add <name> --type ibmi --host <host> --user <USER>");
     process.exitCode = 1;
     return null;
   }
-  const choices = connectionChoices(connections);
+  // A personal connection's name is unique for its owner, so bind by name.
+  const choices = connectionChoices(connections).map((choice, i) => ({ ...choice, value: connections[i]?.name ?? choice.value }));
   const bindings: Record<string, string> = {};
   for (const slot of slots) {
     bindings[slot.slot] = await select<string>(
