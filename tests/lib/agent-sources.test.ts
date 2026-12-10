@@ -288,6 +288,7 @@ describe("named sources and the apply report", () => {
     expect(remapped.sources).toEqual({ shop: { type: "postgres", connection: "my_shop" } });
     expect([...secretReferences(remapped).keys()]).toEqual([]);
     expect(remapSources(v3(), {})).toEqual(v3());
+    expect(() => remapSources(v3(), { nope: "my_shop" })).toThrow("The manifest has no source nope. Its sources: shop.");
   });
 
   it("the sources table names the connection, its scope, access and what enforces it", () => {

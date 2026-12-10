@@ -838,4 +838,10 @@ describe("ixora learnings --namespace help", () => {
       expect(help).not.toMatch(/scope key|per-system/);
     }
   });
+
+  it("create marks 'shared' and 'agent:<id>' as an admin's to write", () => {
+    const learnings = createProgram().commands.find((c) => c.name() === "learnings")!;
+    const help = learnings.commands.find((c) => c.name() === "create")!.helpInformation().replace(/\s+/g, " ");
+    expect(help).toContain("only an admin writes into 'shared' or 'agent:<id>'");
+  });
 });

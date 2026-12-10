@@ -64,8 +64,8 @@ Without `-f`, `--type` is required and the CLI builds the document from the flag
 |---|---|
 | `--type <type>` | `ibmi`, `postgres`, `mysql`, `sqlite`, or another Toolbox source type |
 | `--host`, `--port`, `--user`, `--database` | The matching document keys. For `sqlite`, `--database` is the file |
-| `--database-url <url>` | `postgres` and `mysql` only: `postgres://user@host:5432/database` is split into host, port, user and database. A URL with a password is refused before any request |
-| `--set key=value` | Any other document key, repeatable. A number, `true`, `false` or `null` is sent as that value |
+| `--database-url <url>` | `postgres` and `mysql` only: `postgres://user@host:5432/database` is split into host, port, user and database. A URL with a password, a query string or a fragment is refused before any request; pass other keys with `--set` |
+| `--set key=value` | Any other document key, repeatable. A number, `true`, `false` or `null` is sent as that value. A credential key (a password, secret, token, API key and the like) takes only a reference, `--set apiKey='${API_KEY}'` with `API_KEY` exported |
 | `--access <level>` | `read_only` (the default) or `read_write`. Not for `ibmi`, whose access is the JDBC option `access` |
 | `--option key=value` | `ibmi` only: a JDBC option, repeatable ([below](#jdbc-options)) |
 

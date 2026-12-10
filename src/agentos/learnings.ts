@@ -31,6 +31,9 @@ const NAMESPACE_HELP =
   "Namespace: 'shared' is the instance base that agents with learning: true or shared read; " +
   "'agent:<id>' (each _ in the id written as .) is one agent's own";
 
+/** `create`'s namespace help: the instance refuses a member's write into either. */
+const CREATE_NAMESPACE_HELP = `${NAMESPACE_HELP}; only an admin writes into 'shared' or 'agent:<id>'`;
+
 /** Learning types that keep one record per identity (agno upserts them). */
 const IDENTITY_KEYED_TYPES = [
   "user_profile",
@@ -309,7 +312,7 @@ learningsCommand
   .command("create")
   .description("Create a learning (default type: learned_knowledge)")
   .option("--type <learning_type>", "Learning type", "learned_knowledge")
-  .requiredOption("--namespace <ns>", NAMESPACE_HELP)
+  .requiredOption("--namespace <ns>", CREATE_NAMESPACE_HELP)
   .option("--content <json>", "Content as a JSON object")
   .option("--content-file <path>", "Read the content JSON object from a file")
   .option("--title <text>", "learned_knowledge shorthand: title (with --learning)")

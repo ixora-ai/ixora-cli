@@ -163,7 +163,7 @@ describe("agents run --connection", () => {
     expect(formOf(requestFn.mock.calls[0]).connections).toBe('{"shop":"my_shop"}');
   });
 
-  it("--stream posts the form on the stream, and prints a refusal with its hint", async () => {
+  it("--stream posts the form on the stream, and prints a refusal", async () => {
     requestStreamFn.mockRejectedValueOnce(
       refusal(
         403,
@@ -178,9 +178,8 @@ describe("agents run --connection", () => {
     const call = requestStreamFn.mock.calls[0];
     expect(call?.slice(0, 2)).toEqual(["POST", "/agents/postgres-sales/runs"]);
     expect(formOf(call)).toMatchObject({ stream: "true", connections: '{"shop":"my_shop"}' });
-    expect(stderr.join("")).toContain(
-      "  The agent's author did not allow override (allow_override: true in its manifest)",
-    );
+    expect(stderr.join("")).toContain("Error: ");
+    expect(stderr.join("")).not.toContain("  The agent's author did not allow override");
     expect(process.exitCode).toBe(1);
   });
 
@@ -224,7 +223,6 @@ describe("agents run --connection", () => {
   });
 
   it.each([
-    [403, "override_people_only", "Only a signed-in person can override a connection"],
     [400, "override_unknown_source", "See the agent's sources and their types: ixora agents sources postgres-sales"],
     [400, "override_type_mismatch", "See the agent's sources and their types: ixora agents sources postgres-sales"],
     [409, "override_personal_toolkit", "Override is off while the agent uses a personal toolkit"],
@@ -328,13 +326,13 @@ describe("agents run --connection on Toolbox sources", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it("503 toolbox_at_capacity on an override prints the hint and exits 2", async () => {
+  it("503 toolbox_at_capacity on an override prints the server's sentence alone and exits 2", async () => {
     const detail = "Every one of the 3 Toolbox processes is busy. Try again in a few seconds.";
     requestFn.mockRejectedValueOnce(refusal(503, detail, "toolbox_at_capacity"));
 
     await expect(runAgent("postgres-sales", "--connection", "shop=my_shop")).rejects.toThrow("__exit__");
 
-    expect(errorText(stderr)).toBe(`Error: ${detail}\n  Every Toolbox process is busy. Try again in a few seconds\n`);
+    expect(errorText(stderr)).toBe(`Error: ${detail}\n`);
     expect(process.exitCode).toBe(2);
   });
 
@@ -345,7 +343,7 @@ describe("agents run --connection on Toolbox sources", () => {
 
     await expect(runAgent("sqlite-inventory", "--connection", "inventory=inventory")).rejects.toThrow("__exit__");
 
-    expect(errorText(stderr)).toBe(`Error: ${detail}\n  Only an admin adds, explores or builds on a SQLite connection\n`);
+    expect(errorText(stderr)).toBe(`Error: ${detail}\n`);
     expect(process.exitCode).toBe(1);
   });
 });

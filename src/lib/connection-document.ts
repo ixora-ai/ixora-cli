@@ -193,10 +193,38 @@ function setValue(raw: string): unknown {
   }
 }
 
-/** Apply `--set` pairs to a document. */
+/**
+ * Whether a document key holds a credential, as the instance decides it
+ * (`credential_key` in the platform's app/manifest/v3.py): a password, secret,
+ * token, credential, private key, API key, authorization, auth header or
+ * cookie. The instance refuses such a key written as literal text.
+ */
+function credentialKey(key: string): boolean {
+  const lower = key.toLowerCase();
+  return (
+    lower.endsWith("key") ||
+    lower.endsWith("auth") ||
+    ["pass", "pwd", "secret", "token", "credential", "private", "authorization", "cookie"].some((word) =>
+      lower.includes(word),
+    )
+  );
+}
+
+/**
+ * Apply `--set` pairs to a document. A credential key takes only a `${NAME}`
+ * reference (its value comes from the environment, as `connections add`
+ * resolves it); a literal value is refused without being echoed.
+ */
 export function withSet(doc: Record<string, unknown>, set: Record<string, string> = {}): Record<string, unknown> {
   const out = { ...doc };
-  for (const [key, raw] of Object.entries(set)) out[key] = setValue(raw);
+  for (const [key, raw] of Object.entries(set)) {
+    if (credentialKey(key) && raw !== "" && !/\$\{[A-Z][A-Z0-9_]*\}/.test(raw)) {
+      throw new DocumentError(
+        `--set ${key} holds a credential: write it as a reference, --set ${key}=\${NAME} with NAME exported, or pass --password-stdin.`,
+      );
+    }
+    out[key] = setValue(raw);
+  }
   return out;
 }
 
@@ -214,7 +242,7 @@ export interface DocumentFlags {
 
 export class DocumentError extends Error {}
 
-/** `--database-url postgres://user@host:port/database` → its parts; a URL with a password is refused. */
+/** `--database-url postgres://user@host:port/database` → its parts; a URL with a password, a query string or a fragment is refused. */
 export function splitUrl(url: string): { host?: string; port?: number; user?: string; database?: string } {
   let parsed: URL;
   try {
@@ -223,6 +251,10 @@ export function splitUrl(url: string): { host?: string; port?: number; user?: st
     throw new DocumentError("--database-url must be a URL such as postgres://user@host:5432/database.");
   }
   if (parsed.password) throw new DocumentError("The URL carries a password. Remove it and pass --password-stdin.");
+  // A query string (sslmode, a password) or a fragment would be dropped.
+  if (/[?#]/.test(url)) {
+    throw new DocumentError("--database-url takes user@host:port/database; pass other keys with --set.");
+  }
   const database = decodeURIComponent(parsed.pathname.replace(/^\//, ""));
   return {
     ...(parsed.hostname ? { host: parsed.hostname } : {}),

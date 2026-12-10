@@ -315,6 +315,45 @@ describe("connections commands", () => {
       expect(process.exitCode).toBe(1);
     });
 
+    it.each(["postgres://u@db/crm?sslmode=disable", "postgres://u@db/crm?password=pw", "postgres://u@db/crm?", "postgres://u@db/crm#x"])(
+      "refuses a --database-url with a query string or fragment before any request: %s",
+      async (url) => {
+        await run(["connections", "add", "crm", "--type", "postgres", "--database-url", url]);
+
+        expect(requestFn).not.toHaveBeenCalled();
+        expect(stderr()).toContain("--database-url takes user@host:port/database; pass other keys with --set.");
+        expect(stderr()).not.toContain("pw");
+        expect(process.exitCode).toBe(1);
+      },
+    );
+
+    it.each([
+      ["password", "hunter2"],
+      ["password", "123"],
+      ["api_token", "abc"],
+      ["clientSecret", "s3"],
+      ["apiKey", "k1"],
+    ])("refuses --set %s with a literal value before any request, without echoing it", async (key, value) => {
+      await run(["connections", "add", "crm", "--type", "postgres", "--host", "db", "--user", "u", "--set", `${key}=${value}`]);
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain(
+        `--set ${key} holds a credential: write it as a reference, --set ${key}=\${NAME} with NAME exported, or pass --password-stdin.`,
+      );
+      expect(stderr()).not.toContain(`=${value}`);
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("refuses a literal credential in connections update --set before the change is sent", async () => {
+      requestFn.mockResolvedValueOnce(PG);
+
+      await run(["connections", "update", "crm_ro", "--set", "token=abc"]);
+
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(stderr()).toContain("--set token holds a credential");
+      expect(process.exitCode).toBe(1);
+    });
+
     it("refuses --database-url for a type other than postgres and mysql", async () => {
       await run(["connections", "add", "x", "--type", "sqlite", "--database-url", "postgres://db/x"]);
 
@@ -478,7 +517,7 @@ describe("connections commands", () => {
       expect(stderr()).toContain("set its access with --option access='read only'");
     });
 
-    it("prints the server's refusals bare, with the hint for sqlite_admin_only", async () => {
+    it("prints the server's sqlite_admin_only refusal bare", async () => {
       requestFn.mockRejectedValueOnce(
         refusal(403, "Only an admin adds a SQLite connection (x)", "sqlite_admin_only"),
       );
@@ -486,7 +525,7 @@ describe("connections commands", () => {
       await run(["connections", "add", "x", "--type", "sqlite", "--set", "database=/tmp/x.db"]);
 
       expect(stderr()).toBe(
-        "Error: Only an admin adds a SQLite connection (x)\n  Only an admin adds, explores or builds on a SQLite connection\n",
+        "Error: Only an admin adds a SQLite connection (x)\n",
       );
       expect(process.exitCode).toBe(1);
     });
@@ -566,6 +605,15 @@ describe("connections commands", () => {
       expect(out).toContain("Document:\n  type: postgres\n  host: db.example.com\n  port: 5432\n");
       expect(out).toContain("  password: ${PASSWORD}\n");
       expect(out).not.toContain("Default");
+    });
+
+    it("writes the detail and the document in one write, so a reader that closes early ends no later write", async () => {
+      requestFn.mockResolvedValueOnce(PG);
+
+      await run(["connections", "get", "crm_ro", "-o", "table"]);
+
+      expect(outSpy).toHaveBeenCalledTimes(1);
+      expect(stdout()).toMatch(/^Name:\s+crm_ro\n[\s\S]*\nDocument:\n {2}type: postgres\n/);
     });
 
     it("passes --scope and shows an IBM i connection's sign-on fields", async () => {
@@ -845,6 +893,30 @@ describe("connections commands", () => {
 
       expect(stderr()).toBe("Error: Only an admin changes or removes an instance connection\n");
       expect(process.exitCode).toBe(1);
+    });
+    it("keeps the removals that succeeded when a later name is refused, in table and JSON", async () => {
+      const denied = "Only an admin changes or removes an instance connection";
+      requestFn.mockResolvedValueOnce(undefined).mockRejectedValueOnce(refusal(403, denied, "admin_required"));
+      await run(["connections", "remove", "mine", "shop_ro", "-o", "table"]);
+      expect(stdout()).toBe("Removed mine.\n");
+      expect(stderr()).toBe(`Error: ${denied}\n`);
+      expect(process.exitCode).toBe(1);
+
+      outSpy.mockClear();
+      errSpy.mockClear();
+      process.exitCode = undefined;
+      requestFn.mockResolvedValueOnce(undefined).mockRejectedValueOnce(refusal(403, denied, "admin_required"));
+      await run(["connections", "remove", "mine", "shop_ro", "-o", "json"]);
+      expect(JSON.parse(stdout())).toEqual({ removed: ["mine"], failed: [{ name: "shop_ro", error: denied }] });
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("prints the removals that succeeded before an error that is not a refusal", async () => {
+      requestFn.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("socket hang up"));
+      await run(["connections", "remove", "mine", "other", "-o", "table"]);
+      expect(stdout()).toBe("Removed mine.\n");
+      expect(stderr()).toContain("socket hang up");
+      expect(process.exitCode).toBe(2);
     });
   });
 

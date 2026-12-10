@@ -284,7 +284,7 @@ describe("agents catalog and apply --catalog", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it("a member's apply --catalog prints agent_id_reserved with its hint", async () => {
+  it("a member's apply --catalog prints agent_id_reserved bare", async () => {
     routeRequests({
       "POST /manifests:apply": new APIError(
         403,
@@ -296,14 +296,14 @@ describe("agents catalog and apply --catalog", () => {
     });
     await run("apply", "--catalog", "ibmi-agent");
     expect(stderr()).toContain(
-      "only an admin applies it, with ixora agents apply --catalog ibmi-agent.\n  Only an admin applies a catalog agent: ixora agents apply --catalog <id>",
+      "Error: ibmi-agent is a catalog agent: only an admin applies it, with ixora agents apply --catalog ibmi-agent.\n",
     );
+    expect(stderr()).not.toContain("Only an admin applies a catalog agent");
     expect(process.exitCode).toBe(1);
   });
 
   it("the built-in agent refusals print bare with the contract's hints", () => {
     const hints: Record<string, [number, string]> = {
-      agent_id_reserved: [403, "Only an admin applies a catalog agent: ixora agents apply --catalog <id>"],
       connection_required: [
         409,
         "An admin applies the built-in agent: ixora agents apply --catalog ibmi-agent --connection system=<connection>",
@@ -319,5 +319,10 @@ describe("agents catalog and apply --catalog", () => {
         exitCode: 1,
       });
     }
+    // agent_id_reserved: the server's sentence names the command, so no hint.
+    expect(describeError(new APIError(403, "refused", undefined, undefined, { errorId: "agent_id_reserved" }))).toEqual({
+      message: "refused",
+      exitCode: 1,
+    });
   });
 });

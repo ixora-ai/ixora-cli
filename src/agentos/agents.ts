@@ -2024,8 +2024,11 @@ async function manifestAction(
     } else if (options.trust || options.yes) {
       writeWarning("--yes and --trust are ignored: diff and --dry-run lend nothing and check no certificate.");
     }
+    // A local skill pushed as a new version stays pushed if the apply is
+    // then declined, so the decline does not say "Nothing changed."
+    let skillsPushed = false;
     if (mode === "apply") {
-      manifest = await pushSkillPaths(cmd, client, loaded);
+      ({ spec: manifest, created: skillsPushed } = await pushSkillPaths(cmd, client, loaded));
     } else {
       manifest = withSkillNames(loaded);
       if (loaded.skills.length > 0) {
@@ -2052,7 +2055,8 @@ async function manifestAction(
       const { secrets: _secrets, pins: _pins, ...diffBundle } = bundle;
       const lends = (await submitBundle(client, diffBundle, "diff")).lends ?? [];
       if (lends.length === 0) throw err;
-      if (!(await confirmLends(lends, bundle.manifest.id ?? "", options.yes, err))) return;
+      const declined = skillsPushed ? "The agent did not change." : "Nothing changed.";
+      if (!(await confirmLends(lends, bundle.manifest.id ?? "", options.yes, err, declined))) return;
       result = await submitBundle(client, { ...bundle, confirm_lend: lends.map((l) => l.connection_id) }, "apply");
     }
     if (getOutputFormat(cmd) !== "table") {
@@ -2084,13 +2088,14 @@ function isLendRefusal(err: unknown): err is APIError {
  * Show what an apply or rollback lends, one line per lend, and ask "Lend
  * it?". `--yes` confirms without asking. Without a terminal and without
  * `--yes`, the refusal is printed with its hint (pass --yes) and the command
- * exits 1. False when nothing is to be sent again.
+ * exits 1. A no prints `declined`. False when nothing is to be sent again.
  */
 async function confirmLends(
   lends: Array<Pick<Lend, "connection"> & Partial<Lend>>,
   agentId: string,
   yes: boolean | undefined,
   refusal: APIError,
+  declined = "Nothing changed.",
 ): Promise<boolean> {
   for (const lend of lends) {
     const what = lend.source ? ` (source ${lend.source}, ${lend.type})` : "";
@@ -2100,7 +2105,7 @@ async function confirmLends(
   if (yes) return true;
   if (!process.stdin.isTTY) throw refusal;
   if (await confirmPrompt("Lend it?")) return true;
-  process.stderr.write("Nothing changed.\n");
+  process.stderr.write(`${declined}\n`);
   process.exitCode = 1;
   return false;
 }
@@ -2179,18 +2184,19 @@ function stalePinsWarning(result: PushSkillResult, exclude?: string): string | u
  * `{name, version}` before applying. Pushes are reported on stderr so JSON
  * stdout stays clean.
  */
+/** The manifest with its local skills pushed; `created` when one was pushed as a new version. */
 async function pushSkillPaths(
   cmd: Command,
   client: AgentOSClient,
   loaded: LoadedManifest,
-): Promise<AgentManifest> {
+): Promise<{ spec: AgentManifest; created: boolean }> {
   const { spec, pushed } = await pushManifestSkillPaths(client, loaded.manifest, loaded.baseDir);
   for (const result of pushed) {
     if (getOutputFormat(cmd) === "table") writeSuccess(skillPushLine(result));
     const stale = stalePinsWarning(result, loaded.manifest.id);
     if (stale) writeWarning(stale);
   }
-  return spec;
+  return { spec, created: pushed.some((result) => result.action === "created") };
 }
 
 /**

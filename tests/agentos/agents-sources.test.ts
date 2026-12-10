@@ -410,17 +410,13 @@ describe("agents with ixora/v3 sources", () => {
         { resource: "Agent", identifier: "sales" },
       ).message,
     ).toBe("down\n  Check the agent's sources: ixora agents sources check sales");
-    for (const errorId of ["secret_invalid", "source_host_refused", "sources_changed"]) {
+    for (const errorId of ["secret_invalid", "source_host_refused", "sources_changed", "sqlite_admin_only"]) {
       expect(describeError(new APIError(400, `refused: ${errorId}`, undefined, undefined, { errorId }))).toEqual({
         message: `refused: ${errorId}`,
         exitCode: 1,
       });
     }
-    // The two that carry the fixed hint text of the contract (PLAN.md 7.4).
-    expect(describeError(new APIError(403, "refused", undefined, undefined, { errorId: "sqlite_admin_only" }))).toEqual({
-      message: "refused\n  Only an admin adds, explores or builds on a SQLite connection",
-      exitCode: 1,
-    });
+    // The one that carries the fixed hint text of the contract (PLAN.md 7.4).
     expect(describeError(new APIError(409, "refused", undefined, undefined, { errorId: "connection_managed" }))).toEqual({
       message:
         "refused\n  This connection belongs to an agent. Change it with ixora agents apply, or remove it with ixora agents delete",
@@ -513,6 +509,17 @@ describe("agents with ixora/v3 sources", () => {
     expect(remapped[0]?.body).not.toHaveProperty("secrets");
     expect(remapped[0]?.body?.connections).toEqual({ support: "my_support" });
     expect(process.exitCode).toBe(0);
+  });
+
+  it("apply refuses a --connection key the manifest has no source for before it asks for any secret or sends anything", async () => {
+    delete process.env.SUPPORT_PASSWORD;
+    const calls = routeRequests();
+    write("agent.yaml", NAMED_MANIFEST);
+    await run("apply", tmpDir, "--connection", "shopp=my_shop");
+    expect(calls).toEqual([]);
+    expect(stderr()).toContain("The manifest has no source shopp. Its sources: shop, shop_rw, support.");
+    expect(stderr()).not.toContain("SUPPORT_PASSWORD");
+    expect(process.exitCode).toBe(1);
   });
 
   const lendRefusal = () =>
@@ -618,6 +625,37 @@ describe("agents with ixora/v3 sources", () => {
     await run("apply", tmpDir);
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /manifests:apply", "POST /manifests:diff"]);
     expect(stderr()).toContain("Nothing changed.");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("in a terminal, no to 'Lend it?' after a local skill was pushed says the agent did not change", async () => {
+    process.env.SUPPORT_PASSWORD = SECRET;
+    Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+    confirmFn.mockResolvedValueOnce(false);
+    const calls = routeRequests({
+      "POST /skills": {
+        id: "r1",
+        name: "ops-runbook",
+        version: 2,
+        scope: "personal",
+        owner: "devuser",
+        description: "Ops triage.",
+        action: "created",
+        referenced_by: [],
+      },
+      "POST /manifests:apply": lendRefusal(),
+      "POST /manifests:diff": applied({ lends: [LEND] }),
+    });
+    write("ops-runbook/SKILL.md", "---\nname: ops-runbook\ndescription: Ops triage.\n---\n# Ops\n");
+    write("agent.yaml", `${NAMED_MANIFEST}skills: [{path: ./ops-runbook}]\n`);
+    await run("apply", tmpDir);
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      "POST /skills",
+      "POST /manifests:apply",
+      "POST /manifests:diff",
+    ]);
+    expect(stderr()).toContain("The agent did not change.");
+    expect(stderr()).not.toContain("Nothing changed.");
     expect(process.exitCode).toBe(1);
   });
 

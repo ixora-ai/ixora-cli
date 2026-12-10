@@ -141,7 +141,7 @@ OTHER
   "health": { "ok": true, "reachable": true, "status": "ok", "latency_ms": 212, "uptime_seconds": 7500 },
   "cli_version": "1.0.0",
   "server": { "os_version": "1.0.0", "agno_version": "3.1.0", "auth_mode": "jwt", "mcp": { "enabled": true, "path": "/mcp" } },
-  "signed_in_as": { "user_id": "devuser", "name": "devuser", "kind": "user", "role": "member", "default_connection": "devuser@acmedev" },
+  "signed_in_as": { "user_id": "devuser", "name": "devuser", "kind": "user", "role": "member" },
   "models": { "default": "anthropic:claude-sonnet-4-6", "default_source": "environment", "catalog": [ … ] },
   "providers": { "error": "admin only" },
   "users": { "error": "admin only" },

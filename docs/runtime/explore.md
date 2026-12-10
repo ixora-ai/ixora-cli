@@ -138,7 +138,7 @@ Exit codes:
 
 - `0`: the statement ran.
 - `1`: an `ok: false` result, an unknown or foreign connection, a bad manifest or tool, or a bad argument.
-- `2`: a system fault, such as an unreachable instance or a server error.
+- `2`: a system fault, such as an unreachable instance or a server error, or an `ok: false` result with `RUNTIME_TOOLBOX_AT_CAPACITY` or `RUNTIME_TOOLBOX_UNAVAILABLE`, because the instance's Toolbox process is busy or did not start.
 
 ---
 
@@ -165,7 +165,7 @@ Exit codes:
 ixora explore -c devuser@acmedev tool holds_by_customer ./order-holds --param customer=ACME --limit 5
 ```
 
-- `<manifest>` is the manifest file or folder, as `ixora agents apply` takes it. The CLI finds the tool in the manifest's `tools` or in one of its `tool_files`. It sends an `ibmi-sql` tool without its `type` and `source`, and any other tool without its `source`, with the type of the source it names.
+- `<manifest>` is the manifest file or folder, as `ixora agents apply` takes it. The CLI finds the tool in the manifest's `tools` or in one of its `tool_files`. It sends the tool's document without its `source`, with the type of the source it names; an `ibmi-sql` tool's source must be an `ibmi` source.
 - The tool must be defined in the manifest; otherwise the CLI names the tools it defines and exits `1`. A Toolbox tool whose `source` is not a declared source of the manifest is refused before any request.
 - On a Toolbox connection the tool runs on a process of its own, which stops after the call. Toolbox does not convert values, so a value that reads as JSON (`3`, `true`, `["A"]`) is sent typed, except for a parameter the tool declares as `string`. `--params '<json object>'` sets every parameter at once, and each `--param` overrides its key.
 - The request may hold 4 MiB (`413 request_too_large` otherwise). The manifest's `tools` and files have the [manifest limits](agents.md#manifest-limits), and the `--param` values 64 KiB as JSON.

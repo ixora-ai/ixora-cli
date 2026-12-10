@@ -70,7 +70,7 @@ ixora status -o json | jq '.attention'
 |---|---|
 | `instance` | `id` and `url` |
 | `server` | `status`, `latency_ms`, `version` |
-| `you` | `name`, `kind`, `role`, `default_connection`; null when the instance would not say |
+| `you` | `name`, `kind`, `role`; null when the instance would not say |
 | `approval_default` | `mode`, `source` (`api` or `builtin`); null when your role may not read it |
 | `embedder` | `model` (`provider:model`), `dimensions`; null when your role may not read it or the instance does not report it |
 | `agents[]` | `id`, `name`, `runs_as`, `model`, `approval` (`confirm` or `bypass`; `-` for an agent the instance has no runtime view of), `state`, `runnable` (null for an agent the instance has no runtime view of) |

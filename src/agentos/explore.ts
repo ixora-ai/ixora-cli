@@ -60,7 +60,6 @@ interface Envelope {
 const REFUSALS: ReadonlySet<string> = new Set([
   "connection_not_owned",
   "manifest_invalid",
-  "unknown_tool",
   "invalid_request",
   "explore_op_unsupported",
   "invalid_identifier",
@@ -199,17 +198,17 @@ function stringParameters(spec: JsonObject): Set<string> {
 
 /**
  * `tool`: one tool of the manifest, found inline or in a `tool_files` text,
- * and its parameters (`--params` first, each `--param` over it).
+ * and its parameters (`--params` first, each `--param` over it). The tool is
+ * sent as `definition` (its ixora/v3 document without `source`) with
+ * `source_type`, the type of the source it names: `ibmi` for an `ibmi-sql`
+ * tool, a Toolbox type for any other. The server checks it against the
+ * connection's type.
  *
- * - An `ibmi-sql` tool is sent as the route's `tools.ibmi` entry (a
- *   sql-tools-config tool, so without the manifest's `type` and `source`
- *   keys). Values stay strings (the server converts them to the declared
- *   type) except an `array` parameter's JSON list.
- * - Any other tool is sent as `definition` (its document without `source`)
- *   with `source_type`, the type of the source it names, which must be the
- *   connection's type. Toolbox does not convert values, so a value that reads
- *   as JSON is sent typed, as `agents call` sends it, except for a parameter
- *   the tool declares as `string`.
+ * - An `ibmi-sql` tool's values stay strings (the server converts them to the
+ *   declared type) except an `array` parameter's JSON list.
+ * - Toolbox does not convert values, so a value that reads as JSON is sent
+ *   typed, as `agents call` sends it, except for a parameter the tool
+ *   declares as `string`.
  */
 function toolBody(tool: string, path: string, options: ToolOptions): ExploreBody {
   const loaded = loadManifest(path);
@@ -220,47 +219,40 @@ function toolBody(tool: string, path: string, options: ToolOptions): ExploreBody
       `Tool '${tool}' is not in this manifest${defined.length ? `; it defines ${defined.join(", ")}` : ""}${loaded.manifest.tool_files?.length ? " (and its tool_files)" : ""}.`,
     );
   }
-  const limit = options.limit === undefined ? {} : { limit: options.limit };
   const { type: _type, source, ...declaration } = spec;
-  if (spec.type === "ibmi-sql") {
-    const arrays = arrayParameters(spec);
-    const base = callParams(options.params);
-    return {
-      op: "tool",
-      tool,
-      parameters: {
-        ...base,
-        ...Object.fromEntries(
-          Object.entries(options.param ?? {}).map(([name, raw]) => [
-            name,
-            arrays.has(name) ? jsonArrayOr(raw) : raw,
-          ]),
-        ),
-      },
-      tools: { ibmi: { [tool]: declaration } },
-      ...limit,
-    };
-  }
+  const ibmi = spec.type === "ibmi-sql";
   const sourceType = typeof source === "string" ? loaded.manifest.sources?.[source]?.type : undefined;
-  if (typeof sourceType !== "string" || sourceType === IBMI_SOURCE_TYPE) {
+  if (typeof sourceType !== "string" || (sourceType === IBMI_SOURCE_TYPE) !== ibmi) {
     const declared = Object.keys(loaded.manifest.sources ?? {});
+    const kind = typeof sourceType !== "string" ? "" : ibmi ? "ibmi " : "Toolbox ";
     throw new ManifestError(
-      `Tool '${tool}': its source ${JSON.stringify(source ?? null)} is not a declared ${sourceType === IBMI_SOURCE_TYPE ? "Toolbox " : ""}source of this manifest (${declared.join(", ") || "none"}).`,
+      `Tool '${tool}': its source ${JSON.stringify(source ?? null)} is not a declared ${kind}source of this manifest (${declared.join(", ") || "none"}).`,
     );
   }
-  const strings = stringParameters(spec);
-  const typed = callParams(options.params, options.param);
-  for (const [name, raw] of Object.entries(options.param ?? {})) {
-    if (strings.has(name)) typed[name] = raw;
+  let parameters: Record<string, unknown>;
+  if (ibmi) {
+    const arrays = arrayParameters(spec);
+    parameters = {
+      ...callParams(options.params),
+      ...Object.fromEntries(
+        Object.entries(options.param ?? {}).map(([name, raw]) => [name, arrays.has(name) ? jsonArrayOr(raw) : raw]),
+      ),
+    };
+  } else {
+    const strings = stringParameters(spec);
+    parameters = callParams(options.params, options.param);
+    for (const [name, raw] of Object.entries(options.param ?? {})) {
+      if (strings.has(name)) parameters[name] = raw;
+    }
   }
   return {
     op: "tool",
     tool,
-    parameters: typed,
+    parameters,
     definition: { type: spec.type, ...declaration },
     source_type: sourceType,
-    ...limit,
-  };
+    ...(options.limit === undefined ? {} : { limit: options.limit }),
+  } as ExploreBody;
 }
 
 // ── Request and output ────────────────────────────────────────────────────
@@ -292,9 +284,16 @@ function writeFooter(env: Envelope): void {
   process.stderr.write(`${chalk.dim(parts.join(" · "))}\n`);
 }
 
-/** Table: the rows (describe: the DDL) and a footer naming who ran it. JSON: the envelope. Exit 1 when not `ok`. */
+/**
+ * Envelope codes for a Toolbox process that is busy or did not start: the
+ * instance's condition, not the user's, so exit 2 as `agents run` and
+ * `agents call` do for `toolbox_at_capacity` and `toolbox_unavailable`.
+ */
+const INSTANCE_CODES: ReadonlySet<string> = new Set(["RUNTIME_TOOLBOX_AT_CAPACITY", "RUNTIME_TOOLBOX_UNAVAILABLE"]);
+
+/** Table: the rows (describe: the DDL) and a footer naming who ran it. JSON: the envelope. Exit 1 when not `ok` (2 for an instance condition). */
 async function printResult(cmd: Command, op: string, env: Envelope): Promise<void> {
-  if (!env.ok) process.exitCode = 1;
+  if (!env.ok) process.exitCode = INSTANCE_CODES.has(env.error?.code ?? "") ? 2 : 1;
   if (getOutputFormat(cmd) !== "table") {
     const fields = getJsonFields(cmd);
     printJson(fields && env.ok ? selectFields(rowsOf(op, env), fields) : env);

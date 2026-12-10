@@ -11,7 +11,13 @@ import {
 } from "../lib/certificates.js";
 import { connectionChoices } from "../lib/agent-runtime.js";
 import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
-import { CONNECTION_IN_USE_HINT, ConfigError, handleError, sanitizeServerMessage } from "../lib/agentos-errors.js";
+import {
+  CONNECTION_IN_USE_HINT,
+  ConfigError,
+  describeError,
+  handleError,
+  sanitizeServerMessage,
+} from "../lib/agentos-errors.js";
 import { parsePositiveInt } from "../lib/agentos-options.js";
 import { canPick, confirmAction, needArgument, pickOne } from "../lib/agentos-pick.js";
 import {
@@ -407,12 +413,12 @@ connectionsCommand
         ["Last checked", "checked", formatTimestamp(conn.last_checked_at, "never")],
         ["Last used", "used", formatTimestamp(conn.last_used_at, "never")],
       ];
+      const yaml = stringify(conn.document).trimEnd().split("\n");
       outputDetail(cmd, Object.fromEntries(rows.map(([, key, value]) => [key, value])), {
         labels: rows.map(([label]) => label),
         keys: rows.map(([, key]) => key),
+        trailer: `Document:\n${yaml.map((line) => `  ${line}`).join("\n")}\n`,
       });
-      const yaml = stringify(conn.document).trimEnd().split("\n");
-      process.stdout.write(`Document:\n${yaml.map((line) => `  ${line}`).join("\n")}\n`);
     } catch (err) {
       if (isPromptCancellation(err)) throw err;
       handleError(err, notFoundContext(cmd, ref));
@@ -620,13 +626,20 @@ connectionsCommand
       }
       const removed: string[] = [];
       const failed: { name: string; error: string; agents?: string[] }[] = [];
+      // An error that is not a refusal (the instance went away) stops the
+      // loop; it is raised after the names already removed are printed.
+      let fault: unknown;
+      let exitCode = 0;
       for (const ref of refs) {
         const name = names.get(ref) ?? ref;
         try {
           await client.request("DELETE", connectionPath(ref, "", scope));
           removed.push(name);
         } catch (err) {
-          if (!(err instanceof APIError)) throw err;
+          if (!(err instanceof APIError)) {
+            fault = err;
+            break;
+          }
           if (err.errorId === "connection_not_found") {
             failed.push({
               name,
@@ -640,18 +653,21 @@ connectionsCommand
               : sanitizeServerMessage(err.message);
             failed.push({ name, error: `${what}\n  ${CONNECTION_IN_USE_HINT}`, agents });
           } else {
-            throw err;
+            const described = describeError(err, urlContext(cmd));
+            failed.push({ name, error: described.message });
+            exitCode = Math.max(exitCode, described.exitCode);
           }
         }
       }
 
       if (getOutputFormat(cmd) !== "table") {
-        printJson({ removed, failed });
+        if (fault === undefined || removed.length || failed.length) printJson({ removed, failed });
       } else {
         for (const name of removed) process.stdout.write(`Removed ${name}.\n`);
       }
       for (const { error } of failed) writeError(error);
-      if (failed.length) process.exitCode = 1;
+      if (failed.length) process.exitCode = Math.max(exitCode, 1);
+      if (fault !== undefined) throw fault;
     } catch (err) {
       if (isPromptCancellation(err)) throw err;
       handleError(err, urlContext(cmd));

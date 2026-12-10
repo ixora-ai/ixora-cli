@@ -308,7 +308,7 @@ reason and a hint:
 | `sqlite_admin_only` | A member named a `sqlite` connection |
 | `connection_owner_disabled` | The connection's owner is disabled |
 | `override_not_supported` | The run cannot take an override: a `--background` run |
-| `toolbox_at_capacity` | Every Toolbox process is busy; try again in a few seconds |
+| `toolbox_at_capacity` | Every Toolbox process, or every call slot of the agent's process, is busy; try again in a few seconds |
 
 A `continue` of an overridden run whose connection was removed meanwhile is
 refused with `override_connection_gone`.

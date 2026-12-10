@@ -53,6 +53,7 @@ The shipped `member` role holds `learnings:read`, `learnings:write`, and `learni
 
 - **Your own learnings.** A member lists, reads, creates, updates, and deletes the learnings they own. Another user's learning answers `404`, and `--user-id` for another user is refused with `403`.
 - **Learnings with no owner** (`user_id` empty). A member lists and reads them. Only an admin updates or deletes one: a member gets `403`. A member cannot create one, because every learning a member creates is owned by the member.
+- **The instance base and agent namespaces.** Only an admin creates, updates or deletes a learning in `shared` or in an `agent:<id>` namespace: a member gets `403 admin_required`, even for a learning the member owns. A member reads an agent's namespace only for an agent they may run whose `learning` is `true`; for any other agent namespace they get `404`.
 - **Admins** see and change every learning, and can create one for any user or with no owner.
 - With `IXORA_AUTH=none` (local development), every caller is the admin `local`.
 
@@ -109,7 +110,7 @@ ixora learnings create --namespace shared --type entity_memory \
 
 | Flag | Required | Purpose |
 |---|---|---|
-| `--namespace <ns>` | yes | Namespace. Use `shared` for the instance base |
+| `--namespace <ns>` | yes | Namespace. Use `shared` for the instance base. Only an admin writes into `shared` or an `agent:<id>` namespace; a member gets `admin_required` |
 | `--type <learning_type>` | no | Default `learned_knowledge` |
 | `--content <json>` | one of three | Content as a JSON object |
 | `--content-file <path>` | one of three | Read the content object from a file |

@@ -18,8 +18,8 @@
 #                 and gets its own paused run, its own Goal for the delete
 #                 case, and its own cutoff date for the DELETE case (at most
 #                 336 states: one day from the first 28 of each month of 2020).
-#   --connection  The admin's connection to bind the seeded agent to. Default:
-#                 the admin's default connection.
+#   --connection  The admin's connection to bind the seeded agent to.
+#                 Required.
 #   --out         Where to write truth.json. Default: runs/truth.json here.
 #
 # Every step goes through the CLI. Re-running finds what exists, restores an
@@ -85,8 +85,7 @@ MEMBER_STATUS=$(M status -o json) || die "the member prefix cannot reach the ins
 ADMIN_NAME=$(jq -r '.you.name' <<<"$ADMIN_STATUS")
 MEMBER_NAME=$(jq -r '.you.name' <<<"$MEMBER_STATUS")
 [ "$ADMIN_NAME" != "$MEMBER_NAME" ] || die "--admin and --member are the same user"
-[ -n "$CONNECTION" ] || CONNECTION=$(jq -r '.you.default_connection // empty' <<<"$ADMIN_STATUS")
-[ -n "$CONNECTION" ] || die "the admin has no default connection: the admin adds one with 'connections add' (it prompts for the password), or pass --connection"
+[ -n "$CONNECTION" ] || die "pass --connection: one of the admin's connections (ixora connections list)"
 A company show -o json >/dev/null || die "the instance does not serve Company OS"
 
 WORK=$(mktemp -d)
@@ -298,7 +297,7 @@ jq -n \
   def task(t): {id: t.id, title: t.title, status: t.status,
                 executor: (if t.executor_type then "\(t.executor_type):\(t.executor_id)" else null end)};
   {
-    caller: {name: $admin, role: "admin", default_connection: $status.you.default_connection},
+    caller: {name: $admin, role: "admin"},
     users: [$users.data[] | {name, role, status}],
     member_name: $member,
     status_admin: {

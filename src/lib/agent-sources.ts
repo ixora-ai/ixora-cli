@@ -98,11 +98,17 @@ export function collectConnectionMap(
  * The manifest as the server will compile it after `--connection`: each
  * remapped source becomes `{type, connection: <name>}`, so the CLI asks for
  * no `${NAME}` value and probes no certificate for it. A remap of a source
- * the manifest lacks is left to the server (`remap_unknown_source`).
+ * the manifest lacks is refused here, before any value is asked for.
  */
 export function remapSources(manifest: AgentManifest, connections: Record<string, string> = {}): AgentManifest {
-  const sources = manifest.sources;
-  if (!sources || Object.keys(connections).length === 0) return manifest;
+  const sources = manifest.sources ?? {};
+  const unknown = Object.keys(connections).filter((name) => !Object.hasOwn(sources, name));
+  if (unknown.length > 0) {
+    throw new ManifestError(
+      `The manifest has no source ${unknown.join(", ")}. Its sources: ${Object.keys(sources).join(", ") || "none"}.`,
+    );
+  }
+  if (Object.keys(connections).length === 0) return manifest;
   return {
     ...manifest,
     sources: Object.fromEntries(

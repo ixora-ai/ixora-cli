@@ -382,7 +382,7 @@ const SOURCE_REFUSALS: Record<string, { exitCode: number; hint?: (agent?: string
     hint: () =>
       "Run `ixora agents apply` in a terminal to check the certificate, or pass --trust <source>=sha256:… (or --yes), or add fingerprint: to the source.",
   },
-  sqlite_admin_only: { exitCode: 1, hint: () => "Only an admin adds, explores or builds on a SQLite connection" },
+  sqlite_admin_only: { exitCode: 1 },
   source_host_refused: { exitCode: 1 },
   toolbox_rejected: { exitCode: 1 },
   tool_error: { exitCode: 1 },
@@ -428,10 +428,8 @@ const SOURCE_REFUSALS: Record<string, { exitCode: number; hint?: (agent?: string
   agent_needs_apply: { exitCode: 1, hint: () => "Apply the agent's manifest again: ixora agents apply <manifest>" },
   connection_in_use: { exitCode: 1, hint: () => CONNECTION_IN_USE_HINT },
   // Built-in agents (ixora-tb phase 2, S3).
-  agent_id_reserved: {
-    exitCode: 1,
-    hint: () => "Only an admin applies a catalog agent: ixora agents apply --catalog <id>",
-  },
+  // The server's sentence names the --catalog command.
+  agent_id_reserved: { exitCode: 1 },
   connection_required: {
     exitCode: 1,
     hint: () =>
@@ -454,11 +452,8 @@ const SOURCE_REFUSALS: Record<string, { exitCode: number; hint?: (agent?: string
       "Apply the agent's manifest again and name a connection: ixora agents apply <manifest> --connection <source>=<name>",
   },
   // Override on a run, `agents run --connection` (ixora-tb phase 2, S5).
-  override_not_allowed: {
-    exitCode: 1,
-    hint: () => "The agent's author did not allow override (allow_override: true in its manifest)",
-  },
-  override_people_only: { exitCode: 1, hint: () => "Only a signed-in person can override a connection" },
+  override_not_allowed: { exitCode: 1 },
+  override_people_only: { exitCode: 1 },
   override_type_mismatch: {
     exitCode: 1,
     hint: (agent) => `See the agent's sources and their types: ixora agents sources ${agent ?? "<agent>"}`,
@@ -480,11 +475,9 @@ const SOURCE_REFUSALS: Record<string, { exitCode: number; hint?: (agent?: string
   },
   // Toolbox processes and explore on Toolbox types (ixora-tb phase 2, S6).
   // A 503: the instance is busy, not the user's to fix, so exit 2 as for
-  // toolbox_unavailable.
-  toolbox_at_capacity: {
-    exitCode: 2,
-    hint: () => "Every Toolbox process is busy. Try again in a few seconds",
-  },
+  // toolbox_unavailable. The server's sentence says what is busy (every
+  // process, or one process's call slots) and to try again, so no hint.
+  toolbox_at_capacity: { exitCode: 2 },
   // `explore` fills in its -c connection (src/agentos/explore.ts).
   explore_ibmi_only: {
     exitCode: 1,

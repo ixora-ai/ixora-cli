@@ -8,14 +8,14 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 //   * -c on the group, before or after the leaf; without it nothing is sent
 //   * each leaf's body; describe/related names folded like the host `ibmi`
 //   * `--` before a statement that starts with `-`
-//   * tool: one ibmi-sql tool from the manifest or its tool_files, sent as
-//     tools.ibmi without type and source, --param values typed from it; a
-//     Toolbox tool sent as definition + source_type, values typed as JSON
-//     except a declared string; --params under -p
+//   * tool: one tool from the manifest or its tool_files, sent as definition
+//     (without source) + source_type; an ibmi-sql tool's --param values typed
+//     from it, a Toolbox tool's typed as JSON except a declared string;
+//     --params under -p
 //   * tables without a schema (SQLite has none)
 //   * table output + footer, raw DDL, the parse-only note; -o json envelope;
 //     --json projection; ok:false exits 1
-//   * refusals: no -c, a non-IBM i tool, not owned, manifest_invalid, unknown_tool, 404
+//   * refusals: no -c, a tool on the wrong kind of source, not owned, manifest_invalid, 404
 
 const requestFn = vi.fn();
 
@@ -110,7 +110,6 @@ tools:
     parameters:
       - { name: customer, type: string }
       - { name: ids, type: array, itemType: string }
-    security: { readOnly: true }
   top_customers:
     type: postgres-sql
     source: shop
@@ -124,6 +123,11 @@ tools:
     source: nowhere
     description: A tool on an undeclared source
     statement: SELECT 1
+  misplaced:
+    type: ibmi-sql
+    source: shop
+    description: An IBM i tool on a Postgres source
+    statement: SELECT 1 FROM SYSIBM.SYSDUMMY1
 tool_files: [tools/codes.yaml]
 `;
 
@@ -135,7 +139,6 @@ const CODES = `tools:
     statement: SELECT ORDNO FROM ORDLIB.ORDHDR WHERE HOLDCODE IN (SELECT * FROM UNNEST(:codes))
     parameters:
       - { name: codes, type: array, itemType: string }
-    security: { readOnly: true }
 `;
 
 const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
@@ -300,41 +303,45 @@ describe("explore commands", () => {
       await run(["explore", "-c", "adam@acmedev", "tool", ...args, "-o", "json"]);
     };
 
-    it("sends the one IBM i tool as tools.ibmi, without its type and source", async () => {
+    it("sends an IBM i tool as definition (its ixora/v3 document without source) and source_type ibmi", async () => {
       await tool(["holds_by_customer", join(dir, "order-holds"), "--limit", "5"]);
       expect(bodyOf(0)).toEqual({
         op: "tool",
         tool: "holds_by_customer",
         parameters: {},
-        tools: {
-          ibmi: {
-            holds_by_customer: {
-              description: "Holds for a customer",
-              statement: "SELECT ORDNO FROM ORDLIB.ORDHDR WHERE CUSTOMER = :customer",
-              parameters: [
-                { name: "customer", type: "string" },
-                { name: "ids", type: "array", itemType: "string" },
-              ],
-              security: { readOnly: true },
-            },
-          },
+        definition: {
+          type: "ibmi-sql",
+          description: "Holds for a customer",
+          statement: "SELECT ORDNO FROM ORDLIB.ORDHDR WHERE CUSTOMER = :customer",
+          parameters: [
+            { name: "customer", type: "string" },
+            { name: "ids", type: "array", itemType: "string" },
+          ],
         },
+        source_type: "ibmi",
         limit: 5,
       });
     });
 
     it("finds a tool in the manifest's tool_files", async () => {
       await tool(["holds_by_code", join(dir, "order-holds")]);
-      expect(bodyOf(0).tools).toEqual({
-        ibmi: {
-          holds_by_code: {
-            description: "Holds by code",
-            statement: "SELECT ORDNO FROM ORDLIB.ORDHDR WHERE HOLDCODE IN (SELECT * FROM UNNEST(:codes))",
-            parameters: [{ name: "codes", type: "array", itemType: "string" }],
-            security: { readOnly: true },
-          },
-        },
+      expect(bodyOf(0).tools).toBeUndefined();
+      expect(bodyOf(0).definition).toEqual({
+        type: "ibmi-sql",
+        description: "Holds by code",
+        statement: "SELECT ORDNO FROM ORDLIB.ORDHDR WHERE HOLDCODE IN (SELECT * FROM UNNEST(:codes))",
+        parameters: [{ name: "codes", type: "array", itemType: "string" }],
       });
+      expect(bodyOf(0).source_type).toBe("ibmi");
+    });
+
+    it("refuses an IBM i tool whose source is not an ibmi source, before any request", async () => {
+      await run(["explore", "-c", "adam@acmedev", "tool", "misplaced", join(dir, "order-holds")]);
+      expect(stderr()).toContain(
+        "Error: Tool 'misplaced': its source \"shop\" is not a declared ibmi source of this manifest (system, shop).",
+      );
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
     });
 
     it("sends a Toolbox tool as definition and source_type, typing values as JSON except a declared string", async () => {
@@ -388,7 +395,7 @@ describe("explore commands", () => {
       );
       await run(["explore", "-c", "adam@acmedev", "tool", "nope", join(dir, "order-holds")]);
       expect(stderr()).toContain(
-        "Error: Tool 'nope' is not in this manifest; it defines holds_by_customer, top_customers, stray (and its tool_files).",
+        "Error: Tool 'nope' is not in this manifest; it defines holds_by_customer, top_customers, stray, misplaced (and its tool_files).",
       );
       expect(requestFn).not.toHaveBeenCalled();
       expect(process.exitCode).toBe(1);
@@ -602,6 +609,16 @@ describe("explore commands", () => {
       expect(process.exitCode).toBe(1);
     });
 
+    it.each([
+      ["RUNTIME_TOOLBOX_AT_CAPACITY", "Every one of the 24 Toolbox processes is busy. Try again in a few seconds."],
+      ["RUNTIME_TOOLBOX_UNAVAILABLE", "The Toolbox process for connection shop_ro did not start."],
+    ])("an ok:false envelope %s exits 2, as run and call do", async (code, message) => {
+      requestFn.mockResolvedValueOnce({ ok: false, command: "tables", error: { code, message } });
+      await run(["explore", "-c", "shop_ro", "tables", "public", "-o", "table"]);
+      expect(stderr()).toContain(`Error: ${code}: ${message}`);
+      expect(process.exitCode).toBe(2);
+    });
+
     it("an ok:false envelope prints as JSON with exit 1, even with --json <fields>", async () => {
       requestFn.mockResolvedValueOnce(refused);
       await run(["explore", "-c", "adam@acmedev", "sql", "VALUES 1", "--json", "A"]);
@@ -614,7 +631,6 @@ describe("explore commands", () => {
     it.each([
       [403, "Connection 'bob/b@x' belongs to bob; you explore only as your own connections", "connection_not_owned"],
       [400, "tools: 'x' has no statement.", "manifest_invalid"],
-      [422, "Tool 'x' is not in this manifest; it defines: holds_by_customer, holds_by_code", "unknown_tool"],
     ])("%i %s prints the server's detail bare and exits 1", async (status, detail, errorId) => {
       requestFn.mockRejectedValueOnce(refusal(status, detail, errorId));
       await run(["explore", "-c", "bob/b@x", "tables", "QSYS2"]);
@@ -644,12 +660,12 @@ describe("explore commands", () => {
       expect(process.exitCode).toBe(1);
     });
 
-    it("403 sqlite_admin_only prints the server's detail and its hint", async () => {
+    it("403 sqlite_admin_only prints the server's detail alone", async () => {
       requestFn.mockRejectedValueOnce(
         refusal(403, "Connection 'inventory' is a SQLite file: only an admin explores it", "sqlite_admin_only"),
       );
       await run(["explore", "-c", "inventory", "tables"]);
-      expect(stderr()).toContain("Only an admin adds, explores or builds on a SQLite connection");
+      expect(stderr()).toBe("Error: Connection 'inventory' is a SQLite file: only an admin explores it\n");
       expect(process.exitCode).toBe(1);
     });
 

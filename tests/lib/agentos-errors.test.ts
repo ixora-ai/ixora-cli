@@ -436,15 +436,29 @@ describe("handleError — auth and the instance's guards", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  // `agents run --connection` (ixora-tb phase 2, S5): the hint texts are PLAN.md 7.4's.
+  // The server's sentence already says what to do, so these print it alone.
   it.each([
     [
       403,
       "override_not_allowed",
       "Agent order-holds does not allow its connections to be overridden (its manifest does not set allow_override: true).",
-      "The agent's author did not allow override (allow_override: true in its manifest)",
     ],
-    [403, "override_people_only", "Only a signed-in person can name other connections for a run.", "Only a signed-in person can override a connection"],
+    [
+      403,
+      "override_people_only",
+      "Only a signed-in person can run an agent on other connections: not a service account, a schedule or a chat interface.",
+    ],
+  ])("%i %s prints the server's detail alone", (status, errorId, detail) => {
+    const err = new APIError(status, detail, undefined, undefined, { errorId });
+
+    expect(() => handleError(err, { resource: "Agent", identifier: "order-holds" })).toThrow("__exit__");
+
+    expect(stderr()).toBe(`Error: ${detail}\n`);
+    expect(process.exitCode).toBe(1);
+  });
+
+  // `agents run --connection` (ixora-tb phase 2, S5): the hint texts are PLAN.md 7.4's.
+  it.each([
     [
       400,
       "override_type_mismatch",
@@ -478,13 +492,15 @@ describe("handleError — auth and the instance's guards", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it("503 toolbox_at_capacity prints the server's detail and the retry hint, exit 2", () => {
-    const detail = "Every Toolbox process is in use (24 of 24)";
+  it.each([
+    "Every one of the 24 Toolbox processes is busy. Try again in a few seconds.",
+    "Every one of the 16 call slots of the Toolbox process of postgres-sales is busy; nothing ran. Try again in a few seconds.",
+  ])("503 toolbox_at_capacity prints the server's sentence alone, exit 2: %s", (detail) => {
     const err = new APIError(503, detail, undefined, undefined, { errorId: "toolbox_at_capacity" });
 
     expect(() => handleError(err, { resource: "Agent", identifier: "postgres-sales" })).toThrow("__exit__");
 
-    expect(stderr()).toBe(`Error: ${detail}\n  Every Toolbox process is busy. Try again in a few seconds\n`);
+    expect(stderr()).toBe(`Error: ${detail}\n`);
     expect(process.exitCode).toBe(2);
   });
 

@@ -129,8 +129,7 @@ def reduce_runtime(rt: Any) -> Any:
                 ),
             }
         )
-    keep = ("id", "source", "unbound", "bind_command", "runnable", "schedulable",
-            "can_bind", "override_ignored", "model", "schedules")
+    keep = ("id", "source", "unbound", "runnable", "schedulable", "model", "schedules")
     out = {k: rt[k] for k in keep if k in rt}
     out["profiles"] = profiles
     return out
