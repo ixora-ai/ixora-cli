@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // `ixora connections` drives the instance's /connections routes through
 // client.request. Asserts:
 //   * add: a document built from --type and the flags (--database-url split, --set,
-//     --access, --option for ibmi) or read from -f; `${PASSWORD}` from
+//     --access, --option for ibmi) or read from -f; `password: ${PASSWORD}`
+//     only for a login (--user, or --password-stdin), its value from
 //     --password-stdin or a masked prompt, every other `${NAME}` from the
 //     environment or a prompt; an IBM i certificate probed and trusted; the
 //     body {name, scope, document, secrets}; refusals printed bare
@@ -1029,6 +1030,51 @@ describe("connection documents", () => {
 
   it("documentReferences lists each ${NAME} once, in order", () => {
     expect(documentReferences({ a: "${B}", b: ["x ${A} ${B}"], c: { d: "${C}" } })).toEqual(["B", "A", "C"]);
+  });
+
+  describe("documentFromFlags writes password: ${PASSWORD} only for a login", () => {
+    it("leaves it out of a document whose flags name no login", () => {
+      expect(documentFromFlags({ type: "bigquery", set: { project: "p" } })).toEqual({ type: "bigquery", project: "p" });
+      expect(documentFromFlags({ type: "http", set: { baseUrl: "https://api.example.com" } })).toEqual({
+        type: "http",
+        baseUrl: "https://api.example.com",
+      });
+    });
+
+    it("writes it with --user, as a flag or inside --database-url", () => {
+      expect(documentFromFlags({ type: "postgres", host: "h", user: "u", database: "d" })).toEqual({
+        type: "postgres",
+        host: "h",
+        user: "u",
+        database: "d",
+        password: "${PASSWORD}",
+      });
+      expect(documentFromFlags({ type: "mysql", url: "mysql://u@h/d" })).toMatchObject({ password: "${PASSWORD}" });
+    });
+
+    it("writes it with --password-stdin and no user", () => {
+      expect(documentFromFlags({ type: "mongodb", host: "h", passwordStdin: true })).toEqual({
+        type: "mongodb",
+        host: "h",
+        password: "${PASSWORD}",
+      });
+    });
+
+    it("leaves it out when a --set value already references ${PASSWORD}", () => {
+      expect(
+        documentFromFlags({ type: "elasticsearch", set: { apikey: "${PASSWORD}" }, passwordStdin: true }),
+      ).toEqual({ type: "elasticsearch", apikey: "${PASSWORD}" });
+      expect(documentFromFlags({ type: "redis", set: { password: "${PASSWORD}" }, passwordStdin: true })).toEqual({
+        type: "redis",
+        password: "${PASSWORD}",
+      });
+    });
+
+    it("takes an IAM login as --set user=<name>, with no password", () => {
+      expect(
+        documentFromFlags({ type: "cloud-sql-postgres", set: { project: "p", user: "sa@p.iam" } }),
+      ).toEqual({ type: "cloud-sql-postgres", project: "p", user: "sa@p.iam" });
+    });
   });
 
   describe("withSet", () => {

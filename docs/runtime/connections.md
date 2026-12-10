@@ -71,7 +71,7 @@ Without `-f`, `--type` is required and the CLI builds the document from the flag
 | `--access <level>` | `read_only` (the default) or `read_write`. Not for `ibmi`, whose access is the JDBC option `access` |
 | `--option key=value` | `ibmi` only: a JDBC option, repeatable ([below](#jdbc-options)) |
 
-Every type but `sqlite` gets `password: ${PASSWORD}`, and the CLI reads its value from `--password-stdin` or a masked prompt. The flag is `--database-url` because the global `--url` names the instance.
+The document holds exactly the keys the flags name. The CLI adds `password: ${PASSWORD}` only when the flags ask for a login: when you give a user (`--user`, or one inside `--database-url`), or when you pass `--password-stdin` and no `--set` value references `${PASSWORD}` already. It reads the value from `--password-stdin` or a masked prompt. A type that takes a password without a user, such as `redis`, writes `--set password='${PASSWORD}'`, and a login without a password, such as a Cloud SQL or AlloyDB IAM sign-in, writes `--set user=<name>` in place of `--user`. The flag is `--database-url` because the global `--url` names the instance.
 
 With `-f <file>`, the file is the whole document, in YAML or JSON, and the type flags are refused beside it:
 

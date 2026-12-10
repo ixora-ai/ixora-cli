@@ -295,6 +295,8 @@ export interface DocumentFlags {
   access?: string;
   set?: Record<string, string>;
   option?: Record<string, string>;
+  /** `--password-stdin`: the user supplies `${PASSWORD}`. */
+  passwordStdin?: boolean;
 }
 
 export class DocumentError extends Error {}
@@ -325,8 +327,12 @@ export function splitUrl(url: string): { host?: string; port?: number; user?: st
  * The document `connections add` sends when no file is given. An `ibmi`
  * document has exactly host, port, user, password and options (the
  * fingerprint is added after the certificate is trusted). Every other type
- * is the Toolbox source document; each but `sqlite` gets `password:
- * ${PASSWORD}`.
+ * is the Toolbox source document with exactly the keys the flags name, plus
+ * `password: ${PASSWORD}` when they ask for a login: a user (`--user`, or
+ * one in `--database-url`), or `--password-stdin` when no `--set` value
+ * references `${PASSWORD}` already. A type that takes a password without a
+ * user writes `--set password='${PASSWORD}'`, and a login without a password
+ * (an IAM sign-in) writes `--set user=<name>`.
  */
 export function documentFromFlags(flags: DocumentFlags): Record<string, unknown> {
   const { type } = flags;
@@ -363,7 +369,8 @@ export function documentFromFlags(flags: DocumentFlags): Record<string, unknown>
   if (port !== undefined) doc.port = port;
   if (database !== undefined) doc.database = database;
   if (user !== undefined) doc.user = user;
-  if (type !== SQLITE) doc.password = `\${${PASSWORD}}`;
+  const setRefersPassword = Object.values(flags.set ?? {}).some((raw) => raw.includes(`\${${PASSWORD}}`));
+  if (user !== undefined || (flags.passwordStdin && !setRefersPassword)) doc.password = `\${${PASSWORD}}`;
   const out = withSet(doc, flags.set);
   if (flags.access !== undefined) out.access = flags.access;
   return out;
