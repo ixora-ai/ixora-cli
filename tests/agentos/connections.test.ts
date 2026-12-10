@@ -918,6 +918,25 @@ describe("connections commands", () => {
       expect(stderr()).toContain("socket hang up");
       expect(process.exitCode).toBe(2);
     });
+
+    it("stops at a network failure or a 401 and does not repeat it for each remaining name", async () => {
+      requestFn.mockResolvedValueOnce(undefined).mockRejectedValue(new APIError(0, "Network error: fetch failed"));
+      await run(["connections", "remove", "mine", "other", "third", "-o", "table"]);
+      expect(requestFn).toHaveBeenCalledTimes(2);
+      expect(stdout()).toBe("Removed mine.\n");
+      expect(stderr().match(/Cannot connect/g)).toHaveLength(1);
+      expect(process.exitCode).toBe(2);
+
+      requestFn.mockReset();
+      outSpy.mockClear();
+      errSpy.mockClear();
+      process.exitCode = undefined;
+      requestFn.mockRejectedValue(refusal(401, "Not authenticated", "unauthorized"));
+      await run(["connections", "remove", "mine", "other", "-o", "table"]);
+      expect(requestFn).toHaveBeenCalledTimes(1);
+      expect(stdout()).toBe("");
+      expect(stderr().split("\n").filter(Boolean)).toHaveLength(1);
+    });
   });
 
   it("has no default subcommand", () => {

@@ -626,8 +626,10 @@ connectionsCommand
       }
       const removed: string[] = [];
       const failed: { name: string; error: string; agents?: string[] }[] = [];
-      // An error that is not a refusal (the instance went away) stops the
-      // loop; it is raised after the names already removed are printed.
+      // An error that is not a refusal of this one name stops the loop: a
+      // network failure or timeout (the SDK's status 0) or a failed sign-in
+      // (401) would repeat for every name. It is raised after the names
+      // already removed are printed.
       let fault: unknown;
       let exitCode = 0;
       for (const ref of refs) {
@@ -636,7 +638,7 @@ connectionsCommand
           await client.request("DELETE", connectionPath(ref, "", scope));
           removed.push(name);
         } catch (err) {
-          if (!(err instanceof APIError)) {
+          if (!(err instanceof APIError) || err.status === 0 || err.status === 401) {
             fault = err;
             break;
           }
