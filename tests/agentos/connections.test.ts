@@ -1065,6 +1065,24 @@ describe("connection documents", () => {
     expect(out).not.toContain("hunter2");
   });
 
+  it.each([
+    ["http", { baseUrl: "https://api.example.com/v1?token=s3cr3t#frag" }, "https://api.example.com/v1"],
+    ["mongodb", { uri: "mongodb://u:s3cr3t@h:27017/db?authSource=admin&password=s3cr3t" }, "mongodb://u@h:27017/db"],
+    ["mssql", { connectionString: "Server=h;Password=s3cr3t" }, "h"],
+    ["mssql", { user: "sa", connectionString: "Data Source=tcp:h,1433;User ID=sa;Pwd=s3cr3t" }, "sa@tcp:h,1433"],
+    ["postgres", { connectionString: "host=h port=5432 password=s3cr3t" }, "h"],
+    ["oracle", { connectionString: "(DESCRIPTION=(ADDRESS=(HOST=h)(PORT=1521)))" }, "h"],
+    ["mssql", { user: "u", connectionString: "Password=s3cr3t;Encrypt=true" }, "u"],
+    ["mssql", { connectionString: "Server=tcp://h;Password=s3cr3t" }, "tcp://h"],
+    ["http", { connectionString: "Endpoint=https://h:443/;AccountKey=s3cr3t" }, "https://h:443/"],
+    ["http", { url: "https://h:443/;AccountKey=s3cr3t" }, "https://h:443/"],
+    ["mssql", { connectionString: "jdbc:sqlserver://h:1433;databaseName=d;password=s3cr3t" }, ""],
+  ])("connectionTarget of a %s connection shows no query string, fragment or connection-string secret", (type, document, target) => {
+    const out = connectionTarget({ type, document: document as Record<string, unknown> });
+    expect(out).toBe(target);
+    expect(out).not.toContain("s3cr3t");
+  });
+
   it("documentReferences lists each ${NAME} once, in order", () => {
     expect(documentReferences({ a: "${B}", b: ["x ${A} ${B}"], c: { d: "${C}" } })).toEqual(["B", "A", "C"]);
   });

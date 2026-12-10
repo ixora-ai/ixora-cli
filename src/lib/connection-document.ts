@@ -79,12 +79,34 @@ export const DEFAULT_IBMI_PORT = 8076;
 /** The keys that name where a source is, in the order `connectionTarget` reads them. */
 const ENDPOINT_KEYS = ["host", "uri", "url", "connectionString", "baseUrl", "base_url"];
 
+/** The server key of a `key=value` connection string (ADO `Server=`, libpq `host=`, an Oracle descriptor's `(HOST=`, Azure `Endpoint=`) and its value. */
+const SERVER_PART = /(?:^|[;\s(])\s*(?:server|data source|host|hostname|hostaddr|addr|address|endpoint)\s*=\s*([^;\s()]+)/i;
+
+/**
+ * The part of an endpoint that is safe to print. A URL keeps its scheme, user,
+ * host, port and path, and loses a literal password (a `${NAME}` stays as
+ * written), its query string, its fragment and a `;key=value` tail. Other
+ * text with a `key=value` in it is a connection string and shows only its
+ * server, or nothing when it names none. Any other text is shown as it is.
+ */
+function printableEndpoint(endpoint: string): string {
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(endpoint)) {
+    const url = urlPassword(endpoint);
+    const shown = url && !WHOLE_REF.test(url.password) ? endpoint.slice(0, url.start) + endpoint.slice(url.end) : endpoint;
+    const rest = shown.indexOf("://") + 3;
+    const stop = shown.slice(rest).search(/[?#;]/);
+    return stop < 0 ? shown : shown.slice(0, rest + stop);
+  }
+  if (!endpoint.includes("=")) return endpoint;
+  return SERVER_PART.exec(endpoint)?.[1] ?? "";
+}
+
 /**
  * `user@endpoint/database` from whichever of these keys a document has:
  * `user` or `username`; the first of the endpoint keys, `addresses[0]` or
  * `hosts[0]`, else `project` with `/instance` when present; then
- * `/database`. A URL loses a literal password (a `${NAME}` stays as
- * written). `USER@host` for ibmi, the file for sqlite.
+ * `/database`. The endpoint shows only what `printableEndpoint` keeps.
+ * `USER@host` for ibmi, the file for sqlite.
  */
 export function connectionTarget(conn: Pick<ConnectionView, "type" | "document">): string {
   const doc = conn.document;
@@ -92,13 +114,12 @@ export function connectionTarget(conn: Pick<ConnectionView, "type" | "document">
   if (conn.type === SQLITE) return text(doc.database);
   const user = text(doc.user) || text(doc.username);
   const first = (key: string): string => (Array.isArray(doc[key]) ? text((doc[key] as unknown[])[0]) : "");
-  let endpoint =
+  const endpoint = printableEndpoint(
     ENDPOINT_KEYS.map((key) => text(doc[key])).find(Boolean) ||
-    first("addresses") ||
-    first("hosts") ||
-    [text(doc.project), text(doc.instance)].filter(Boolean).join("/");
-  const url = urlPassword(endpoint);
-  if (url && !WHOLE_REF.test(url.password)) endpoint = endpoint.slice(0, url.start) + endpoint.slice(url.end);
+      first("addresses") ||
+      first("hosts") ||
+      [text(doc.project), text(doc.instance)].filter(Boolean).join("/"),
+  );
   const at = user && endpoint ? `${user}@${endpoint}` : endpoint || user;
   if (conn.type === IBMI) return at;
   const database = text(doc.database);
