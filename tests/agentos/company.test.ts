@@ -1128,6 +1128,24 @@ describe("ixora company", () => {
       });
     });
 
+    it("takes github and slack Sources", async () => {
+      const file = setupFile(
+        [
+          "name: Payroll",
+          "sources:",
+          "  - {type: github, reference: acme/payroll, config: {kinds: [issues]}}",
+          "  - {type: slack, reference: '#ops'}",
+          "",
+        ].join("\n"),
+      );
+      await run("apply", file, "--dry-run");
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(JSON.parse(stdout()).payload.sources).toEqual([
+        { type: "github", reference: "acme/payroll", config: { kinds: ["issues"] } },
+        { type: "slack", reference: "#ops" },
+      ]);
+    });
+
     it("reads JSON files too", async () => {
       await run("apply", setupFile(JSON.stringify(BODY), "company.json"), "--dry-run");
       expect(JSON.parse(stdout()).payload).toEqual(BODY);
