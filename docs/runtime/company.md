@@ -457,7 +457,6 @@ ixora company attention counts [--view me|shared|team|all] [--kind <kind>] [--go
 
 - `list` columns: `KIND`, `ID`, `TITLE`, `GOAL`, `CREATED BY` (`<type>:<id>`), `WAITING ON`, `SINCE`, `QUESTION OR REASON`. The oldest item comes first. `-o json` also has the item's Sources and the actions it allows.
 - `counts` shows the total and the count of each kind, with the same filters.
-- An instance on an agno older than 3.3.1 has no attention routes, so `list` and `counts` exit `1` there with `<instance> does not serve the attention list: its AgentOS needs agno 3.3.1 or later, with a company configured.`
 - Answer a `needs_input` item with `tasks answer <id>`, accept a `proposed` one with `tasks accept <id>`, and approve a `project_proposed` one with `projects approve <id>`.
 
 ---
