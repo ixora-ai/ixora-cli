@@ -177,6 +177,11 @@ function companyMessage(cmd: Command, status: number, detail: string, listComman
     if (detail.startsWith("Wait for the run to stop")) {
       return "A run of this Routine is in progress. Wait for it to finish, then try again.";
     }
+    // A Goal archive refused while one of its Routines runs. agno suggests a cancel the CLI has no command for.
+    const running = /^Routine (\S+) is running\. Wait for it to finish or cancel it before deleting its Goal\.$/.exec(detail);
+    if (running) {
+      return `Routine ${running[1]} is running. Wait for its run to finish, then archive the Goal again. \`ixora company routines runs ${running[1]}\` shows the run.`;
+    }
     if (/ is not archived$/.test(detail)) return `${detail}.`;
     const id = cmd.args[0] || "<id>";
     if (detail === "Routine is paused") {
@@ -532,7 +537,7 @@ function activeTasksRefusal(err: unknown): string | null {
 goalsCommand
   .command("delete")
   .argument("<id>", "Goal ID")
-  .description("Archive a Goal with its Projects and Tasks, and pause its Routines (refused while a Task is active)")
+  .description("Archive a Goal with its Projects, Tasks and Routines (refused while a Task is active or a Routine is running)")
   .option("--yes", "Archive without the confirmation prompt")
   .option("--dry-run", "Verify the Goal exists and emit the plan as JSON without archiving")
   .action(async (id: string, _options, cmd: Command) => {
@@ -546,7 +551,7 @@ goalsCommand
       if (
         !(await confirmed(
           cmd.opts().yes,
-          `Archive Goal ${id} with its Projects and Tasks?`,
+          `Archive Goal ${id} with its Projects, Tasks and Routines?`,
           "archive it",
         ))
       ) {
@@ -568,7 +573,9 @@ goalsCommand
 goalsCommand
   .command("restore")
   .argument("<id>", "Goal ID")
-  .description("Restore an archived Goal with the Projects and Tasks its archive took (an admin, when that took other users' records)")
+  .description(
+    "Restore an archived Goal with the Projects, Tasks and Routines its archive took; a scheduled Routine comes back paused (an admin, when that took other users' Projects or Tasks)",
+  )
   .action(async (id: string, _options, cmd: Command) => {
     try {
       const goal = await getClient(cmd).request<JsonObject>("POST", idPath("goals", id, "/restore"));
@@ -1855,7 +1862,7 @@ for (const [verb, target, description, reason] of [
   ["review", "in_review", "Move a Task to In review (needs an earlier run unless it is In progress)", "Moved to review"],
   ["complete", "done", "Complete a Task (needs an earlier run unless it is In review)", "Completed"],
   ["cancel", "cancelled", "Cancel a Task (it can be moved back later)", "Cancelled"],
-  ["backlog", "backlog", "Move a Task back to Backlog; this clears its executor and acceptance (a cancelled proposal keeps the executor it suggested)", "Returned to Backlog"],
+  ["backlog", "backlog", "Move a Task back to Backlog; this withdraws its acceptance and keeps its executor and any pending review feedback", "Returned to Backlog"],
 ] as const) {
   tasksCommand
     .command(verb)

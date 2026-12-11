@@ -418,6 +418,22 @@ describe("ixora company", () => {
       expect(stderr()).toContain("t-1  Fix QSYSOPR noise");
       expect(process.exitCode).toBe(1);
     });
+
+    it("delete words agno's plain 409 while a Routine of the Goal runs", async () => {
+      serve({
+        [`DELETE /company/goals/${PID}`]: new APIError(
+          409,
+          JSON.stringify({
+            detail: "Routine r-1 is running. Wait for it to finish or cancel it before deleting its Goal.",
+          }),
+        ),
+      });
+      await run("goals", "delete", PID, "--yes");
+      expect(stderr()).toBe(
+        "Error: Routine r-1 is running. Wait for its run to finish, then archive the Goal again. `ixora company routines runs r-1` shows the run.\n",
+      );
+      expect(process.exitCode).toBe(1);
+    });
   });
 
   // ── sources ───────────────────────────────────────────────────────────────

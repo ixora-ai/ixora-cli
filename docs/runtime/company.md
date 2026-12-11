@@ -124,7 +124,7 @@ ixora company goals restore <id>
 
 ### Archiving a Goal
 
-`delete` archives the Goal with its Projects and Tasks, and pauses its Routines. It asks first; pass `--yes` to skip the prompt, which is required without a terminal. `--dry-run` checks the Goal exists and prints the plan as JSON.
+`delete` archives the Goal with its Projects, Tasks and Routines. It asks first; pass `--yes` to skip the prompt, which is required without a terminal. `--dry-run` checks the Goal exists and prints the plan as JSON.
 
 The server refuses while any Task is ready, in progress, or in review, whoever owns it: that check comes before the owner check. The CLI lists those Tasks:
 
@@ -133,9 +133,15 @@ Error: Cannot archive with active Tasks. Finish or cancel them first:
   3f0c9e4a-…  Clear QSYSOPR message backlog
 ```
 
-Archiving pauses the Goal's Routines. Its Sources stop appearing in `sources list`. `trigger`, `update`, `resume`, and `restore` on one of its Routines exit `1` with ``The Routine's Goal is archived. Restore it with `ixora company goals restore <goal_id>`, or pause or archive the Routine.`` `get`, `pause`, `runs`, and `archive` still work on them.
+The server also refuses while one of the Goal's Routines is running:
 
-`restore` brings back an archived Goal with the Projects and Tasks its archive took. When that archive took another user's Project or Task, only an admin may restore it: a member gets `409 not_owner`. Restoring the Goal leaves its Routines paused; start each again with `routines resume`. It exits `1` with `Goal is not archived.` for an active Goal. Archiving `company-setup` stops `apply` until you restore it.
+```text
+Error: Routine <id> is running. Wait for its run to finish, then archive the Goal again. `ixora company routines runs <id>` shows the run.
+```
+
+Archiving the Goal archives each of its Routines, whoever owns the Routine; the Goal owner's permission is the only one checked. The Routines keep their run history. They leave `routines list` and show with `--include-deleted`, and the archived Goal shows no Routines. A Routine that a person archived before keeps its own archive. The Goal's Sources stop appearing in `sources list`. `routines restore` on one of the Routines exits `1` with ``The Routine's Goal is archived. Restore it with `ixora company goals restore <goal_id>`, or pause or archive the Routine.``
+
+`restore` brings back an archived Goal with the Projects, Tasks and Routines its archive took. When that archive took another user's Project or Task, only an admin may restore it: a member gets `409 not_owner`. An on-demand Routine comes back as it was. A scheduled Routine that was enabled comes back paused, because its next run time is out of date; start it again with `routines resume`. A Routine that a person archived stays archived. `restore` exits `1` with `Goal is not archived.` for an active Goal. Archiving `company-setup` stops `apply` until you restore it.
 
 ---
 
@@ -342,7 +348,7 @@ ixora company tasks context remove <id> <entry_id>
 | `review <id>` | `in_review` | Needs an earlier run unless the Task is In progress. |
 | `complete <id>` | `done` | Needs an earlier run unless the Task is In review. |
 | `cancel <id>` | `cancelled` | |
-| `backlog <id>` | `backlog` | Clears the executor and the acceptance. A cancelled proposal keeps the executor it suggested. |
+| `backlog <id>` | `backlog` | Withdraws the acceptance. The Task keeps its executor and any review feedback that is still pending, and the next attempt on that executor starts with them. Pass the executor flags to `accept` to choose another executor, which starts from the brief. |
 
 Each but `answer` takes `--reason <text>`; without it the reason is `Accepted`, `Moved to review`, `Completed`, `Cancelled`, or `Returned to Backlog` (`revise` requires it).
 
@@ -407,7 +413,7 @@ Refusals:
 | Server refusal | CLI message |
 |---|---|
 | An executor for a Task that is not in Backlog | `The executor is chosen when a Backlog Task is accepted or starts, and Task <id> is <status> on <executor>. Run ixora company tasks start <id> without --executor-type and --executor-id. To choose another, a Ready Task takes ixora company tasks accept <id> --executor-type <type> --executor-id <id>; any other moves back with ixora company tasks backlog <id> first.` |
-| A Backlog Task without an executor | `Task <id> is in Backlog. Accept it first with ixora company tasks accept <id>, or name its executor: ixora company tasks start <id> --executor-type agent --executor-id <id>.` |
+| A Backlog Task started without the executor flags, even one that has an executor | `Task <id> is in Backlog. Accept it first with ixora company tasks accept <id>, or name its executor: ixora company tasks start <id> --executor-type agent --executor-id <id>.` |
 | The Project is proposed | `Task <id>'s Project is proposed. Approve it first with ixora company projects approve <project_id>.` |
 | An IBM i agent with an unbound profile (`409 bindings_required`) | `Run refused: <agent> has N profile unbound (...), and scheduled and Company runs use bindings only, never a default connection. Run: ixora agents bind <agent> <connection>` |
 | The earlier run is still being released from the queue | `Task <id>'s earlier run is still being released from the queue. Start it again in a few seconds; ixora company tasks get <id> shows its last run.` |
