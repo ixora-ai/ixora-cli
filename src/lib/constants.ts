@@ -90,8 +90,8 @@ export const IXORA_SKILLS = [
     description: "Operate the Ixora platform via the ixora CLI",
   },
   {
-    name: "build-ibmi-agent",
-    description: "Build, register, and harden a custom IBM i agent",
+    name: "build-ixora-agent",
+    description: "Build, apply, and test a custom agent for a database",
   },
 ] as const;
 

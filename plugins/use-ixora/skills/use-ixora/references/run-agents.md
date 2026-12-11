@@ -11,34 +11,33 @@ ixora agents list --json
 ixora teams list --json
 ```
 
-An instance with the built-in pack has these. When the instance sets `IXORA_SYSTEM_ID`, each id ends with `--<that value>`, such as `ibmi-agent--prod`:
+Every instance has Ixora Assistant and the IBM i team. The other agents are the ones people applied from manifests, so the list differs per instance. When the instance sets `IXORA_SYSTEM_ID`, each built-in id ends with `--<that value>`, such as `ibmi-team--prod`:
 
 | Id | Use for |
 |---|---|
-| `ibmi-agent` | General Db2 for i SQL, CL, IBM documentation and web questions. The default choice. |
-| `ibmi-sysadmin-agent` | Jobs, job logs, performance, PTFs, CVEs, system configuration |
-| `ibmi-security-agent` | Security posture: user profiles, authorities, exposure |
-| `ibmi-knowledge-agent` | Answers from uploaded documents and the web. No IBM i tools, so nothing to bind. |
-| `ibmi-team` | A request that spans several specialists. Slower: a leader delegates and summarizes. |
-| `superagent` | Ixora Assistant. Picks and runs other agents, teams and workflows itself, and uses the Company tools and Platform Builder. Its answer is prose, and an agent it runs that pauses brings the approval back to its own conversation. |
+| `superagent` | Ixora Assistant, the default. Picks and runs other agents, teams and workflows itself, and uses the Company tools and Platform Builder. Its answer is prose, and an agent it runs that pauses brings the approval back to its own conversation. |
+| An applied agent | A question about the database it was built for. Its description says what it answers and its sources say which databases it reads (`ixora agents sources <id> --json`). |
+| An applied team | A question that spans several applied agents, for example a Postgres database and an IBM i. Slower: a leader delegates and combines the answers. |
+| `ibmi-team` | IBM i questions across the IBM i example agents. It runs only after an admin applies the example `ibmi-agent` (`409 connection_required` until then). |
 
-Prefer a custom agent built for the user's application when one fits: its named tools were written for that task, and the read-only ones do not pause for approval. Use the team only when one question needs more than one specialist. Running an agent directly gives you its run id, status and output as JSON; going through Ixora Assistant adds a model's choice of agent and a summary on top.
+The IBM i example agents (`ibmi-agent`, `ibmi-sysadmin-agent`, `ibmi-security-agent`, `ibmi-knowledge-agent`) exist on an instance only when an admin applied them from the server repository's `examples/ibmi-agents` with `ixora agents apply <dir> --connection system=<name>`.
 
-A run with an agent profile that has no connection for you is refused with `409 profile_unbound` and the command that fixes it. To check before a scripted run:
+Prefer the applied agent built for the user's database when one fits: its named tools were written for that task, and the read-only ones do not pause for approval. Use a team only when one question needs more than one agent. Running an agent directly gives you its run id, status and output as JSON; going through Ixora Assistant adds a model's choice of agent and a summary on top.
+
+To check before a scripted run:
 
 ```bash
-ixora agents get <agent_id> --json | jq '.runtime | {runnable, schedulable, unbound, bind_command, model}'
+ixora agents get <agent_id> --json | jq '.runtime | {runnable, model, sources: [.sources[] | {name, type, connection: .connection.name, scope: .connection.scope}]}'
 ```
 
-- `runnable: false`: an agent profile has no connection for you. Set a default connection (it covers built-in agents and agents whose running version you applied), or ask the agent's owner (an admin for a built-in agent) to run `bind_command`.
-- `schedulable: false`: some profile is unbound, so schedules, Routines and Tasks cannot use the agent, even when `runnable` is true for you.
+`runnable: false` means the agent cannot run for anyone: a source's connection was removed (`source_connection_gone`), its owner is disabled (`connection_owner_disabled`), or the agent needs another apply (`agent_needs_apply`). Ask the agent's owner, or an admin, to apply it again on a connection that exists. Schedules, Routines and Tasks run the agent on the same connections as everyone else.
 
 ## Run it
 
 From your shell or a script, run in the foreground with `-o compact`. It prints one JSON summary: `status`, `run_id`, `session_id`, `agent_id`, `content`, `pending_tool`, `metrics`.
 
 ```bash
-ixora agents run ibmi-agent 'Which jobs are waiting on a message reply?' -o compact
+ixora agents run <agent_id> 'Which orders shipped late last week?' -o compact
 ```
 
 - The message is one argument. Single-quote it; write an apostrophe as `'\''`.
@@ -47,11 +46,11 @@ ixora agents run ibmi-agent 'Which jobs are waiting on a message reply?' -o comp
 - Compare a model once with `--model <provider:model-id>` from `ixora models list`, on a foreground run. The agent's default does not change. `teams run` has no `--model`.
 - `--stream` is for a person watching a terminal. From your shell it only changes the output shape.
 
-Teams take the same form: `ixora teams run ibmi-team '<message>' -o compact`, and so does Ixora Assistant: `ixora teams run superagent '<message>' -o compact`. The assistant may run other agents before it answers, so a foreground run waits up to 600 seconds: pass `--timeout` above 600 for a longer wait, or run it with `--background`.
+Teams take the same form: `ixora teams run <team_id> '<message>' -o compact`, and so does Ixora Assistant: `ixora teams run superagent '<message>' -o compact`. The assistant may run other agents before it answers, so a foreground run waits up to 600 seconds: pass `--timeout` above 600 for a longer wait, or run it with `--background`.
 
 ## Approval pauses
 
-`validate_and_run_sql` (ad-hoc SQL), `run_cl` (CL commands) and `run_write_tool` (named tools that change data) pause for approval, as does a toolkit tool listed under `confirm` in the toolkit or the agent's manifest. The run exits `4` and nothing has run yet. Named read-only tools never pause.
+A named tool declared `confirm: true` (one that changes data), a prebuilt tool the manifest lists under `confirm` (often `execute_sql`, free-form SQL on Postgres or MySQL), and on IBM i `validate_and_run_sql` (ad-hoc SQL) and `run_cl` (CL commands) pause for approval, as does a toolkit tool listed under `confirm` in the toolkit or the agent's manifest. The run exits `4` and nothing has run yet. Named read-only tools never pause.
 
 The user decides, not you. Show them the pending call, then continue with their answer.
 
@@ -77,7 +76,7 @@ ixora agents continue <agent_id> <run_id> --session-id <session_id> --reject 'Us
 ## Background runs
 
 ```bash
-ixora agents run ibmi-sysadmin-agent 'Summarize QSYSOPR messages from the last 24 hours' --background
+ixora agents run <agent_id> 'Summarize the orders placed in the last 24 hours' --background
 ixora agents runs <run_id>            # poll: status and result
 ixora agents runs <run_id> --watch    # wait until it finishes or pauses
 ```
@@ -85,7 +84,7 @@ ixora agents runs <run_id> --watch    # wait until it finishes or pauses
 - `--background` returns `{run_id, session_id, status}` at once. It cannot be combined with `--stream`.
 - The run goes through the instance's durable queue. It stays `PENDING` until a worker takes it, and runs in one session execute one at a time: a run waiting behind another names it (`waiting on run: <run_id>`). When the queue is full, `run --background` exits `2` with `The instance's job queue is full, so the run was not started.`
 - A background run cannot take `--model` (`model_not_supported_in_background`). A run interrupted by a restart of the instance ends in `ERROR` and is not retried.
-- IBM i calls in a background run use the connections of the person or service account who started it, as a foreground run would.
+- A background run uses the agent's sources' connections, as a foreground run does, and cannot take `--connection`.
 - `runs` reads a local cache (7 days). A run started on another machine, or by a schedule, is not found there; find it with `ixora traces list --run-id <run_id>`. A run that `continue` sent through the queue, or that `routines trigger` or `tasks start` reported paused, is added to the cache.
 - `--bypass-confirmations` must be set on `run`, and on a background run nothing approves until `runs <run_id> --watch` drives it. `--watch` cannot add the flag; without it, `--watch` stops at the first pause with exit `4`.
 - Continuing a paused background run goes through the queue too: `continue` returns `status: PENDING` and the poll command instead of the result, even with `--stream`. Poll it with `runs <run_id>`.

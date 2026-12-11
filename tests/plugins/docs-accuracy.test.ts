@@ -101,7 +101,7 @@ describe("the manifest pages' options refusals", () => {
 
   it.each([
     ["docs/runtime/agents.md", "| `options` |"],
-    ["plugins/use-ixora/skills/build-ibmi-agent/references/manifest.md", "`options` refuses"],
+    ["plugins/use-ixora/skills/build-ixora-agent/references/manifest.md", "`options` refuses"],
   ])("%s names the keys the instance refuses", (page, startsWith) => {
     const line = read(page)
       .split("\n")
@@ -233,12 +233,12 @@ describe("the orders-portal role", () => {
   });
 });
 
-describe("the build-ibmi-agent skill's manifest keys", () => {
+describe("the build-ixora-agent skill's manifest keys", () => {
   // The CLI rejects any other top-level key with MANIFEST_KEYS, so the skill's
   // list must be that set.
   it("lists exactly the keys the CLI accepts", async () => {
     const { MANIFEST_KEYS } = await import("../../src/lib/agent-manifest.js");
-    const page = read("plugins/use-ixora/skills/build-ibmi-agent/references/manifest.md");
+    const page = read("plugins/use-ixora/skills/build-ixora-agent/references/manifest.md");
     const listed = /The valid top-level keys are `([^`]+)`/.exec(page)?.[1]?.split(", ") ?? [];
     expect(listed).toEqual([...MANIFEST_KEYS].filter((key) => key !== "$schema"));
   });

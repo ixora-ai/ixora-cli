@@ -213,7 +213,7 @@ describe("ixora skills list", () => {
     };
     expect(parsed.data.map((s) => s.name)).toEqual([
       "use-ixora",
-      "build-ibmi-agent",
+      "build-ixora-agent",
     ]);
   });
 });
@@ -232,7 +232,7 @@ describe("buildSkillsUpdateArgv — scoping guarantee", () => {
 
   it("uses -g for --global", () => {
     expect(
-      buildSkillsUpdateArgv(["use-ixora", "build-ibmi-agent"], { global: true }),
+      buildSkillsUpdateArgv(["use-ixora", "build-ixora-agent"], { global: true }),
     ).toEqual([
       `skills@${SKILLS_CLI_VERSION}`,
       "add",
@@ -240,7 +240,7 @@ describe("buildSkillsUpdateArgv — scoping guarantee", () => {
       "--skill",
       "use-ixora",
       "--skill",
-      "build-ibmi-agent",
+      "build-ixora-agent",
       "-g",
       "-y",
     ]);
@@ -298,7 +298,7 @@ describe("ixora skills update — spawns scoped npx", () => {
   }
 
   it("with --yes re-installs all installed Ixora skills, project-scoped", async () => {
-    mockInstalled(["use-ixora", "build-ibmi-agent", "some-other-skill"]);
+    mockInstalled(["use-ixora", "build-ixora-agent", "some-other-skill"]);
 
     await createProgram().parseAsync([
       "node",
@@ -322,7 +322,7 @@ describe("ixora skills update — spawns scoped npx", () => {
       "--skill",
       "use-ixora",
       "--skill",
-      "build-ibmi-agent",
+      "build-ixora-agent",
       "-y",
     ]);
   });
@@ -374,7 +374,7 @@ describe("ixora skills update — spawns scoped npx", () => {
 
   it("skips the picker in a non-TTY even without --yes", async () => {
     // vitest runs without a TTY, so the update is non-interactive here.
-    mockInstalled(["use-ixora", "build-ibmi-agent"]);
+    mockInstalled(["use-ixora", "build-ixora-agent"]);
 
     await createProgram().parseAsync(["node", "ixora", "skills", "update"]);
 
@@ -385,7 +385,7 @@ describe("ixora skills update — spawns scoped npx", () => {
       "--skill",
       "use-ixora",
       "--skill",
-      "build-ibmi-agent",
+      "build-ixora-agent",
       "-y",
     ]);
   });
