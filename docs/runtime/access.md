@@ -489,7 +489,7 @@ Token (shown once):
 - Revokes the account, then mints it again with the same name, role, and lifetime. The scopes follow the role.
 - The new account keeps the identity `sa:ci-nightly` and its history.
 - Only the owner can rotate an account, because a re-minted account belongs to whoever mints it. An admin can revoke it instead.
-- The system account cannot be rotated. The CLI refuses before any request: `scheduler-worker is a system account: the instance manages it, so its token cannot be rotated.` With no name, a terminal never offers it.
+- The system account cannot be rotated. The CLI looks the account up and refuses before it sends the revoke, so nothing changes. An admin sees `scheduler-worker is a system account: the instance manages it, so its token cannot be rotated.` A member does not see the system account in their list of service accounts, so a member gets `No active service account 'scheduler-worker'.` instead. With no name, a terminal never offers it.
 - Both refusals below come before the revoke, so a refused rotation leaves the old token working:
   - An account minted before roles: ``ci-bot has no role (minted before roles). Set one first: `ixora sa role ci-bot <role>`.``
   - A role your own role no longer covers: ``Your role no longer covers role ops, so a new token cannot be minted. Pick another: `ixora sa role ci-nightly <role>`.``
