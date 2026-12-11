@@ -107,6 +107,17 @@ const OPS = role({
   users: 2,
   service_accounts: 2,
 });
+/** The locked role the instance's scheduler-worker account holds. */
+const SCHEDULER = role({
+  name: "scheduler",
+  description: "Fires schedules and Routines as the instance's scheduler-worker account.",
+  builtin: true,
+  locked: true,
+  scopes: ["schedules:read", "schedules:write", "teams:superagent:run"],
+  users: 0,
+  service_accounts: 1,
+  grantable: false,
+});
 const ROLES = [ADMIN, MEMBER, OPS];
 
 const RESERVED = new Set(["config:write", "users:write", "users:delete"]);
@@ -242,6 +253,14 @@ describe("roles commands", () => {
       expect(out).toMatch(/admin \(locked\)\s+1\s+1\s+0\s+✓\s+Full access\./);
       expect(out).toMatch(/member\s+✓\s+4\s+-\s+-\s+✓\s+Builds and runs agents/);
       expect(out).toMatch(/ops\s+3\s+2\s+2\s+-$/m);
+    });
+
+    it("shows the scheduler role as locked, like the admin role", async () => {
+      requestFn.mockResolvedValueOnce([ADMIN, MEMBER, SCHEDULER]);
+
+      await run("roles", "list", "-o", "table");
+
+      expect(stdout()).toMatch(/scheduler \(locked\)\s+3\s+0\s+1\s+Fires schedules/);
     });
 
     it("emits the {data} envelope of role objects as JSON", async () => {
@@ -615,6 +634,14 @@ describe("roles commands", () => {
       expect(exitSpy).toHaveBeenCalledWith(1);
     });
 
+    it("refuses the built-in name scheduler", async () => {
+      await run("roles", "create", "scheduler", "--scope", "agents:read");
+
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("scheduler is built in: the instance's scheduler-worker account holds it.");
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
+
     it("prints the server's refusal for a name that exists", async () => {
       serve({
         "GET /auth/scopes": CATALOG,
@@ -729,6 +756,15 @@ describe("roles commands", () => {
 
       expect(requests("PATCH")).toHaveLength(0);
       expect(stderr()).toBe("Error: The admin role is locked: it always holds agent_os:admin.\n");
+    });
+
+    it("refuses the locked scheduler role before any write", async () => {
+      serve({ "GET /auth/roles/scheduler": SCHEDULER });
+
+      await run("roles", "edit", "scheduler", "--description", "x");
+
+      expect(requests("PATCH")).toHaveLength(0);
+      expect(stderr()).toBe("Error: The scheduler role is locked: the instance sets its scopes.\n");
     });
 
     it("sends a description alone, and '' to clear it, without reading the catalog", async () => {
