@@ -36,6 +36,7 @@ ixora schedules trigger <id>
 
 - The owner is the person who created it, or `sa:<name>` for a service account. `get` and `list` show it as `Owner`.
 - A fired run runs as the owner: its session and traces belong to the owner. If the owner is disabled, each fire is refused (`401 schedule_owner_inactive`).
+- The instance fires every schedule through its own system service account, `scheduler-worker`, which holds the locked `scheduler` role. The owner's scopes still decide what the run may do, and the decision trail shows the owner as the actor ([audit.md](audit.md#decisions)).
 - Members see and manage only their own schedules. Admins see all.
 - A member can schedule only the run endpoint of an agent, team, or workflow they can run. Any other endpoint is admin only (`403 Only admins can schedule an endpoint that is not a run endpoint`).
 
@@ -117,13 +118,14 @@ Optional (defaults are the server's):
 | `--payload <json>` | none | Request body. For a run endpoint, each key becomes a form field; `message` is the input. The scheduler overrides `stream`, `background`, and `user_id` (set to the owner), and drops `version`. |
 | `--timezone <tz>` | `UTC` | IANA time zone. |
 | `--timeout-seconds <n>` | `3600` | How long one run may take, 1 to 86400. |
-| `--max-retries <n>` | `0` | Retries after a failed run, 0 to 10. |
+| `--max-retries <n>` | `0` | Retries after a failed run, 0 to 10. A run the instance already accepted is not retried when its result cannot be read, so a retry never starts the same run twice. |
 | `--retry-delay-seconds <n>` | `60` | Wait between retries, 1 to 3600. |
 | `--description <text>` | none | Free text. |
 
 - A new schedule is enabled at once.
 - Invalid JSON in `--payload` fails before any request is sent. An invalid cron expression or time zone fails with `422`. A duplicate name, or a target that is archived, fails with `409`.
-- Output: `ID`, `Name`, `Cron`, `Enabled`. `--json` prints the whole schedule.
+- Output: `ID`, `Name`, `Cron`, `Enabled`. `--json` prints the whole schedule, with the cron expression as `cron`.
+- The CLI sends the cron expression as `cron`, agno's name for it since agno 3.3.1. An instance on an older agno build refuses `create` and `update`.
 
 ---
 
