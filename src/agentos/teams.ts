@@ -210,7 +210,7 @@ teamsCommand
           return;
         }
         const client = getClient(cmd);
-        teamId = teamArg ?? (await chooseTeam(cmd, client));
+        teamId = teamArg ?? (await chooseCodeTeam(cmd, client));
         const chosen = await resolveModelChoice(cmd, client, model);
         if (chosen === null) return;
 
@@ -849,7 +849,20 @@ function handleTeamManifestError(err: unknown, cmd: Command, teamId?: string): v
   });
 }
 
-/** `set-model` with no team_id: choose in a terminal with table output; otherwise it is required. */
+/**
+ * `set-model` with no team_id: choose among the teams served from code. A
+ * stored team (`is_component`) takes its model from its manifest, and the
+ * route refuses it with 409 definition_managed.
+ */
+async function chooseCodeTeam(cmd: Command, client: AgentOSClient): Promise<string> {
+  if (!canPick(cmd)) throw needArgument("a team ID", "ixora teams list");
+  const teams = (await client.teams.list()) as Array<{ id?: string | null; name?: string | null; is_component?: boolean }>;
+  return pickOne("Team", componentChoices(teams.filter((t) => t.is_component !== true)), {
+    empty: `No team on ${instanceLabel(cmd)} takes a model from set-model. A manifest team's model is set with model: in its manifest and ixora teams apply.`,
+  });
+}
+
+/** `get` with no team_id: choose in a terminal with table output; otherwise it is required. */
 async function chooseTeam(cmd: Command, client: AgentOSClient): Promise<string> {
   if (!canPick(cmd)) throw needArgument("a team ID", "ixora teams list");
   return pickOne("Team", componentChoices(await client.teams.list()), {

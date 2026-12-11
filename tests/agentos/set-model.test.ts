@@ -325,6 +325,20 @@ describe("set-model commands", () => {
     expect(stderr).toContain("ixora teams list");
   });
 
+  it("teams set-model prints a manifest team's 409 definition_managed as is, with no list hint", async () => {
+    const detail =
+      "Team shop-team is defined by a manifest: set model: in its manifest and run ixora teams apply.";
+    requestFn.mockRejectedValueOnce(
+      new APIError(409, detail, undefined, undefined, { errorId: "definition_managed" }),
+    );
+    const exitSpy = stubExit();
+    await run(["teams", "set-model", "shop-team", "anthropic:claude-opus-4-6"]);
+    exitSpy.mockRestore();
+
+    expect(stderr()).toBe(`Error: ${detail}\n`);
+    expect(process.exitCode).toBe(1);
+  });
+
   it("teams set-model rejects an empty --member value", async () => {
     await run([
       "teams",
@@ -456,6 +470,36 @@ describe("set-model commands", () => {
       );
     });
 
+    it("teams set-model with no team_id offers only the teams served from code", async () => {
+      teamsListFn.mockResolvedValueOnce([
+        { id: "superagent", name: "Ixora Assistant", is_component: false },
+        { id: "shop-team", name: "Shop Team", is_component: true },
+      ]);
+      selectFn.mockResolvedValueOnce("superagent").mockResolvedValueOnce("anthropic:claude-opus-4-6");
+      requestFn
+        .mockResolvedValueOnce([{ model: "anthropic:claude-opus-4-6", provider: "anthropic", id: "claude-opus-4-6" }])
+        .mockResolvedValueOnce({ component_id: "superagent", model: { id: "claude-opus-4-6", provider: "Anthropic" } });
+
+      await run(["teams", "set-model", "-o", "table"]);
+
+      expect(selectFn.mock.calls[0]?.[0]).toMatchObject({
+        message: "Team",
+        choices: [{ name: expect.stringContaining("Ixora Assistant"), value: "superagent" }],
+      });
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("teams set-model with only manifest teams says how a manifest team's model is set", async () => {
+      teamsListFn.mockResolvedValueOnce([{ id: "shop-team", name: "Shop Team", is_component: true }]);
+      const exitSpy = stubExit();
+      await run(["teams", "set-model", "-o", "table"]);
+      exitSpy.mockRestore();
+
+      expect(selectFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("A manifest team's model is set with model: in its manifest and ixora teams apply.");
+      expect(process.exitCode).toBe(1);
+    });
+
     it("teams set-model with no team_id chooses the team, then the model, keeping --member", async () => {
       teamsListFn.mockResolvedValueOnce([{ id: "ibmi-team", name: "IBM i team" }]);
       requestFn.mockResolvedValueOnce([
@@ -515,7 +559,11 @@ describe("set-model commands", () => {
 
     it.each([
       ["agents", agentsListFn, "No agents on test. Create one first: ixora agents init <dir>, then ixora agents apply <dir>"],
-      ["teams", teamsListFn, "No teams on test. Create one first: ixora teams apply <manifest>"],
+      [
+        "teams",
+        teamsListFn,
+        "No team on test takes a model from set-model. A manifest team's model is set with model: in its manifest and ixora teams apply.",
+      ],
     ])("%s set-model with nothing to choose says what to create", async (group, listFn, message) => {
       listFn.mockResolvedValueOnce([]);
       const exitSpy = stubExit();
