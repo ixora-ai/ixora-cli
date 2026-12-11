@@ -30,7 +30,7 @@ interface InterfaceInfo {
   kind: TargetKind;
   target_id: string;
   default_role: string | null;
-  /** It also answers untagged replies in a thread where it was mentioned or has posted. */
+  /** It also follows threads where it was mentioned or has posted, and may skip an untagged reply there. */
   reply_to_thread_after_mention: boolean;
   events_path: string;
   interactions_path: string;
