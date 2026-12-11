@@ -139,7 +139,7 @@ addCommand
   )
   .option(
     "--thread-follow-ups",
-    "Also answer untagged replies in a thread where the bot was mentioned or has posted (off unless given). " +
+    "Also follow threads where the bot was mentioned or has posted, and let it answer or skip untagged replies there (off unless given). " +
       "The Slack app then needs the message events and history scopes for those conversations",
   )
   .option(

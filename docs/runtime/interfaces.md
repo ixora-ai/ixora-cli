@@ -23,6 +23,7 @@ Anyone in the Slack workspace who can message the bot can use it. A Slack member
 - The session and its memory are kept under the member's Slack user ID.
 - When a tool call pauses for approval, the bot posts the request in the thread. The member who sent the message approves or rejects it there. A Slack run always pauses for a tool that needs approval, also when the agent's approval mode is `bypass`.
 - A bot for Ixora Assistant needs `--default-role`. Every Slack member holds that role on Ixora Assistant, which decides what they can read and run through it.
+- When Ixora Assistant starts a background run or a Task from a Slack thread, its bot posts the result in that same thread when the work finishes.
 
 ---
 
@@ -42,7 +43,7 @@ Success: Stored the Slack bot for agent:ibmi-agent on prod. Restart the instance
 - The bot token is the Slack app's Bot User OAuth Token (`xoxb-…`). The signing secret is on the app's Basic Information page.
 - In a terminal, the CLI asks for both values with masked prompts. Without a terminal, pipe them with `--credentials-stdin`: the bot token on the first line, the signing secret on the second.
 - No flag takes a value on the command line, where it would end up in shell history.
-- `--thread-follow-ups` makes the bot also answer an untagged reply in a thread where it was mentioned or has posted. It is off unless you give it. See [Thread follow-ups](#thread-follow-ups).
+- `--thread-follow-ups` makes the bot also follow a thread where it was mentioned or has posted, and decide whether to answer an untagged reply there. It is off unless you give it. See [Thread follow-ups](#thread-follow-ups).
 - Running `add` again for the same target replaces its credentials, its default role and its thread follow-ups setting: run without `--thread-follow-ups`, it turns the option off.
 - `-o json` prints the bot: `{type, kind, target_id, default_role, reply_to_thread_after_mention, events_path, interactions_path, status, created_at, updated_at, action}`.
 
@@ -72,7 +73,7 @@ Slack verifies the Request URL when you save it, so restart the instance before 
 
 ### Thread follow-ups
 
-By default a bot in a channel answers only a message that mentions it. A bot added with `--thread-follow-ups` also answers an untagged reply in a thread where it was mentioned or has posted, and runs it as its sender, as it runs a mention. The change applies after the instance restarts.
+By default a bot in a channel answers only a message that mentions it. A bot added with `--thread-follow-ups` also follows each thread where it was mentioned or has posted. For an untagged reply in such a thread, the bot reads the thread's opening message and its recent replies, and runs the reply as its sender, as it runs a mention. The agent then answers a reply that is meant for it, and may stay silent on one that is not, such as a side conversation between members. A silent turn posts nothing, but it is still stored as a run. A mention and a direct message are always answered. The change applies after the instance restarts.
 
 ```bash
 ixora interfaces add slack --agent ibmi-agent --thread-follow-ups -i prod
