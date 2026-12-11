@@ -38,7 +38,7 @@ printf '%s\n%s\n' "$SLACK_BOT_TOKEN" "$SLACK_SIGNING_SECRET" | ixora interfaces 
 Success: Stored the Slack bot for agent:ibmi-agent on prod. Restart the instance to apply it. Then set the Slack app's Event Subscriptions URL to <instance URL>/slack/ibmi-agent/events and its Interactivity URL to <instance URL>/slack/ibmi-agent/interactions.
 ```
 
-- Give exactly one of `--agent` and `--team`. The target is a built-in agent, an applied manifest agent, or a team. A bot for a manifest agent runs the agent's current published version.
+- Give exactly one of `--agent` and `--team`. The target is an applied manifest agent, Ixora Assistant (`--team superagent`), or a code-defined agent or team that a pack declares (the instance ships none). A bot cannot answer for a team applied from a manifest. A bot for a manifest agent runs the agent's current published version.
 - The bot token is the Slack app's Bot User OAuth Token (`xoxb-…`). The signing secret is on the app's Basic Information page.
 - In a terminal, the CLI asks for both values with masked prompts. Without a terminal, pipe them with `--credentials-stdin`: the bot token on the first line, the signing secret on the second.
 - No flag takes a value on the command line, where it would end up in shell history.

@@ -1310,9 +1310,9 @@ approval, or, with `--default`, the instance default for agents without their
 own setting. The setting is stored on the instance. It applies to the next run
 and every later one, with no restart, however the run starts: `agents run`,
 background runs, schedules, team members, runs Ixora Assistant starts, MCP,
-and `chat`. A team takes no mode of its own: each member of a team runs under
-its own mode. A team manifest's leader has no tools, so it has nothing to
-approve.
+and `chat`. A team takes no mode of its own: a team leader's own tools follow
+the instance default, and each member of a team runs under its own mode. A team
+manifest's leader has no tools, so it has nothing to approve.
 
 | Mode | Effect |
 |---|---|

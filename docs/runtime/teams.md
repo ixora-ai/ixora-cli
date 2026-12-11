@@ -207,7 +207,7 @@ ixora teams set-model superagent anthropic:claude-opus-4-6 --member platform-bui
 ixora teams set-model                  # in a terminal: choose the team, then the model
 ```
 
-A team applied from a manifest is answered with ``Team '<team>' not found. Run `ixora teams list` to see available IDs.`` Its leader runs the manifest's `model` while the instance catalog holds it, else the instance default, so change the `model` in its `team.yaml` and run `ixora teams apply`. Each member runs its own agent's model, which `ixora agents set-model` changes.
+A team applied from a manifest is answered with ``Team '<team>' not found. Run `ixora teams list` to see available IDs.`` Its leader runs the manifest's `model` while the instance catalog holds it, else the instance default, so change the `model` in its `team.yaml` and run `ixora teams apply`.
 
 - `[team_id]`: omit it in a terminal to choose from the instance's teams (`ixora teams list`). With no teams, it says to create one (`ixora teams apply <manifest>`).
 - `[model]` is `provider:model-id`. Omit it in a terminal to choose from the instance's catalog (`ixora models list`).
