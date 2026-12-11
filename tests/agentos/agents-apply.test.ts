@@ -389,7 +389,7 @@ describe("agents apply/diff", () => {
 
   it("init <dir> writes a starter folder whose id is the folder name, without a request", async () => {
     const dir = join(tmpDir, "agents", "jobs-monitor");
-    await run("init", dir);
+    await run("init", dir, "--source-type", "ibmi");
     expect(readFileSync(join(dir, "agent.yaml"), "utf8")).toContain("id: jobs-monitor\nname: Jobs Monitor\n");
     const manifest = readFileSync(join(dir, "agent.yaml"), "utf8");
     expect(manifest).toContain("apiVersion: ixora/v3\n");
@@ -407,9 +407,30 @@ describe("agents apply/diff", () => {
     expect(process.exitCode).toBe(0);
   });
 
+  it("init without --source-type lists the four types, points to prebuilt and writes nothing", async () => {
+    const dir = join(tmpDir, "order-holds");
+    await run("init", dir);
+    expect(stderr()).toContain(
+      "Pass --source-type postgres|mysql|sqlite|ibmi: the type of the starter's one source. For another Toolbox type, write the source by hand and pick its tools from `ixora agents prebuilt <type>`.",
+    );
+    expect(existsSync(dir)).toBe(false);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("init help says --source-type is required and points other types to agents prebuilt", () => {
+    const init = createProgram()
+      .commands.find((c) => c.name() === "agents")!
+      .commands.find((c) => c.name() === "init")!;
+    const help = init.helpInformation().replace(/\s+/g, " ");
+    expect(help).toContain("The type of the starter's one source (required)");
+    expect(help).toContain("`ixora agents prebuilt <type>`");
+    expect(help).toContain('choices: "postgres", "mysql", "sqlite", "ibmi"');
+    expect(help).not.toContain('default: "ibmi"');
+  });
+
   it("init --name sets the display name; -o json names the files", async () => {
     const dir = join(tmpDir, "holds");
-    await run("init", dir, "--name", "Order Holds", "-o", "json");
+    await run("init", dir, "--source-type", "ibmi", "--name", "Order Holds", "-o", "json");
     expect(readFileSync(join(dir, "agent.yaml"), "utf8")).toContain("id: holds\nname: Order Holds\n");
     expect(JSON.parse(stdout())).toEqual({
       agent_id: "holds",
@@ -419,7 +440,7 @@ describe("agents apply/diff", () => {
 
   it("init refuses a folder name that is not an agent id", async () => {
     const dir = join(tmpDir, "Order_Holds");
-    await run("init", dir);
+    await run("init", dir, "--source-type", "ibmi");
     expect(stderr()).toContain("Folder name 'Order_Holds' is not an agent id; use 'order-holds'");
     expect(existsSync(dir)).toBe(false);
     expect(process.exitCode).toBe(1);
@@ -427,7 +448,7 @@ describe("agents apply/diff", () => {
 
   it("init reports a folder it cannot create as a user error", async () => {
     write("taken", "a file, not a folder\n");
-    await run("init", join(tmpDir, "taken", "order-holds"));
+    await run("init", join(tmpDir, "taken", "order-holds"), "--source-type", "ibmi");
     expect(stderr()).toContain(`Error: Could not create ${join(tmpDir, "taken", "order-holds")}:`);
     expect(process.exitCode).toBe(1);
   });
@@ -435,7 +456,7 @@ describe("agents apply/diff", () => {
   it("init stops at an existing file before writing anything", async () => {
     const dir = join(tmpDir, "order-holds");
     write("order-holds/instructions.md", "Mine.\n");
-    await run("init", dir);
+    await run("init", dir, "--source-type", "ibmi");
     expect(stderr()).toContain(`${join(dir, "instructions.md")} already exists; nothing was written.`);
     expect(existsSync(join(dir, "agent.yaml"))).toBe(false);
     expect(readFileSync(join(dir, "instructions.md"), "utf8")).toBe("Mine.\n");

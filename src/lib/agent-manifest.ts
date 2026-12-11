@@ -679,7 +679,7 @@ export async function submitBundle(
 export const SCHEMA_URL =
   "https://raw.githubusercontent.com/ixora-ai/ixora/main/docs/schemas/agent-manifest.v3.schema.json";
 
-/** The source types `agents init --source-type` scaffolds; `ibmi` is the default. */
+/** The source types `agents init --source-type` scaffolds; the flag is required. */
 export const SOURCE_TYPES = ["postgres", "mysql", "sqlite", "ibmi"] as const;
 export type SourceType = (typeof SOURCE_TYPES)[number];
 
@@ -765,7 +765,7 @@ ${limit("?")}`,
 }
 
 /**
- * The starter `ixora agents init <dir> [--source-type <type>]` writes: a
+ * The starter `ixora agents init <dir> --source-type <type>` writes: a
  * manifest with one source (its password a `${NAME}` reference that apply
  * resolves from the environment), one SQL tool, the type's prebuilt tools,
  * and instructions. SQLite's prebuilt `execute_sql` is left off, because it

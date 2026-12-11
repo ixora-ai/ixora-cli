@@ -14,7 +14,7 @@ ixora agents continue <agent_id> <run_id> --session-id <session_id> [--confirm |
 ixora agents pending [run_id]
 ixora agents resume <agent_id> <run_id>
 ixora agents cancel <agent_id> <run_id>
-ixora agents init <dir> [--name <name>] [--source-type postgres|mysql|sqlite|ibmi]
+ixora agents init <dir> --source-type postgres|mysql|sqlite|ibmi [--name <name>]
 ixora agents apply <manifest|dir> [--dry-run] [--expect-version <n>] [--connection <source>=<name> …] [--yes] [--trust <source>=sha256:…]
 ixora agents diff <manifest|dir> [--connection <source>=<name> …] [--yes] [--trust <source>=sha256:…]
 ixora agents sources <agent_id>
@@ -626,7 +626,7 @@ schedules are **wiring** on the instance
 
 The usual loop:
 
-1. `ixora agents init agents/order-holds` creates a starter folder.
+1. `ixora agents init agents/order-holds --source-type ibmi` creates a starter folder.
 2. `ixora explore -c <connection> tool <name> agents/order-holds` runs one of
    its IBM i SQL tools read-only ([`explore`](explore.md)).
 3. `ixora agents diff agents/order-holds` shows what `apply` would change.
@@ -774,7 +774,7 @@ Every skill and toolkit lives in one scope:
 Create a starter `ixora/v3` agent folder. No server call.
 
 ```bash
-ixora agents init agents/order-holds
+ixora agents init agents/order-holds --source-type ibmi
 ixora agents init agents/sales --source-type postgres --name 'Sales'
 ```
 
@@ -787,7 +787,10 @@ Next: edit the source in agents/order-holds/agent.yaml, or name a stored connect
   not `Order_Holds`. Otherwise the command names the id to use and exits `1`.
 - `--name` sets the display name. Default: the id's words, capitalized.
 - `--source-type postgres|mysql|sqlite|ibmi` picks the type of the one source,
-  `main`. Default: `ibmi`.
+  `main`. It is required: without it the command lists the four types and
+  exits `1`. For another Toolbox type, start from any starter, write the
+  source by hand, and pick its tools from
+  [`ixora agents prebuilt <type>`](#prebuilt-type).
 - `agent.yaml` has the `$schema` line, the source, one SQL tool that reads
   only the catalog (`system_status` for IBM i), and the type's prebuilt tools
   (for IBM i, the `sql`, `discovery` and `cl` toolsets). `instructions.md` tells

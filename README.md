@@ -34,11 +34,11 @@ ixora agents apply agents/order-status --connection main=shop  # run its source 
 ixora agents run order-status 'Which tables hold orders?'
 ```
 
-For an IBM i, store the connection with `--type ibmi` and start from `ixora agents init <dir>`, whose source type defaults to `ibmi`:
+For an IBM i, store the connection with `--type ibmi` and start from `ixora agents init <dir> --source-type ibmi`:
 
 ```sh
 ixora connections add devuser@acmedev --type ibmi --host acmedev.example.com --user DEVUSER
-ixora agents init agents/order-holds
+ixora agents init agents/order-holds --source-type ibmi
 ixora agents apply agents/order-holds --connection main=devuser@acmedev
 ```
 

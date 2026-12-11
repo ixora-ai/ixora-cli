@@ -1,6 +1,6 @@
 # The agent manifest: `agent.yaml` (ixora/v3)
 
-`ixora agents apply <file|dir>` and `ixora agents diff <file|dir>` read one manifest: a file, or a folder holding `agent.yaml`. The CLI checks the top-level keys, reads each `${NAME}` secret of an inline source, then sends the manifest, the files it references (`instructions: {file}`, `tool_files`), and its git source (tag or branch, commit, dirty) to the instance, which validates, compiles, and versions it. `ixora agents init <dir>` writes a starter folder.
+`ixora agents apply <file|dir>` and `ixora agents diff <file|dir>` read one manifest: a file, or a folder holding `agent.yaml`. The CLI checks the top-level keys, reads each `${NAME}` secret of an inline source, then sends the manifest, the files it references (`instructions: {file}`, `tool_files`), and its git source (tag or branch, commit, dirty) to the instance, which validates, compiles, and versions it. `ixora agents init <dir> --source-type <type>` writes a starter folder.
 
 Contents: [Every key](#every-key) · [Sources](#sources) · [Prebuilt tools](#prebuilt-tools) · [Toolkits](#toolkits) · [File systems](#file-systems) · [Skills](#skills) · [Versions](#versions) · [Who runs on which connection](#who-runs-on-which-connection) · [`options`](#options) · [Errors and their fixes](#errors-and-their-fixes)
 

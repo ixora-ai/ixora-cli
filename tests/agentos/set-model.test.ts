@@ -560,7 +560,7 @@ describe("set-model commands", () => {
     });
 
     it.each([
-      ["agents", agentsListFn, "No agents on test. Create one first: ixora agents init <dir>, then ixora agents apply <dir>"],
+      ["agents", agentsListFn, "No agents on test. Create one first: ixora agents init <dir> --source-type <type>, then ixora agents apply <dir>"],
       [
         "teams",
         teamsListFn,

@@ -884,13 +884,13 @@ describe("agents with ixora/v3 sources", () => {
     expect(stdout()).not.toMatch(/PROFILE|Schedulable/);
   });
 
-  it("init --source-type writes a v3 starter; plain init writes the IBM i one", async () => {
+  it("init --source-type writes a v3 starter of that type", async () => {
     await run("init", join(tmpDir, "order-desk"), "--source-type", "postgres");
     const v3 = readFileSync(join(tmpDir, "order-desk", "agent.yaml"), "utf8");
     expect(v3).toContain("apiVersion: ixora/v3");
     expect(v3).toContain("password: ${ORDER_DESK_PASSWORD}");
     expect(stdout()).toContain(`Next: edit the source in ${join(tmpDir, "order-desk", "agent.yaml")}`);
-    await run("init", join(tmpDir, "plain"));
+    await run("init", join(tmpDir, "plain"), "--source-type", "ibmi");
     const plain = readFileSync(join(tmpDir, "plain", "agent.yaml"), "utf8");
     expect(plain).toContain("apiVersion: ixora/v3");
     expect(plain).toMatch(/sources:\n {2}main:\n {4}type: ibmi\n/);

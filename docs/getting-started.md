@@ -124,7 +124,7 @@ ixora agents apply agents/order-status --connection main=shop
 ixora agents run order-status 'Which tables hold orders?'
 ```
 
-For an IBM i, start from `ixora agents init agents/order-holds` (the default source type is `ibmi`) and apply it with `--connection main=devuser@acmedev`.
+For an IBM i, start from `ixora agents init agents/order-holds --source-type ibmi` and apply it with `--connection main=devuser@acmedev`.
 
 Before an IBM i agent runs SQL it wrote, a CL command, or a tool that changes data, the run pauses and exits with code `4`:
 

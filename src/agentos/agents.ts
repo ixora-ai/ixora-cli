@@ -979,11 +979,19 @@ agentsCommand
   )
   .option("--name <name>", "Display name (default: the id's words, capitalized)")
   .addOption(
-    new Option("--source-type <type>", "The type of the starter's one source")
-      .choices(SOURCE_TYPES)
-      .default("ibmi"),
+    new Option(
+      "--source-type <type>",
+      "The type of the starter's one source (required). For another Toolbox type, write the source by hand and pick its tools from `ixora agents prebuilt <type>`",
+    ).choices(SOURCE_TYPES),
   )
-  .action((dir: string, options: { name?: string; sourceType: SourceType }, cmd) => {
+  .action((dir: string, options: { name?: string; sourceType?: SourceType }, cmd) => {
+    if (!options.sourceType) {
+      writeError(
+        `Pass --source-type ${SOURCE_TYPES.join("|")}: the type of the starter's one source. For another Toolbox type, write the source by hand and pick its tools from \`ixora agents prebuilt <type>\`.`,
+      );
+      process.exitCode = 1;
+      return;
+    }
     const id = basename(resolve(dir));
     if (slugify(id) !== id) {
       writeError(`Folder name '${id}' is not an agent id; use '${slugify(id)}'`);
@@ -2027,7 +2035,7 @@ async function confirmLends(
 async function chooseAgent(cmd: Command, client: AgentOSClient): Promise<string> {
   if (!canPick(cmd)) throw needArgument("an agent ID", "ixora agents list");
   return pickOne("Agent", componentChoices(await client.agents.list()), {
-    empty: `No agents on ${instanceLabel(cmd)}. Create one first: ixora agents init <dir>, then ixora agents apply <dir>`,
+    empty: `No agents on ${instanceLabel(cmd)}. Create one first: ixora agents init <dir> --source-type <type>, then ixora agents apply <dir>`,
   });
 }
 
