@@ -91,8 +91,8 @@ $ ixora roles list -i prod
   NAME             DEFAULT   SCOPES   USERS   SERVICE ACCOUNTS   GRANTABLE   DESCRIPTION
  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   admin (locked)             1        1       0                  ✓           Administers the instance: every scope.
-  scheduler (locked)         20       0       1                              Runs schedules and Routines for their owners. Held only by the scheduler's service account, scheduler-worker.
   member           ✓         46       3       1                  ✓           Builds and runs agents on their own connections.
+  scheduler (locked)         20       0       0                              Runs schedules and Routines for their owners. Held only by the scheduler's service account, scheduler-worker.
   orders-portal              2        0       1                  ✓           The orders portal runs one agent.
 ```
 
