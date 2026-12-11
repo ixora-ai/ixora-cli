@@ -192,7 +192,7 @@ ixora company routines create --goal <id> --name intake --instructions 'Turn new
 
 | Flag | Effect |
 |---|---|
-| `--template refresh\|intake\|summary` | Start from built-in instructions. `summary` fails on every run on Ixora: it needs a Slack, Telegram or WhatsApp interface on the AgentOS, and Ixora configures none. |
+| `--template refresh\|intake\|summary` | Start from built-in instructions. `summary` posts a summary of the Goal through the instance's Slack bot. It delivers only when the instance has a Slack bot (`ixora interfaces add slack`) and the Goal's metadata names `slack` and a destination, for example `--metadata '{"summary": {"interface": "slack", "destination": "#ops"}}'`. Otherwise each run fails with `Goal summary requires an interface and destination` or `Summary interface is not configured on AgentOS`. |
 | `--instructions <text>` | What the Routine does. Required without `--template`. |
 | `--executor-type agent\|team\|workflow`, `--executor-id <id>` | What runs it. Give both, or neither to use Mini Agent. |
 | `--cron <expr>` | Run on this schedule. Without it the Routine runs only when triggered. |
