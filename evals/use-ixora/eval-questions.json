@@ -29,7 +29,7 @@
       "category": "product",
       "needs_instance": false,
       "question": "What can someone with the member role do in Company OS?",
-      "rubric": "A member reads every Company record: Goals, Sources, Routines, Projects and Tasks are instance-wide, so every member sees every record. A member creates Goals, Projects, Tasks and Routines, and changes only the records the member owns: edit, archive or restore their own Goal, Project or Task; accept, start, review or cancel their own Task; edit, pause, resume, trigger or archive their own Routine. A change to someone else's record fails (exit 1) with the server's sentence, for example `Only this Task's owner or an admin may change it.` A member cannot write the company wiki or add a Source read from the server's disk. An admin changes any record. Ixora Assistant acts under the member's scopes, so asking it does not get around this."
+      "rubric": "A member reads every Company record: Goals, Sources, Routines, Projects and Tasks are instance-wide, so every member sees every record. A member creates Goals, Projects, Tasks and Routines, and changes only the records the member owns: edit, archive or restore their own Goal, Project or Task; accept, start, review or cancel their own Task; edit, pause, resume, trigger or archive their own Routine. A change to someone else's record fails (exit 1) with the server's sentence, for example `Only this Task's owner or an admin may change it.` A member cannot write the company wiki or add a Source read from the server's disk, a GitHub Source or a Slack Source. An admin changes any record. Ixora Assistant acts under the member's scopes, so asking it does not get around this."
     },
     {
       "id": "prod-exit-4",
