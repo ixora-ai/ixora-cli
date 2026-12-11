@@ -1,17 +1,17 @@
 # `ixora company`
 
-Company OS organizes an instance's work. A **Goal** is an objective the company works toward. Each Goal has **Sources** it reads (git repositories, markdown files, websites) and **Routines** (runs of an agent, team, or workflow, on a cron schedule or on demand, that work on that one Goal). **Projects** are outcomes, and **Tasks** are units of work in a Project, each carried out by a run. A Project or a Task serves a Goal or stands on its own. `ixora company` reads and changes all of them, and sets up a first Goal from a file.
+Company OS organizes an instance's work. A **Goal** is an objective the company works toward. Each Goal has **Sources** it reads (git repositories, GitHub issues and pull requests, markdown files, websites, Slack channels) and **Routines** (runs of an agent, team, or workflow, on a cron schedule or on demand, that work on that one Goal). **Projects** are outcomes, and **Tasks** are units of work in a Project, each carried out by a run. A Project or a Task serves a Goal or stands on its own. `ixora company` reads and changes all of them, shows what waits on a person, and sets up a first Goal from a file.
 
 ```bash
 ixora company show
 ixora company set [--name <name>] [--description <text>]
 ixora company goals list | get [id] | create | update <id> | delete <id> | restore <id>
-ixora company sources list | add | remove <id> | restore <id>
+ixora company sources list | add | update <id> | remove <id> | restore <id>
 ixora company routines list | get [id] | create | update <id> | trigger <id> | pause <id> | resume <id> | runs <id> | archive <id> | restore <id>
 ixora company projects list | get [id] | create | update <id> | approve <id> | complete <id> | cancel <id> | delete <id> | restore <id>
-ixora company tasks list | get [id] | create | update <id> | accept <id> | start <id> | revise <id> | review <id> | complete <id> | cancel <id> | backlog <id> | cancel-run <id> | runs <id> | files [id] | file [id] [path] | delete <id> | restore <id>
+ixora company tasks list | get [id] | create | update <id> | accept <id> | answer <id> | start <id> | revise <id> | review <id> | complete <id> | cancel <id> | backlog <id> | cancel-run <id> | runs <id> | files [id] | file [id] [path] | delete <id> | restore <id>
 ixora company tasks context list <id> | add <id> | remove <id> <entry_id>
-ixora company notes list | get [path]
+ixora company attention list | counts
 ixora company apply <file> [--dry-run]
 ```
 
@@ -35,7 +35,7 @@ Each route checks a scope; `ixora roles show <role>` lists what a role holds.
 | `goals list`, `get` | `goals:read` |
 | `goals create`, `update` | `goals:write` |
 | `goals delete`, `restore` | `goals:delete` |
-| `sources list` / `add` / `remove` | `sources:read` / `sources:write` / `sources:delete`. Adding a Source read from the server's disk also needs the admin role |
+| `sources list` / `add`, `update` / `remove` | `sources:read` / `sources:write` / `sources:delete`. A `github` or `slack` Source, and a Source read from the server's disk, also need the admin role |
 | `routines list`, `get` | `routines:read` (`runs` also needs `schedules:read`) |
 | `routines create`, `update`, `trigger`, `pause`, `resume` | `routines:write` and `schedules:write`, plus permission to run the Routine's executor |
 | `routines archive` | `routines:delete` and `schedules:delete` |
@@ -44,10 +44,10 @@ Each route checks a scope; `ixora roles show <role>` lists what a role holds.
 | `projects delete`, `restore` | `projects:delete` |
 | `tasks list`, `get`, `runs` | `tasks:read` |
 | `tasks files`, `file` | `tasks:read` and `wiki:read` |
-| `notes list`, `get` | `wiki:read` |
 | `tasks create`, `update` | `tasks:write` |
 | `tasks revise`, `review`, `complete`, `cancel`, `backlog` | `tasks:read` and `tasks:write` |
 | `tasks accept` | `tasks:read` and `tasks:write`, plus permission to run the executor it names |
+| `tasks answer` | `tasks:read` and `tasks:write`, plus permission to run the Task's executor |
 | `tasks cancel-run` | `tasks:read` and `tasks:write`, plus permission to run the Task's executor |
 | `tasks start` | `tasks:read`, `tasks:write` and `wiki:read`, plus permission to run the Task's executor |
 | `tasks delete` | `tasks:read` and `tasks:delete` |
@@ -55,6 +55,7 @@ Each route checks a scope; `ixora roles show <role>` lists what a role holds.
 | `tasks context list` | `tasks:read` |
 | `tasks context add` | `tasks:read`, `tasks:write` and `wiki:read` |
 | `tasks context remove` | `tasks:write` |
+| `attention list`, `counts` | `tasks:read` |
 | `apply` | `goals:write`; `sources:write` when the file has Sources, and the admin role when one is read from the server's disk; `routines:write` and `schedules:write` when it has Routines. In a table, `apply` also reads `company-setup` first to report what it added; without `goals:read` it still applies and prints a shorter summary. |
 
 Company records are shared to read: every user with the read scope sees every Goal, Source, Routine, Project, and Task.
@@ -69,9 +70,11 @@ A record belongs to the user who created it (`Created by`, `Owner`). The member 
 | `apply` | No Goal exists yet, or they own the `company-setup` Goal |
 | Edit, pause, resume, trigger, or archive a Routine | They own the Routine |
 | Edit, approve, complete, cancel, archive, or restore a Project (restore: also every Task its archive took) | They own the Project |
-| Edit, accept, start, review, cancel, archive, or restore a Task; attach or remove its context | They own the Task |
+| Edit a Source | They own the Source, and it is not read from the server's disk |
+| Edit, accept, answer, start, review, cancel, archive, or restore a Task; attach or remove its context | They own the Task |
 | Write the company wiki; delete a Routine for good | Never (admin) |
-| Add or restore a Source read from the server's disk (`markdown`, or `git` that is not an `https://` URL), also through `apply` | Never (admin) |
+| Add, edit or restore a Source read from the server's disk (`markdown`, or `git` that is not an `https://` URL), also through `apply` | Never (admin) |
+| Add, edit or restore a `github` or `slack` Source, also through `apply` | Never (admin) |
 
 - A change to someone else's record exits `1` with the server's message, for example `Error: Only this Task's owner or an admin may change it.` (the API answers `403` with `error_id: not_owner`).
 - A record your service account created is yours too, whichever credential you use.
@@ -115,8 +118,8 @@ ixora company goals delete <id> [--yes] [--dry-run]
 ixora company goals restore <id>
 ```
 
-- `list` columns: `ID`, `NAME`, `PROJECTS`, `OPEN TASKS` (backlog, ready, in progress, in review), `ROUTINES`, `ARCHIVED`, `UPDATED`. Archived Goals are left out unless `--include-deleted`.
-- `get` shows the task counts by status, the linked Routine ids, and the archive window. Without an id, it asks you to choose in a terminal.
+- `list` columns: `ID`, `NAME`, `PROJECTS`, `OPEN TASKS` (backlog, ready, in progress, in review), `ROUTINES`, `SOURCES`, `ARCHIVED`, `UPDATED`. The Routine and Source counts leave out archived and removed records. Archived Goals are left out unless `--include-deleted`.
+- `get` shows the task counts by status, the Routine count with the linked Routine ids, the Source count, and the archive window. Without an id, it asks you to choose in a terminal.
 - `--metadata` takes a JSON object, such as `'{"archive_window_days": 30}'`. On `update` it replaces the whole object; the linked Routine ids are kept.
 - `update --objective ''` clears the objective.
 
@@ -143,6 +146,7 @@ Archiving pauses the Goal's Routines. Its Sources stop appearing in `sources lis
 ixora company sources list [--goal <id>] [--include-deleted]
 ixora company sources add --goal <id> --type git --ref https://github.com/acme/payroll \
   [--credential-ref GITHUB_TOKEN] [--config '{"branch": "main", "paths": ["docs"]}']
+ixora company sources update <id> [--ref <reference>] [--config <json> | --reset-config]
 ixora company sources remove <id> [--yes] [--dry-run]
 ixora company sources restore <id>
 ```
@@ -150,14 +154,17 @@ ixora company sources restore <id>
 | `--type` | `--ref` |
 |---|---|
 | `git` | A GitHub HTTPS repository URL, or an absolute path on the server (read only; admin only) |
+| `github` | A repository as `owner/repo`; the Goal reads its issues and pull requests (admin only) |
 | `markdown` | A markdown file on the server (admin only) |
 | `website` | A public `http` or `https` URL |
+| `slack` | A channel name such as `#ops`, or a channel ID; read through the instance's Slack interface (admin only) |
 
-- Only an admin adds or restores a Source read from the server's disk: a `markdown` Source, or a `git` Source that is not an `https://` URL. A member gets `403 not_owner`.
+- Only an admin adds, edits or restores a `github` or `slack` Source, or a Source read from the server's disk: a `markdown` Source, or a `git` Source that is not an `https://` URL. A member gets `403` with the server's message.
 - Every user with `sources:read`, which members hold, can read the whole file or folder behind such a Source through the agents' Company tools. Add only paths every member may read.
 - A reference cannot carry credentials, a query string, or a fragment.
 - `--credential-ref` names an environment variable on the server that holds the credential. It is never the secret itself.
-- `--config` accepts `paths` (a list of file paths) and, for `git`, `branch`.
+- `--config` accepts `paths` (a list of file paths) and, for `git`, `branch`. A `github` Source takes `kinds` (`issues`, `pull_requests`), `state` (`open`, `closed`, `all`), `labels` and `days`; a `slack` Source takes `lookback_hours` and no `--credential-ref`.
+- `update` changes what a Source reads: `--ref` replaces the reference, `--config` replaces the whole config, and `--reset-config` clears it so the Source reads with its defaults. The type and credential stay. The server checks the new values as it does on `add`.
 - Adding the same reference twice creates two Sources.
 - `remove` asks first, like `goals delete`. `--dry-run` prints the plan without checking the Source exists: the server has no single-Source read.
 
@@ -173,7 +180,7 @@ ixora company routines get [id] [--include-deleted]
 ixora company routines runs <id>
 ```
 
-- `list` columns: `ID`, `NAME`, `GOAL`, `SCHEDULE` (the cron expression, or `on demand`), `ENABLED`, `LAST RUN`, `NEXT RUN`, `ARCHIVED`. `--sort-by` takes `created_at`, `updated_at`, `next_run_at`, `schedule_type`, or `enabled`.
+- `list` columns: `ID`, `NAME`, `GOAL`, `SCHEDULE` (the cron expression, or `on demand`; `cron` under `-o json`), `ENABLED`, `LAST RUN`, `NEXT RUN`, `ARCHIVED`. `--sort-by` takes `created_at`, `updated_at`, `next_run_at`, `schedule_type`, or `enabled`.
 - `get` without an id asks you to choose in a terminal.
 - `runs` columns: `ID`, `ATTEMPT`, `STATUS`, `RUN ID`, `TRIGGERED`, `COMPLETED`, `BY`, `ERROR`. `ERROR` is the HTTP status and the refusal's `error_id` (for example `403 schedule_owner_denied`), or the error message; `-o json` has the full error.
 
@@ -268,12 +275,12 @@ A Task belongs to one Project. In a Project that has a Goal, the Task takes that
 | `backlog` | Proposed, not accepted |
 | `ready` | Accepted, with an executor; not started |
 | `in_progress` | A run is queued or going |
-| `in_review` | The run ended (completed, failed, or cancelled); waiting for a person to review it |
+| `in_review` | The run ended (completed, failed, or cancelled); waiting for a person to review it, or to answer the question the run asked |
 | `done` | Done |
 | `cancelled` | Cancelled; it can be moved back |
 
 ```bash
-ixora company tasks list [--goal <id> | --no-goal] [--project <id>] [--status <status>] [--failed] [--include-deleted] [--sort-by created_at|updated_at] [--sort-order asc|desc]
+ixora company tasks list [--goal <id> | --no-goal] [--project <id>] [--status <status>] [--failed] [--needs-input] [--include-deleted] [--sort-by created_at|updated_at] [--sort-order asc|desc]
 ixora company tasks get [id] [--include-deleted]
 ixora company tasks create --title 'Clear QSYSOPR backlog' [--project <id>] [--goal <id>] [--brief <text>]
 ixora company tasks update <id> [--title <title>] [--brief <text>] [--project <id>]
@@ -284,9 +291,9 @@ ixora company tasks delete <id> [--yes] [--dry-run]
 ixora company tasks restore <id>
 ```
 
-- `list` columns: `ID`, `TITLE`, `PROJECT`, `STATUS`, `EXECUTOR` (`<type>:<id>`), `LAST RUN` (the run's status), `ARCHIVED`, `UPDATED`. `--failed` lists only Tasks whose last run failed or was cancelled.
+- `list` columns: `ID`, `TITLE`, `PROJECT`, `STATUS`, `EXECUTOR` (`<type>:<id>`), `LAST RUN` (the run's status), `ARCHIVED`, `UPDATED`. `--failed` lists only Tasks whose last run failed or was cancelled. `--needs-input` lists only Tasks whose run asked a person a question; `STATUS` reads `in_review (needs input)` for them.
 - `list --no-goal` lists only Tasks with no Goal. A Task in the Default Project can have a Goal, so this is not the same list as `--project default`. `--goal` and `--no-goal` together exit `1`, as on `projects list`.
-- `get` shows the status, executor, brief, last run, the run's error and result, the session id, and the steps the Task allows next. `Next steps` names the commands that apply now; `Blocked` names the others with the server's reason. For a Backlog Task, `start` needs `--executor-type` and `--executor-id`. Without an id, it asks you to choose in a terminal. The result is cut at 500 characters; `-o json` has all of it.
+- `get` shows the status, executor, brief, last run, the run's error and result, the question the run asked with the attempt that asked it, how long the Task has waited, the session id, and the steps the Task allows next. `Next steps` names the commands that apply now; `Blocked` names the others with the server's reason. For a Backlog Task, `start` needs `--executor-type` and `--executor-id`. Without an id, it asks you to choose in a terminal. The result is cut at 500 characters; `-o json` has all of it.
 - `create` adds the Task to Backlog. Without `--project` it goes into the Default Project. `--goal` is needed only there: in any other Project the Task takes the Project's Goal, and a different `--goal` is refused.
 - `update` changes the title, brief, or Project. Outside Backlog only the title and the Project can change: anything else exits `1` with `The Task is accepted, so only its title and Project can change. Move it back with ixora company tasks backlog <id> to change the rest.`
 - `update --project <id>` moves the Task. A Task that has a Goal moves to another Project of that Goal, or to the Default Project (`--project default`). A Task with no Goal takes the Goal of the Project it moves into. An accepted Task moves while it is Ready, In review, or Done, into an active Project; the server's refusal says why when it does not.
@@ -329,13 +336,14 @@ ixora company tasks context remove <id> <entry_id>
 | Command | Moves to | Notes |
 |---|---|---|
 | `accept <id> [--executor-type agent\|team\|workflow --executor-id <id>]` | `ready` | Names the executor. Without the flags the Task keeps its executor, or runs on Mini Agent when it has none. On a Ready Task, `accept` with the flags changes the executor. The new executor starts from the brief, in a new session when the earlier executor already ran the Task. An In review Task is refused; use `revise`. |
-| `revise <id> --reason <feedback>` | `ready` | From In review only; any other status is refused. The reason is the feedback the next run acts on. |
+| `revise <id> --reason <feedback>` | `ready` | From In review only; any other status is refused. The reason is the feedback the next run acts on. A Task whose run asked a question is refused with the question; use `answer`. |
+| `answer <id> --answer <text>` | `ready` | For a Task whose run asked a question. The answer starts the next attempt. |
 | `review <id>` | `in_review` | Needs an earlier run unless the Task is In progress. |
 | `complete <id>` | `done` | Needs an earlier run unless the Task is In review. |
 | `cancel <id>` | `cancelled` | |
 | `backlog <id>` | `backlog` | Clears the executor and the acceptance. A cancelled proposal keeps the executor it suggested. |
 
-Each takes `--reason <text>`; without it the reason is `Accepted`, `Moved to review`, `Completed`, `Cancelled`, or `Returned to Backlog` (`revise` requires it).
+Each but `answer` takes `--reason <text>`; without it the reason is `Accepted`, `Moved to review`, `Completed`, `Cancelled`, or `Returned to Backlog` (`revise` requires it).
 
 The CLI reads the Task first and checks the move against the steps the server allows (`allowed_transitions`). A move it does not allow exits `1` without changing anything, with the reason and the steps that apply:
 
@@ -344,6 +352,21 @@ Error: Cannot complete Task 3f0c9e4a-…: Completion requires a previous Task at
 ```
 
 A Task whose run is going cannot leave In progress. Cancel the run with `cancel-run <id>`, then move the Task.
+
+### Answering a Task's question
+
+A run can end by asking a person a question. The Task then waits In review, and `tasks get` shows the question:
+
+```text
+Question:       Which library holds the payroll files, ACMEDEV or ACMEPRD? (attempt 2)
+Next steps:     backlog, answer, complete, cancel
+```
+
+```bash
+ixora company tasks answer <id> --answer 'ACMEDEV'
+```
+
+`answer` moves the Task to Ready and sends the answer for the attempt that asked, so the next attempt starts with the question and the answer. When another answer or run came first, it exits `1` with `Task <id> changed since it was read.` Read the Task again with `tasks get`. `revise`, `accept` and `start` on such a Task exit `1` with the question and the `answer` command.
 
 The steps the server lists do not check the Project. A move to Ready in a proposed Project exits `1` with `Task <id>'s Project is proposed. Approve it first with ixora company projects approve <project_id>.`, and a move in a cancelled Project with `Task <id>'s Project is cancelled, so the Task can only be cancelled.`
 
@@ -387,6 +410,7 @@ Refusals:
 | The Project is proposed | `Task <id>'s Project is proposed. Approve it first with ixora company projects approve <project_id>.` |
 | An IBM i agent with an unbound profile (`409 bindings_required`) | `Run refused: <agent> has N profile unbound (...), and scheduled and Company runs use bindings only, never a default connection. Run: ixora agents bind <agent> <connection>` |
 | The earlier run is still being released from the queue | `Task <id>'s earlier run is still being released from the queue. Start it again in a few seconds; ixora company tasks get <id> shows its last run.` |
+| The run asked a question that is not answered yet | `Task <id>'s run asked a question. Read it with ixora company tasks get <id>. Answer it with ixora company tasks answer <id> --answer '<text>'; the next attempt starts with the answer.` |
 | The last run completed and the Task is not In review or Ready (rare) | `Task <id>'s last run completed and the Task is <status>. Move it to review with ixora company tasks review <id>, then start or revise it.` |
 
 Company runs use profile bindings only, never a default connection. Bind the agent with the command the message names, then start again.
@@ -403,19 +427,38 @@ Company runs use profile bindings only, never a default connection. Bind the age
 
 ## Files
 
-Agents write files while they work: each Task has its own folder, and the shared notes hold what is not tied to one Task. `tasks files` and `tasks file` read a Task's folder; `notes` reads the shared notes.
+Agents write files while they work, and each Task has its own folder. `tasks files` lists a Task's folder, and `tasks file` prints one file from it.
 
-```bash
-ixora company notes list [--limit <n>] [--page <n>]
-ixora company notes get [path] [--offset <n>]
-```
-
-- `list` columns: `PATH`, `BYTES`, `VERSION`, `UPDATED`. `--limit` is at most 200.
-- `get` and `tasks file` print the whole file. The server returns at most 40,000 characters a read, so the CLI reads on until the end. `--offset <n>` reads one part only, from that character, and prints the offset of the next part on stderr. `-o json` returns `content`, `metadata`, and `next_offset`.
-- Without a path, `get` and `tasks file` ask you to choose from the 50 newest files in a terminal.
+- `tasks files` columns: `PATH`, `BYTES`, `VERSION`, `UPDATED`. `--limit` is at most 200.
+- `tasks file` prints the whole file. The server returns at most 40,000 characters a read, so the CLI reads on until the end. `--offset <n>` reads one part only, from that character, and prints the offset of the next part on stderr. `-o json` returns `content`, `metadata`, and `next_offset`.
+- Without a path, `tasks file` asks you to choose from the 50 newest files in a terminal.
 - A path that does not exist exits `1` with `File not found.`
 - The files are read-only from the CLI.
 - The instance must run agno 3.2.1 or later. An older one exits `1` with `<instance> does not serve Company files: its AgentOS needs agno 3.2.1 or later, with a company configured.`
+
+---
+
+## Attention
+
+`attention` shows the Projects and Tasks that wait on a person: a proposed Project, a proposed Task in Backlog, a Task whose run asked a question, a Task in review, and a Task whose run failed.
+
+```bash
+ixora company attention list [--view me|shared|team|all] [--kind <kind>] [--goal <id>] [--creator-type <type>] [--creator-id <id>] [--limit <n>] [--page <n>]
+ixora company attention counts [--view me|shared|team|all] [--kind <kind>] [--goal <id>] [--creator-type <type>] [--creator-id <id>]
+```
+
+| Flag | Selects |
+|---|---|
+| `--view me` | Items waiting on you: the outcome of a run you started |
+| `--view shared` | Items waiting on no one person |
+| `--view all` | Every item you can read |
+| `--view team` | The server's default: the shared items, plus everyone's outcomes when the caller has no user identity |
+| `--kind` | `project_proposed`, `proposed`, `needs_input`, `in_review` or `failed` |
+| `--creator-type`, `--creator-id` | Who created the item: `user`, `routine`, `schedule`, `service_account` or `unknown`, and its id |
+
+- `list` columns: `KIND`, `ID`, `TITLE`, `GOAL`, `CREATED BY` (`<type>:<id>`), `WAITING ON`, `SINCE`, `QUESTION OR REASON`. The oldest item comes first. `-o json` also has the item's Sources and the actions it allows.
+- `counts` shows the total and the count of each kind, with the same filters.
+- Answer a `needs_input` item with `tasks answer <id>`, accept a `proposed` one with `tasks accept <id>`, and approve a `project_proposed` one with `projects approve <id>`.
 
 ---
 
@@ -434,7 +477,7 @@ sources:
 routines:
   - name: nightly
     template: refresh
-    cron_expr: "0 2 * * *"
+    cron: "0 2 * * *"
   - name: intake
     instructions: Turn new issues into Tasks
 ```
@@ -451,11 +494,11 @@ JSON files work too. The file holds:
 | `name` | Required. |
 | `objective`, `metadata` | Optional. |
 | `sources` | A list of `{type, reference, credential_ref?, config?, id?}`, as for `sources add`. |
-| `routines` | A list of `{name, template?, instructions?, executor_type?, executor_id?, cron_expr?, timezone?, enabled?}`, as for `routines create`. `auto_accept` is not accepted here. A Routine from `apply` has auto accept off; turn it on with `routines update <id> --auto-accept` after applying. |
+| `routines` | A list of `{name, template?, instructions?, executor_type?, executor_id?, cron?, timezone?, enabled?}`, as for `routines create`. `auto_accept` is not accepted here. A Routine from `apply` has auto accept off; turn it on with `routines update <id> --auto-accept` after applying. |
 
 The CLI checks the file before sending it: unknown keys, a missing name, a bad Source type, a Routine without a template or instructions, a lone executor field, and duplicate Routine names each exit `1`.
 
-A file with a Source read from the server's disk (`markdown`, or a `git` path) needs an admin. A member's `apply` of it gets `403 not_owner` and creates nothing, even when that Source already exists.
+A file with a `github` or `slack` Source, or a Source read from the server's disk (`markdown`, or a `git` path), needs an admin. A member's `apply` of it gets `403 not_owner` and creates nothing, even when that Source already exists.
 
 ### Applying again
 
