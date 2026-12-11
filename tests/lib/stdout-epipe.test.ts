@@ -35,6 +35,15 @@ describe("exitQuietlyOnEpipe", () => {
     expect(exit).toHaveBeenCalledWith(4);
   });
 
+  it("keeps an exit code a command set as a string", () => {
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
+    const stream = new EventEmitter();
+    exitQuietlyOnEpipe(stream);
+    process.exitCode = "4";
+    stream.emit("error", epipe());
+    expect(exit).toHaveBeenCalledWith(4);
+  });
+
   it("rethrows any other stdout error", () => {
     const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
     const stream = new EventEmitter();

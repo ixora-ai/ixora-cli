@@ -8,6 +8,6 @@
 export function exitQuietlyOnEpipe(stream: NodeJS.EventEmitter = process.stdout): void {
   stream.on("error", (err: NodeJS.ErrnoException) => {
     if (err.code !== "EPIPE") throw err;
-    process.exit(typeof process.exitCode === "number" ? process.exitCode : 0);
+    process.exit(Number(process.exitCode ?? 0) || 0);
   });
 }
