@@ -10,8 +10,9 @@ packs declare in code (the default deployment declares none). Agents applied
 from a manifest are not in it: list those with [`ixora agents list`](agents.md#list)
 or [`ixora components list`](components.md#list).
 
-Admin only: the registry route needs the `registry:read` scope, which members
-do not hold.
+The registry route needs the `registry:read` scope. An admin has every scope,
+and the shipped `member` role holds `registry:read`, so members can list the
+registry too.
 
 ```bash
 ixora registries list [--type <type>] [--name <text>]
