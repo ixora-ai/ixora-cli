@@ -1281,6 +1281,7 @@ describe("ixora company", () => {
       ["an unknown Routine skill", "name: P\nroutines:\n  - {name: r, skills: [triage]}\n", "skills must be a list of different names from scan-sources, propose-task"],
       ["a Routine skill given twice", "name: P\nroutines:\n  - {name: r, skills: [scan-sources, scan-sources]}\n", "skills must be a list"],
       ["skills that are not a list", "name: P\nroutines:\n  - {name: r, skills: scan-sources}\n", "skills must be a list"],
+      ["a null skills key", "name: P\nroutines:\n  - {name: r, skills: null, instructions: go}\n", "skills must be a list"],
       ["a Routine with auto_accept", "name: P\nroutines:\n  - name: r\n    template: refresh\n    auto_accept: true\n", "does not take auto_accept"],
       ["a lone executor_id", "name: P\nroutines:\n  - name: r\n    template: refresh\n    executor_id: x\n", "together"],
       ["duplicate Routine names", "name: P\nroutines:\n  - {name: r, template: refresh}\n  - {name: r, template: intake}\n", "used twice"],

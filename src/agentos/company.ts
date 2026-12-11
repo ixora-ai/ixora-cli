@@ -2601,7 +2601,7 @@ export function validateSetup(doc: unknown, file: string): JsonObject {
     if (hasTemplate && !TEMPLATES.includes(routine.template as (typeof TEMPLATES)[number])) {
       throw new ConfigError(`${where}: template must be ${TEMPLATES.join(", ")}.`);
     }
-    const skills = routine.skills ?? [];
+    const skills = routine.skills === undefined ? [] : routine.skills;
     if (
       !Array.isArray(skills) ||
       skills.some((skill) => !ROUTINE_SKILLS.includes(skill as (typeof ROUTINE_SKILLS)[number])) ||
