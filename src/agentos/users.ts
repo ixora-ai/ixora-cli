@@ -19,7 +19,7 @@ import {
 } from "../lib/agentos-output.js";
 import { askText, canPick, confirmAction, needArgument, pickOne } from "../lib/agentos-pick.js";
 import { CLI_NAME } from "../lib/constants.js";
-import { listRoles, pickRole } from "./roles.js";
+import { listRoles, pickRole, SCHEDULER_ROLE } from "./roles.js";
 import { listServiceAccounts, type ServiceAccount } from "./service-accounts.js";
 
 // `ixora users` (admin: users:read / users:write / users:delete): the people
@@ -174,7 +174,8 @@ async function chooseRole(cmd: Command, name: string, current?: string | null): 
   const roles = [...(await listRoles(getClient(cmd)))].sort((a, b) => Number(b.default) - Number(a.default));
   const role = await pickRole(roles, {
     message: current ? `Role (now ${current})` : "Role",
-    disable: (r) => r.name === current && "current role",
+    disable: (r) =>
+      (r.name === SCHEDULER_ROLE && "reserved for scheduler-worker") || (r.name === current && "current role"),
     empty: `No other role to give ${name}. \`${CLI_NAME} roles list\` shows the roles.`,
   });
   return role.name;

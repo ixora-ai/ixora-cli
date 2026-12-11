@@ -29,7 +29,7 @@ const PER_RESOURCE = new Set(["agents", "teams", "workflows"]);
 /** The built-in roles `reset` restores. */
 const BUILTIN_ROLES = ["admin", "member", "scheduler"];
 /** The built-in role the instance's scheduler-worker account holds; it is locked. */
-const SCHEDULER_ROLE = "scheduler";
+export const SCHEDULER_ROLE = "scheduler";
 const ROLE_NAME = /^[a-z][a-z0-9_-]{0,31}$/;
 
 type Action = (typeof ACTIONS)[number];

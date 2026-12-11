@@ -637,6 +637,18 @@ describe("service-accounts commands", () => {
       expect(stdout()).toBe(`  ${CREATED.token}\n`);
     });
 
+    it("create offers scheduler disabled, reserved for scheduler-worker", async () => {
+      setTTY(true);
+      inputFn.mockResolvedValueOnce("ci-nightly");
+      selectFn.mockImplementationOnce(choose("ops"));
+      const scheduler = role({ name: "scheduler", builtin: true, locked: true, grantable: false });
+      serve({ "GET /auth/roles": [...ROLES, scheduler], "POST /auth/service-accounts": CREATED });
+
+      await run("sa", "create", "-o", "table");
+
+      expect(selectFn.mock.calls[0]?.[0].choices[3].disabled).toBe("reserved for scheduler-worker");
+    });
+
     it("create confirms a privileged role, then sends allow_privileged", async () => {
       setTTY(true);
       selectFn.mockImplementationOnce(choose("member"));

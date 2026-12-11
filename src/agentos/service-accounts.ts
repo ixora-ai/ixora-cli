@@ -15,7 +15,7 @@ import {
 } from "../lib/agentos-output.js";
 import { askText, canPick, confirmAction, needArgument, pickOne } from "../lib/agentos-pick.js";
 import { CLI_NAME } from "../lib/constants.js";
-import { ADMIN_SCOPE, isPrivileged, listRoles, pickRole, type Role } from "./roles.js";
+import { ADMIN_SCOPE, isPrivileged, listRoles, pickRole, SCHEDULER_ROLE, type Role } from "./roles.js";
 
 // `ixora service-accounts` (alias `sa`): service accounts, the machine
 // identities a product, CI job, or business process calls the instance with.
@@ -163,7 +163,8 @@ async function chooseRole(
   allowPrivileged: boolean,
 ): Promise<{ role: string; allowPrivileged: boolean } | undefined> {
   const role = await pickRole(await listRoles(getClient(cmd)), {
-    disable: (r) => !r.grantable && "exceeds your role",
+    disable: (r) =>
+      (r.name === SCHEDULER_ROLE && "reserved for scheduler-worker") || (!r.grantable && "exceeds your role"),
     empty: `No role on ${instanceLabel(cmd)} is within yours. \`${CLI_NAME} roles list\` shows the roles.`,
   });
   if (!role.privileged || allowPrivileged) return { role: role.name, allowPrivileged };
