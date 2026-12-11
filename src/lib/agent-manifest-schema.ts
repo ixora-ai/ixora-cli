@@ -486,7 +486,7 @@ export const AGENT_MANIFEST_SCHEMA = {
       "type": "array"
     },
     "prebuilt": {
-      "description": "Ready-made tools: a source name, or {source, toolsets, exclude, confirm}.",
+      "description": "Ready-made tools: a source name, or {source, toolsets, exclude, confirm, offload}.",
       "items": {
         "anyOf": [
           {
