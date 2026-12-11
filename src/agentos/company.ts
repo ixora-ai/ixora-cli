@@ -1980,7 +1980,7 @@ tasksCommand
   .command("start")
   .argument("<id>", "Task ID")
   .description(
-    "Start a run and wait for it: a Ready Task, a Backlog Task with an executor, or an In review Task again, which is also the retry after a run that failed or was cancelled; a run that is going is joined",
+    "Start a run and wait for it: a Ready Task, a Backlog Task given an executor with the flags, or an In review Task again, which is also the retry after a run that failed or was cancelled; a run that is going is joined",
   )
   .addOption(
     new Option("--executor-type <type>", "Executor kind (with --executor-id); only for a Backlog Task").choices(
