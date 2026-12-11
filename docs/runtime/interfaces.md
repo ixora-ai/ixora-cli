@@ -43,6 +43,7 @@ Success: Stored the Slack bot for agent:ibmi-agent on prod. Restart the instance
 - In a terminal, the CLI asks for both values with masked prompts. Without a terminal, pipe them with `--credentials-stdin`: the bot token on the first line, the signing secret on the second.
 - No flag takes a value on the command line, where it would end up in shell history.
 - `--thread-follow-ups` makes the bot also answer an untagged reply in a thread where it was mentioned or has posted. It is off unless you give it. See [Thread follow-ups](#thread-follow-ups).
+- An instance that does not support thread follow-ups stores the bot without the option. The CLI then prints `<instance> does not support thread follow-ups. It stored the Slack bot for <kind>:<id> without the option.` and exits `1`.
 - Running `add` again for the same target replaces its credentials, its default role and its thread follow-ups setting: run without `--thread-follow-ups`, it turns the option off.
 - `-o json` prints the bot: `{type, kind, target_id, default_role, reply_to_thread_after_mention, events_path, interactions_path, status, created_at, updated_at, action}`.
 
