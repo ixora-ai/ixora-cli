@@ -50,6 +50,11 @@ export interface ServiceAccount {
   role: string | null;
   /** Its owner's role narrows it below its role's scopes. */
   clamped: boolean;
+  /**
+   * The instance's own account, such as scheduler-worker: nobody owns it, and
+   * the instance refuses to revoke, re-role or rotate it.
+   */
+  system?: boolean;
 }
 
 export interface CreatedServiceAccount extends ServiceAccount {
@@ -135,7 +140,7 @@ async function pickActive(
 ): Promise<ServiceAccount> {
   const now = Date.now() / 1000;
   const accounts = (await listServiceAccounts(client, { includeRevoked: false })).filter(
-    (a) => status(a, now) === "active" && keep(a),
+    (a) => status(a, now) === "active" && !a.system && keep(a),
   );
   return pickOne(
     "Service account",
@@ -335,7 +340,7 @@ serviceAccountsCommand
         getOutputFormat(cmd) === "table"
           ? shown.map((a) => ({
               owner: a.user_id ?? "-",
-              name: a.name,
+              name: a.system ? `${a.name} (system)` : a.name,
               role: a.role === null ? "-" : a.clamped ? `${a.role} (clamped)` : a.role,
               scopes: String(a.scopes.length),
               token: a.token_prefix,
@@ -441,6 +446,9 @@ serviceAccountsCommand
         );
       }
       const name = account.name;
+      if (account.system) {
+        throw new ConfigError(`${name} is a system account: the instance manages it, so its token cannot be rotated.`);
+      }
       // A re-mint belongs to whoever mints it, and a name stays with its first owner.
       if (account.user_id !== me.name) {
         throw new ConfigError(

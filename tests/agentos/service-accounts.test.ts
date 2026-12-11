@@ -129,6 +129,17 @@ const ACCOUNTS = [
   account({ id: "9e2d", name: "old-bot", principal: "sa:old-bot", expires_at: 1700000000 }),
 ];
 
+/** The instance's own scheduler account: no owner, marked system, holding the scheduler role. */
+const SCHEDULER = account({
+  id: "7b4e",
+  name: "scheduler-worker",
+  principal: "sa:scheduler-worker",
+  user_id: null,
+  expires_at: null,
+  role: "scheduler",
+  system: true,
+});
+
 const refusal = (status: number, errorId: string, detail: string) =>
   new APIError(status, detail, undefined, undefined, { errorId });
 
@@ -338,6 +349,16 @@ describe("service-accounts commands", () => {
 
       expect(stderr()).toBe(`Error: ${detail} (400 privileged_scopes)\n  Re-run with --allow-privileged.\n`);
     });
+
+    it("prints the instance's refusal to re-role the system account", async () => {
+      const detail = "scheduler-worker is the instance's scheduler account; its role cannot be changed.";
+      serve({ "PATCH /auth/service-accounts/scheduler-worker": refusal(409, "system_service_account", detail) });
+
+      await run("sa", "role", "scheduler-worker", "ops");
+
+      expect(stderr()).toBe(`Error: ${detail}\n`);
+      expect(process.exitCode).toBe(1);
+    });
   });
 
   describe("list", () => {
@@ -362,6 +383,21 @@ describe("service-accounts commands", () => {
       expect(out).toMatch(/devuser\s+ci-nightly\s+ops\s+3\s+agno_pat_5vNq3Xk.*2h ago.*-.*in 29d.*revoked/);
       expect(out).toMatch(/admin\s+deploy-bot\s+-\s+3\s.*never.*active/);
       expect(out).toMatch(/devuser\s+etl\s+member \(clamped\)\s+1\s.*active/);
+    });
+
+    it("labels the system account", async () => {
+      vi.setSystemTime(new Date("2026-09-23T16:10:00Z"));
+      serve({
+        "GET /auth/me": { name: "admin", scopes: ["agent_os:admin"] },
+        "GET /auth/service-accounts?include_revoked=false": [account({}), SCHEDULER],
+      });
+
+      await run("sa", "list", "-o", "table");
+      vi.useRealTimers();
+
+      const out = stdout();
+      expect(out).toMatch(/-\s+scheduler-worker \(system\)\s+scheduler\s/);
+      expect(out).toMatch(/devuser\s+ci-nightly\s+ops\s/);
     });
 
     it("for a member hides expired accounts and has no OWNER or STATUS column", async () => {
@@ -409,6 +445,19 @@ describe("service-accounts commands", () => {
       expect(stderr()).toBe(
         "Success: Revoked ci-nightly (sa:ci-nightly). Its token is refused from now on; schedules it created stop firing.\n",
       );
+    });
+
+    it("prints the instance's refusal to revoke the system account", async () => {
+      const detail = "scheduler-worker is the instance's scheduler account and cannot be revoked.";
+      serve({
+        "GET /auth/service-accounts?include_revoked=false": [SCHEDULER],
+        "DELETE /service-accounts/7b4e": refusal(409, "system_service_account", detail),
+      });
+
+      await run("sa", "revoke", "scheduler-worker");
+
+      expect(stderr()).toBe(`Error: ${detail}\n`);
+      expect(process.exitCode).toBe(1);
     });
 
     it("of an unknown name sends no DELETE", async () => {
@@ -540,6 +589,19 @@ describe("service-accounts commands", () => {
       expect(stderr()).toContain("Error: Authentication is unavailable. (503 auth_unavailable)");
     });
 
+    it("refuses the system account before revoking it", async () => {
+      serve(routes({ "GET /auth/service-accounts?include_revoked=false": [SCHEDULER] }));
+
+      await run("sa", "rotate", "scheduler-worker");
+
+      expect(requests("DELETE")).toHaveLength(0);
+      expect(requests("POST")).toHaveLength(0);
+      expect(stderr()).toBe(
+        "Error: scheduler-worker is a system account: the instance manages it, so its token cannot be rotated.\n",
+      );
+      expect(process.exitCode).toBe(1);
+    });
+
     it("refuses another owner's account before revoking it", async () => {
       serve(routes({ "GET /auth/me": { name: "admin", scopes: ["agent_os:admin"] } }));
 
@@ -647,12 +709,15 @@ describe("service-accounts commands", () => {
       expect(body("PATCH")).toEqual({ role: "ops" });
     });
 
-    it("revoke offers the active accounts with their owner, confirms, then DELETEs", async () => {
+    it("revoke offers the active accounts but the system one, with their owner, confirms, then DELETEs", async () => {
       setTTY(true);
       vi.setSystemTime(new Date("2026-09-23T16:10:00Z"));
       selectFn.mockImplementationOnce(choose("deploy-bot"));
       confirmFn.mockResolvedValueOnce(true);
-      serve({ "GET /auth/service-accounts?include_revoked=false": ACCOUNTS, "DELETE /service-accounts/1a7f": undefined });
+      serve({
+        "GET /auth/service-accounts?include_revoked=false": [...ACCOUNTS, SCHEDULER],
+        "DELETE /service-accounts/1a7f": undefined,
+      });
 
       await run("sa", "revoke", "-o", "table");
       vi.useRealTimers();
