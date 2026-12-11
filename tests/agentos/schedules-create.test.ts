@@ -3,11 +3,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 // `schedules create --json <fields>` projects the created schedule to the
 // requested fields, as `schedules get --json <fields>` does.
 
-const createFn = vi.fn();
+const requestFn = vi.fn();
 
 vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
-    schedules = { create: createFn };
+    request = requestFn;
   }
   class StubError extends Error {}
   return {
@@ -35,6 +35,7 @@ const CREATED = {
   name: "nightly",
   method: "POST",
   endpoint: "/agents/x/runs",
+  cron: "0 2 * * *",
   cron_expr: "0 2 * * *",
   timezone: "UTC",
   enabled: true,
@@ -63,7 +64,7 @@ describe("schedules create --json", () => {
   });
 
   it("prints only the requested fields", async () => {
-    createFn.mockResolvedValue(CREATED);
+    requestFn.mockResolvedValue(CREATED);
     const program = createProgram();
     await program.parseAsync([
       "node",
@@ -90,5 +91,32 @@ describe("schedules create --json", () => {
       enabled: true,
       next_run_at: 1_798_761_600,
     });
+  });
+
+  it("shows the cron in the table", async () => {
+    requestFn.mockResolvedValue(CREATED);
+    const program = createProgram();
+    await program.parseAsync([
+      "node",
+      "ixora",
+      "schedules",
+      "create",
+      "--name",
+      "nightly",
+      "--cron",
+      "0 2 * * *",
+      "--endpoint",
+      "/agents/x/runs",
+      "--method",
+      "POST",
+      "--url",
+      "http://test",
+      "-o",
+      "table",
+    ]);
+
+    const out = stdoutSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(out).toMatch(/Cron:\s+0 2 \* \* \*/);
+    expect(out).not.toContain("cron_expr");
   });
 });

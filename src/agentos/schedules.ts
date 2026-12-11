@@ -19,7 +19,7 @@ import {
   writeError,
   writeSuccess,
 } from "../lib/agentos-output.js";
-import { isPromptCancellation } from "../lib/agentos-admin.js";
+import { isPromptCancellation, jsonBody } from "../lib/agentos-admin.js";
 import type { AgentOSClient } from "@ibm/agentos-sdk";
 import { ago, PICK_LIMIT, pageChoices, pickArgument } from "../lib/agentos-pick.js";
 
@@ -33,6 +33,9 @@ export const schedulesCommand = new Command("schedules").description(
  * response can land up to one interval after the bound.
  */
 const TRIGGER_POLL_SLACK_SECONDS = 60;
+
+const MAX_RETRIES_HELP =
+  "Retries after a failed run (0-10). A run the instance already accepted is not retried when its result cannot be read";
 
 schedulesCommand
   .command("list")
@@ -71,7 +74,7 @@ schedulesCommand
         data.map((s) => ({
           id: s.id ?? "",
           name: s.name ?? "",
-          cron: s.cron_expr ?? "",
+          cron: s.cron ?? "",
           enabled: s.enabled ?? "",
           disabled_reason: s.disabled_reason ?? "",
           user_id: s.user_id ?? "",
@@ -138,7 +141,7 @@ schedulesCommand
           name: s.name ?? "",
           user_id: s.user_id ?? "",
           managed_by: s.managed_by ?? "",
-          cron_expr: s.cron_expr ?? "",
+          cron: s.cron ?? "",
           endpoint: s.endpoint ?? "",
           method: s.method ?? "",
           target,
@@ -169,7 +172,7 @@ schedulesCommand
             "name",
             "user_id",
             "managed_by",
-            "cron_expr",
+            "cron",
             "endpoint",
             "method",
             "target",
@@ -211,8 +214,7 @@ schedulesCommand
   .option("--timezone <tz>", "Timezone (default: UTC)")
   .option("--timeout-seconds <n>", "Timeout in seconds", parsePositiveInt,
   )
-  .option("--max-retries <n>", "Maximum retries", parseNonNegativeInt,
-  )
+  .option("--max-retries <n>", MAX_RETRIES_HELP, parseNonNegativeInt)
   .option("--retry-delay-seconds <n>", "Retry delay in seconds", parsePositiveInt,
   )
   .action(async (_options, cmd) => {
@@ -231,18 +233,26 @@ schedulesCommand
         }
       }
 
-      const result = await client.schedules.create({
+      // A direct request because the SDK sends the cron as `cron_expr`, agno's
+      // earlier name for it. The server fills in the options left out.
+      const body: Record<string, unknown> = {
         name: opts.name,
-        cronExpr: opts.cron,
+        cron: opts.cron,
         endpoint: opts.endpoint,
         method: opts.method,
-        description: opts.description,
-        payload,
-        timezone: opts.timezone,
-        timeoutSeconds: opts.timeoutSeconds,
-        maxRetries: opts.maxRetries,
-        retryDelaySeconds: opts.retryDelaySeconds,
-      });
+      };
+      if (opts.description !== undefined) body.description = opts.description;
+      if (payload) body.payload = payload;
+      if (opts.timezone !== undefined) body.timezone = opts.timezone;
+      if (opts.timeoutSeconds !== undefined) body.timeout_seconds = opts.timeoutSeconds;
+      if (opts.maxRetries !== undefined) body.max_retries = opts.maxRetries;
+      if (opts.retryDelaySeconds !== undefined)
+        body.retry_delay_seconds = opts.retryDelaySeconds;
+      const result = await client.request<Record<string, unknown>>(
+        "POST",
+        "/schedules",
+        jsonBody(body),
+      );
 
       const format = getOutputFormat(cmd);
       if (format === "json") {
@@ -259,12 +269,12 @@ schedulesCommand
         {
           id: s.id ?? "",
           name: s.name ?? "",
-          cron_expr: s.cron_expr ?? "",
+          cron: s.cron ?? "",
           enabled: s.enabled ?? "",
         },
         {
           labels: ["ID", "Name", "Cron", "Enabled"],
-          keys: ["id", "name", "cron_expr", "enabled"],
+          keys: ["id", "name", "cron", "enabled"],
         },
       );
       writeSuccess("Schedule created.");
@@ -294,8 +304,7 @@ schedulesCommand
   .option("--timezone <tz>", "Timezone")
   .option("--timeout-seconds <n>", "Timeout in seconds", parsePositiveInt,
   )
-  .option("--max-retries <n>", "Maximum retries", parseNonNegativeInt,
-  )
+  .option("--max-retries <n>", MAX_RETRIES_HELP, parseNonNegativeInt)
   .option("--retry-delay-seconds <n>", "Retry delay in seconds", parsePositiveInt,
   )
   .action(async (id: string, _options, cmd) => {
@@ -314,23 +323,26 @@ schedulesCommand
         }
       }
 
-      const updateOpts: Record<string, unknown> = {};
+      // A direct request because the SDK sends the cron as `cron_expr`.
+      const body: Record<string, unknown> = {};
       // `!== undefined`, not truthiness: `--max-retries 0` must reach the server.
-      if (opts.name !== undefined) updateOpts.name = opts.name;
-      if (opts.cron !== undefined) updateOpts.cronExpr = opts.cron;
-      if (opts.endpoint !== undefined) updateOpts.endpoint = opts.endpoint;
-      if (opts.method !== undefined) updateOpts.method = opts.method;
-      if (opts.description !== undefined)
-        updateOpts.description = opts.description;
-      if (payload) updateOpts.payload = payload;
-      if (opts.timezone !== undefined) updateOpts.timezone = opts.timezone;
-      if (opts.timeoutSeconds !== undefined)
-        updateOpts.timeoutSeconds = opts.timeoutSeconds;
-      if (opts.maxRetries !== undefined) updateOpts.maxRetries = opts.maxRetries;
+      if (opts.name !== undefined) body.name = opts.name;
+      if (opts.cron !== undefined) body.cron = opts.cron;
+      if (opts.endpoint !== undefined) body.endpoint = opts.endpoint;
+      if (opts.method !== undefined) body.method = opts.method;
+      if (opts.description !== undefined) body.description = opts.description;
+      if (payload) body.payload = payload;
+      if (opts.timezone !== undefined) body.timezone = opts.timezone;
+      if (opts.timeoutSeconds !== undefined) body.timeout_seconds = opts.timeoutSeconds;
+      if (opts.maxRetries !== undefined) body.max_retries = opts.maxRetries;
       if (opts.retryDelaySeconds !== undefined)
-        updateOpts.retryDelaySeconds = opts.retryDelaySeconds;
+        body.retry_delay_seconds = opts.retryDelaySeconds;
 
-      const result = await client.schedules.update(id, updateOpts);
+      const result = await client.request<Record<string, unknown>>(
+        "PATCH",
+        `/schedules/${encodeURIComponent(id)}`,
+        jsonBody(body),
+      );
 
       const format = getOutputFormat(cmd);
       if (format === "json") {
@@ -344,12 +356,12 @@ schedulesCommand
         {
           id: s.id ?? "",
           name: s.name ?? "",
-          cron_expr: s.cron_expr ?? "",
+          cron: s.cron ?? "",
           enabled: s.enabled ?? "",
         },
         {
           labels: ["ID", "Name", "Cron", "Enabled"],
-          keys: ["id", "name", "cron_expr", "enabled"],
+          keys: ["id", "name", "cron", "enabled"],
         },
       );
       writeSuccess("Schedule updated.");
@@ -687,7 +699,7 @@ function chooseSchedule(cmd: Command, client: AgentOSClient): Promise<string> {
     load: async () =>
       pageChoices(await client.schedules.list({ limit: PICK_LIMIT }), "id", (s) => ({
         label: s.name,
-        details: [s.cron_expr ?? s.cron, s.enabled === false ? "disabled" : ""],
+        details: [s.cron, s.enabled === false ? "disabled" : ""],
       })),
   });
 }

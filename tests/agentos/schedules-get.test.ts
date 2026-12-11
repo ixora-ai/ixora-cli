@@ -38,6 +38,7 @@ const FIXTURE = {
   name: "nightly",
   user_id: "key-1",
   managed_by: "agent-builder",
+  cron: "0 2 * * *",
   cron_expr: "0 2 * * *",
   endpoint: "/agents/x/runs",
   method: "POST",
@@ -86,6 +87,7 @@ describe("schedules provenance projection", () => {
 
     const out = stdout();
     expect(out).toMatch(/^Owner:\s+key-1$/m);
+    expect(out).toMatch(/^Cron:\s+0 2 \* \* \*$/m);
     expect(out).toMatch(/^Managed By:\s+agent-builder$/m);
     expect(out).toMatch(/^Target:\s+agent:x$/m);
     expect(out).toMatch(/^Enabled:\s+false$/m);
@@ -113,6 +115,7 @@ describe("schedules provenance projection", () => {
       .data;
     expect(rows[0]).toMatchObject({
       id: "sch-1",
+      cron: "0 2 * * *",
       user_id: "key-1",
       disabled_reason: "target_archived:agent:x",
     });
