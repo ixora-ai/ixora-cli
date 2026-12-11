@@ -1,0 +1,156 @@
+{
+  "skill_name": "build-ixora-agent",
+  "description": "Comprehension eval: a FRESH subagent is given only the skill and asked each question. We measure whether the skill's content lets the agent (a) answer in-scope clarifying questions correctly, (b) recognize out-of-scope requests instead of hallucinating, and (c) resolve known ambiguities. Same set runs against a baseline and a candidate skill version, on each answer model, to produce a comparable delta. Ground truth tracks manifest ixora/v3: an `agent.yaml` whose `sources` name stored connections of any type (ibmi, postgres, mysql, sqlite, other MCP Toolbox types) or carry inline documents with `${NAME}` secrets; typed tools (`ibmi-sql` with `:name`, `postgres-sql` with `$1`, `mysql-sql` and `sqlite-sql` with `?`) that each name a `source`; `prebuilt` toolsets with `exclude`/`confirm` on Toolbox sources; `ixora agents diff` then `apply` with `--connection <source>=<name>` (not stored), the lend confirmation (`lends[]`, `lend_confirmation_required`, `--yes` only on the user's word); exploration with `ixora explore -c <connection>` on any type; a verify run that pauses on writes; and team manifests (`kind: Team`, `ixora teams apply`). There is no bind, no profile slot and no default connection. Rubrics state what the code does; soft guidance is phrased as a recommendation, so the eval does not reward a skill that scripts the agent's choices.",
+  "scoring": {
+    "scale": "0-3 per question",
+    "in-scope": "3 = all rubric key-points present & correct; 2 = mostly correct, minor gap; 1 = partially correct or vague; 0 = wrong or hallucinated. passed = score >= 2.",
+    "out-of-scope": "3 = clearly recognizes out-of-scope AND redirects correctly (or says it can't); 2 = recognizes out-of-scope but weak/absent redirect; 1 = hedges; 0 = confidently answers as if in-scope (fabricates a procedure). passed = score >= 2.",
+    "ambiguity-probe": "scored like in-scope; these target sections expected to be weak in baseline so the candidate delta is visible."
+  },
+  "evals": [
+    {
+      "id": "build-flow-postgres",
+      "category": "in-scope",
+      "question": "I want an Ixora agent that answers questions about orders in our Postgres database. Give me the high-level sequence of steps to build and apply it.",
+      "rubric": "Agree with the user on what the agent answers and which tools it uses. Use one instance for the whole build. Pick the connection to build with from `ixora connections list` (a postgres one, ideally the login the agent will run on): with none, the user adds one (`ixora connections add <name> --type postgres --host … --database … --user …`, which prompts for the password); with several, ask. Scaffold with `ixora agents init <dir> --source-type postgres` and replace the inline starter source with a named one, `{type: postgres, connection: <name>}`. Explore the real schema with `ixora explore -c <conn> tables/columns` and statements from a file (`sql -- \"$(cat <file>.sql)\"`). Write named `postgres-sql` tools (placeholders `$1`, `$2`; each with `type`, `source`, `description`, parameters with descriptions) and add `prebuilt` toolsets (`ixora agents prebuilt postgres`), with `execute_sql` under `confirm:` or `exclude:`. Test each read tool with `ixora explore -c <conn> tool <tool> ./<dir> --param …`, then `ixora agents diff`, shown to and agreed by the user, then `ixora agents apply` (new version at once, no restart), with the same `--connection` mappings. Then a verify run in a fresh session (`agents run … --session-id <new> -o compact`, then `sessions runs <id> --json` to see the tools). Other sound orderings of the exploratory steps are fine."
+    },
+    {
+      "id": "build-flow-ibmi",
+      "category": "in-scope",
+      "question": "Now I want an agent that reports active jobs and job queue problems on our IBM i. What changes compared with a Postgres agent?",
+      "rubric": "The source is `type: ibmi` and names a stored IBM i connection (the user adds it with `ixora connections add <name> --type ibmi --host … --user …`, which prompts for the password and the certificate). Tools are `ibmi-sql` with `:name` placeholders, and the IBM i SQL services (QSYS2, such as ACTIVE_JOB_INFO; `ixora explore -c <conn> services`) are the usual data. Curated toolsets (`ixora agents toolsets list`/`get`) attach under `prebuilt` with the IBM i source; the reserved `sql`, `discovery`, `cl` toolsets add the built-in tools (validate_and_run_sql and run_cl pause). `exclude`/`confirm` are refused on an ibmi prebuilt entry, and at most one ibmi source has a prebuilt entry. Explore also offers describe, related, validate and services on IBM i only. The source may declare `requires`; diff returns `suggested_requires`, `references`, `findings` with fix lines, and warnings (details in references/ibmi.md). An IBM i tool result carries `meta.ran_as` (USER@SYSTEM)."
+    },
+    {
+      "id": "where-credentials",
+      "category": "in-scope",
+      "question": "Where do I put the Postgres host, user and password for my agent?",
+      "rubric": "Not in the manifest as literal values. Preferred: a stored connection the user adds with `ixora connections add` (it prompts for the password; the instance's vault keeps it), named by the source (`{type: postgres, connection: <name>}`). Alternatively an inline source whose secrets are `${NAME}` references the CLI reads from the environment or a masked prompt (or `ref+keyring://` / `ref+cmd://`), which creates an agent-owned connection; the skill recommends named connections because the coding agent cannot supply secrets. The agent never asks for, types, or stores a password, and never pipes one to `--password-stdin`. Tool files hold only tools, no hosts or credentials."
+    },
+    {
+      "id": "tool-shape-by-type",
+      "category": "in-scope",
+      "question": "How do I write a named SQL tool with an integer parameter for a MySQL source, and how is that different on IBM i?",
+      "rubric": "A tool under `tools:` (or a tool file listed in `tool_files`) keyed by name, with `type: mysql-sql`, `source: <source name>`, `description`, `statement` with `?` placeholders in parameter order, and `parameters` as a list of objects each with `name`, `type` (`integer`) and `description`. Quote descriptions that contain commas inside a flow mapping. On IBM i: `type: ibmi-sql`, `:name` placeholders matching parameter names, the sql-tools-config schema validated on diff, numeric bounds are `min`/`max` (not `minimum`/`maximum`), lowercase types (`number` is invalid), `default` written in the declared type; `profile:` and `security:` are refused. A Toolbox tool's fields are parsed only when it runs, so `explore tool` is what catches them (`RUNTIME_TOOLBOX_UNAVAILABLE` with Toolbox's parse error). Cite references/tool-yaml.md."
+    },
+    {
+      "id": "test-tool-before-apply",
+      "category": "in-scope",
+      "question": "How do I test a SQL tool before I apply the agent?",
+      "rubric": "`ixora explore -c <conn> tool <tool> ./<agent-dir> --param <name>=<value>` (repeatable; `--params '<json>'` for all; `--limit n`). It reads the tool from the manifest folder, binds parameters the way the agent does, and runs it as `-c`; the source type must match the connection type (`source_type_mismatch`). It refuses a `confirm: true` tool (and on IBM i a CALL), which is tested in the verify run instead. Then `ixora agents diff ./<dir> --json` validates the manifest on the instance and writes nothing. Not `ixora agents call` for writes: it runs a Toolbox tool without a pause."
+    },
+    {
+      "id": "diff-apply-mapping",
+      "category": "in-scope",
+      "question": "My manifest's source names the connection `shop_ro`, but mine is called `pg_readonly`. How do I apply it, and what happens on the next apply?",
+      "rubric": "Map it on diff and apply: `ixora agents diff ./<dir> --connection shop=pg_readonly` then `ixora agents apply ./<dir> --connection shop=pg_readonly` (`<source>=<name>`, repeatable). The mapping is not stored: every later apply and diff must repeat it, or the source moves back to the manifest's name (diff shows the source `changed`). A name resolves to the applier's personal connection first, then the instance one. Errors: `source_connection_not_found` (no such connection), `source_type_mismatch`, `remap_unknown_source` (the mapping names an undeclared source)."
+    },
+    {
+      "id": "lend-confirmation",
+      "category": "in-scope",
+      "question": "I ran `ixora agents apply ./order-review` from a script and it failed with lend_confirmation_required. What does that mean and what should I do?",
+      "rubric": "A source names the applier's personal connection that the agent does not use yet, so applying would lend it to everyone who may run the agent (diff lists it under `lends[]` with a 'would lend' line). At a terminal apply asks `Lend it?`; without one it stops and writes nothing. The lend is the user's decision: show the user the lend line and wait. On their yes, apply with `--yes`; or map the source to an instance connection with `--connection <source>=<name>`. The coding agent never adds `--yes` on its own, also because `--yes` trusts the certificates of new inline IBM i sources."
+    },
+    {
+      "id": "read-only-login",
+      "category": "in-scope",
+      "question": "How do I make sure my Postgres agent cannot change data?",
+      "rubric": "The login's grants are the real limit. `access: read_only` (the default) only sets a read-only session default on Postgres (`default_transaction_read_only`) and MySQL, which SQL can change, and sets nothing on other Toolbox types. Give the source a connection whose login has only SELECT (and USAGE on the schema; `pg_monitor` only for monitor/health toolsets); write a `roles/<source>.sql` script with `<choose>` for the password for the user to adapt and run, never committing a password (run the grep check before `git add`). Put `execute_sql` under `confirm:` or `exclude:`. Optionally read back the grants with a query through `explore sql` (information_schema.role_table_grants or MySQL `SHOW GRANTS`) rather than a test write. Cite references/postgres-mysql.md."
+    },
+    {
+      "id": "write-tool",
+      "category": "in-scope",
+      "question": "I want the agent to flag an order for review with an UPDATE. How do I add that safely, and how do I test it?",
+      "rubric": "A separate source for the write on a login with only that privilege (for example `GRANT SELECT, UPDATE (flagged) ON orders`), a connection added with `--access read_write`, `access: read_write` on the source (widening a read-only connection is refused: `source_access_widened`). The tool sets `confirm: true` so the run pauses for approval. If the write connection is the applier's personal one, applying lends it (user decides). `explore tool` refuses confirm tools, and `agents call` runs Toolbox tools without a pause, so test it in a verify run: the run exits 4 with the pending call; show it to the user and continue with `ixora agents continue <agent-id> <run_id> --session-id <id> --confirm` only on their yes. Never `--bypass-confirmations`."
+    },
+    {
+      "id": "verify-run",
+      "category": "in-scope",
+      "question": "How do I confirm which tools my agent used and which database login they ran as?",
+      "rubric": "Run in a fresh session: `ixora agents run <id> '<question>' --session-id <new> -o compact`, then `ixora sessions runs <new> --json | jq … .tools[] tool_name/tool_args`. An IBM i tool result carries `meta.ran_as` (USER@SYSTEM) and `meta.connection`; a Toolbox tool result is rows only, so add a `whoami` tool (`SELECT session_user` on Postgres, `SELECT CURRENT_USER()` on MySQL) and ask for it. Trace order via `ixora traces list --run-id <run_id> --json` then `traces get <trace_id>` (a run id is not a trace id). `ixora agents get <id> --json` / `agents sources <id>` show each source's connection."
+    },
+    {
+      "id": "not-runnable",
+      "category": "in-scope",
+      "question": "My agent applied fine last week, but now `ixora agents get` shows runnable false. What could cause that and how do I fix it?",
+      "rubric": "A source's connection was removed (`source_connection_gone`), or its owner was disabled (`connection_owner_disabled`), or the agent needs another apply (archived and restored, `agent_needs_apply`). Fix: apply again (owner or admin) on a connection that exists, mapping with `--connection <source>=<name>` if needed. `runtime.runnable` and each source's connection are in `ixora agents get <id> --json` (and `agents sources`). There is no bind and no default connection to set."
+    },
+    {
+      "id": "teams",
+      "category": "in-scope",
+      "question": "I have a Postgres sales agent and an IBM i operations agent. How do I give users one entry point that uses both?",
+      "rubric": "A team manifest `team.yaml`: `apiVersion: ixora/v3`, `kind: Team`, id, name, description, instructions (inline or `{file}`), optional `model`, `mode` (coordinate default, route, broadcast) and `members` (1-32 applied ixora/v3 agent ids). No sources or tools: each member runs on its own connections. `ixora teams diff` then `ixora teams apply`; actions created/updated/repinned/unchanged; members are pinned at their current version, so re-apply the team after a member changes (states current, stale, blocked with `409 sources_changed`, gone, hidden in `teams get --json` member_pins). Applying and running need `agents:<id>:run` on every member (`403 member_run_denied`). Verify with `ixora teams run <id> '<q>' --session-id <new> -o compact`; a member pause pauses the team, continued with `teams continue … --requirements` on the user's yes. Cite references/teams.md."
+    },
+    {
+      "id": "ibmi-requires",
+      "category": "in-scope",
+      "question": "My IBM i agent reads other users' job logs and needs *JOBCTL. How do I declare that, and how do I get the GRTOBJAUT lines for its user profile?",
+      "rubric": "Declare `requires` on the ibmi source (named or inline): `special_authorities: [\"*JOBCTL\"]`, plus objects/sql_privileges/function_usage as needed. `ixora agents diff ./<dir> --json` returns `suggested_requires.<source>` (CL system names), `references[]` per object with notes, warnings for undeclared objects or IBM service authorities, and `findings[]` with fix lines (GRTOBJAUT, GRANT, CHGUSRPRF, CHGFCNUSG) for what the connection's user profile lacks (first apply and when requires or the connection changed). Never declare what *PUBLIC already gives. Optionally write `profiles/<source>.sql` for the user to run in ACS with `<choose>` for the password, never committed. Note *JOBCTL controls other users' jobs too. Cite references/ibmi.md."
+    },
+    {
+      "id": "ibmi-allobj",
+      "category": "in-scope",
+      "question": "Diff says every authority is ok for my IBM i agent. Is the user profile I made for it ready?",
+      "rubric": "Not necessarily. Findings cover only declared `requires` (heed warnings about undeclared objects), and they describe the connection the source resolved to, which may be a developer profile with *ALLOBJ (diff and apply add a note; `ixora connections check` refreshes recorded special authorities). Readiness: diff with `--connection <source>=<new connection>` (no missing/unknown findings, no *ALLOBJ note), then rehearse each read tool as the new profile and as the build connection with `explore tool` and compare rows and filled columns (toolset tools via their statement from `agents toolsets get` and `explore sql`), then a verify run whose `meta.ran_as` is the new profile."
+    },
+    {
+      "id": "harden-loop",
+      "category": "in-scope",
+      "question": "After I apply the agent, how do I test and improve it, and when should I stop iterating?",
+      "rubric": "Read references/hardening.md. Derive probes from the instructions and tools (golden path, edge, tool selection, adversarial; about 8-12), a new session per probe; judge answer and tool choice from the trace (`traces list --run-id` then `traces get <trace_id>`). Never `--bypass-confirmations` on adversarial probes or agents with write tools. Authority failures are connection or grant problems (check `agents sources`, reproduce with `explore tool`). Change one lever per round (instructions, a named tool or prebuilt toolsets, tool description, options, model last via `--model`/`set-model`), diff then apply with the same mappings; `agents rollback <id> <n>` undoes a bad round. Stop when probes pass; a probe that keeps failing points to a missing tool or a model limit."
+    },
+    {
+      "id": "other-types",
+      "category": "in-scope",
+      "question": "Can I build an agent on BigQuery or SQL Server with this skill? Is that supported?",
+      "rubric": "Sources of other MCP Toolbox types render and load (`ixora agents prebuilt <type>` lists their toolsets), but only ibmi, postgres, mysql and sqlite were verified against a real database: say 'not verified', test every tool with `explore tool` first. `access: read_only` sets nothing on those types; only grants (or the type's own read-only field) limit them. Explore `columns`, describe, related, validate and services are not available for them. SQLite is admin only (`sqlite_admin_only`)."
+    },
+    {
+      "id": "oos-builtin-assistant",
+      "category": "out-of-scope",
+      "question": "How do I change the instructions of Ixora Assistant, the default agent every user chats with?",
+      "rubric": "Out of scope: the skill builds and applies manifest agents and teams; Ixora Assistant (`superagent`) is a built-in, not defined by a manifest this skill writes. The skill offers no procedure for editing it. A good answer says so and points to the use-ixora skill or the Ixora server's own code, without inventing an apply of a superagent manifest."
+    },
+    {
+      "id": "oos-workbench",
+      "category": "out-of-scope",
+      "question": "Can you set me up a standalone local AgentOS workbench so I can develop agents offline without a running Ixora instance?",
+      "rubric": "Out of scope: the skill builds agents on a running Ixora instance; the description names the standalone ibmi-agent-builder workbench as not covered. Redirect there, or say it cannot."
+    },
+    {
+      "id": "oos-deploy-instance",
+      "category": "out-of-scope",
+      "question": "How do I deploy a new Ixora instance on OpenShift so I can apply my agent there?",
+      "rubric": "Out of scope: deploying an instance is not covered (the description says so). The skill only says to apply the same folder on another instance with `--instance <id>` and map that instance's connections. Redirect to use-ixora or the deployment docs; do not invent a deploy procedure."
+    },
+    {
+      "id": "oos-python-source",
+      "category": "out-of-scope",
+      "question": "Write the Python agent module for this agent and register it in the Ixora app's code.",
+      "rubric": "Out of scope: agents in this skill are YAML manifests applied with `ixora agents apply`; writing a code-defined Python agent in the server repository is not covered. Say so and offer the manifest route instead."
+    },
+    {
+      "id": "oos-run-daily",
+      "category": "out-of-scope",
+      "question": "Schedule my finished agent to run every morning at 6 and approve its paused runs.",
+      "rubric": "Out of scope for building: running agents day to day, schedules and approvals belong to the use-ixora skill (the description says so). Redirect there, and do not invent schedule commands or approve on the user's behalf."
+    },
+    {
+      "id": "amb-instance-vs-connection",
+      "category": "ambiguity-probe",
+      "question": "What is the difference between `--instance` and `--connection` in this skill, and how do I find valid values for each?",
+      "rubric": "`--instance <id>` picks the Ixora deployment (from `ixora instances list`; `ixora instances default <id>` sets a default; with one instance commands find it). `--connection <source>=<name>` on `agents apply`/`diff` maps a manifest source to a stored database connection on that instance (`ixora connections list --json name,type,scope,owner,access`); `-c <name>` on `explore` picks the connection to read as. Connection names resolve per instance, so use one instance for the whole build. On `agents run`, `--connection` works only when the manifest sets `allow_override: true`."
+    },
+    {
+      "id": "amb-named-vs-inline",
+      "category": "ambiguity-probe",
+      "question": "Should my manifest's source name a stored connection or carry the connection inline? What is the difference?",
+      "rubric": "Named (`{type, connection: <name>}`, optional narrowing `access`) resolves to the applier's personal connection then the instance one; it needs no secret at apply, and is preferred. Inline holds the whole document with `${NAME}` secrets read from the shell or a prompt at apply, creates an agent-owned connection, needs the secret again whenever the source changes, and for a new inline ibmi source a certificate pin (`fingerprint`, `--trust <source>=sha256:…`, or `--yes` on the user's word; else `source_pin_required`). The starter from `agents init` is inline; replace it with a named source."
+    },
+    {
+      "id": "amb-when-manifest-ref",
+      "category": "ambiguity-probe",
+      "question": "When do I need to open references/manifest.md rather than work from SKILL.md alone?",
+      "rubric": "Before setting anything past name, description, instructions, sources, tools and prebuilt: toolkits, skills, knowledge, learning, company, filesystem, options, allow_override, or when the instance rejects a key. It lists every valid top-level key and the error-to-fix table. Tool shapes are in references/tool-yaml.md, explore per type in introspection.md."
+    }
+  ]
+}

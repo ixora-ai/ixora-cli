@@ -1,6 +1,6 @@
 # Set up an instance for several people
 
-Preparing one instance for a team or a product: provider keys, people and their roles, their IBM i connections, shared agents, toolkits, and service accounts. Flags: [models.md](../docs/runtime/models.md), [access.md](../docs/runtime/access.md), [roles.md](../docs/runtime/roles.md), [mcp.md](../docs/runtime/mcp.md), [audit.md](../docs/runtime/audit.md), [connections.md](../docs/runtime/connections.md), [secrets.md](../docs/runtime/secrets.md).
+Preparing one instance for a team or a product: provider keys, people and their roles, their database connections, shared agents, toolkits, and service accounts. Flags: [models.md](../docs/runtime/models.md), [access.md](../docs/runtime/access.md), [roles.md](../docs/runtime/roles.md), [mcp.md](../docs/runtime/mcp.md), [audit.md](../docs/runtime/audit.md), [connections.md](../docs/runtime/connections.md), [secrets.md](../docs/runtime/secrets.md).
 
 Most steps need the admin role; check with `ixora whoami -i <id>`. Do only the steps the request needs. Invite codes and tokens are credentials: have the user run the commands that print them, so the value lands in their terminal and not in your context.
 
@@ -34,24 +34,24 @@ ixora users list -i prod -o table
 
 The invite prints a one-time code (72 hours) and the command devuser runs to register the instance and set a password: `ixora instances add --id prod --agentos-url <url> --invite` (it asks for the code, masked). They can also redeem it on the UI sign-in page.
 
-## Connections and bindings
+## Connections and sources
 
-Decide whose IBM i authority each agent should act with:
+An agent's manifest names its databases as sources, and each source runs on one connection, chosen when the agent is applied. Everyone who runs the agent, and every schedule, Routine and Task, runs on that connection, so its login is the agent's authority. Decide whose login that is:
 
-- **The person's own.** Each person adds their own connection; it becomes their default connection, and built-in agents run on it when they use them. Authority follows the person, and no binding is needed. This is the usual choice for built-in agents.
-- **A user profile for the agent.** For a shared custom agent, a schedule, or a product, the agent's owner binds each agent profile to a connection whose user profile has only the authority the agent needs. Everyone who runs the agent then acts as that user profile. A custom agent that others run always needs a binding: a default connection runs only its owner's own agents and the built-in agents.
-- **Each person's own, for a shared custom agent.** The owner binds with `--allow-override`. Each person with a default connection runs the agent as their own user profile; people without one, service accounts and schedules run on the binding. Bind refuses it while the agent uses a personal toolkit (`override_personal_toolkit`).
+- **An instance connection for the agent.** For a shared agent, a schedule, or a product, an admin adds a connection with `--scope instance` whose login has only the authority the agent needs, and the agent's manifest names it (or `agents apply --connection <source>=<name>` maps it).
+- **A person's own connection, lent.** Applying an agent on your personal connection lends it to everyone who may run the agent. Apply shows it and asks `Lend it?` (`--yes` without a terminal).
+- **Each person's own, per run.** A manifest that sets `allow_override: true` lets a person run the agent on a connection of their own for one foreground run (`agents run --connection <source>=<name>`). Background runs, schedules and service accounts use the applied connections.
 
 ```bash
-ixora connections add -i prod --host acmedev.example.com --user ORDSVC --name ordsvc@acmedev   # the owner types the password
-ixora agents bind order-holds ordsvc@acmedev -i prod -o table
+ixora connections add ordsvc@acmedev --type ibmi --host db.example.com --user ORDSVC --scope instance -i prod   # an admin; it prompts for the password
+ixora connections add sales_ro --type postgres --host db.example.com --database sales --user sales_ro --scope instance -i prod
+ixora agents apply ./order-holds --connection system=ordsvc@acmedev -i prod -o json
 ```
 
-- A binding lets others run on your connection, so the binder must own the connection, and own the agent or be an admin.
-- `bind` prints each authority the bound user profile lacks, with the grant that fixes it.
-- A binding holds for the tools and statements the agent had when it was bound. When someone else applies or rolls back to a version that changes them, the agent profile reads as unbound until the connection's owner binds it again. Override lapses with the binding.
-- `ixora agents get` shows the owner and admins a binding that allows override as `(override allowed)`, and everyone else the connection they run on.
-- Precisely, a default connection runs an agent's unbound agent profiles when the agent is built in or when the connection's owner applied the version that runs. When an admin applies a new version of devuser's agent, devuser's default connection stops running it until the agent is bound; devuser re-applying the same definition is `unchanged` and does not restore it.
+- There is no default connection: an agent runs only on the connections its sources name.
+- On an IBM i source, apply prints each authority the user profile lacks against the manifest's `requires`, with the grant that fixes it.
+- `ixora agents get <id>` and `ixora agents sources <id>` show each source's connection, scope and owner.
+- The four IBM i agents are example manifests in the Ixora repository's `examples/ibmi-agents`; an admin applies each with `--connection system=<name>`, and the built-in `ibmi-team` runs once `ibmi-agent` is applied.
 
 ## Toolkits
 
@@ -84,8 +84,8 @@ An admin reads the audit trail: `ixora audit -i prod -o table` lists who changed
 
 ## When someone leaves
 
-`ixora users disable <name>` revokes the person's sign-in keys and service accounts, refuses schedules they own, and makes bindings on their connections refuse at the next tool call. It prints this plan and asks before acting, so the user runs it in their terminal. Rebind the affected agents to another connection first.
+`ixora users disable <name>` revokes the person's sign-in keys and service accounts, refuses schedules they own, and makes every agent whose source runs on one of their connections refuse to run (`connection_owner_disabled`). It prints this plan and asks before acting, so the user runs it in their terminal. Apply the affected agents on another connection first. `ixora users enable <name>` lets their connections run again but restores no sign-in key.
 
 The person's personal toolkits stop working too: agents that name one run without its tools, and `ixora toolkits test` fails with `toolkit_owner_disabled`. Instance toolkits they added keep working. `ixora toolkits list --all -o table` shows everyone's personal toolkits and their owners. To keep an agent's toolkit, an admin adds the same server at instance scope and applies the agent with it, then removes the old one.
 
-To delete the person and all their data for good, `ixora users remove <name>` removes their keys, service accounts, connections and passwords, personal toolkits, the agents they own, and their sessions, memories, learnings, traces and schedules. Bindings on their connections go, so those slots become unbound. Instance toolkits they added move to the admin who removes them. It previews the removal and asks before acting, so the user runs it in their terminal. It cannot be undone.
+To delete the person and all their data for good, `ixora users remove <name>` removes their keys, service accounts, connections and passwords, personal toolkits, the agents they own, and their sessions, memories, learnings, traces and schedules. Agents whose sources ran on their connections can no longer run until they are applied on another connection. Instance toolkits they added move to the admin who removes them. It previews the removal and asks before acting, so the user runs it in their terminal. It cannot be undone.

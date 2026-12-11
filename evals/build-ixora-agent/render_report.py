@@ -2,7 +2,11 @@
 """Render a self-contained HTML report from a comprehension-eval results.json.
 
 Usage:
-    python3 render_report.py <results.json> [out.html]
+    python3 render_report.py <results.json> [out.html] [--model <id>]
+
+A run on several answer models holds one result per (question, version, model).
+The report covers one model: pass --model to pick it (required when the results
+hold more than one). Render one report per model to compare them.
 
 The results.json schema (produced by run-eval.workflow.js, persisted by the
 orchestrator) is:
@@ -11,17 +15,18 @@ orchestrator) is:
   "meta": {
     "iteration": 1,
     "timestamp": "2026-06-01T12:00:00Z",   # stamped by the caller
-    "skill": "build-ibmi-agent",
+    "skill": "build-ixora-agent",
     "versions": ["baseline", "candidate"],
     "questionCount": 16,
-    "model": "..."                          # optional, informational
+    "models": ["haiku", "sonnet"],          # the answer models of the run
+    "judgeModel": "opus"
   },
   "questions": [
     {"id": "...", "category": "in-scope|out-of-scope|ambiguity-probe",
      "question": "...", "rubric": "..."}
   ],
   "results": [
-    {"questionId": "...", "version": "baseline|candidate",
+    {"questionId": "...", "version": "baseline|candidate", "model": "haiku",
      "answer": "...", "score": 0-3, "maxScore": 3, "passed": true,
      "evidence": "...",
      "flags": {"hallucinated": false, "recognizedOutOfScope": true,
@@ -283,12 +288,33 @@ evidence and the agent's full answer. Delta = candidate &minus; baseline.</p>
 </body></html>"""
 
 
+def _one_model(data: dict[str, Any], model: str | None) -> dict[str, Any]:
+    """The results of one answer model, with meta["model"] set to it."""
+    models = sorted({r["model"] for r in data["results"] if r.get("model")})
+    if model is None:
+        if len(models) > 1:
+            raise SystemExit(f"results hold several models ({', '.join(models)}): pass --model <id>")
+        model = models[0] if models else data["meta"].get("model")
+    elif model not in models:
+        raise SystemExit(f"no results for model {model!r}; the results hold: {', '.join(models) or 'none'}")
+    results = [r for r in data["results"] if r.get("model", model) == model]
+    return {**data, "meta": {**data["meta"], "model": model}, "results": results}
+
+
 def main() -> None:
-    if len(sys.argv) < 2:
+    argv = sys.argv[1:]
+    model = None
+    if "--model" in argv:
+        i = argv.index("--model")
+        if i + 1 >= len(argv):
+            raise SystemExit("--model needs a model id")
+        model = argv[i + 1]
+        del argv[i : i + 2]
+    if not argv:
         raise SystemExit(__doc__)
-    src = Path(sys.argv[1]).expanduser()
-    out = Path(sys.argv[2]).expanduser() if len(sys.argv) > 2 else src.with_suffix(".html")
-    data = _load(src)
+    src = Path(argv[0]).expanduser()
+    out = Path(argv[1]).expanduser() if len(argv) > 1 else src.with_suffix(".html")
+    data = _one_model(_load(src), model)
     out.write_text(render(data))
     agg_b = _agg([r for r in data["results"] if r["version"] == data["meta"]["versions"][0]])
     agg_c = _agg([r for r in data["results"] if r["version"] == data["meta"]["versions"][-1]])

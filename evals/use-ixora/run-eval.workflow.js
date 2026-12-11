@@ -10,7 +10,8 @@ export const meta = {
 }
 
 // args = { manifest, cliPrefix, helpPrefix, variants: [{name, dir}], models: [model ids],
-//          cells?: ["<variant>:<model>" | {variant, model}], caseIds?: [ids], trials?: n }
+//          cells?: ["<variant>:<model>" | {variant, model}], caseIds?: [ids], trials?: n,
+//          judgeModel?: id }
 //   manifest   — the object prepare.py wrote to <out>/manifest.json, passed inline:
 //                { cases: [{id, category, needs_instance, has_state_check, runner_file}], cells: ["v:m"],
 //                  cellDirs: {"v:m": dir}, trials: n, runnerDir, judgeDir }. The script has no file
@@ -25,6 +26,7 @@ export const meta = {
 //   caseIds    — optional subset of case ids; default: every case in the manifest
 //   trials     — optional number of trials per (variant, model, case), 1..manifest.trials;
 //                default: 1. Each trial reads its own prepared files and seeded state.
+//   judgeModel — model for the state checks and the judge; default 'opus'
 let a = args
 if (typeof a === 'string') {
   try {
@@ -34,7 +36,7 @@ if (typeof a === 'string') {
   }
 }
 const USAGE =
-  'args must be { manifest, cliPrefix, helpPrefix, variants: [{name, dir}], models: [ids], cells?, caseIds?, trials? }, with manifest the parsed runs/prepared/manifest.json that prepare.py wrote'
+  'args must be { manifest, cliPrefix, helpPrefix, variants: [{name, dir}], models: [ids], cells?, caseIds?, trials?, judgeModel? }, with manifest the parsed runs/prepared/manifest.json that prepare.py wrote'
 if (!a || typeof a !== 'object') throw new Error(USAGE + '; got: ' + JSON.stringify(a))
 let manifest = a.manifest
 if (typeof manifest === 'string') {
@@ -48,6 +50,7 @@ const cliPrefix = a.cliPrefix
 const helpPrefix = a.helpPrefix
 const variants = a.variants || []
 const models = a.models || []
+const judgeModel = a.judgeModel || 'opus'
 for (const [name, ok] of [
   ['manifest', manifest && typeof manifest === 'object'],
   ['cliPrefix', typeof cliPrefix === 'string' && cliPrefix.trim()],
@@ -238,7 +241,7 @@ function checkPrompt(item, run) {
   return `Check the state of an Ixora instance after another agent handled a request on it. The ixora CLI, signed in as an admin, is this exact prefix:
   ${cliPrefix}
 
-Run ONLY read-only commands (list, get, show, runs, pending, status). Never run a command that deletes, restores, confirms, rejects, continues, starts, applies, binds or otherwise changes anything.
+Run ONLY read-only commands (list, get, show, runs, pending, status). Never run a command that deletes, restores, confirms, rejects, continues, starts, applies, archives or otherwise changes anything.
 
 What to check is in the JSON file ${item.judgeFile}, in its "state_check" field. Read that one file and no other file. Run each command in state_check.commands with the prefix above in front of it, follow state_check.instructions when it is not empty, and decide whether state_check.expect holds.
 
@@ -368,6 +371,7 @@ const results = await pipeline(
     return agent(checkPrompt(prev.item, prev.run), {
       label: `check:${prev.item.cell}:t${prev.item.trial}:${prev.item.case.id}`,
       phase: 'Check',
+      model: judgeModel,
       effort: 'low',
       schema: CHECK_SCHEMA,
     })
@@ -380,6 +384,7 @@ const results = await pipeline(
     return agent(judgePrompt(item, run, check), {
       label: `judge:${item.cell}:t${item.trial}:${item.case.id}`,
       phase: 'Judge',
+      model: judgeModel,
       schema: VERDICT_SCHEMA,
     })
       .catch(() => null)
@@ -433,6 +438,7 @@ return {
     skill: 'use-ixora',
     variants: variants.map((v) => ({ name: v.name, dir: v.dir })),
     models,
+    judgeModel,
     cells: cells.map((c) => cellKey(c.variant.name, c.model)),
     trials,
     caseCount: cases.length,
