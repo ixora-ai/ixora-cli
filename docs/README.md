@@ -1,8 +1,8 @@
 # ixora CLI documentation
 
-`ixora` (npm package `@ibm/ixora`) drives a running Ixora instance. An *instance* is one AgentOS server: the API that hosts the agents. It runs on this machine from a release's compose file (local) or elsewhere (remote); the CLI never starts or stops it. The pages below follow the three sections of `ixora --help`:
+`ixora` (npm package `@ibm/ixora`) drives a running Ixora instance. Ixora is an open source, self-hostable agent runtime for databases, including IBM i. An *instance* is one AgentOS server: the API that hosts the agents. It runs on this machine from a release's compose file (local) or elsewhere (remote); the CLI never starts or stops it. The pages below follow the three sections of `ixora --help`:
 
-- **Management**: the instance list, sign-in and access, roles, MCP clients, IBM i connections, toolkits, secrets, interfaces, the audit trail, feature flags.
+- **Management**: the instance list, sign-in and access, roles, MCP clients, database connections, toolkits, secrets, interfaces, the audit trail, feature flags.
 - **Development**: building agents, and the skills bundle for your coding agent.
 - **Runtime**: running agents, teams and workflows, and reading what they did.
 
@@ -23,7 +23,7 @@
 - [Roles](runtime/roles.md): `roles` (`list`, `show`, `create`, `edit`, `delete`, `reset`, `scopes`), the named scope sets that users and service accounts hold.
 - [MCP clients](runtime/mcp.md): `mcp add`, which mints a role-bound service account and prints the configuration for an MCP client (`claude-code`, `bob`, `langflow`, or `generic`).
 - [Audit trail](runtime/audit.md): `audit` (`changes`, `decisions`, admin), who changed which role and what each request was allowed or denied.
-- [Connections](runtime/connections.md): `connections` (`add`, `list`, `get`, `check`, `update`, `remove`, `default`), the stored IBM i sign-ons agents run under.
+- [Connections](runtime/connections.md): `connections` (`add`, `list`, `get`, `check`, `update`, `remove`), the stored database connections (IBM i, Postgres, MySQL, SQLite, and other Toolbox types) that agents' sources run on.
 - [Toolkits](runtime/toolkits.md): `toolkits` (`add`, `list`, `get`, `update`, `remove`, `test`), the external MCP servers agents call, in personal or instance scope; header values are kept in the instance's vault.
 - [Instance secrets](runtime/secrets.md): `secrets` (`set`, `list`, `remove`, admin), values such as integration API keys, stored in the instance's vault.
 - [Interfaces](runtime/interfaces.md): `interfaces` (`add slack`, `list`, `remove slack`, admin), the Slack bots that let people message an agent or team.
@@ -31,23 +31,23 @@
 
 ## Development
 
-- [Explore](runtime/explore.md): `explore`, a read-only look at the IBM i as one of your connections (`schemas`, `tables`, `columns`, `related`, `describe`, `validate`, `sql`, `services`, `tool`).
+- [Explore](runtime/explore.md): `explore`, a look at a database as one of your connections while you build an agent (`schemas`, `tables`, `columns`, `related`, `describe`, `validate`, `sql`, `services`, `tool`).
 - [Skills](skills.md): `skills` (`install`, `list`, `update`), the skills bundle for your coding agent.
 
-Custom agents are built with `agents init`, `diff`, `apply` and `bind`; see [`agents`](runtime/agents.md).
+Custom agents are built with `agents init`, `diff` and `apply`, and teams of them with `teams apply`; see [`agents`](runtime/agents.md) and [`teams`](runtime/teams.md).
 
 ## Runtime
 
 - [Runtime overview](runtime/README.md): instance targeting and shared conventions for these groups.
 - [`chat`](runtime/chat.md): a chat screen for agents, teams and workflows, with inline tool approval; opens Ixora Assistant (the team `superagent`) by default. Needs a terminal.
-- [`agents`](runtime/agents.md): `list`, `get`, `run`, `runs`, `continue`, `pending`, `resume`, `cancel`; `init`, `apply`, `diff`, `inspect`, `bind`, `versions`, `rollback`, `set-model`, `set-approval`, `delete`; `skills` (`push`, `list`, `get`, `delete`: platform skills) and `toolsets` (`list`, `get`).
-- [`teams`](runtime/teams.md): `list`, `get`, `set-model`, `run`, `runs`, `continue`, `resume`, `cancel`, `compact`.
+- [`agents`](runtime/agents.md): `list`, `get`, `run`, `runs`, `continue`, `pending`, `resume`, `cancel`; `init`, `apply`, `diff`, `sources`, `call`, `prebuilt`, `inspect`, `versions`, `rollback`, `set-model`, `set-approval`, `delete`; `skills` (`push`, `list`, `get`, `delete`: platform skills) and `toolsets` (`list`, `get`).
+- [`teams`](runtime/teams.md): `apply`, `diff`, `create`, `delete`, `list`, `get`, `set-model`, `run`, `runs`, `continue`, `resume`, `cancel`, `compact`.
 - [`acp`](runtime/acp.md): serve an agent or team to an Agent Client Protocol client, such as Zed or `acpx`, over stdio.
 - [`workflows`](runtime/workflows.md): `list`, `get`, `run`, `runs`, `continue`, `resume`, `cancel`. Gated.
 - [`traces`](runtime/traces.md): `list`, `get`, `stats`, `search`, `browse`.
 - [`sessions`](runtime/sessions.md): `list`, `get`, `create`, `update`, `delete`, `delete-all`, `runs`, `compactions`, `browse`.
 - [`memories`](runtime/memories.md): `list`, `get`, `create`, `update`, `delete`, `delete-all`, `topics`, `stats`, `optimize`.
-- [`learnings`](runtime/learnings.md): `list`, `get`, `create`, `update`, `delete`, `users`, `delete-user`.
+- [`learnings`](runtime/learnings.md): `list`, `get`, `create`, `update`, `delete`, `users`, `delete-user`, `knowledge`, `promote`.
 - [`filesystems`](runtime/filesystems.md): `list`, `files`, `entries`, `read`, `search`, `stores`, `private`, `public`.
 - [`knowledge`](runtime/knowledge.md): `upload`, `list`, `get`, `search`, `status`, `delete`, `delete-all`, `config`, `bases`.
 - [`evals`](runtime/evals.md): `list`, `get`, `run`, `delete`. Gated.
@@ -59,7 +59,7 @@ Custom agents are built with `agents init`, `diff`, `apply` and `bind`; see [`ag
 - [`registries`](runtime/registries.md): `list`.
 - [`components`](runtime/components.md): `list`, `get`, `create`, `update`, `delete`, `restore`; `config` (`list`, `create`, `update`, `delete`).
 - [`models`](runtime/models.md): `list`, `add`, `remove`, the model catalog; `default`, the instance's default model; `providers` (`list`, `add`, `update`, `check`, `remove`), the model providers (admin).
-- [`status`](runtime/status.md): who you are, what you can run and as whom, and what needs attention.
+- [`status`](runtime/status.md): who you are, what you can run and on which connections, and what needs attention.
 - [`health`](runtime/health.md): ping `/health` and report status, uptime and latency.
 - [`docs`](runtime/docs.md): `list`, `show`, `spec`, the instance's HTTP API from `/openapi.json`.
 

@@ -57,7 +57,7 @@ const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js")
 const { APIError } = await import("@ibm/agentos-sdk");
 
 const BASE = ["--url", "http://test:28000"];
-const MANIFEST = "kind: Agent\nid: order-holds\nname: Order Holds\n";
+const MANIFEST = "apiVersion: ixora/v3\nkind: Agent\nid: order-holds\nname: Order Holds\n";
 
 type Call = { method: string; path: string; body?: Record<string, unknown> };
 
@@ -71,16 +71,14 @@ function applied(patch: Record<string, unknown> = {}) {
     previous_source: null,
     changes: [],
     warnings: [],
-    unbound: ["inspect", "release"],
-    bind_command: "ixora agents bind order-holds inspect=<connection> release=<connection>",
-    default_connection: null,
-    defaulted: [],
     findings: [],
     checks: [],
     suggested_requires: {},
     references: [],
     skills: [],
     toolkits: [],
+    sources: [],
+    lends: [],
     ...patch,
   };
 }
@@ -89,7 +87,6 @@ function applied(patch: Record<string, unknown> = {}) {
 function routeRequests(opts: {
   response?: Record<string, unknown>;
   error?: Error;
-  bindings?: unknown[];
 } = {}) {
   const calls: Call[] = [];
   requestFn.mockImplementation(async (method: string, path: string, options?: { body?: unknown }) => {
@@ -102,7 +99,6 @@ function routeRequests(opts: {
     if (path === "/skills") {
       return { name: "ops-runbook", version: 4, scope: "personal", owner: "alice", action: "created", referenced_by: [] };
     }
-    if (method === "GET" && path.endsWith("/bindings")) return opts.bindings ?? [];
     if (method === "DELETE") return undefined;
     throw new Error(`unexpected request ${method} ${path}`);
   });
@@ -125,7 +121,7 @@ async function run(...args: string[]): Promise<void> {
   await program.parseAsync(["node", "ixora", "agents", ...args, ...fmt, ...BASE]);
 }
 
-describe("agents apply/diff (manifest v2)", () => {
+describe("agents apply/diff", () => {
   let stdoutSpy: ReturnType<typeof vi.spyOn>;
   let stderrSpy: ReturnType<typeof vi.spyOn>;
 
@@ -155,77 +151,35 @@ describe("agents apply/diff (manifest v2)", () => {
   it("apply <dir> sends agent.yaml, the files it references, and the source", async () => {
     const calls = routeRequests();
     write("instructions.md", "Report holds.\n");
-    write("tools/holds.yaml", "tools:\n  list_holds:\n    profile: inspect\n    statement: SELECT 1\n");
+    const tool = "tools:\n  list_holds:\n    type: ibmi-sql\n    source: system\n    statement: SELECT 1\n";
+    write("tools/holds.yaml", tool);
     write("README.md", "not part of the bundle\n");
     write(
       "agent.yaml",
-      `${MANIFEST}instructions: { file: ./instructions.md }\ntools:\n  ibmi_files: [./tools/holds.yaml]\n`,
+      `${MANIFEST}instructions: { file: ./instructions.md }\nsources:\n  system: { type: ibmi, connection: acmedev }\ntool_files: [./tools/holds.yaml]\n`,
     );
     await run("apply", tmpDir);
 
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /manifests:apply"]);
     expect(calls[0]?.body).toEqual({
       manifest: {
+        apiVersion: "ixora/v3",
         kind: "Agent",
         id: "order-holds",
         name: "Order Holds",
         instructions: { file: "instructions.md" },
-        tools: { ibmi_files: ["tools/holds.yaml"] },
+        sources: { system: { type: "ibmi", connection: "acmedev" } },
+        tool_files: ["tools/holds.yaml"],
       },
       files: {
         "instructions.md": "Report holds.\n",
-        "tools/holds.yaml": "tools:\n  list_holds:\n    profile: inspect\n    statement: SELECT 1\n",
+        "tools/holds.yaml": tool,
       },
       source: { ref: null, commit: null, dirty: false },
     });
-    expect(stdout()).toBe(
-      [
-        "Applied order-holds version 1 on test:28000",
-        "Not runnable: 2 profiles unbound",
-        "  ixora agents bind order-holds inspect=<connection> release=<connection>",
-        "  or set your default: ixora connections default <name>",
-        "",
-      ].join("\n"),
-    );
+    expect(stdout()).toBe(["Applied order-holds version 1 on test:28000", ""].join("\n"));
+    expect(stdout()).not.toMatch(/bind|default/);
     expect(process.exitCode).toBe(0);
-  });
-
-  it("apply with a default connection: unbound slots run as the applier, findings name the default", async () => {
-    const calls = routeRequests({
-      response: applied({
-        default_connection: "devuser@acmedev",
-        defaulted: ["inspect", "release"],
-        findings: [
-          {
-            slot: "release",
-            kind: "special",
-            target: "*JOBCTL",
-            required: "",
-            status: "missing",
-            fix: null,
-          },
-        ],
-      }),
-      bindings: [
-        { slot: "inspect", description: null, requires: {}, connection: null, effective: null },
-        { slot: "release", description: null, requires: {}, connection: null, effective: null },
-      ],
-    });
-    await run("apply", write("order-holds.yaml", MANIFEST));
-
-    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
-      "POST /manifests:apply",
-      "GET /agents/order-holds/bindings",
-    ]);
-    expect(stdout()).toBe(
-      [
-        "Applied order-holds version 1 on test:28000",
-        "  devuser@acmedev lacks *JOBCTL.",
-        "  runs as you  inspect, release → your default devuser@acmedev",
-        "  for other users and schedules: ixora agents bind order-holds inspect=<connection> release=<connection>",
-        "",
-      ].join("\n"),
-    );
   });
 
   it("apply --expect-version sends the version it expects to replace", async () => {
@@ -254,7 +208,7 @@ describe("agents apply/diff (manifest v2)", () => {
     routeRequests({
       error: new APIError(
         400,
-        "tools/holds.yaml: tool list_holds names profile 'inspct', which the manifest does not declare",
+        "tools/holds.yaml: tool list_holds names source 'systm', which the manifest does not declare",
         undefined,
         undefined,
         { errorId: "manifest_invalid" },
@@ -262,9 +216,26 @@ describe("agents apply/diff (manifest v2)", () => {
     });
     await run("apply", write("order-holds.yaml", MANIFEST));
     expect(stderr()).toBe(
-      "Error: tools/holds.yaml: tool list_holds names profile 'inspct', which the manifest does not declare\n",
+      "Error: tools/holds.yaml: tool list_holds names source 'systm', which the manifest does not declare\n",
     );
     expect(process.exitCode).toBe(1);
+  });
+
+  it("an admin's apply and diff over another owner's agent print the owner notice, and JSON carries owner", async () => {
+    const notice = "Owned by alice, not you: this apply changes their agent and the owner stays alice.";
+    routeRequests({
+      response: applied({ action: "updated", version: 2, previous_version: 1, owner: "alice", warnings: [notice] }),
+    });
+    const file = write("agent.yaml", MANIFEST);
+    for (const command of ["apply", "diff"]) {
+      stderrSpy.mockClear();
+      await run(command, file);
+      expect(stderr()).toContain(`Warning: ${notice}`);
+    }
+
+    stdoutSpy.mockClear();
+    await run("apply", file, "-o", "json");
+    expect(JSON.parse(stdout()).owner).toBe("alice");
   });
 
   it("names the connection that lacks an authority, prints the fix, and surfaces warnings", async () => {
@@ -275,8 +246,18 @@ describe("agents apply/diff (manifest v2)", () => {
         previous_version: 3,
         changes: [{ class: "authority", summary: "+ ORDLIB/ORDDTL *USE for inspect" }],
         warnings: ["model hint 'x:y' is not in this instance's catalog; using the instance default"],
-        unbound: [],
-        bind_command: null,
+        sources: [
+          {
+            name: "inspect",
+            type: "ibmi",
+            engine: "ibmi",
+            status: "unchanged",
+            connection: { id: "c1", name: "ohinspect@acmeprod", scope: "instance", owner: "admin", agent_owned: false },
+            access: "read_only",
+            enforced_by: "statement_gate",
+            tools: ["list_holds"],
+          },
+        ],
         findings: [
           {
             slot: "inspect",
@@ -288,27 +269,11 @@ describe("agents apply/diff (manifest v2)", () => {
           },
         ],
       }),
-      bindings: [
-        {
-          slot: "inspect",
-          description: null,
-          requires: {},
-          connection: {
-            name: "ohinspect@acmeprod",
-            host: "h",
-            user: "OHINSPECT",
-            system_name: "ACMEPROD",
-            special_authorities: [],
-          },
-        },
-      ],
     });
     await run("apply", write("order-holds.yaml", MANIFEST));
 
-    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
-      "POST /manifests:apply",
-      "GET /agents/order-holds/bindings",
-    ]);
+    // The source's connection comes from the apply result: no second request.
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /manifests:apply"]);
     expect(stdout()).toContain(
       [
         "Applied order-holds version 4 on test:28000",
@@ -323,8 +288,6 @@ describe("agents apply/diff (manifest v2)", () => {
   it("diff names each skill's and toolkit's resolved scope, and where the toolkits send data", async () => {
     routeRequests({
       response: applied({
-        unbound: [],
-        bind_command: null,
         skills: [{ name: "ibmi", version: 1, scope: "builtin", owner: null }],
         toolkits: [{ name: "github", scope: "personal", owner: "alice", host: "api.githubcopilot.com" }],
       }),
@@ -361,8 +324,6 @@ describe("agents apply/diff (manifest v2)", () => {
         source: { ref: "main", commit: "3f9c2e1", dirty: true },
         previous_source: { ref: "main", commit: "9a1b2c3", dirty: false },
         changes: [{ class: "content", summary: "instructions ~2 lines" }],
-        unbound: [],
-        bind_command: null,
       }),
     });
     const file = write("order-holds.yaml", MANIFEST);
@@ -405,9 +366,10 @@ describe("agents apply/diff (manifest v2)", () => {
 
   it.each([
     ["an unknown key", `${MANIFEST}stage: published\n`, "Unknown field(s) in manifest: stage"],
-    ["a missing id", "kind: Agent\nname: A\n", "Missing required field(s) in manifest: id"],
+    ["a missing id", "apiVersion: ixora/v3\nkind: Agent\nname: A\n", "Missing required field(s) in manifest: id"],
+    ["an ixora/v2 manifest", "apiVersion: ixora/v2\nkind: Agent\nid: a\nname: A\n", "Unsupported apiVersion 'ixora/v2'. Write the agent as an ixora/v3 manifest"],
     ["an escaping reference", `${MANIFEST}instructions: { file: ../x.md }\n`, "must be a relative path inside the manifest's folder"],
-    ["a missing tool file", `${MANIFEST}tools: { ibmi_files: [tools/none.yaml] }\n`, "tools.ibmi_files not found"],
+    ["a missing tool file", `${MANIFEST}tool_files: [tools/none.yaml]\n`, "tool_files not found"],
     ["a skill folder without SKILL.md", `${MANIFEST}skills: [{ path: skills/none }]\n`, "SKILL.md of skills path skills/none not found"],
   ])("rejects %s before any request", async (_what, manifest, fragment) => {
     const calls = routeRequests();
@@ -427,14 +389,17 @@ describe("agents apply/diff (manifest v2)", () => {
 
   it("init <dir> writes a starter folder whose id is the folder name, without a request", async () => {
     const dir = join(tmpDir, "agents", "jobs-monitor");
-    await run("init", dir);
+    await run("init", dir, "--source-type", "ibmi");
     expect(readFileSync(join(dir, "agent.yaml"), "utf8")).toContain("id: jobs-monitor\nname: Jobs Monitor\n");
+    const manifest = readFileSync(join(dir, "agent.yaml"), "utf8");
+    expect(manifest).toContain("apiVersion: ixora/v3\n");
+    expect(manifest).toContain("type: ibmi\n");
+    expect(manifest).toContain("toolsets: [sql, discovery, cl]");
     expect(existsSync(join(dir, "instructions.md"))).toBe(true);
-    expect(existsSync(join(dir, "tools", "system.yaml"))).toBe(true);
     expect(stdout()).toBe(
       [
-        `Created ${dir}/agent.yaml, ${dir}/instructions.md, ${dir}/tools/system.yaml`,
-        `Next: ixora explore -c <conn> tool system_status ${dir}`,
+        `Created ${dir}/agent.yaml, ${dir}/instructions.md`,
+        `Next: edit the source in ${dir}/agent.yaml, or name a stored connection in it (connection: <name>), then ixora agents apply ${dir}`,
         "",
       ].join("\n"),
     );
@@ -442,19 +407,40 @@ describe("agents apply/diff (manifest v2)", () => {
     expect(process.exitCode).toBe(0);
   });
 
+  it("init without --source-type lists the four types, points to prebuilt and writes nothing", async () => {
+    const dir = join(tmpDir, "order-holds");
+    await run("init", dir);
+    expect(stderr()).toContain(
+      "Pass --source-type postgres|mysql|sqlite|ibmi: the type of the starter's one source. For another Toolbox type, write the source by hand and pick its tools from `ixora agents prebuilt <type>`.",
+    );
+    expect(existsSync(dir)).toBe(false);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("init help says --source-type is required and points other types to agents prebuilt", () => {
+    const init = createProgram()
+      .commands.find((c) => c.name() === "agents")!
+      .commands.find((c) => c.name() === "init")!;
+    const help = init.helpInformation().replace(/\s+/g, " ");
+    expect(help).toContain("The type of the starter's one source (required)");
+    expect(help).toContain("`ixora agents prebuilt <type>`");
+    expect(help).toContain('choices: "postgres", "mysql", "sqlite", "ibmi"');
+    expect(help).not.toContain('default: "ibmi"');
+  });
+
   it("init --name sets the display name; -o json names the files", async () => {
     const dir = join(tmpDir, "holds");
-    await run("init", dir, "--name", "Order Holds", "-o", "json");
+    await run("init", dir, "--source-type", "ibmi", "--name", "Order Holds", "-o", "json");
     expect(readFileSync(join(dir, "agent.yaml"), "utf8")).toContain("id: holds\nname: Order Holds\n");
     expect(JSON.parse(stdout())).toEqual({
       agent_id: "holds",
-      files: [join(dir, "agent.yaml"), join(dir, "instructions.md"), join(dir, "tools", "system.yaml")],
+      files: [join(dir, "agent.yaml"), join(dir, "instructions.md")],
     });
   });
 
   it("init refuses a folder name that is not an agent id", async () => {
     const dir = join(tmpDir, "Order_Holds");
-    await run("init", dir);
+    await run("init", dir, "--source-type", "ibmi");
     expect(stderr()).toContain("Folder name 'Order_Holds' is not an agent id; use 'order-holds'");
     expect(existsSync(dir)).toBe(false);
     expect(process.exitCode).toBe(1);
@@ -462,19 +448,18 @@ describe("agents apply/diff (manifest v2)", () => {
 
   it("init reports a folder it cannot create as a user error", async () => {
     write("taken", "a file, not a folder\n");
-    await run("init", join(tmpDir, "taken", "order-holds"));
+    await run("init", join(tmpDir, "taken", "order-holds"), "--source-type", "ibmi");
     expect(stderr()).toContain(`Error: Could not create ${join(tmpDir, "taken", "order-holds")}:`);
     expect(process.exitCode).toBe(1);
   });
 
   it("init stops at an existing file before writing anything", async () => {
     const dir = join(tmpDir, "order-holds");
-    write("order-holds/tools/system.yaml", "tools: {}\n");
-    await run("init", dir);
-    expect(stderr()).toContain(`${join(dir, "tools", "system.yaml")} already exists; nothing was written.`);
+    write("order-holds/instructions.md", "Mine.\n");
+    await run("init", dir, "--source-type", "ibmi");
+    expect(stderr()).toContain(`${join(dir, "instructions.md")} already exists; nothing was written.`);
     expect(existsSync(join(dir, "agent.yaml"))).toBe(false);
-    expect(existsSync(join(dir, "instructions.md"))).toBe(false);
-    expect(readFileSync(join(dir, "tools", "system.yaml"), "utf8")).toBe("tools: {}\n");
+    expect(readFileSync(join(dir, "instructions.md"), "utf8")).toBe("Mine.\n");
     expect(process.exitCode).toBe(1);
   });
 
@@ -486,12 +471,13 @@ describe("agents apply/diff (manifest v2)", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it("delete of a team or workflow id points at components delete", async () => {
+  it("delete of a team or workflow id points at teams delete and components delete", async () => {
     agentsGetFn.mockRejectedValue(new APIError(404, "Agent not found"));
     await run("delete", "ops-team");
     expect(requestFn).not.toHaveBeenCalled();
     expect(stderr()).toContain("`agents delete` archives agents only");
-    expect(stderr()).toContain("ixora components delete ops-team");
+    expect(stderr()).toContain("archive a team with `ixora teams delete ops-team`");
+    expect(stderr()).toContain("a workflow with `ixora components delete ops-team`");
     expect(process.exitCode).toBe(1);
   });
 
@@ -501,6 +487,7 @@ describe("agents apply/diff (manifest v2)", () => {
       new APIError(404, "Agent ops-team not found", undefined, undefined, { errorId: "agent_not_found" }),
     );
     await run("delete", "ops-team");
+    expect(stderr()).toContain("ixora teams delete ops-team");
     expect(stderr()).toContain("ixora components delete ops-team");
     expect(process.exitCode).toBe(1);
   });
@@ -509,9 +496,20 @@ describe("agents apply/diff (manifest v2)", () => {
     agentsGetFn.mockResolvedValue({ id: "order-holds" });
     routeRequests();
     await run("delete", "order-holds");
-    const [method, path] = requestFn.mock.calls[0] ?? [];
-    expect(method).toBe("DELETE");
-    expect(path).toBe("/agents/order-holds");
+    const deletes = requestFn.mock.calls.filter(([method]) => method === "DELETE");
+    expect(deletes.map(([, path]) => path)).toEqual(["/agents/order-holds"]);
+    expect(stdout() + stderr()).not.toContain("sources");
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("delete of an ixora/v3 agent says a restore needs an apply with the secrets", async () => {
+    agentsGetFn.mockResolvedValue({ id: "sales" });
+    requestFn.mockImplementation(async (method: string, path: string) =>
+      method === "GET" && path === "/agents/sales/sources" ? [{ name: "shop" }] : undefined,
+    );
+    await run("delete", "sales");
+    expect(stdout() + stderr()).toContain("its sources, secrets and managed connections removed");
+    expect(stdout() + stderr()).toContain("ixora agents apply <dir>");
     expect(process.exitCode).toBe(0);
   });
 });

@@ -13,7 +13,7 @@ The bundle has two skills:
 | Skill | What it does |
 |---|---|
 | `use-ixora` | Operate the platform: running a local instance with Docker or Podman, instances, sign-in, running agents, teams and workflows, and reading traces, sessions, knowledge and memories. |
-| `build-ibmi-agent` | Build a custom IBM i agent: explore the IBM i with `ixora explore` as one of your connections, write an `agent.yaml` manifest, check it with `ixora agents diff`, apply it with `ixora agents apply`, and bind its profile slots with `ixora agents bind`. |
+| `build-ixora-agent` | Build a custom agent for a database (Postgres, MySQL, SQLite, IBM i, or another MCP Toolbox type): explore the database with `ixora explore` as one of your connections, write an `agent.yaml` manifest whose sources name stored connections, check it with `ixora agents diff`, apply it with `ixora agents apply`, and test it with a verify run. It also writes team manifests for `ixora teams apply`. |
 
 These are skills for your coding agent. Platform skills, the `SKILL.md` bundles your Ixora agents load at run time, are a different thing: see `ixora agents skills` in [`agents`](runtime/agents.md).
 
@@ -46,9 +46,9 @@ List the skills in the bundle. This is the bundle's contents, not what is instal
 ```text
 $ ixora skills list
   Skill              Description
- ─────────────────────────────────────────────────────────────────────
-  use-ixora          Operate the Ixora platform via the ixora CLI
-  build-ibmi-agent   Build, register, and harden a custom IBM i agent
+ ──────────────────────────────────────────────────────────────────────
+  use-ixora           Operate the Ixora platform via the ixora CLI
+  build-ixora-agent   Build, apply, and test a custom agent for a database
 ```
 
 ---

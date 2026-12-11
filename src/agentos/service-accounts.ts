@@ -258,8 +258,7 @@ serviceAccountsCommand
         account,
         [
           `Role: ${role} (${plural(account.scopes.length, "scope")})`,
-          `Runs as ${account.principal}. IBM i tools use ${owner}'s connections: the agent's bindings, or ${owner}'s`,
-          `default connection for agents ${owner} applied.`,
+          `Runs as ${account.principal}. An agent it runs uses the agent's own connections.`,
         ],
       );
     } catch (err) {

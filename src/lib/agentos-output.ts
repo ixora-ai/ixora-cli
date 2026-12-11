@@ -411,7 +411,12 @@ export function calculateColWidths(
 export function outputDetail(
   cmd: Command,
   data: Record<string, unknown>,
-  opts: { labels: string[]; keys: string[] },
+  /**
+   * `trailer`: table-only text written after the rows in the same write, so a
+   * reader that closes the pipe after the first lines (`| head -1`) leaves no
+   * later write to fail with EPIPE.
+   */
+  opts: { labels: string[]; keys: string[]; trailer?: string },
 ): void {
   let format = getOutputFormat(cmd);
   if (format === "compact") format = "json";
@@ -438,7 +443,7 @@ export function outputDetail(
       lines.push(`${chalk.bold(padded)} ${value}`);
     }
   }
-  process.stdout.write(`${lines.join("\n")}\n`);
+  process.stdout.write(`${lines.join("\n")}\n${opts.trailer ?? ""}`);
 }
 
 /**

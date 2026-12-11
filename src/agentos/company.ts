@@ -1886,8 +1886,6 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
  */
 function startRefusal(err: unknown, id: string, task: JsonObject): string | null {
   if (!(err instanceof APIError) || err.status !== 409) return null;
-  // Unshortened: ixora's detail ends with `Run: <bind commands>`.
-  if (err.errorId === "bindings_required") return err.message;
   const detail = sanitizeServerMessage(err.message).trim();
   const status = str(task.status);
   if (detail.startsWith("This Task needs input")) {

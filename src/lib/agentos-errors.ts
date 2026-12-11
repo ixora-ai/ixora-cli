@@ -238,12 +238,14 @@ function validationItems(detail: unknown[]): string[] {
   });
 }
 
-const SERVER_MESSAGE_MAX = 300;
+/** C0 and C1 control characters other than tab and newline: terminal escapes a server's text must not carry. */
+const CONTROL_CHARACTERS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 
 /**
  * A server's error text as the CLI prints it: a JSON body is reduced to its
- * `detail` (a validation list to field and message only), and the text is cut
- * at 300 characters. Every 4xx/5xx body the CLI shows goes through here.
+ * `detail` (a validation list to field and message only), and control
+ * characters other than tab and newline are removed. The text is printed
+ * whole. Every 4xx/5xx body the CLI shows goes through here.
  */
 export function sanitizeServerMessage(message: string): string {
   let text = message;
@@ -260,7 +262,7 @@ export function sanitizeServerMessage(message: string): string {
   } catch {
     // plain text
   }
-  return text.length > SERVER_MESSAGE_MAX ? `${text.slice(0, SERVER_MESSAGE_MAX)}…` : text;
+  return text.replace(CONTROL_CHARACTERS, "");
 }
 
 function formatValidationError(message: string): string {
@@ -364,6 +366,152 @@ function formatMigrationRequired(err: InternalServerError): string | null {
 }
 
 /**
+ * Refusals about an agent's database sources (ixora-tb): the server's message
+ * names what is wrong, so it prints bare, before the 400/422/5xx branches
+ * would prefix it, with a hint on what to do. 502 `toolbox_unavailable` is a
+ * system fault (exit 2); the rest are the user's to fix (exit 1).
+ */
+/** PLAN.md 7.4's hint for 409 `connection_in_use`, also printed by `connections remove`. */
+export const CONNECTION_IN_USE_HINT =
+  "Point the agents at another connection first: ixora agents apply <manifest> --connection <source>=<name>";
+
+const SOURCE_REFUSALS: Record<
+  string,
+  { exitCode: number; hint?: (agent?: string, message?: string) => string | undefined }
+> = {
+  secret_missing: {
+    exitCode: 1,
+    hint: () => "Export each name before `ixora agents apply`, or run it in a terminal to be asked.",
+  },
+  secret_invalid: { exitCode: 1 },
+  source_pin_required: {
+    exitCode: 1,
+    hint: () =>
+      "Run `ixora agents apply` in a terminal to check the certificate, or pass --trust <source>=sha256:… (or --yes), or add fingerprint: to the source.",
+  },
+  sqlite_admin_only: { exitCode: 1 },
+  // A source type that signs in as the instance's own cloud identity (a
+  // Google type such as bigquery): only an admin declares or uses one.
+  source_admin_only: { exitCode: 1 },
+  source_host_refused: { exitCode: 1 },
+  toolbox_rejected: { exitCode: 1 },
+  tool_error: { exitCode: 1 },
+  // 404s that name a tool or a source type, not the agent: without this they
+  // would read as "Agent '<id>' not found".
+  tool_not_found: {
+    exitCode: 1,
+    hint: (agent) => `List the agent's tools: ixora agents sources ${agent ?? "<agent>"}`,
+  },
+  type_not_found: { exitCode: 1 },
+  toolbox_not_installed: {
+    exitCode: 1,
+    hint: () => "This instance's image has no MCP Toolbox binary; only type: ibmi sources run on it.",
+  },
+  toolbox_unavailable: {
+    exitCode: 2,
+    // Outside an agent command (a team run) the failing agent is named only in
+    // the message, so there is no hint.
+    hint: (agent) => (agent ? `Check the agent's sources: ixora agents sources check ${agent}` : undefined),
+  },
+  connection_managed: {
+    exitCode: 1,
+    hint: () =>
+      "This connection belongs to an agent. Change it with ixora agents apply, or remove it with ixora agents delete",
+  },
+  sources_changed: { exitCode: 1 },
+  // Named sources (ixora-tb phase 2): the hint texts are fixed by PLAN.md 7.4.
+  source_connection_not_found: {
+    exitCode: 1,
+    hint: () =>
+      "List the connections you may name: ixora connections list. Or map the source: ixora agents apply <manifest> --connection <source>=<name>",
+  },
+  source_type_mismatch: {
+    exitCode: 1,
+    hint: () => "The source's type must be the connection's type: ixora connections get <name>",
+  },
+  source_access_widened: {
+    exitCode: 1,
+    hint: () => "A manifest can only narrow access. Remove access: read_write, or use a read_write connection",
+  },
+  remap_unknown_source: { exitCode: 1 },
+  lend_confirmation_required: { exitCode: 1, hint: () => "Pass --yes to confirm" },
+  agent_needs_apply: { exitCode: 1, hint: () => "Apply the agent's manifest again: ixora agents apply <manifest>" },
+  connection_in_use: { exitCode: 1, hint: () => CONNECTION_IN_USE_HINT },
+  // Team manifests (ixora-tb phase 3): the server's sentence names the id and
+  // what to do; `teams apply` adds the restore command to team_archived.
+  team_id_taken: { exitCode: 1 },
+  team_archived: { exitCode: 1 },
+  // A team run, continue or apply: the sentence names the member and the
+  // scope (agents:<member>:run), which the hint repeats as the fix.
+  member_run_denied: {
+    exitCode: 1,
+    hint: (_agent, message) => {
+      const scope = /\bagents:[^:\s]+:run\b/.exec(message ?? "")?.[0];
+      return scope ? `Ask an admin for a role that holds ${scope}: ixora roles edit <role> --add ${scope}` : undefined;
+    },
+  },
+  // A schedule's or a Company Task's run with no owner, of a stored agent or team.
+  run_owner_required: { exitCode: 1 },
+  agent_needs_conversion: {
+    exitCode: 1,
+    hint: () =>
+      "Write the agent as an ixora/v3 manifest with a sources: block and apply it: ixora agents apply <manifest>",
+  },
+  // IBM i on the same path (ixora-tb phase 2, S4).
+  tool_needs_approval: {
+    exitCode: 1,
+    hint: () => "This tool pauses for approval. Run it through the agent: ixora agents run <agent> '<message>'",
+  },
+  source_connection_gone: {
+    exitCode: 1,
+    hint: () =>
+      "Apply the agent's manifest again and name a connection: ixora agents apply <manifest> --connection <source>=<name>",
+  },
+  // Override on a run, `agents run --connection` (ixora-tb phase 2, S5).
+  override_not_allowed: { exitCode: 1 },
+  override_people_only: { exitCode: 1 },
+  override_type_mismatch: {
+    exitCode: 1,
+    hint: (agent) => `See the agent's sources and their types: ixora agents sources ${agent ?? "<agent>"}`,
+  },
+  override_unknown_source: {
+    exitCode: 1,
+    hint: (agent) => `See the agent's sources and their types: ixora agents sources ${agent ?? "<agent>"}`,
+  },
+  override_personal_toolkit: {
+    exitCode: 1,
+    hint: () => "Override is off while the agent uses a personal toolkit",
+  },
+  // A 400 the server words fully (a team or workflow run, a continue, or a
+  // background run); without this entry it would print as "Invalid request: …".
+  override_not_supported: { exitCode: 1 },
+  override_connection_gone: {
+    exitCode: 1,
+    hint: () => "The connection this run was started on is gone. Start the run again",
+  },
+  // Toolbox processes and explore on Toolbox types (ixora-tb phase 2, S6).
+  // A 503: the instance is busy, not the user's to fix, so exit 2 as for
+  // toolbox_unavailable. The server's sentence says what is busy (every
+  // process, or one process's call slots) and to try again, so no hint.
+  toolbox_at_capacity: { exitCode: 2 },
+  // `explore` fills in its -c connection (src/agentos/explore.ts).
+  explore_ibmi_only: {
+    exitCode: 1,
+    hint: (connection) =>
+      `Where this connection's type has execute_sql, use: ixora explore -c ${connection ?? "<connection>"} sql '<statement>'`,
+  },
+};
+
+export function describeSourceRefusal(err: unknown, agent?: string): DescribedError | null {
+  if (!(err instanceof APIError) || !err.errorId) return null;
+  const refusal = SOURCE_REFUSALS[err.errorId];
+  if (!refusal) return null;
+  const message = sanitizeServerMessage(err.message);
+  const hint = refusal.hint?.(agent, message);
+  return { message: hint ? `${message}\n  ${hint}` : message, exitCode: refusal.exitCode };
+}
+
+/**
  * Centralised error handler that maps SDK errors to actionable CLI messages.
  * Sets exit codes: 1 for user errors, 2 for system errors.
  */
@@ -381,6 +529,8 @@ export interface DescribedError {
 export function describeError(err: unknown, ctx?: ErrorContext): DescribedError {
   const auth = describeAuthRefusal(err, ctx);
   if (auth) return auth;
+  const source = describeSourceRefusal(err, ctx?.resource === "Agent" ? ctx.identifier : undefined);
+  if (source) return source;
   if (err instanceof NotFoundError) {
     return { message: formatNotFound(ctx), exitCode: 1 };
   }
@@ -435,7 +585,7 @@ export function describeError(err: unknown, ctx?: ErrorContext): DescribedError 
     return { message: formatConnectionError(ctx), exitCode: 2 };
   }
   // A refusal that carries an `error_id` (every ixora route's refusals, e.g.
-  // the run guard's `profile_unbound`, `connection_in_use`,
+  // the run guard's `connection_owner_disabled`, `connection_in_use`,
   // `credential_unreadable`) and that no branch above words better: its
   // detail says what to fix, so it prints without the HTTP prefix.
   if (err instanceof APIError && err.errorId && err.status >= 400 && err.status < 500) {

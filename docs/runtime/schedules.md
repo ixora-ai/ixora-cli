@@ -28,7 +28,7 @@ ixora schedules trigger <id>
    docker compose up -d api        # or: podman compose up -d api
    ```
 
-2. **Bind the target's profile slots.** A scheduled run uses bindings only, never anyone's default connection, even when a binding allows override. See [Bindings](#bindings).
+2. **Check that the target can run.** A scheduled run uses the connections the agent's sources were applied with, as every run does. `ixora agents get <id>` shows `Runnable: yes` when it can. See [Connections](#connections).
 
 ---
 
@@ -37,25 +37,35 @@ ixora schedules trigger <id>
 - The owner is the person who created it, or `sa:<name>` for a service account. `get` and `list` show it as `Owner`.
 - A fired run runs as the owner: its session and traces belong to the owner. If the owner is disabled, each fire is refused (`401 schedule_owner_inactive`).
 - The instance fires every schedule through its own system service account, `scheduler-worker`, which holds the locked `scheduler` role. The owner's scopes still decide what the run may do, and the decision trail shows the owner as the actor ([audit.md](audit.md#decisions)).
+- A scheduled request with no owner may not run or continue a stored agent, team or workflow. Each such fire fails with `403 run_owner_required`: `This run has no owner: a schedule or task must belong to a user or service account to run an agent, team or workflow.` The same refusal applies to a Company Task that nobody accepted.
 - Members see and manage only their own schedules. Admins see all.
 - A member can schedule only the run endpoint of an agent, team, or workflow they can run. Any other endpoint is admin only (`403 Only admins can schedule an endpoint that is not a run endpoint`).
 
 ---
 
-## Bindings
+## Connections
 
-A schedule that runs an agent (`/agents/<id>/runs`) needs a binding for every profile slot of the agent. `create`, and an `update` that changes `--endpoint` or `--method`, is refused otherwise. The CLI exits 1 with the instance's message, which ends with the `ixora agents bind` line that fixes it:
+A scheduled run of an agent runs each source on the connection the agent's manifest was applied with, whoever owns the schedule. It is the same connection a direct run uses. A schedule cannot change it: a payload that names `connections` is refused with `403 override_people_only`, because only a signed-in person may run an agent on other connections.
+
+`create`, and an `update` that changes `--endpoint` or `--method`, is refused when the target could not run. The CLI exits 1 with the instance's message and, where one applies, the command that fixes it:
+
+| Error id | When | Fix |
+|---|---|---|
+| `source_connection_gone` | A source's connection was removed | `ixora agents apply <manifest> --connection <source>=<name>` |
+| `connection_owner_disabled` | A source runs on a personal connection whose owner is disabled | The same apply, naming another connection |
+| `agent_needs_apply` | The agent was applied before its sources were stored | `ixora agents apply <manifest>` |
+| `agent_needs_conversion` | The agent was applied as `ixora/v2`, or uses IBM i tools without a `sources:` block | Write it as an `ixora/v3` manifest and apply it |
+
+For example:
 
 ```text
-Error: Cannot schedule: ibmi-agent has 1 profile unbound (default), and scheduled and Company runs use bindings only, never a default connection. Run: ixora agents bind ibmi-agent <connection>
+Error: Source system of agent order-holds has no connection: the one it named was removed. Apply the manifest again, with --connection system=<name> to name another.
+  Apply the agent's manifest again and name a connection: ixora agents apply <manifest> --connection <source>=<name>
 ```
 
-`ixora agents get <id>` shows `Schedulable: yes` once every slot is bound.
+- **Stored team or workflow** (`/teams/<id>/runs`, `/workflows/<id>/runs`): the check runs through every agent it runs.
 
-- **Code-defined team or workflow** (`/teams/<id>/runs`, `/workflows/<id>/runs`): checked through every IBM i agent it runs, and a team leader with IBM i tools. The message lists unbound slots as `<agent>/<slot>` and joins the bind lines with `&&`.
-- **Stored team or workflow**: it names its members only when it runs, so `create` does not check it. Each tool call on an unbound slot is refused when the schedule fires.
-
-The instance checks again at fire time. A scheduled run of an agent, or of a code-defined team or workflow, with an unbound slot fails with `409 bindings_required` (`Run refused: <agent> has N profile unbound (...), and scheduled and Company runs use bindings only, never a default connection. Run: ixora agents bind <agent> <connection>`); `get-run` shows the message under `Error`.
+The instance checks again when the schedule fires, and a refused fire shows the same message under `Error` in `get-run`.
 
 A scheduled run always runs the agent's current version.
 
@@ -100,7 +110,16 @@ ixora schedules create \
   --endpoint /agents/ibmi-agent/runs \
   --method POST \
   --payload '{"message":"Report the 10 largest tables in QSYS2"}'
+
+ixora schedules create \
+  --name 'Daily open orders' \
+  --cron '0 7 * * 1-5' \
+  --endpoint /agents/postgres-sales/runs \
+  --method POST \
+  --payload '{"message":"How many orders are open?"}'
 ```
+
+The first schedule runs an IBM i agent and the second a Postgres agent. Each runs on the connections its agent was applied with.
 
 Required:
 
@@ -169,7 +188,7 @@ ixora schedules resume <id>
 Read `Disabled Reason` in `get` first. After `ixora agents delete <agent_id>`, the agent's schedules show `target_archived:agent:<agent_id>`. To bring them back:
 
 1. Restore the agent: `ixora components restore <agent_id>`.
-2. Bind its slots again: `ixora agents bind <agent_id> ...`. The delete removed its bindings.
+2. Apply its manifest again, with its secrets: `ixora agents apply <dir>`. The delete removed an `ixora/v3` agent's sources.
 3. Resume each schedule: `ixora schedules resume <id>`.
 
 To aim a schedule elsewhere instead, change it with `update <id> --endpoint <path>`, then resume it.
@@ -226,14 +245,16 @@ ixora schedules trigger <id> --timeout 120
 ### Schedule an agent and test it
 
 ```bash
-ixora agents bind ibmi-agent <connection>
+ixora agents get postgres-sales            # Runnable: yes
 SID=$(ixora schedules create \
-  --name 'Nightly storage check' --cron '0 2 * * *' \
-  --endpoint /agents/ibmi-agent/runs --method POST \
-  --payload '{"message":"Report the 10 largest tables in QSYS2"}' --json | jq -r '.id')
+  --name 'Daily open orders' --cron '0 7 * * 1-5' \
+  --endpoint /agents/postgres-sales/runs --method POST \
+  --payload '{"message":"How many orders are open?"}' --json | jq -r '.id')
 ixora schedules trigger "$SID"
 ixora schedules runs "$SID"
 ```
+
+An IBM i agent is scheduled the same way, for example `--endpoint /agents/ibmi-agent/runs` with `--payload '{"message":"Report the 10 largest tables in QSYS2"}'`.
 
 If the result is wrong, `pause` the schedule, fix it with `update`, and `resume` it.
 
@@ -252,6 +273,6 @@ ixora schedules list --enabled --json id \
 
 ## See also
 
-- [`agents`](agents.md): `bind`, and the run endpoints schedules call
+- [`agents`](agents.md): `get` and `apply --connection`, and the run endpoints schedules call
 - [`teams`](teams.md) and [`workflows`](workflows.md)
 - [`traces`](traces.md): follow a schedule run's `RUN_ID`

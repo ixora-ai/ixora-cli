@@ -162,7 +162,7 @@ ixora instances list
 ixora status
 ```
 
-It reports the server healthy and you as `admin`. Next, give the instance a model and an IBM i connection: [getting-started.md](getting-started.md#3-choose-a-model).
+It reports the server healthy and you as `admin`. Next, give the instance a model and a database connection: [getting-started.md](getting-started.md#3-choose-a-model).
 
 ## Everyday commands
 
@@ -192,7 +192,7 @@ Keep your `.env`.
 
 ## Back up and restore
 
-The instance keeps its data in two volumes: `db-data` (the database) and `ixora-data` (the vault key, generated on first start). Docker and Podman prefix each with the project name, so their full names are `ixora_db-data` and `ixora_ixora-data`; `docker volume ls` (or `podman volume ls`) lists them. Stored IBM i passwords, model keys and secrets cannot be read without the vault key, so back up and restore both volumes together.
+The instance keeps its data in two volumes: `db-data` (the database) and `ixora-data` (the vault key, generated on first start). Docker and Podman prefix each with the project name, so their full names are `ixora_db-data` and `ixora_ixora-data`; `docker volume ls` (or `podman volume ls`) lists them. Stored connection passwords, model keys and secrets cannot be read without the vault key, so back up and restore both volumes together.
 
 Back up, with the instance stopped. Each command writes one archive to the current folder:
 
@@ -220,6 +220,6 @@ To forget the instance in the CLI, run `ixora instances remove local`.
 
 ## Next steps
 
-- Add a model and an IBM i connection, then run an agent: [getting-started.md](getting-started.md#3-choose-a-model)
+- Add a model and a database connection, then apply and run an agent: [getting-started.md](getting-started.md#3-choose-a-model)
 - Every instance command: [runtime/README.md](runtime/README.md)
 - Something failed: [troubleshooting.md](troubleshooting.md#local-instance)

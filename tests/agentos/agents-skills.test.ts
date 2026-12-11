@@ -390,20 +390,18 @@ describe("agents skills", () => {
           label: null,
           changes: [{ class: "content", summary: "skills ops-runbook 3 → 4" }],
           warnings: [],
-          unbound: [],
-          bind_command: null,
-          default_connection: null,
-          defaulted: [],
           findings: [],
           checks: [],
           skills: [{ name: "ops-runbook", version: 4, scope: "personal", owner: "alice" }],
           toolkits: [],
+          sources: [],
+          lends: [],
         };
       }
       throw new Error(`unexpected ${method} ${path}`);
     });
     const manifest = join(tmpDir, "agent.yaml");
-    writeFileSync(manifest, "kind: Agent\nid: a\nname: A\nskills: [ibmi, {path: ./ops-runbook}]\n");
+    writeFileSync(manifest, "apiVersion: ixora/v3\nkind: Agent\nid: a\nname: A\nskills: [ibmi, {path: ./ops-runbook}]\n");
     await run("apply", manifest);
 
     expect(calls.map((c) => c.path)).toEqual(["/skills", "/manifests:apply"]);

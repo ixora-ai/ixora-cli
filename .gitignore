@@ -8,5 +8,5 @@ dist/
 __pycache__/
 *.pyc
 .ruff_cache/
-evals/build-ibmi-agent/runs/
+evals/build-ixora-agent/runs/
 evals/use-ixora/runs/

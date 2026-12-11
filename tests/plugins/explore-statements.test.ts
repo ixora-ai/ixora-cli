@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 // (MYLIB.CUST$MST arrives as MYLIB.CUST, and the IBM i answers SQL0204) and `"`
 // ends the string, so the documented form must deliver the statement byte for byte.
 const ROOT = join(fileURLToPath(import.meta.url), "..", "..", "..");
-const SKILL = "plugins/use-ixora/skills/build-ibmi-agent";
+const SKILL = "plugins/use-ixora/skills/build-ixora-agent";
 const PAGES = [
   `${SKILL}/SKILL.md`,
   `${SKILL}/references/introspection.md`,

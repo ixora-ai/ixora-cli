@@ -912,15 +912,14 @@ describe("ixora company", () => {
 
     it("trigger shows a refused executor's detail, not its JSON body, in a table", async () => {
       const body = JSON.stringify({
-        detail: "Run refused: ibmi-team has 1 profile unbound (ibmi-agent/default).",
-        error_id: "bindings_required",
-        unbound: ["ibmi-agent/default"],
-        bind_command: "ixora agents bind ibmi-agent <connection>",
+        detail: "Agent ibmi-agent was applied before its sources were stored with the version. Apply its manifest again.",
+        error_id: "agent_needs_apply",
+        agent: "ibmi-agent",
       });
       const RUN = { id: "run-1", status: "failed", error: body, triggered_at: T };
       serve({ "GET /company/routines/r-1": ROUTINE, "POST /company/routines/r-1/trigger": RUN });
       await run("routines", "trigger", "r-1", "-o", "table");
-      expect(stdout()).toMatch(/Error:\s+Run refused: ibmi-team has 1 profile unbound/);
+      expect(stdout()).toMatch(/Error:\s+Agent ibmi-agent was applied before its sources were stored/);
       expect(stdout()).not.toContain("error_id");
       expect(process.exitCode).toBe(1);
     });
@@ -987,7 +986,7 @@ describe("ixora company", () => {
       expect(JSON.parse(stdout())).toEqual(PAUSED_ROW);
       expect(stderr()).toContain("Routine nightly run is waiting for approval.");
       expect(stderr()).toContain(
-        "ixora teams continue ops-team ar-1 --session-id s-1 --requirements '<requirements JSON>'",
+        "ixora teams continue ops-team ar-1 --session-id s-1 --confirm",
       );
       expect(stderr()).not.toContain("Error:");
       expect(stderr()).not.toContain("Warning:");
@@ -2464,27 +2463,16 @@ describe("ixora company", () => {
       expect(process.exitCode).toBe(1);
     });
 
-    it("refuses a run on an agent with an unbound profile and shows the bind command", async () => {
+    it("prints a run guard's refusal as the server words it", async () => {
       const refusal = apiError(409, {
-        detail:
-          "Run refused: ibmi-agent has 1 profile unbound (default), and scheduled and Company runs use bindings only, never a default connection. Run: ixora agents bind ibmi-agent <connection>",
-        error_id: "bindings_required",
+        detail: "Agent order-holds was applied before its sources were stored with the version. Apply its manifest again.",
+        error_id: "agent_needs_apply",
       });
       serveStart([TASK], refusal);
       await run("tasks", "start", "t-1");
-      expect(stderr()).toContain("Error: Run refused: ibmi-agent has 1 profile unbound (default)");
-      expect(stderr()).toContain("Run: ixora agents bind ibmi-agent <connection>");
-      expect(process.exitCode).toBe(1);
-    });
-
-    it("prints a bindings refusal longer than 300 characters in full", async () => {
-      const binds = ["agent-a", "agent-b", "agent-c", "agent-d"].map((a) => `ixora agents bind ${a} <connection>`);
-      const detail = `Run refused: ops-team has 4 members with unbound profiles (agent-a, agent-b, agent-c, agent-d), and scheduled and Company runs use bindings only, never a default connection. Run: ${binds.join(" && ")}`;
-      expect(detail.length).toBeGreaterThan(300);
-      serveStart([TASK], apiError(409, { detail, error_id: "bindings_required" }));
-      await run("tasks", "start", "t-1");
-      expect(stderr()).toContain(`${binds[3]}\n`);
-      expect(stderr()).not.toContain("…");
+      expect(stderr()).toContain(
+        "Error: Agent order-holds was applied before its sources were stored with the version. Apply its manifest again.",
+      );
       expect(process.exitCode).toBe(1);
     });
 

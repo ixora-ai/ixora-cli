@@ -56,7 +56,7 @@ The CLI authenticates with `--key`, `--key-stdin` or the `IXORA_KEY` variable, i
 
 You do not edit `SYSTEM_<ID>_AGENTOS_KEY` by hand. `ixora login` and `ixora instances add` store the sign-in key you get when you sign in; `ixora instances add --agentos-key` stores a token you give it instead. `ixora logout` revokes and removes it. Each is stored in the OS keyring when one is usable ([instance credentials](configuration.md#instance-credentials)). See [Credentials](runtime/access.md#credentials).
 
-IBM i sign-ons are not credentials in `.env`. They are stored on the instance with [`ixora connections add`](runtime/connections.md).
+Database logins, for an IBM i or any other source type, are not credentials in `.env`. They are stored on the instance with [`ixora connections add`](runtime/connections.md).
 
 ### Transport security
 
@@ -76,7 +76,7 @@ Before each command that talks to an instance, a 1.x CLI reads the target's `GET
 
 ### Where the output names the instance
 
-- Commands that change the instance say which one in their human output, for example `Bound order-holds on prod` or `Stored ANTHROPIC_API_KEY on prod`. The name is the instance id, or the `host:port` of `--url`. This applies to `agents apply`, `bind`, `rollback` and `set-model`; `connections add`, `update`, `remove` and `default`; `toolkits add`, `update` and `remove`; `secrets set` and `remove`; `users invite`; `login` and `logout`. JSON output does not change.
+- Commands that change the instance say which one in their human output, for example `Applied order-holds version 2 on prod` or `Stored ANTHROPIC_API_KEY on prod`. The name is the instance id, or the `host:port` of `--url`. This applies to `agents apply`, `rollback`, `set-model` and `set-approval`; `teams apply`; `toolkits add`, `update` and `remove`; `secrets set` and `remove`; `users invite`; `login` and `logout`. JSON output does not change.
 - In a terminal, commands that talk to an instance end with one dim line on stderr: `<instance> · <user> · <role>`, for example `prod · devuser · member`. The line is left out for JSON and compact output, when stderr is not a terminal, and for `whoami`, `login`, `logout`, `chat`, `sessions browse` and `traces browse`. See [Who am I signed in as](runtime/access.md#who-am-i-signed-in-as).
 
 ---

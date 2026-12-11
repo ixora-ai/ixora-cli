@@ -212,9 +212,15 @@ describe("streamed pauses for every kind (#137)", () => {
     expect(hint).toContain("[Run Paused -- 1 tool call(s) need confirmation]");
     expect(hint).toContain("validate_and_run_sql");
     expect(hint).toContain(`Args: ${JSON.stringify(PENDING_TOOL.tool_args)}`);
+    // A table user has no requirements[] to copy: the hint names commands
+    // that read the paused run from the server.
     expect(hint).toContain(
-      "ixora teams continue ibmi-team run-T1 --session-id sess-T1 --requirements",
+      "Approve: ixora teams continue ibmi-team run-T1 --session-id sess-T1 --confirm",
     );
+    expect(hint).toContain(
+      "Reject:  ixora teams continue ibmi-team run-T1 --session-id sess-T1 --reject\n",
+    );
+    expect(hint).not.toContain("-o json");
     // The agent resume surface must never be suggested for a team.
     expect(hint).not.toContain("agents continue");
     expect(mergePausedRunSpy).not.toHaveBeenCalled();
@@ -289,7 +295,7 @@ describe("streamed pauses for every kind (#137)", () => {
     expect(teamContinueFn).not.toHaveBeenCalled();
     expect(requestFn).not.toHaveBeenCalled();
     expect(stderr.join("")).toContain(
-      "ixora teams continue ibmi-team run-T1 --session-id sess-T1 --requirements",
+      "ixora teams continue ibmi-team run-T1 --session-id sess-T1 --confirm",
     );
   });
 
@@ -339,5 +345,80 @@ describe("streamed pauses for every kind (#137)", () => {
     expect(stderr.join("")).toContain(
       "auto-confirmed 1 tool(s): validate_and_run_sql",
     );
+  });
+
+  describe("teams continue --confirm and --reject", () => {
+    const cont = (...args: string[]) =>
+      createProgram().parseAsync([
+        "node",
+        "ixora",
+        "teams",
+        "continue",
+        "ibmi-team",
+        "run-T1",
+        ...args,
+        "--url",
+        "http://test",
+      ]);
+
+    it("--confirm reads the paused run in its session and resends requirements[] confirmed", async () => {
+      requestFn.mockResolvedValueOnce(POLLED_PAUSED_TEAM);
+      await cont("--session-id", "sess-T1", "--confirm");
+      expect(requestFn.mock.calls[0]?.[1]).toBe("/teams/ibmi-team/runs/run-T1?session_id=sess-T1");
+      expect(teamContinueFn).toHaveBeenCalledOnce();
+      const [, , opts] = teamContinueFn.mock.calls[0]!;
+      expect(opts.sessionId).toBe("sess-T1");
+      expect(JSON.parse(opts.requirements as string)).toEqual([
+        { ...TEAM_REQUIREMENTS[0], tool_execution: { ...PENDING_TOOL, confirmed: true } },
+      ]);
+    });
+
+    it("--reject <note> stamps confirmed false and the note on the requirement and its tool execution", async () => {
+      requestFn.mockResolvedValueOnce(POLLED_PAUSED_TEAM);
+      await cont("--session-id", "sess-T1", "--reject", "not today");
+      const [, , opts] = teamContinueFn.mock.calls[0]!;
+      expect(JSON.parse(opts.requirements as string)).toEqual([
+        {
+          ...TEAM_REQUIREMENTS[0],
+          confirmation_note: "not today",
+          tool_execution: { ...PENDING_TOOL, confirmed: false, confirmation_note: "not today" },
+        },
+      ]);
+    });
+
+    it("leaves an already decided requirement as issued", async () => {
+      const decided = { id: "req-t0", tool_execution: { ...PENDING_TOOL, tool_call_id: "tc-t0", confirmed: true } };
+      requestFn.mockResolvedValueOnce({ ...POLLED_PAUSED_TEAM, requirements: [decided, ...TEAM_REQUIREMENTS] });
+      await cont("--session-id", "sess-T1", "--reject");
+      const sent = JSON.parse(teamContinueFn.mock.calls[0]![2].requirements as string);
+      expect(sent[0]).toEqual(decided);
+      expect(sent[1].tool_execution.confirmed).toBe(false);
+      expect("confirmation_note" in sent[1]).toBe(false);
+    });
+
+    it("needs --session-id and sends nothing without it", async () => {
+      await cont("--confirm");
+      expect(process.exitCode).toBe(1);
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(teamContinueFn).not.toHaveBeenCalled();
+      expect(stderr.join("")).toContain(
+        "ixora teams continue ibmi-team run-T1 --confirm --session-id <session_id>",
+      );
+    });
+
+    it("refuses a run that is not waiting for a confirmation", async () => {
+      requestFn.mockResolvedValueOnce(POLLED_COMPLETED_TEAM);
+      await cont("--session-id", "sess-T1", "--confirm");
+      expect(process.exitCode).toBe(1);
+      expect(teamContinueFn).not.toHaveBeenCalled();
+      expect(stderr.join("")).toContain("Run run-T1 is not waiting for a tool confirmation (status COMPLETED).");
+    });
+
+    it("refuses --confirm with --requirements", async () => {
+      await cont("--session-id", "sess-T1", "--confirm", "--requirements", "[]");
+      expect(process.exitCode).toBe(1);
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr.join("")).toContain("Pass one of --confirm, --reject and --requirements.");
+    });
   });
 });

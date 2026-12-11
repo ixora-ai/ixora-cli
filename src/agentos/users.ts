@@ -6,7 +6,7 @@ import {
   isPromptCancellation,
   jsonBody,
 } from "../lib/agentos-admin.js";
-import type { Connection } from "../lib/agent-runtime.js";
+import type { ConnectionView } from "../lib/connection-document.js";
 import { getBaseUrl, getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { ConfigError, handleError } from "../lib/agentos-errors.js";
 import {
@@ -70,7 +70,6 @@ interface DisableResult {
   user: JsonObject;
   revoked_sign_in_keys: number;
   revoked_service_accounts: string[];
-  bindings: { agent_id: string; slot: string; connection: string }[];
   connections: string[];
   schedule_owners: string[];
 }
@@ -85,7 +84,6 @@ interface RemoveResult {
   service_accounts: string[];
   toolkits: string[];
   agents: string[];
-  bindings: { agent_id: string; slot: string; connection: string }[];
   /** Instance toolkits the user added, recorded as the caller's from now on. */
   reassigned_toolkits: string[];
   /** Other users' schedules aimed at the user's agents, disabled. */
@@ -387,25 +385,26 @@ async function disablePlan(cmd: Command, name: string): Promise<string[]> {
   const [users, accounts, connections] = await Promise.all([
     client.request<UserRow[]>("GET", "/auth/users"),
     listServiceAccounts(client, { includeRevoked: false }),
-    client.request<Connection[]>("GET", "/connections?all=true"),
+    client.request<ConnectionView[]>("GET", "/connections?all=true"),
   ]);
   if (!users.some((u) => u.name === name)) throw notFound(name);
   const now = Date.now() / 1000;
   const owned = accounts
     .filter((a: ServiceAccount) => a.user_id === name && (a.expires_at === null || a.expires_at > now))
     .map((a) => a.name);
-  const bound = connections
-    .filter((c) => c.owner === name)
-    .flatMap((c) => (c.bound_agents ?? []).map((agent) => `${agent} → ${name}/${c.name}`));
+  // An instance connection keeps working after the admin who added it is disabled.
+  const used = connections
+    .filter((c) => c.owner === name && c.scope === "personal")
+    .flatMap((c) => (c.used_by ?? []).map((agent) => `${agent} → ${c.agent ? `${c.name} (agent-owned)` : `${name}/${c.name}`}`));
   const plan = [`  - sign ${name} out everywhere`];
   if (owned.length) {
     plan.push(
       `  - revoke ${name}'s ${owned.length} active service account${owned.length === 1 ? "" : "s"}: ${owned.join(", ")}`,
     );
   }
-  if (bound.length) {
+  if (used.length) {
     plan.push(
-      `  - make ${bound.length} binding${bound.length === 1 ? "" : "s"} on ${name}'s connections refuse at the next tool call: ${bound.join(", ")}`,
+      `  - make ${used.length === 1 ? "the agent source" : `${used.length} agent sources`} on ${name}'s connections refuse at the next tool call: ${used.join(", ")}`,
     );
   }
   const owners = [name, ...owned.map((n) => `sa:${n}`)];
@@ -420,12 +419,6 @@ function disableReport(name: string, result: DisableResult): string {
   lines.push(
     `${pad("Service accounts:")}${result.revoked_service_accounts.length ? `revoked ${result.revoked_service_accounts.join(", ")}` : "none"}`,
   );
-  result.bindings.forEach((b, i) => {
-    lines.push(
-      `${i === 0 ? pad("Bindings:") : cont}${b.agent_id}/${b.slot} (${name}/${b.connection}) refuses with connection_owner_disabled.`,
-      `${cont}Rebind: ixora agents bind ${b.agent_id} ${b.slot}=<connection>`,
-    );
-  });
   // The owners, among the user and their service accounts, that own a schedule.
   lines.push(
     `${pad("Schedules:")}${result.schedule_owners.length ? `owners ${result.schedule_owners.join(", ")} are refused when they fire` : "none"}`,
@@ -548,7 +541,6 @@ function removalLines(result: RemoveResult): string[] {
     `${pad("Service accounts:")}${list(result.service_accounts)}`,
     `${pad("Toolkits:")}${list(result.toolkits)}`,
     `${pad("Agents:")}${list(result.agents)}`,
-    `${pad("Bindings:")}${list(result.bindings.map((b) => `${b.agent_id}/${b.slot} (${b.connection})`))}`,
   ];
   if (result.reassigned_toolkits.length) {
     lines.push(`${pad("Kept as yours:")}instance toolkits ${result.reassigned_toolkits.join(", ")}`);
@@ -601,9 +593,6 @@ usersCommand
       }
       const result = await client.request<RemoveResult>("DELETE", userPath(name));
       const report = [`Removed ${name}. The name is free for a new invite.`, ...removalLines(result)];
-      if (result.bindings.length) {
-        report.push(`  Slots those bindings filled are unbound: ${CLI_NAME} agents bind <agent> <slot>=<connection>`);
-      }
       reportMutation(cmd, result as unknown as JsonObject, report.join("\n"));
     } catch (err) {
       if (isPromptCancellation(err)) throw err;

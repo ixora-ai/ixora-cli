@@ -5,10 +5,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 // set-model member 404 hint points there.
 
 const teamsGetFn = vi.fn();
+const requestFn = vi.fn();
+const componentsGetFn = vi.fn();
 
 vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     teams = { get: teamsGetFn };
+    components = { get: componentsGetFn };
+    request = requestFn;
   }
   class StubError extends Error {}
   return {
@@ -30,6 +34,8 @@ const { clearAgentOSContext } = await import(
   "../../src/lib/agentos-context.js"
 );
 
+const { NotFoundError } = await import("@ibm/agentos-sdk");
+
 const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
 
 describe("teams get members", () => {
@@ -40,6 +46,9 @@ describe("teams get members", () => {
     resetClient();
     clearAgentOSContext();
     process.exitCode = 0;
+    // A code-defined team has no stored members route: 404, no member table.
+    requestFn.mockRejectedValue(new NotFoundError("Not Found"));
+    componentsGetFn.mockRejectedValue(new NotFoundError("Not Found"));
     stdoutSpy = vi
       .spyOn(process.stdout, "write")
       .mockImplementation(() => true);

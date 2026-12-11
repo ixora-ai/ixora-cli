@@ -256,8 +256,7 @@ describe("service-accounts commands", () => {
           "Success: Created service account ci-nightly (principal sa:ci-nightly, owner devuser), expires 2026-10-23 14:10 UTC.",
           "Token (shown once; put it in your CI secret store now):",
           "Role: ops (3 scopes)",
-          "Runs as sa:ci-nightly. IBM i tools use devuser's connections: the agent's bindings, or devuser's",
-          "default connection for agents devuser applied.",
+          "Runs as sa:ci-nightly. An agent it runs uses the agent's own connections.",
           "",
         ].join("\n"),
       );

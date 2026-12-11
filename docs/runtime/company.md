@@ -79,13 +79,13 @@ A record belongs to the user who created it (`Created by`, `Owner`). The member 
 - A record your service account created is yours too, whichever credential you use.
 - A Project or Task an agent proposes belongs to the user whose chat or Routine the agent ran in, so that user approves or accepts it.
 - A Task runs as its owner. A Routine runs as its owner.
-- A Routine or Task that reaches IBM i runs on the agent's [bindings](agents.md#bind-agent_id-slotconnection), whoever owns the bound connection: the same binding you reach by running the agent directly, and the same one a plain schedule uses. An unbound slot is refused (the API answers `409 bindings_required`); the CLI prints the refusal's sentence.
+- A Routine or Task that reaches a database runs on the agent's own [sources](agents.md#sources-agent_id--sources-check-agent_id): each source runs on the connection the agent was applied with, the same one a direct run or a plain schedule uses. When a source's connection was removed or its owner is disabled, a tool call on that source fails with the server's sentence, which names the `ixora agents apply --connection` command that fixes it.
 
 ### Agents in Company
 
-The built-in agents have the Company tools. So does every manifest agent, unless its manifest says `company: false` ([manifest keys](agents.md#the-manifest)). With them an agent lists Goals, Projects, and Tasks and proposes a Project or a Task. It cannot accept, approve, edit, or delete a record.
+Every manifest agent has the Company tools, unless its manifest says `company: false` ([manifest keys](agents.md#the-manifest)). With them an agent lists Goals, Projects, and Tasks and proposes a Project or a Task. It cannot accept, approve, edit, or delete a record.
 
-The built-in team (`ibmi-team`) and the agents in it do not have the Company tools. Ixora Assistant works with Company records through its own tools.
+Team leaders do not have them. Ixora Assistant works with Company records through its own tools.
 
 - In a chat, the agent asks before it proposes.
 - In a Routine or Task run, the agent proposes without asking, and only in that run's Goal.
@@ -223,7 +223,7 @@ Takes `--name`, `--instructions`, `--executor-type`/`--executor-id`, `--cron` or
 - A run that ends `failed` or `cancelled` prints the run, then `Error: Routine <name> run <status>: <error>`, and exits `1`. Under JSON output the run row is still printed.
 - A run that ends `paused` is waiting for a person to approve a tool call. `trigger` prints the run, then `Routine <name> run is waiting for approval.` and the executor run's pending calls with the command that resolves them, and exits `4`:
   - agent: `ixora agents continue <run_id> --confirm` or `--reject`.
-  - team: `ixora teams continue <team_id> <run_id> --session-id <session_id> --requirements '<requirements JSON>'`.
+  - team: `ixora teams continue <team_id> <run_id> --session-id <session_id> --confirm` or `--reject`.
   - workflow: `ixora workflows continue <workflow_id> <run_id> --session-id <session_id> '<step_requirements JSON>'`.
 
   The executor run is added to the background-run cache, so `ixora <agents|teams|workflows> runs <run_id>` polls it, and `-o json` shows the `requirements[]` or `step_requirements[]` to resolve. The Routine's run row stays `paused`; continuing the executor run finishes the work, and the same `runs <run_id>` shows its result. See [Instances with a durable job queue](agents.md#instances-with-a-durable-job-queue).
@@ -415,12 +415,9 @@ Refusals:
 | An executor for a Task that is not in Backlog | `The executor is chosen when a Backlog Task is accepted or starts, and Task <id> is <status> on <executor>. Run ixora company tasks start <id> without --executor-type and --executor-id. To choose another, a Ready Task takes ixora company tasks accept <id> --executor-type <type> --executor-id <id>; any other moves back with ixora company tasks backlog <id> first.` |
 | A Backlog Task started without the executor flags, even one that has an executor | `Task <id> is in Backlog. Accept it first with ixora company tasks accept <id>, or name its executor: ixora company tasks start <id> --executor-type agent --executor-id <id>.` |
 | The Project is proposed | `Task <id>'s Project is proposed. Approve it first with ixora company projects approve <project_id>.` |
-| An IBM i agent with an unbound profile (`409 bindings_required`) | `Run refused: <agent> has N profile unbound (...), and scheduled and Company runs use bindings only, never a default connection. Run: ixora agents bind <agent> <connection>` |
 | The earlier run is still being released from the queue | `Task <id>'s earlier run is still being released from the queue. Start it again in a few seconds; ixora company tasks get <id> shows its last run.` |
 | The run asked a question that is not answered yet | `Task <id>'s run asked a question. Read it with ixora company tasks get <id>. Answer it with ixora company tasks answer <id> --answer '<text>'; the next attempt starts with the answer.` |
 | The last run completed and the Task is not In review or Ready (rare) | `Task <id>'s last run completed and the Task is <status>. Move it to review with ixora company tasks review <id>, then start or revise it.` |
-
-Company runs use profile bindings only, never a default connection. Bind the agent with the command the message names, then start again.
 
 - `--no-wait` returns once the run is queued. In a table it prints `Task <title> run <run_id> is <status>.`; under JSON output, `{run_id, session_id, status}`. A script that used `--no-wait` polls `ixora company tasks get <id> --json status,last_run`; running `start` again can start a new attempt once the first has finished.
 - `--dry-run` checks the Task exists and prints the plan, with the executor when one is given, without starting it.

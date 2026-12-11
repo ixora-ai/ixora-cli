@@ -1,24 +1,28 @@
 # `ixora agents`
 
-Run agents, and build, version, and wire your own. A built-in agent ships with
-the instance's image. An agent you build is a **manifest** that you apply to an instance.
+Run agents, and build, version, and wire your own. A code-defined agent ships
+with the instance's image when one of the deployment's packs declares it (the
+default deployment declares none). An agent you build is a **manifest** that you apply to an instance.
 
 ```bash
 ixora agents list
 ixora agents get [agent_id]
 ixora agents inspect [agent_id] [--all | --changed]
-ixora agents run <agent_id> '<message>' [--stream | --background] [--bypass-confirmations] [--model <provider:model-id>]
+ixora agents run <agent_id> '<message>' [--stream | --background] [--bypass-confirmations] [--model <provider:model-id>] [--connection <source>=<name> …]
 ixora agents runs [run_id] [--watch]
 ixora agents continue <agent_id> <run_id> --session-id <session_id> [--confirm | --reject [note] | <tool_results>]
 ixora agents pending [run_id]
 ixora agents resume <agent_id> <run_id>
 ixora agents cancel <agent_id> <run_id>
-ixora agents init <dir> [--name <name>]
-ixora agents apply <manifest|dir> [--dry-run] [--expect-version <n>]
-ixora agents diff <manifest|dir>
-ixora agents bind [agent_id [[slot=]<connection> ...]] [--allow-override]
+ixora agents init <dir> --source-type postgres|mysql|sqlite|ibmi [--name <name>]
+ixora agents apply <manifest|dir> [--dry-run] [--expect-version <n>] [--connection <source>=<name> …] [--yes] [--trust <source>=sha256:…]
+ixora agents diff <manifest|dir> [--connection <source>=<name> …] [--yes] [--trust <source>=sha256:…]
+ixora agents sources <agent_id>
+ixora agents sources check <agent_id>
+ixora agents call <agent_id> <tool> [-p key=value …] [--params <json>]
+ixora agents prebuilt [type]
 ixora agents versions <agent_id>
-ixora agents rollback <agent_id> <version>
+ixora agents rollback <agent_id> <version> [--yes]
 ixora agents set-model [agent_id [provider:model-id]] [--clear]
 ixora agents set-approval [agent_id [confirm|bypass]] [--clear]
 ixora agents set-approval --default [confirm|bypass] [--clear]
@@ -30,8 +34,9 @@ ixora agents toolsets list|get …
 Every subcommand accepts the [global flags](../global-options.md) (`--instance`,
 `--url`, `--key`, `--json`, `-o`, …).
 
-On an instance that sets `IXORA_SYSTEM_ID`, built-in agent ids carry it as a
-suffix, for example `ibmi-agent--prod`. Copy the exact id from `ixora agents list`.
+On an instance that sets `IXORA_SYSTEM_ID`, the id of a code-defined agent
+carries it as a suffix (`--<system-id>`). An agent applied from a manifest keeps
+the id its manifest names. Copy the exact id from `ixora agents list`.
 
 ## Who can do what
 
@@ -45,14 +50,11 @@ show member` lists what your instance's role holds.
   needs no global agents scope: `list` shows that agent only, and `get` and
   `run` work on it.
 - **A service account** lists, gets, and runs the published agents its role reads and runs, its owner's and the instance's included, as `sa:<name>`. It owns only the agents it creates, so on its owner's agent it gets `403 not_agent_owner`, as anyone else does. Its owner's drafts stay the owner's (`404`). See [`access.md`](access.md#service-accounts-sa).
-- **The agent's owner or an admin** can apply new versions, roll back, bind
-  profile slots, set the default model, set the approval mode, and delete
-  (archive) it. The owner is
-  whoever first applied the agent. Anyone else gets `403 not_agent_owner`.
-- **Built-in agents** have no owner. Only an admin binds them or sets their
-  model or approval mode. No manifest can take a built-in agent's id.
-- You bind only connections you own. A slot filled by another user's
-  connection is theirs, or an admin's, to rebind (`409 profile_bound`).
+- **The agent's owner or an admin** can apply new versions, roll back, set
+  the default model, set the approval mode, and delete (archive) it. The owner
+  is whoever first applied the agent. Anyone else gets `403 not_agent_owner`.
+- **Code-defined agents** have no owner. Only an admin sets a code-defined
+  agent's model or approval mode. No manifest can take a code-defined agent's id.
 
 Sign-in and roles: [`access.md`](access.md).
 
@@ -92,9 +94,9 @@ fields with `--json id,name` in scripts; `ixora status -o json` has
 
 ## `get <agent_id>`
 
-Show one agent: the version that runs, the connection each profile slot runs
-on for you, the resolved model, the approval mode, its schedules, and whether
-a schedule can run it.
+Show one agent: the version that runs, the resolved model, the approval mode,
+its schedules, whether it can run, and the connection each of its sources runs
+on.
 
 ```bash
 ixora agents get order-holds
@@ -106,36 +108,17 @@ Agent:        order-holds
 Name:         Order Holds
 Description:  Reports orders stuck on hold and releases credit holds that qualify.
 Version:      version 4 (v1.1.0@3f9c2e1)
+Owner:        alice
 Model:        anthropic:claude-sonnet-4-6 (instance default)
 Approvals:    confirm (instance default)
 Files:        shared store acmedev-perf (read_write)
 Schedules:    order-holds-daily  0 7 * * 1-5
-Schedulable:  yes
+Runnable:     yes
+Override:     not allowed
 
-  PROFILE   CONNECTION          USER        SPECIAL AUTHORITIES
- ─────────────────────────────────────────────────────────────────
-  inspect   ohinspect@acmedev   OHINSPECT   (none)
-  release   ohrelease@acmedev   OHRELEASE   (none)
-```
-
-A slot with no binding runs on your
-[default connection](connections.md#default-name----clear) when the agent is
-built in, or when you applied the version that runs. It shows as `(your default)`,
-and the output ends with the `bind` line that other users and schedules need:
-
-```text
-Agent:        jobs-monitor
-Name:         Jobs Monitor
-Version:      version 1 (main@3f9c2e1)
-Model:        anthropic:claude-sonnet-4-6 (instance default)
-Schedules:    (none)
-Schedulable:  no
-
-  PROFILE   CONNECTION                       USER      SPECIAL AUTHORITIES
- ──────────────────────────────────────────────────────────────────────────
-  default   devuser@acmedev (your default)   DEVUSER   *ALLOBJ *JOBCTL
-
-For other users and schedules: ixora agents bind jobs-monitor <connection>
+  SOURCE   TYPE   CONNECTION          SCOPE      ACCESS      STATE
+ ──────────────────────────────────────────────────────────────────
+  system   ibmi   ohinspect@acmedev   instance   read_only   ready
 ```
 
 How to read it:
@@ -143,6 +126,9 @@ How to read it:
 - **`Version`.** The version and its git source, `<tag or branch>@<commit>`
   (see [the report](#the-apply-and-diff-report)). A built-in agent shows
   `code-defined`. An agent built in Studio shows `version <n> (built in Studio)`.
+- **`Owner`.** The user or service account that owns a stored agent: the one
+  that first applied it. The CLI reads it from `GET /components/<agent_id>`. A
+  code-defined agent has no owner, so the row is left out.
 - **`Model`.** The resolved model and the rule that picked it: `override`
   ([`set-model`](#set-model-agent_id-model----clear)), `manifest preference`, or
   `instance default`.
@@ -151,34 +137,27 @@ How to read it:
   ([`set-approval`](#set-approval-agent_id-mode----clear----default)) or
   `instance default` (`set-approval --default`). The mode is the one your
   runs get: another owner's `bypass` covers only that owner's runs.
-- **`(unbound)`.** A slot that runs on nothing for you. The output then ends
-  with `Not runnable` and the [`bind`](#bind-agent_id-slotconnection) command
-  that fixes it.
-- **`(override allowed)`.** Shown to the agent's owner and admins for a slot
-  whose binding allows [override](#override). Anyone else who has a default
-  connection sees their default there, marked `(your default)`; anyone
-  without one sees the binding. When the version uses a personal toolkit, the
-  output adds `Override ignored: …`: everyone runs on the binding.
-- **`(owner: <name>)`.** You see only the connection's name and owner:
-  `USER` and `SPECIAL AUTHORITIES` stay empty. A connection shows in full only
-  to an admin, or to its owner holding `connections:read`. An owner without
-  that scope, such as a service account that holds only `agents:<id>:read`,
-  sees their own connection with the marker too.
 - **`Schedules`.** One per line; `(paused)` marks a paused one.
-- **`Schedulable`.** `yes` only when every slot is bound. A scheduled run never
-  uses a default connection.
+- **`Runnable`.** `no` when the agent cannot run: a manifest applied before
+  its sources were stored needs another apply, a source's connection was
+  removed or its owner disabled, or the agent uses IBM i tools without a
+  `sources:` block (a Studio or code-defined agent). [`ixora status`](status.md)
+  names the fix.
+- **`Override`.** Whether a person may run the agent's sources on other
+  connections for one run with [`run --connection`](#run-agent_id-message):
+  `not allowed`, `allowed`, or allowed but off while the agent uses a personal
+  toolkit. The manifest's `allow_override: true` allows it. A code or Studio
+  agent has no `Override` row. `agents list` and `ixora status` add
+  `· override` to the state of an agent that a person may override now.
+- **The sources table.** Each source of the agent, the connection it runs on
+  (`personal: <owner>` for a personal one), the access a call gets, and the
+  source's state. Every user and every schedule runs on these connections.
 
 The JSON form is everything `GET /agents/{id}` returns (tools, model config,
-knowledge, …) plus `runtime`, the `GET /agents/{id}/runtime` payload:
-`source`, `version`, `source_ref`, `source_commit`, `dirty`, `profiles`,
-`unbound`, `bind_command`, `runnable`, `schedulable`, `can_bind` (you are
-the owner or an admin), `override_ignored`, `model`, `approval`
-(`{mode, rule}`, `rule` is `override` or `default`), `schedules`. Each
-`profiles` row carries `connection` (the binding), `allow_override`, and
-`effective`: the connection the slot runs on for you and `via` (`binding`, or
-`default` for your default connection, override included), or `null`. A
-connection is `{owner, name}` only, unless you are an admin or its owner
-holding `connections:read`.
+knowledge, …) plus `owner` (`null` when the agent has none) and `runtime`, the `GET /agents/{id}/runtime` payload:
+`source`, `version`, `source_ref`, `source_commit`, `dirty`, `runnable`,
+`allow_override`, `override_available`, `sources`, `model`, `approval` (`{mode, rule}`, `rule` is `override` or
+`default`), `schedules`.
 
 On an instance without `GET /agents/{id}/runtime`, such as a plain AgentOS, `get` shows the plain agent: `ID`, `Name`, `Description`, and
 `Model`. Its JSON is the agent payload with no `runtime` key.
@@ -204,6 +183,7 @@ Agent:    msgw-watch
 Name:     MSGW Watch
 Version:  version 1 (manifest)
 agno:     3.1.0
+Override: not allowed
 
   SECTION   SETTING                  VALUE                          SOURCE    DEFAULT
  ──────────────────────────────────────────────────────────────────────────────────────
@@ -214,6 +194,9 @@ agno:     3.1.0
   …
 ```
 
+- **`Override`.** Read from `GET /agents/{id}/runtime`, as in
+  [`get`](#get-agent_id): whether a person may override the agent's
+  connections for one run. A code or Studio agent has no `Override` row.
 - **Sections.** `model`, `history`, `memory`, `knowledge`, `tools`, `context`,
   `response`, and `streaming` hold the settings agents usually tune. Every
   other agno setting is in `other`, which `--all` adds. `--changed` shows the
@@ -238,7 +221,8 @@ The JSON form is `GET /agents/{id}/inspect`: `id`, `name`, `source`,
 `version`, `agno_version`, and `settings`, one entry per agno setting with
 `name`, `section`, `value`, `default`, and `source`. `--changed` filters it
 too. A model never includes its API key or endpoint URL, and the agent's
-`dependencies` (Ixora's wiring) are left out.
+`dependencies` (Ixora's wiring) are left out, so the JSON form has no
+`allow_override`: read it with `agents get --json`.
 
 Reading it needs read access to the agent (`agents:read`, or
 `agents:<id>:read`).
@@ -253,12 +237,14 @@ message as `'\''`, or rephrase.
 
 ```bash
 ixora agents run ibmi-agent 'List the 10 largest tables in QSYS2'
+ixora agents run postgres-sales 'How many orders are open?'
 ixora agents run ibmi-agent '...' --stream
 ixora agents run ibmi-agent '...' --session-id <session_id>
 ixora agents run ibmi-agent '...' -o compact
 ixora agents run ibmi-agent '...' --background
 ixora agents run ibmi-agent '...' --background --bypass-confirmations
 ixora agents run ibmi-agent '...' --model anthropic:claude-opus-4-6
+ixora agents run order-holds '...' --connection system=devuser_acmedev
 ```
 
 | Flag | Effect |
@@ -269,13 +255,68 @@ ixora agents run ibmi-agent '...' --model anthropic:claude-opus-4-6
 | `--session-id <id>` | Continue an existing session and its conversation. |
 | `--user-id <id>` | Tag the run with a user id. When you are signed in, the server tags the run with your user and ignores this flag. |
 | `--model <provider:model-id>` | Run once with this model from the instance catalog (`ixora models list`). The agent's default does not change. A model outside the catalog is refused with `model_not_in_catalog` (an admin adds one with `ixora models add`); one that cannot be built (for example, the image lacks its provider's package) with `model_unavailable`. |
+| `--connection <source>=<name>` | Run the source on another stored connection for this run only (repeatable). It works for a source of any type, such as `ibmi`, `postgres`, `mysql`, `sqlite` or `bigquery`, named or inline. See [Running a source on another connection](#running-a-source-on-another-connection). |
 | `--dry-run` | Check the agent exists and print the request as JSON. Nothing runs. |
 
 For a conversation with streaming, tool rendering, and per-tool confirmations,
 use [`ixora chat`](chat.md).
 
-An agent with a slot that runs on nothing for you is refused with
-`409 profile_unbound` and the `bind` command that fixes it.
+An agent that cannot run is refused with `409` and the fix: an agent applied
+before its sources were stored (`agent_needs_apply`), a source whose connection
+was removed (`source_connection_gone`) or whose owner is disabled
+(`connection_owner_disabled`).
+
+### Running a source on another connection
+
+`--connection <source>=<name>` runs one source of the agent on another stored
+connection for this run only, so the agent's tools sign on with that
+connection's login. The agent and its other sources do not change, and other
+people's runs keep the agent's own connections. The connection you name must be
+one you may name (a personal connection of yours or an instance connection) and
+must have the source's type; its host and database may differ. For example, a
+member runs the sales agent on their own Postgres login and the support agent's
+inline MySQL source on their own MySQL login:
+
+```bash
+ixora agents run postgres-sales 'Run whoami' --connection shop=my_shop
+ixora agents run mysql-support 'Run whoami' --connection support=my_support
+```
+
+The agent's manifest must set `allow_override: true`; `agents get` shows it in
+the `Override` row. Only a signed-in person can override, on an agent's
+foreground run (with or without `--stream`). Only an admin may name a `sqlite`
+connection. The run never gets wider access than the source was applied with:
+when the connection you name is `read_write` and the source was applied
+`read_only`, the run is read only. On `ibmi` that is a cap the instance enforces;
+on `postgres` and `mysql` it is the read-only default of each session, so the
+login's own grants are what really bounds the run.
+
+A paused run continues on the connections it was started with, whoever
+approves it, so `continue` takes no `--connection`. On a Toolbox source
+(any type but `ibmi`) the instance runs the override in a process of
+its own, which people who name the same connections share; when every Toolbox
+process is busy the run is refused with `toolbox_at_capacity` (exit 2) and
+nothing runs.
+
+A run with `--connection` is refused before it starts, with the instance's
+reason and a hint:
+
+| Error id | When |
+|---|---|
+| `override_not_allowed` | The manifest does not set `allow_override: true` |
+| `override_people_only` | The caller is a service account or a schedule |
+| `override_personal_toolkit` | The agent uses a personal toolkit |
+| `override_unknown_source` | The source is not one of the agent's |
+| `connection_not_found` | You may not name the connection, or it does not exist |
+| `override_type_mismatch` | The connection's type is not the source's |
+| `sqlite_admin_only` | A member named a `sqlite` connection |
+| `source_admin_only` | A member named a connection whose type signs in as the instance's cloud identity, such as `bigquery`, or a `redis` or `valkey` connection with `useGCPIAM` set to anything but `false` |
+| `connection_owner_disabled` | The connection's owner is disabled |
+| `override_not_supported` | The run cannot take an override: a `--background` run |
+| `toolbox_at_capacity` | Every Toolbox process, or every call slot of the agent's process, is busy; try again in a few seconds |
+
+A `continue` of an overridden run whose connection was removed meanwhile is
+refused with `override_connection_gone`.
 
 ### Output
 
@@ -294,7 +335,7 @@ An agent with a slot that runs on nothing for you is refused with
 | Code | Meaning |
 |---|---|
 | `0` | The run completed, including after an inline approval. |
-| `1` | A request error, for example `profile_unbound` or an unknown agent. |
+| `1` | A request error, for example `agent_needs_apply` or an unknown agent. |
 | `2` | The run ended in `ERROR` (a `RunError` event with `--stream`), in any output format, or the server failed. |
 | `4` | The run paused for tool confirmation and is still paused. The pending tool calls are cached at `~/.ixora/agentos-paused-runs/<run_id>.json`. |
 
@@ -302,8 +343,9 @@ An agent with a slot that runs on nothing for you is refused with
 
 Three IBM i tools pause for your approval: `validate_and_run_sql` (ad-hoc
 SQL), `run_cl` (CL commands), and `run_write_tool` (a named tool that changes
-data). Named read-only SQL tools do not pause. A [toolkit](toolkits.md) tool
-listed under `confirm` pauses too. None of them pause when the agent's
+data). Named read-only SQL tools do not pause. A Toolbox tool marked
+`confirm: true` in the manifest pauses too, and so does a [toolkit](toolkits.md)
+tool listed under `confirm`. None of them pause when the agent's
 approval mode is `bypass` ([`set-approval`](#set-approval-agent_id-mode----clear----default)). The CLI caches the paused run
 for 24 hours and prints the next steps on stderr, so `-o json` and
 `-o compact` output on stdout stays clean:
@@ -562,7 +604,7 @@ Success: Cancelled run <run_id> for agent ibmi-agent
 
 | Flag | Effect |
 |---|---|
-| `--session-id <id>` | The run's session. Needed for a run this CLI did not start with `--background`. |
+| `--session-id <id>` | The run's session. Needed for a run this CLI did not start with `--background`; `ixora sessions list --type agent --component-id <agent_id>` shows it. |
 | `--dry-run` | Check the agent exists and print the plan as JSON. |
 
 The CLI checks the run first. It exits `1` when it cannot find the run or the
@@ -578,27 +620,28 @@ An agent you build is a **manifest**: one YAML file, or a folder whose
 instance validates it, stores a new **version** when the definition changed,
 and reports what changed.
 
-A manifest never holds a host, a user profile, a credential, a schedule, or a
-model binding. Those are **wiring** on the instance
-([`bind`](#bind-agent_id-slotconnection),
-[`set-model`](#set-model-agent_id-model----clear),
+A manifest names its databases in a `sources:` block, either inline or by the
+name of a stored [connection](connections.md), and every user and schedule
+runs the agent on those sources' connections. The model override and the
+schedules are **wiring** on the instance
+([`set-model`](#set-model-agent_id-model----clear),
 [`schedules`](schedules.md)), and every `apply` keeps them.
 
 The usual loop:
 
-1. `ixora agents init agents/order-holds` creates a starter folder.
+1. `ixora agents init agents/order-holds --source-type ibmi` creates a starter folder.
 2. `ixora explore -c <connection> tool <name> agents/order-holds` runs one of
-   its SQL tools read-only ([`explore`](explore.md)).
+   its IBM i SQL tools read-only ([`explore`](explore.md)).
 3. `ixora agents diff agents/order-holds` shows what `apply` would change.
 4. `ixora agents apply agents/order-holds` writes a version.
-5. `ixora agents run order-holds '<message>'` runs it on your default
-   connection. Bind its slots before other users or schedules run it.
+5. `ixora agents run order-holds '<message>'` runs it on its sources'
+   connections.
 
 ### The manifest
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/ixora-ai/ixora/main/docs/schemas/agent-manifest.v2.schema.json
-apiVersion: ixora/v2                 # optional
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ixora-ai/ixora/main/docs/schemas/agent-manifest.v3.schema.json
+apiVersion: ixora/v3                 # required
 kind: Agent                          # required
 id: order-holds                      # required
 name: Order Holds                    # required
@@ -607,23 +650,12 @@ instructions: { file: instructions.md }   # or an inline string
 model: anthropic:claude-sonnet-4-6   # a preference, used only if the instance catalog has it
 # reasoning_model: openai:o3         # plans before answering; off unless the catalog has it
 # followup_model: anthropic:claude-haiku-4-5   # suggests follow-up prompts; off unless the catalog has it
-profiles:                            # slots to bind; none declared means one slot, "default"
-  inspect:
-    description: Read orders, customers, and hold history in ORDLIB
-    requires:                        # guidance: reported and checked, never enforced
-      objects:
-        - { object: ORDLIB/ORDHDR, type: "*FILE", authority: "*USE" }
-  release:
-    description: Release a credit hold through ORDLIB.RELEASE_HOLD
-    requires:
-      sql_privileges:
-        - { privilege: EXECUTE, on: PROCEDURE ORDLIB.RELEASE_HOLD }
-tools:
-  ibmi_files: [tools/holds.yaml, tools/release.yaml]
-  # profile: inspect                 # slot for toolsets and tools without `profile:`
-  # toolsets: [daily_health]         # ixora agents toolsets list
-  # toolkits: [web]                  # external MCP servers: ixora toolkits list
-  # ibmi: { <name>: <tool> }         # inline tools
+sources:
+  system: { type: ibmi, connection: ordersvc@acmedev }   # a stored connection, or an inline document
+tool_files: [tools/holds.yaml, tools/release.yaml]
+prebuilt:
+  - { source: system, toolsets: [sql, discovery] }       # ixora agents prebuilt ibmi
+# toolkits: [web]                    # external MCP servers: ixora toolkits list
 skills: [ibmi]                       # a name, {name, scope, version}, or {path: skills/mine}
 # knowledge: "User Documents"        # ixora knowledge bases
 # learning: true
@@ -636,8 +668,8 @@ skills: [ibmi]                       # a name, {name, scope, version}, or {path:
 
 | Key | Purpose |
 |---|---|
-| `apiVersion` | `ixora/v2`. Optional. |
-| `kind` | `Agent`. Required. |
+| `apiVersion` | `ixora/v3`. Required. The CLI refuses any other value before it sends anything, and the instance refuses an `ixora/v2` manifest (`manifest_invalid`) with a message that says to convert it. |
+| `kind` | `Agent`. Required. A team manifest (`kind: Team`) is refused here and applied with [`ixora teams apply`](teams.md#team-manifests). |
 | `id` | Stable agent id. Required. No whitespace, and none of `/ \ ? # %`. |
 | `name` | Display name. Required. |
 | `description` | Description. |
@@ -645,8 +677,8 @@ skills: [ibmi]                       # a name, {name, scope, version}, or {path:
 | `model` | Preferred `provider:model-id`. Used only when the instance catalog has it; otherwise the instance default runs. |
 | `reasoning_model` | `provider:model-id` that plans before each answer. Used only when the instance catalog has it; otherwise the agent runs with no reasoning step. |
 | `followup_model` | `provider:model-id` that suggests follow-up prompts after each answer. Used only when the instance catalog has it; otherwise the agent suggests none. |
-| `profiles` | Profile slots, each with a `description` and `requires` (`objects`, `sql_privileges`, `special_authorities`, `function_usage`). |
-| `tools` | `ibmi` (inline SQL tools keyed by name), `ibmi_files` (tool YAML files), `toolsets` (curated IBM i toolset names), `toolkits` (external MCP servers stored on the instance, see [toolkits](#toolkits-in-a-manifest)), `profile` (the default slot for tools). |
+| `sources`, `tools`, `tool_files`, `prebuilt` | The agent's databases and its SQL tools. See [`ixora/v3`](#ixorav3-an-agent-with-its-own-database-sources). |
+| `toolkits` | External MCP servers stored on the instance. See [toolkits](#toolkits-in-a-manifest). |
 | `skills` | Platform skills: a name (its latest version, resolved as in [Scopes](#scopes)), `{name, scope, version}` to pick a scope or pin a version, `owner/name` or `{name, owner}` for another member's personal skill, or `{path}` for a local folder `apply` pushes to your personal scope first. See [skills](#skills-push-dir--skills-list--skills-get-name--skills-delete-name). |
 | `knowledge` | A knowledge base by its ID or name, for example `field-notes` or `"User Documents"`. List them with [`ixora knowledge bases`](knowledge.md#bases). |
 | `learning` | `true` wires the shared learning machine. |
@@ -655,15 +687,15 @@ skills: [ibmi]                       # a name, {name, scope, version}, or {path:
 | `options` | Raw agno `Agent` fields under agno's names. A key that has its own top-level field is refused, as are `filesystem`, `offload_tool_results`, and `save_response_to_file`, which no stored agent can set under agno's names (400). |
 | `metadata` | Free-form mapping. |
 
-The CLI rejects an unknown key, including one under `tools` or in a skills
-entry, before it pushes or sends anything:
+The CLI rejects an unknown key, including one in a skills entry, before it
+pushes or sends anything:
 
 ```text
-Error: Unknown field(s) in manifest: stage. Valid keys: apiVersion, kind, id, name, description, instructions, model, reasoning_model, followup_model, profiles, tools, skills, knowledge, learning, company, filesystem, options, metadata.
+Error: Unknown field(s) in manifest: stage. Valid keys: apiVersion, kind, id, name, description, instructions, model, reasoning_model, followup_model, sources, tools, tool_files, prebuilt, toolkits, skills, knowledge, learning, company, filesystem, options, metadata.
 ```
 
-The instance checks the rest (profiles, tool definitions, slot rules, an
-unknown knowledge base) and names the exact path on error. Any instance serves
+The instance checks the rest (sources, tool definitions, an unknown knowledge
+base) and names the exact path on error. Any instance serves
 the JSON Schema at `GET /manifests/schema`. The `$schema` line gives your
 editor completion.
 
@@ -688,39 +720,20 @@ filesystem:
 
 Browse the files with [`ixora filesystems`](filesystems.md). `ixora agents get <id> --json` shows the setting under `runtime.filesystem`.
 
-### Profile slots and IBM i tools
-
-A **profile slot** is a named IBM i sign-on the agent's tools run under. You
-fill it later with a [connection](connections.md), a stored IBM i sign-on on
-the instance.
-
-- An agent with no `profiles:` has one slot, `default`. Its tools need no
-  `profile:` key.
-- With several slots, each tool names its slot with `profile:`. A tool without
-  one uses `tools.profile`. Every `profile:` must name a declared slot.
-- `requires` is guidance. The instance checks the bound user profile against
-  it and reports what is missing. It never blocks a run.
-
-Tools are SQL and CL templates: inline under `tools.ibmi`, or in the files
-listed in `tools.ibmi_files` (each a `tools:` mapping). Tool files carry no
-host or credentials: no `sources:` block and no `source:` key. They use no
-YAML anchors or aliases (`&name`, `*name`), and each is listed once.
-
 ### Toolkits in a manifest
 
-`tools.toolkits` names [toolkits](toolkits.md): external MCP servers stored on
-the instance with `ixora toolkits add`. They are not `tools.toolsets`, the
-curated IBM i SQL bundles. A toolkit's calls run on its host, outside the
+`toolkits` names [toolkits](toolkits.md): external MCP servers stored on
+the instance with `ixora toolkits add`. They are not the prebuilt toolsets of
+a source. A toolkit's calls run on its host, outside the
 instance, whoever runs the agent. A personal toolkit sends its owner's header
 values; an instance toolkit sends the instance's.
 
 ```yaml
-tools:
-  toolkits:
-    - web                                  # built in: web search
-    - name: github                         # or just `- github`
-      include_tools: [search_issues, get_issue]
-    - {name: jira, scope: instance}        # the instance's jira, even if you have your own
+toolkits:
+  - web                                  # built in: web search
+  - name: github                         # or just `- github`
+    include_tools: [search_issues, get_issue]
+  - {name: jira, scope: instance}        # the instance's jira, even if you have your own
 ```
 
 - An entry is a name, or `{name, scope, include_tools, exclude_tools,
@@ -728,8 +741,7 @@ tools:
   URL or credentials.
 - An agent can use your personal toolkits, instance toolkits, and the built-in
   ones. Another person's personal toolkit is unknown to your apply (exit `1`).
-- A toolkit change is a `surface` change, so it can make a binding lapse
-  ([`bind`](#bind-agent_id-slotconnection)).
+- A toolkit change is a `surface` change.
 
 ### Scopes
 
@@ -762,27 +774,35 @@ Every skill and toolkit lives in one scope:
 
 ### `init <dir>`
 
-Create a starter agent folder. No server call.
+Create a starter `ixora/v3` agent folder. No server call.
 
 ```bash
-ixora agents init agents/order-holds
-ixora agents init agents/order-holds --name 'Order Holds'
+ixora agents init agents/order-holds --source-type ibmi
+ixora agents init agents/sales --source-type postgres --name 'Sales'
 ```
 
 ```text
-Created agents/order-holds/agent.yaml, agents/order-holds/instructions.md, agents/order-holds/tools/system.yaml
-Next: ixora explore -c <conn> tool system_status agents/order-holds
+Created agents/order-holds/agent.yaml, agents/order-holds/instructions.md
+Next: edit the source in agents/order-holds/agent.yaml, or name a stored connection in it (connection: <name>), then ixora agents apply agents/order-holds
 ```
 
 - The folder name is the agent id, so it must already be one: `order-holds`,
   not `Order_Holds`. Otherwise the command names the id to use and exits `1`.
 - `--name` sets the display name. Default: the id's words, capitalized.
-- `agent.yaml` has the `$schema` line and one slot, `default`.
-  `instructions.md` tells the agent to prefer its named SQL tools.
-  `tools/system.yaml` holds one read-only tool, `system_status`, that needs no
-  authority beyond `*PUBLIC`.
-- If any of the three files exists, nothing is written and the command exits
-  `1`.
+- `--source-type postgres|mysql|sqlite|ibmi` picks the type of the one source,
+  `main`. It is required: without it the command lists the four types and
+  exits `1`. For another Toolbox type, start from any starter, write the
+  source by hand, and pick its tools from
+  [`ixora agents prebuilt <type>`](#prebuilt-type).
+- `agent.yaml` has the `$schema` line, the source, one SQL tool that reads
+  only the catalog (`system_status` for IBM i), and the type's prebuilt tools
+  (for IBM i, the `sql`, `discovery` and `cl` toolsets). `instructions.md` tells
+  the agent to prefer its named SQL tools.
+- The source's password is a reference such as `${ORDER_HOLDS_PASSWORD}`, which
+  `apply` reads from your environment. A SQLite source has no password, so its
+  starter names a file path instead and leaves the prebuilt `execute_sql` off,
+  because that tool can write any file the instance can write.
+- If either file exists, nothing is written and the command exits `1`.
 - `-o json` prints `{agent_id, files}`.
 
 ### `apply <manifest|dir>` and `diff <manifest|dir>`
@@ -801,8 +821,8 @@ ixora agents apply agents/order-holds --expect-version 4
 | `diff` | Sends the same bundle to `POST /manifests:diff`: what `apply` would change. Writes nothing. |
 
 **The bundle.** A folder argument means its `agent.yaml`. The CLI sends the
-manifest plus the files it references (`instructions: {file}` and
-`tools.ibmi_files`), keyed by path relative to the manifest. No other file in
+manifest plus the files it references (`instructions: {file}`, and
+`tool_files`), keyed by path relative to the manifest. No other file in
 the folder is sent. A reference must stay inside the manifest's folder: no
 `..`, no absolute path. Each file may hold 256 KiB, and the bundle's files
 1 MiB in all. The request may hold 4 MiB of JSON; a larger one is refused with
@@ -831,36 +851,209 @@ personal scope, and says so on stderr.
   manifest defined (`agent_id_taken`, `agent_archived`);
 - an agent you do not own (`403 not_agent_owner`).
 
+**The IBM i example agents.** The Ixora repository keeps four IBM i agents as
+manifests in `examples/ibmi-agents/`, one folder per agent with its
+`agent.yaml` and `instructions.md`. You apply one from a checkout of that
+repository like any other manifest, and `--connection` names the stored IBM i
+connection that its `system` source runs on (the knowledge agent has no source
+and needs no `--connection`):
+
+```bash
+ixora agents apply examples/ibmi-agents/ibmi-agent --connection system=acmedev
+```
+
+The same folder holds `ibmi-team`, a team manifest that delegates to the four
+agents. Apply the agents first and the team last; see
+[The IBM i team](teams.md#the-ibm-i-team). The folder's README lists what each
+agent needs from the instance.
+
 **Read-only on the instance.** An agent applied from a manifest refuses
 definition edits through [`components`](components.md) or the UI
 (`409 definition_managed`). Change the manifest and apply it. Rollback and
 delete stay allowed.
+
+### `ixora/v3`: an agent with its own database sources
+
+An `ixora/v3` manifest carries its own database connections. Its `sources` map
+holds one document per database in MCP Toolbox for Databases' YAML, and its
+`tools` map holds one SQL tool document per tool. `apply` creates, updates and
+removes the connections the sources describe, so an agent with inline sources
+needs no `connections add`. A `type: ibmi` source runs on the instance's own
+IBM i tools over Mapepire. Every other type runs through Toolbox. Every user
+and every schedule runs the agent on its sources' connections.
+
+```yaml
+apiVersion: ixora/v3
+kind: Agent
+id: sales
+name: Sales
+instructions: { file: instructions.md }
+sources:
+  shop:
+    type: postgres
+    host: db.example.com
+    port: 5432
+    database: shop
+    user: agent_ro
+    password: ${SHOP_PASSWORD}     # a reference: the value never sits in the manifest
+    access: read_only              # the default
+tools:
+  top_customers:
+    type: postgres-sql
+    source: shop
+    description: Customers ranked by revenue.
+    statement: SELECT name, revenue FROM customers ORDER BY revenue DESC LIMIT $1
+    parameters:
+      - { name: limit, type: integer, description: Rows to return }
+    confirm: true                  # pause for approval before each call
+tool_files: [tools/extra.yaml]     # more tools, relative to the manifest
+prebuilt:
+  - shop                           # the type's default toolset
+  - { source: shop, toolsets: [monitor, health], exclude: [execute_sql], confirm: [] }
+toolkits: [web]                    # external MCP servers
+```
+
+A source can instead name a connection stored on the instance
+(`ixora connections add`). The applier's personal connection of that name is
+used, else the instance connection of that name. `access` beside `connection`
+may only narrow the connection's own access. Such a source needs no secret
+value and no certificate pin, because the connection holds both.
+
+```yaml
+sources:
+  shop:
+    type: postgres
+    connection: shop_ro            # a stored connection's name
+    access: read_only              # optional; may only narrow
+```
+
+`--connection <source>=<name>` (repeatable) runs a source on another stored
+connection for this apply, for example when your connection has another name
+than the manifest's: `ixora agents apply ./sales --connection shop=my_shop`.
+
+**Lending a personal connection.** When a source names your personal
+connection and the agent does not use that connection yet, everyone who may
+run the agent runs on it. `apply` prints one line per such connection and asks
+`Lend it?`. `--yes` confirms without asking. Without a terminal and without
+`--yes`, `apply` prints the lines and exits `1` (`lend_confirmation_required`).
+`diff` prints `Would lend your connection <name> to everyone who may run
+<agent>.` and exits `0`.
+
+`ixora agents prebuilt` lists the toolsets each source type offers, and
+`ixora agents prebuilt <type>` lists their tools.
+
+**What limits the agent.** The manifest decides which sources, tools and
+prebuilt toolsets the agent has, which tools are left off, and which pause for
+approval. The database login decides what those tools can do. Ixora checks no
+SQL itself. `access: read_only` makes the instance set the connection's
+read-only default (Postgres and MySQL session settings, SQLite `mode=ro`), but
+SQL can change a session setting, so give the source a login whose grants are
+read-only.
+
+**Secret values.** `apply` reads the value of each `${NAME}` in a source from
+your environment. A value of the form `ref+keyring://…` or `ref+cmd://…` is
+resolved first, and an empty value counts as unset. When a value is missing,
+`apply` asks for it at a masked prompt in a terminal, and otherwise lists every
+missing name and exits `1` before it sends anything. The values travel only in
+the apply request, never in `diff`, and the CLI never prints them. The instance
+keeps them in its vault, and reuses a kept value only for a source whose
+settings, values and pin have not changed: an apply that moves a source must
+send its values again (`secret_missing`).
+
+**Who may declare what.** A `type: sqlite` source is for admins only
+(`sqlite_admin_only`): a SQLite file has no login, so the instance's own files
+are its boundary, and `ATTACH` through `execute_sql` can write any file the
+instance can write. A source type that signs in as the instance's own cloud
+identity, such as `bigquery`, `spanner` or `cloud-sql-postgres`, is also for
+admins only (`source_admin_only`), because its login is the instance's and not
+one the source names. So is a `redis` or `valkey` source with `useGCPIAM` set to
+anything but `false`. A member's database source may not name the instance's own
+services or a loopback address (`source_host_refused`).
+
+**IBM i certificates.** For each inline `type: ibmi` source, `apply` settles the TLS
+certificate pin before it sends anything, in this order:
+
+1. A `fingerprint: sha256:…` in the source is the pin, and nothing is probed.
+2. When the source's own connection already stores the host and port that the
+   source names now, nothing is probed: the instance keeps its pin, or, with
+   `--trust <source>=sha256:…`, signs on through that pin when it differs from
+   the kept one. A host written as a `${NAME}` reference is always probed,
+   because the instance shows the reference and not the value it had.
+3. For a new or moved source, `--trust <source>=sha256:…` probes the
+   certificate and accepts it only if it matches.
+4. Otherwise the CLI shows the certificate and asks, or accepts it with
+   `--yes` (never an expired one).
+
+**The report** adds a table of the sources, with the connection each runs on,
+its scope (`agent` for an inline source's own connection), the access, what
+enforces that access (the IBM i statement gate, or the login's grants on every
+other type) and what `apply` did to the source (`diff`: would do). The lends
+follow, then the warnings, then a reminder for each new source:
+
+```text
+Applied sales version 1 on prod
+ SOURCE   TYPE      CONNECTION  SCOPE             ACCESS      ENFORCED BY  STATUS
+ ─────────────────────────────────────────────────────────────────────────────────
+ shop     postgres  shop_ro     instance          read_only   grants       created
+ shop_rw  postgres  shop_rw     personal: devuser read_write  grants       created
+Lent your connection shop_rw (source shop_rw) to every member with agents:sales:run.
+Give shop_ro only the grants this agent's tools need.
+Give shop_rw only the grants this agent's tools need.
+```
+
+`diff` accepts `--yes` and `--trust` and ignores them, because it lends nothing
+and checks no certificate.
+
+**Refusals.** Each prints the instance's reason:
+
+| Error | Exit | When |
+|---|---|---|
+| `secret_missing` | 1 | A `${NAME}` has no value, or a moved source did not send its values again |
+| `secret_invalid` | 1 | A value is empty, or holds a control character such as a tab or a line break |
+| `sqlite_admin_only` | 1 | A member declared a `type: sqlite` source, or named a SQLite connection |
+| `source_admin_only` | 1 | A member declared a source type that signs in as the instance's cloud identity, such as `bigquery`, or a `redis` or `valkey` source with `useGCPIAM` set to anything but `false` |
+| `source_connection_not_found` | 1 | A source's `connection` names no personal or instance connection of yours |
+| `source_type_mismatch` | 1 | A source's `type` is not its connection's type |
+| `source_access_widened` | 1 | `access: read_write` beside a `read_only` connection |
+| `remap_unknown_source` | 1 | `--connection` names a source the manifest does not have |
+| `lend_confirmation_required` | 1 | The apply or rollback lends your personal connection, without `--yes` and without a terminal |
+| `agent_needs_apply` | 1 | A run of an agent applied before its sources were stored with its version; apply the manifest again |
+| `source_host_refused` | 1 | A member's source names the instance's own service or a loopback address |
+| `source_pin_required` | 1 | A new IBM i source came without a certificate pin |
+| `toolbox_rejected` | 1 | Toolbox refused the configuration: a bad field, an unreachable database or a refused login |
+| `toolbox_not_installed` | 1 | The instance's image has no Toolbox binary |
+| `sources_changed` | 1 | A `rollback` to a version whose sources differ from the current ones, or a run pinned to a version whose Toolbox tools differ from the current ones |
+| `tool_not_found` | 1 | `call` names a tool the agent does not have |
+| `type_not_found` | 1 | `prebuilt` names a source type with no prebuilt tools |
+| `connection_managed` | 1 | A `connections update` or `remove` on a connection an agent manifest manages (409) |
+| `source_connection_gone` | 1 | A run of an agent whose source's connection was removed; apply the manifest again with `--connection <source>=<name>` |
+| `connection_owner_disabled` | 1 | A run of an agent whose source's personal connection belongs to a disabled user |
+| `tool_needs_approval` | 1 | `call` names an IBM i tool that pauses for approval (`validate_and_run_sql`, `run_cl`, a `confirm` tool); run it through the agent |
+| `toolbox_unavailable` | 2 | The agent's Toolbox process is not running and cannot start (on `run`, `continue` and `call`, and on a team run with such a member) |
 
 ### Manifest limits
 
 Every list, map, and free-form field of a manifest has a maximum, far above
 real use. A manifest past one is refused before the instance compiles it, with
 `422 invalid_request` that names the field and the limit (`400
-manifest_invalid` for the tools of a `tools.ibmi_files` file). A 422 lists at
+manifest_invalid` for the tools of a `tool_files` file). A 422 lists at
 most 20 errors.
 
 | Field | Limit |
 |---|---|
-| `profiles` | 32 |
-| `requires` entries, all kinds over all profiles | 2,000, and 2,000 per list |
-| SQL tools: `tools.ibmi` and the tools of `tools.ibmi_files` together | 1,000 |
-| One tool in `tools.ibmi` | 64 KiB as JSON |
+| `requires` entries, all kinds over all IBM i sources | 2,000, and 2,000 per list |
+| SQL tools: `tools` and the tools of `tool_files` together | 1,000 |
+| One tool in `tools` | 64 KiB as JSON |
 | JSON values of all SQL tools together (each mapping, list, and scalar) | 32,768 |
-| `tools.ibmi_files` | 256 |
-| `tools.toolsets`, `tools.toolkits`, `skills` | 256 each |
+| `tool_files` | 256 |
+| `prebuilt`, `toolkits`, `skills` | 256 each |
 | A toolkit's `include_tools`, `exclude_tools`, `confirm` | 1,024 each |
 | `metadata`, `options` | 64 KiB each, as JSON |
 | Bundle files | 256 files, 256 KiB each, 1 MiB in all |
 | A tool's name; toolset, toolkit, and skill names | 1,024 characters |
 | Each string of a `requires` entry | 1,024 characters |
-| `description` (the agent's and a profile's) | 2,048 characters |
+| `description` | 2,048 characters |
 | `instructions` written inline | 256 KiB |
-| [`bind`](#bind-agent_id-slotconnection) | 32 slots; slot and connection names up to 1,024 characters |
 | [`explore tool`](explore.md#testing-a-tool-before-apply) `--param` values | 64 KiB as JSON |
 
 Skills are not part of the manifest request, so these limits do not count
@@ -871,14 +1064,14 @@ them: a skill push has its own (at most 64 files and 1 MiB).
 Each change has a class:
 
 - `content`: instructions, a statement's text, skills, knowledge, options.
-- `surface`: a tool added, removed, or moved to another slot; parameters;
+- `surface`: a tool added, removed, or moved to another source; parameters;
   toolsets; a toolkit added or removed, or its `include_tools`,
   `exclude_tools`, or `confirm` changed.
-- `authority`: profiles or `requires` changed.
+- `authority`: a source's `requires` changed.
 
-For each slot whose authority changed, and on the first apply, the instance
-checks the user profile that runs the slot (the bound connection's, or your
-default connection's for an unbound slot) against `requires`. It prints each
+For each IBM i source whose authority changed, and on the first apply, the
+instance checks the user profile of the source's connection against its
+`requires`. It prints each
 missing grant with the command that grants it, and `could not check` for a
 grant it cannot verify. This is a warning, never a block. The first line of
 the report names the instance.
@@ -894,29 +1087,12 @@ apply and diff, even when nothing changed:
   toolkit    jira (instance) sends data to jira.acmedev.example.com, outside this instance
 ```
 
-Unbound slots run on your default connection when you run the agent, because
-you applied it. Other users and schedules need bindings, so the report prints
-the `bind` line:
-
-```text
-$ ixora agents apply ./order-holds
-Applied order-holds version 1 (main@3f9c2e1) on local
-  runs as you  inspect, release → your default devuser@acmedev
-  for other users and schedules: ixora agents bind order-holds inspect=<connection> release=<connection>
-```
-
-Without a default connection, unbound slots keep the agent from running until
-you bind them or set a default:
-
 ```text
 $ ixora agents apply ./order-holds
 Applied order-holds version 4 (v1.1.0@3f9c2e1) on prod
-  authority  + ORDLIB/ORDDTL *USE for inspect
+  authority  + ORDLIB/ORDDTL *USE for system
   ohinspect@acmedev lacks ORDLIB/ORDDTL *USE. Run:
     GRTOBJAUT OBJ(ORDLIB/ORDDTL) OBJTYPE(*FILE) USER(OHINSPECT) AUT(*USE)
-Not runnable: 1 profile unbound
-  ixora agents bind order-holds release=<connection>
-  or set your default: ixora connections default <name>
 
 $ ixora agents diff ./order-holds
 order-holds on prod: version 4 (v1.1.0@3f9c2e1) → main@9a1b2c3, dirty
@@ -926,17 +1102,15 @@ order-holds on prod: version 4 (v1.1.0@3f9c2e1) → main@9a1b2c3, dirty
 - `diff` of a folder outside git ends its first line with `files outside git`.
   A `diff` with nothing to change prints `no changes`.
 - An unchanged apply names the version that stays current:
-  `order-holds unchanged at version 4 (v1.1.0@3f9c2e1) on prod`. If someone
-  else applied that version, a warning says your default connection does not
-  run it.
+  `order-holds unchanged at version 4 (v1.1.0@3f9c2e1) on prod`.
 
 **Static checks.** The report also prints the instance's checks of each tool's
 SQL, as `warning` or `note` lines:
 
 - unqualified object names, always;
-- for a slot that declares `requires`, the objects and IBM service authorities
-  its tools use that it does not declare;
-- for a slot without `requires`, at most one note pointing at
+- for an IBM i source that declares `requires`, the objects and IBM service
+  authorities its tools use that it does not declare;
+- for an IBM i source without `requires`, at most one note pointing at
   `suggested_requires`;
 - a note when the checks ran through a profile with `*ALLOBJ`: they then prove
   nothing about least privilege.
@@ -946,14 +1120,13 @@ checked, and nothing is blocked:
 
 - A statement that names more than about 45 objects (a parse result over
   128 KiB) is not checked.
-- One diff, apply, or bind checks at most 2,000 declared requirements, tools,
+- One diff or apply checks at most 2,000 declared requirements, tools,
   and objects, and at most 2,000 requirements against the user profile. One
-  note per profile says how many were left.
+  note per source says how many were left.
 - A check that waits more than 30 seconds for its turn is not run
   (`not checked: timed out …`).
-- Your diffs, applies, and binds run their checks two at a time. A third goes
-  ahead unchecked (`not checked: 2 other diffs, applies or binds of yours are
-  running their checks …`).
+- Your diffs and applies run their checks two at a time. A third goes ahead
+  unchecked (`not checked: …`).
 - A diff shows at most 5,000 lines in all line by line. Past that, a field
   reads `changed (too large to show line by line)`.
 
@@ -965,22 +1138,29 @@ switched off, never replaced by another model:
 Warning: reasoning_model 'openai:o3' is not in this instance's catalog; the agent runs with no reasoning step.
 ```
 
+When an admin applies or diffs a change to an agent that someone else owns,
+the instance adds a warning that names the owner. An apply never changes an
+agent's owner:
+
+```text
+Warning: Owned by alice, not you: this apply changes their agent and the owner stays alice.
+```
+
 **JSON.** With `-o json` both commands print the instance's response:
 
 ```text
 {agent_id, action, version, previous_version, source, previous_source,
- changes, warnings, unbound, bind_command, default_connection, defaulted,
- covered, findings, checks, suggested_requires, references, skills, toolkits}
+ changes, warnings, owner, findings, checks, suggested_requires, references,
+ skills, toolkits, sources, lends}
 ```
 
 - `action` is `created`, `updated`, or `unchanged`.
+- `owner` is the agent's owner, or you on a create.
 - `source` and `previous_source` are `{ref, commit, dirty}`.
-- `default_connection` is yours. `defaulted` lists the unbound slots it runs.
-  `covered` says whether your default runs the version that is current.
-- `suggested_requires` maps each checked slot to what its tools use, in
+- `suggested_requires` maps each checked source to what its tools use, in
   `requires` form: CL system names for files and libraries, `EXECUTE` on
   routines, and what the IBM services they call need.
-- `references` lists each object a tool names: `{tool, slot, object, type,
+- `references` lists each object a tool names: `{tool, source, object, type,
   usage, requires, note}`.
 - `skills` lists each skill the agent pins: `{name, version, scope, owner}`.
 - `toolkits` lists each toolkit the agent calls: `{name, scope, owner, host,
@@ -992,106 +1172,74 @@ returns them when it writes.
 
 ---
 
-## `bind [agent_id] [slot=]<connection>...`
+## `sources <agent_id>` / `sources check <agent_id>`
 
-Fill an agent's profile slots with [connections](connections.md). Bindings are
-wiring: every `apply` keeps them, and they reference the connection by id, so
-renaming the connection does not break them. Nothing binds automatically.
-
-A binding holds for **every** user of the agent and for its schedules.
-
-**When to bind.** Working alone, you need none: an unbound slot runs on your
-default connection when you run a built-in agent or one you applied. Bind when:
-
-- other users run the agent;
-- a slot must run under a specific (service) profile;
-- you [schedule](schedules.md) the agent.
-
-Another user's agent runs for you on the binding its owner or an admin set,
-or on your own default connection when that binding allows
-[override](#override).
-
-**When a binding lapses.** A binding covers what the agent could run when the
-connection's owner bound it: its tools, their SQL, its toolsets, its toolkits
-with the tool lists the manifest gives them, and the slot each tool runs
-under. If someone else changes any of these (an apply, a rollback, or a Studio
-edit), the slot reads as unbound until the connection's owner binds it again.
-`apply` warns when this happens. An apply or rollback by the connection's
-owner keeps their binding.
+`sources` lists an `ixora/v3` agent's database sources: the connection each
+runs on, its scope (`agent` for an inline source's own connection), the access
+a call runs with, the state, and the tools. `sources check` signs on to each
+source's connection, adds `OK` and `DETAIL`, and exits `1` when any source
+fails.
 
 ```bash
-ixora agents bind order-holds inspect=ohinspect@acmedev release=ohrelease@acmedev
-ixora agents bind jobs-monitor devuser@acmedev              # a single-slot agent takes the connection alone
-ixora agents bind order-holds release=ohrelease@acmedev     # move one slot; the others stay
-ixora agents bind jobs-monitor ops@acmeprod --allow-override  # people run on their own default
-ixora agents bind order-holds                               # in a terminal: prompt per slot
-ixora agents bind                                           # in a terminal: choose the agent, then prompt per slot
+ixora agents sources sales
+ixora agents sources check sales
 ```
-
-With no bindings in a terminal, `bind` prompts for each slot (with its
-description) and lists your connections with their system, user, and special
-authorities. The current binding is the default choice. It then asks once
-whether to allow override (unless you passed `--allow-override`), defaulting
-to the current setting.
-
-With no `agent_id` in a terminal, `bind` first lists the instance's agents
-that have profile slots (the agents with IBM i tools) to choose from. With
-none, it says so and to create one (`ixora agents init`, then
-`ixora agents apply`).
-
-Outside a terminal, or with `-o json` or `-o compact`, `bind` never prompts:
-pass the agent id and the bindings. A missing one is an error (exit `1`).
-
-The output names the instance and lists every slot with the connection it runs
-on for you, as [`get`](#get-agent_id) does; a slot that allows override shows
-as `<connection> (override allowed)`. It then prints each authority the
-bound user profile lacks, with the grant to run, as `apply` does:
 
 ```text
-Bound order-holds on prod
-
-  PROFILE   CONNECTION          USER        SPECIAL AUTHORITIES
- ─────────────────────────────────────────────────────────────────
-  inspect   ohinspect@acmedev   OHINSPECT   (none)
-  release   ohrelease@acmedev   OHRELEASE   (none)
+SOURCE   TYPE      CONNECTION  SCOPE             ACCESS      STATE    TOOLS
+shop     postgres  shop_ro     instance          read_only   running  top_customers +4
+shop_rw  postgres  shop_rw     personal: devuser read_write  stopped  refund_order
 ```
 
-- A `note` line follows when a slot was checked as a profile with `*ALLOBJ`:
-  every object check passes then, so the findings prove nothing about least
-  privilege.
-- A slot still unbound adds the `Not runnable` or `For other users and
-  schedules` line, as `get` does.
-- A refusal prints the instance's reason and exits `1`: an unknown slot, a
-  connection that does not exist or is not yours, an agent with no IBM i
-  profile slots, an agent you do not own (`403 not_agent_owner`), a slot
-  another user's connection fills (`409 profile_bound`), or override on an
-  agent that uses a personal toolkit (`400 override_personal_toolkit`).
-- `-o json` prints `{bindings, findings, notes, bind_command}`.
+`STATE` is `running`, `draining`, `stopped` or `error` for a Toolbox source,
+and `ready` or `error` for an `ibmi` source. A source is `draining` after an
+apply or a `connections update` while its old Toolbox process finishes the
+runs that still hold it. When a new process already runs beside a draining
+one, the state reads `running (2 processes)`.
 
-### Override
+`document` in `-o json` shows each connection's document to its owner or an
+admin (null for anyone else), with a credential written as literal text
+replaced by `***` for everyone but the owner.
 
-`--allow-override` lets each person who runs the agent use their own default
-connection instead of the binding, so the agent works with that person's own
-IBM i authority. The binding still runs:
+## `call <agent_id> <tool>`
 
-- people who have no default connection;
-- service accounts and schedules, always.
+Call one tool of an agent without a model, and print the rows it returns: a
+Toolbox tool or an IBM i SQL tool. Only the agent's owner or an admin may call
+it. The call runs at once and records no approval, so a Toolbox tool marked
+`confirm`, and a Toolbox tool that writes, does not pause. An IBM i tool that
+would pause for approval in a run (`validate_and_run_sql`, `run_cl`, a tool
+declared `confirm: true`) is refused with `409 tool_needs_approval` before any
+connection opens: run it through the agent with `ixora agents run`. An IBM i
+tool runs under its statement gate and the connection's access.
 
-Override applies to the slots bound in that command; binding them again
-without the flag turns it off. It is part of the binding: when the binding
-lapses, override lapses with it, and the slot never falls back to anyone's
-default through it. `bind --allow-override` is refused
-(`400 override_personal_toolkit`) while the agent uses a personal toolkit,
-because a caller's IBM i data would then reach a host only that toolkit's
-owner approved. If a later apply adds one, override is ignored and `get` says
-so.
+```bash
+ixora agents call sales top_customers -p limit=5
+ixora agents call sales top_customers --params '{"limit": 5}'
+```
 
-Allow override for an agent that works on any system, such as one built on
-curated toolsets and `QSYS2` services: each person then runs it with their own
-authority. Bind without it when the tools read one system's data (a named
-library or application tables), so everyone runs on that system.
+Each `-p key=value` is sent as a typed value when it reads as JSON (`5`,
+`true`, `[1,2]`) and as a string otherwise. `--params` takes every parameter as
+one JSON object, and `-p` values override its keys, so use `--params` to send a
+string that looks like a number. A tool that fails prints its error and exits
+`1` (`tool_error`). `-o json` prints `{rows}`.
 
----
+## `prebuilt [type]`
+
+List the prebuilt toolsets Toolbox offers for each source type, and the one a
+bare `prebuilt: [<source>]` entry attaches. With a type, list each toolset's
+tools and their descriptions. A manifest's `prebuilt` entry names these
+toolsets, and an unknown name is refused with the valid ones.
+
+An `ibmi` source's prebuilt entry runs natively, not on Toolbox, and attaches
+only the toolsets it names, for example
+`{ source: system, toolsets: [sql, discovery] }`. The reserved `sql`,
+`discovery` and `cl` toolsets give the built-in IBM i tools, and the others are
+curated SQL toolsets; `ixora agents toolsets list` lists them all.
+
+```bash
+ixora agents prebuilt
+ixora agents prebuilt postgres
+```
 
 ## `versions <agent_id>` / `rollback <agent_id> <version>`
 
@@ -1121,13 +1269,12 @@ to the table as `MODEL`, `REASONING` and `FOLLOWUP`.
 Success: Agent 'order-holds' now runs version 3 (v1.0.0@9a1b2c3) on prod.
 ```
 
-- Bindings, the model override, and schedules stay as they are.
-- Your default connection runs the version's unbound slots only if you applied
-  that version.
-- A rollback that changes the agent's tools lapses other users' bindings (see
-  [bind](#bind-agent_id-slotconnection)).
+- The model override and schedules stay as they are.
 - An unknown version exits `1` and points at `versions`. A draft version is
   refused (`invalid_version`).
+- A version that names your personal connection, which the agent does not use
+  now, lends it as `apply` does: the CLI asks `Lend it?`, and `--yes` confirms
+  without asking.
 - `-o json` prints `{agent_id, version, previous_version, source}`.
 
 ---
@@ -1155,12 +1302,13 @@ ixora agents set-model order-holds --clear     # back to the manifest preference
 
 | Argument / flag | Purpose |
 |---|---|
-| `[agent_id]` | An agent applied from a manifest, or a built-in agent. An agent built in Studio keeps its model in its definition and is refused (`409 model_not_overridable`). Omit it in a terminal to choose from the instance's agents. |
+| `[agent_id]` | An agent applied from a manifest, or a code-defined agent. An agent built in Studio keeps its model in its definition and is refused (`409 model_not_overridable`). Omit it in a terminal to choose from the instance's agents. |
 | `[model]` | `provider:model-id` from the instance catalog (`ixora models list`). Omit it in a terminal to choose from the catalog. An empty catalog is an error that says to run `ixora models add`. |
 | `--clear` | Remove the override (sends `{"model": null}`). Cannot be combined with a model. |
 
 - Only the agent's owner or an admin may change it (`403 not_agent_owner`). A
-  built-in agent's model is admin-only.
+  code-defined agent's model is admin-only. Ixora Assistant (`superagent`) is a
+  team, so `agents set-model` does not reach it.
 - A model outside the catalog is refused with `model_not_in_catalog` (an admin
   adds one with `ixora models add`), and one that cannot be built with
   `model_unavailable`. Both exit `1`.
@@ -1189,15 +1337,14 @@ approval, or, with `--default`, the instance default for agents without their
 own setting. The setting is stored on the instance. It applies to the next run
 and every later one, with no restart, however the run starts: `agents run`,
 background runs, schedules, team members, runs Ixora Assistant starts, MCP,
-and `chat`. A team takes no mode of its own: the leader of `ibmi-team` (and of
-a stored team) runs with the instance default, and the members of `ibmi-team`
-run with the mode of the built-in agent each one copies (`ibmi-agent` and the
-others).
+and `chat`. A team takes no mode of its own: a team leader's own tools follow
+the instance default, and each member of a team runs under its own mode. A team
+manifest's leader has no tools, so it has nothing to approve.
 
 | Mode | Effect |
 |---|---|
 | `confirm` (default) | Each call to `validate_and_run_sql`, `run_cl`, `run_write_tool`, or a toolkit tool under `confirm` pauses the run until a person approves or rejects it. |
-| `bypass` | Those calls run without asking, on the caller's IBM i profile. |
+| `bypass` | Those calls run without asking, on the agent's connections. |
 
 Under `bypass`, `validate_and_run_sql` runs what the connection's access
 allows:
@@ -1208,8 +1355,8 @@ allows:
   setting applies to `run_cl` only, not to a CALL through this tool.
 - `all`: any statement, writes included.
 
-To keep an agent under `bypass` to reads, bind it to a connection with access
-`read only`.
+To keep an agent under `bypass` to reads, give its source a connection with
+access `read only`.
 
 `bypass` does not change:
 
@@ -1219,9 +1366,6 @@ To keep an agent under `bypass` to reads, bind it to a connection with access
   ([`approvals`](approvals.md));
 - Ixora Assistant's own tools and Platform Builder. Their confirmations,
   such as `continue_paused_run`, always pause.
-
-Under an instance default of `bypass`, the leader of `ibmi-team` runs its own
-IBM i tools without pausing too.
 
 To stop Ixora Assistant (the team `superagent`) pausing on SQL, set the
 instance default, or the mode of the agent it delegates to.
@@ -1286,23 +1430,27 @@ CLI approves each pause for that one run.
 
 Archive an agent. Only its owner or an admin can archive it. Anyone else gets
 `403 not_agent_owner`. `delete` archives agents only: a team or workflow id is
-not found, and the CLI points to
-[`ixora components delete <id>`](components.md#delete-component_id), which
-archives those.
+not found, and the CLI points to [`ixora teams delete <id>`](teams.md#delete-team_id)
+for a team and to
+[`ixora components delete <id>`](components.md#delete-component_id) for a
+workflow.
 
 ```bash
 ixora agents delete order-holds
 ```
 
 ```text
-Success: Agent order-holds archived (restore with `ixora components restore order-holds`).
+Success: Agent order-holds archived, and its sources, secrets and managed connections removed (restore with `ixora components restore order-holds`, then `ixora agents apply <dir>` with the secrets).
 ```
+
+An agent with no sources prints only `Success: Agent <id> archived (restore with ...)`.
 
 **`delete` archives; it does not erase.** It calls `DELETE /agents/{id}`, with
 the same semantics as [`components delete`](components.md#delete-component_id):
 
 - The agent drops out of `list` and `get`. Its id stays **reserved**.
-- Its profile bindings are removed.
+- For an `ixora/v3` agent, its sources, their secrets, its managed IBM i
+  connections and its Toolbox process are removed too.
 - Every schedule that targets it is disabled
   (`disabled_reason=target_archived:agent:<id>`) and refuses
   `schedules resume` until the agent is back.
@@ -1310,7 +1458,7 @@ the same semantics as [`components delete`](components.md#delete-component_id):
 To undo:
 
 1. `ixora components restore <id>` brings back the agent and its versions.
-2. `ixora agents bind <id> …` binds its slots again.
+2. `ixora agents apply <dir>` with the secrets recreates its sources.
 3. `ixora schedules resume <schedule_id>` re-enables each schedule.
 
 A delete blocked by a live team that still includes the agent exits `1` with
@@ -1387,8 +1535,10 @@ later pushes reach your agent only when you apply again. `owner` implies
 
 ## `toolsets list` / `toolsets get [name]`
 
-Browse the curated IBM i toolset catalog: the names you list under
-`tools.toolsets` in a manifest. **Both commands always print JSON**, whatever
+Browse the IBM i toolsets an `ibmi` source's `prebuilt` entry names. `list`
+puts the reserved `sql`, `discovery` and `cl` toolsets first, because they are
+the only way to get the built-in IBM i tools (`get` shows `"source": "builtin"`
+for them), and then lists the curated SQL toolsets. **Both commands always print JSON**, whatever
 `-o`, `--json`, or the terminal.
 
 ```bash
@@ -1487,10 +1637,10 @@ esac
 
 ## See also
 
-- [`connections.md`](connections.md): the stored IBM i sign-ons that `bind` puts in profile slots
+- [`connections.md`](connections.md): the stored connections a source can name
 - [`explore.md`](explore.md): run a manifest's SQL tool read-only before you apply
 - [`chat.md`](chat.md): interactive chat, the richer alternative to `run --stream`
 - [`teams.md`](teams.md), [`workflows.md`](workflows.md): the same run commands for teams and workflows
 - [`traces.md`](traces.md): inspect a run after it completes
 - [`sessions.md`](sessions.md): the conversation context shared across runs
-- [`schedules.md`](schedules.md): run an agent on a schedule (needs bindings)
+- [`schedules.md`](schedules.md): run an agent on a schedule

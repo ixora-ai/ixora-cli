@@ -1,6 +1,6 @@
 # `ixora memories`
 
-Memories are short facts about a user that last across sessions, stored in agno's user memory store. Ixora's built-in agents do not write here: they keep what they learn about a person in the learnings `user_memory` store (see [`learnings.md`](learnings.md)). This store fills only when you add memories with `create`, or when a custom agent's manifest turns on agno memory with `options.enable_agentic_memory` or `options.update_memory_on_run`.
+Memories are short facts about a user that last across sessions, stored in agno's user memory store. The IBM i example agents do not write here: they set `learning: shared` and keep what they learn about a person in the learnings `user_memory` store (see [`learnings.md`](learnings.md)). This store fills only when you add memories with `create`, or when a custom agent's manifest turns on agno memory with `options.enable_agentic_memory` or `options.update_memory_on_run`.
 
 ```bash
 ixora memories list [--user-id <id>] [--search <text>] [--topics <csv>]
@@ -159,6 +159,6 @@ The result is JSON: the new `memories`, plus `memories_before`, `memories_after`
 
 ## See also
 
-- [`learnings.md`](learnings.md): the learning stores built-in agents write
+- [`learnings.md`](learnings.md): the learning stores agents write
 - [`sessions.md`](sessions.md): conversation state within a session
 - [`knowledge.md`](knowledge.md): documents agents search
