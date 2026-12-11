@@ -50,7 +50,7 @@ interface Page {
   meta?: { page: number; limit: number; total_pages: number; total_count: number };
 }
 
-const SOURCE_TYPES = ["git", "markdown", "website"] as const;
+const SOURCE_TYPES = ["git", "github", "markdown", "website", "slack"] as const;
 const TEMPLATES = ["refresh", "intake", "summary"] as const;
 const EXECUTOR_TYPES = ["agent", "team", "workflow"] as const;
 const GOAL_SORT = ["created_at", "updated_at"] as const;
@@ -79,7 +79,7 @@ const PROJECTS_LIST = "ixora company projects list";
 const TASKS_LIST = "ixora company tasks list";
 
 export const companyCommand = new Command("company").description(
-  "Manage Company OS: company details, Goals, Sources, Routines, Projects, Tasks and notes",
+  "Manage Company OS: company details, Goals, Sources, Routines, Projects, Tasks and what needs attention",
 );
 
 // ── shared helpers ─────────────────────────────────────────────────────────
@@ -267,7 +267,16 @@ function routineName(routine: JsonObject): string {
 }
 
 function routineSchedule(routine: JsonObject): string {
-  return routine.cron_expr ? str(routine.cron_expr) : "on demand";
+  return routine.cron ? str(routine.cron) : "on demand";
+}
+
+/**
+ * A Routine as the CLI shows it. The server returns the cron expression as
+ * both `cron` and `cron_expr`, its earlier name; the CLI shows `cron` only.
+ */
+function routineRecord(routine: JsonObject): JsonObject {
+  const { cron_expr: _earlier, ...rest } = routine;
+  return rest;
 }
 
 // ── company show / set ─────────────────────────────────────────────────────
@@ -364,14 +373,15 @@ goalsCommand
               name: str(p.name),
               projects: str((p.counts as JsonObject | undefined)?.projects ?? 0),
               open_tasks: String(openTasks(p)),
-              routines: String(((goalMetadata(p).routine_ids as unknown[]) ?? []).length),
+              routines: str((p.counts as JsonObject | undefined)?.routines ?? 0),
+              sources: str((p.counts as JsonObject | undefined)?.sources ?? 0),
               archived: p.deleted_at ? "yes" : "",
               updated_at: time(p.updated_at ?? p.created_at),
             }))
           : data;
       await outputList(cmd, rows, {
-        columns: ["ID", "NAME", "PROJECTS", "OPEN TASKS", "ROUTINES", "ARCHIVED", "UPDATED"],
-        keys: ["id", "name", "projects", "open_tasks", "routines", "archived", "updated_at"],
+        columns: ["ID", "NAME", "PROJECTS", "OPEN TASKS", "ROUTINES", "SOURCES", "ARCHIVED", "UPDATED"],
+        keys: ["id", "name", "projects", "open_tasks", "routines", "sources", "archived", "updated_at"],
         meta: result.meta,
       });
     } catch (err) {
@@ -382,7 +392,7 @@ goalsCommand
 goalsCommand
   .command("get")
   .argument("[id]", "Goal ID; omit it to choose in a terminal")
-  .description("Show a Goal with its project and task counts")
+  .description("Show a Goal with its Project, Task, Routine and Source counts")
   .option("--include-deleted", "Find the Goal even when archived")
   .action(async (idArg: string | undefined, _options, cmd: Command) => {
     try {
@@ -399,6 +409,7 @@ goalsCommand
       const counts = (goal.counts ?? {}) as JsonObject;
       const tasks = (counts.tasks ?? {}) as JsonObject;
       const metadata = goalMetadata(goal);
+      const routineList = (metadata.routine_ids as string[] | undefined) ?? [];
       outputDetail(
         cmd,
         {
@@ -410,7 +421,8 @@ goalsCommand
           tasks: ["backlog", "ready", "in_progress", "in_review", "done", "cancelled"]
             .map((k) => `${k} ${str(tasks[k] ?? 0)}`)
             .join(" · "),
-          routines: ((metadata.routine_ids as string[] | undefined) ?? []).join(", "),
+          routines: `${str(counts.routines ?? 0)}${routineList.length ? ` (${routineList.join(", ")})` : ""}`,
+          sources: str(counts.sources ?? 0),
           archive_window_days: str(metadata.archive_window_days),
           created_at: time(goal.created_at),
           updated_at: time(goal.updated_at),
@@ -425,6 +437,7 @@ goalsCommand
             "Projects",
             "Tasks",
             "Routines",
+            "Sources",
             "Archive window (days)",
             "Created",
             "Updated",
@@ -438,6 +451,7 @@ goalsCommand
             "projects",
             "tasks",
             "routines",
+            "sources",
             "archive_window_days",
             "created_at",
             "updated_at",
@@ -567,7 +581,9 @@ goalsCommand
 
 const sourcesCommand = companyCommand
   .command("sources")
-  .description("Manage Sources: the git repositories, markdown files and websites a Goal reads");
+  .description(
+    "Manage Sources: the git repositories, GitHub issues and pull requests, markdown files, websites and Slack channels a Goal reads",
+  );
 
 sourcesCommand
   .command("list")
@@ -615,13 +631,23 @@ sourcesCommand
   .command("add")
   .description("Add a Source to a Goal")
   .requiredOption("--goal <id>", "Goal ID (required)")
-  .addOption(new Option("--type <type>", "Source type (required)").choices(SOURCE_TYPES).makeOptionMandatory(true))
+  .addOption(
+    new Option("--type <type>", "Source type; github and slack need an admin (required)")
+      .choices(SOURCE_TYPES)
+      .makeOptionMandatory(true),
+  )
   .requiredOption(
     "--ref <reference>",
-    "What to read: a GitHub HTTPS URL or absolute path (git), a file path (markdown), an http(s) URL (website). A path on the server needs an admin (required)",
+    "What to read: a GitHub HTTPS URL or absolute path (git), owner/repo (github), a file path (markdown), an http(s) URL (website), a channel name such as #ops or a channel ID (slack). A path on the server needs an admin (required)",
   )
-  .option("--credential-ref <env>", "Name of the environment variable on the server that holds the credential")
-  .option("--config <json>", 'Source config as a JSON object: {"paths": [...]}, plus "branch" for git')
+  .option(
+    "--credential-ref <env>",
+    "Name of the environment variable on the server that holds the credential (not for slack)",
+  )
+  .option(
+    "--config <json>",
+    'Source config as a JSON object: {"paths": [...]}, plus "branch" for git; kinds, state, labels and days for github; lookback_hours for slack',
+  )
   .action(async (_options, cmd: Command) => {
     const opts = cmd.opts<{ goal: string; type: string; ref: string; credentialRef?: string; config?: string }>();
     try {
@@ -633,6 +659,33 @@ sourcesCommand
       reportMutation(cmd, source, `Added ${opts.type} Source ${str(source.id)} to Goal ${opts.goal}.`);
     } catch (err) {
       fail(cmd, err, GOALS_LIST);
+    }
+  });
+
+sourcesCommand
+  .command("update")
+  .argument("<id>", "Source ID")
+  .description("Change what a Source reads: its reference or its config (the type stays)")
+  .option("--ref <reference>", "New reference, in the form its type takes (see `sources add --help`)")
+  .addOption(new Option("--config <json>", "New config as a JSON object; it replaces the old one").conflicts("resetConfig"))
+  .option("--reset-config", "Clear the config, so the Source reads with its defaults")
+  .action(async (id: string, _options, cmd: Command) => {
+    try {
+      const opts = cmd.opts<{ ref?: string; config?: string; resetConfig?: boolean }>();
+      const body: JsonObject = {};
+      if (opts.ref !== undefined) {
+        if (opts.ref.trim() === "") throw new ConfigError("--ref must not be blank.");
+        body.reference = opts.ref;
+      }
+      if (opts.config !== undefined) body.config = jsonObjectFlag(opts.config, "--config");
+      if (opts.resetConfig) body.config = null;
+      if (Object.keys(body).length === 0) {
+        throw new ConfigError("Nothing to change: pass --ref, --config or --reset-config.");
+      }
+      const source = await getClient(cmd).request<JsonObject>("PATCH", idPath("sources", id), jsonBody(body));
+      reportMutation(cmd, source, `Updated ${str(source.type)} Source ${id}.`);
+    } catch (err) {
+      fail(cmd, err, SOURCES_LIST);
     }
   });
 
@@ -724,7 +777,7 @@ routinesCommand
         }),
       );
       const data = result.data ?? [];
-      await outputList(cmd, getOutputFormat(cmd) === "table" ? data.map(routineRow) : data, {
+      await outputList(cmd, getOutputFormat(cmd) === "table" ? data.map(routineRow) : data.map(routineRecord), {
         columns: ["ID", "NAME", "GOAL", "SCHEDULE", "ENABLED", "LAST RUN", "NEXT RUN", "ARCHIVED"],
         keys: ["id", "name", "goal_id", "schedule", "enabled", "last_run", "next_run_at", "archived"],
         meta: result.meta,
@@ -736,7 +789,7 @@ routinesCommand
 
 function outputRoutine(cmd: Command, routine: JsonObject): void {
   if (getOutputFormat(cmd) !== "table") {
-    outputDetail(cmd, routine, { labels: [], keys: [] });
+    outputDetail(cmd, routineRecord(routine), { labels: [], keys: [] });
     return;
   }
   const metadata = routineMetadata(routine);
@@ -853,13 +906,13 @@ routinesCommand
         body.executor_type = opts.executorType;
         body.executor_id = opts.executorId;
       }
-      if (opts.cron !== undefined) body.cron_expr = opts.cron;
+      if (opts.cron !== undefined) body.cron = opts.cron;
       if (opts.timezone !== undefined) body.timezone = opts.timezone;
       if (opts.disabled) body.enabled = false;
       const autoAccept = autoAcceptValue(opts.autoAccept);
       if (autoAccept !== undefined) body.auto_accept = autoAccept;
       const routine = await getClient(cmd).request<JsonObject>("POST", "/company/routines", jsonBody(body));
-      reportMutation(cmd, routine, `Created Routine ${routineName(routine)} (${str(routine.id)}).`);
+      reportMutation(cmd, routineRecord(routine), `Created Routine ${routineName(routine)} (${str(routine.id)}).`);
     } catch (err) {
       fail(cmd, err, GOALS_LIST);
     }
@@ -886,8 +939,8 @@ routinesCommand
       if (opts.instructions !== undefined) body.instructions = opts.instructions;
       if (opts.executorType !== undefined) body.executor_type = opts.executorType;
       if (opts.executorId !== undefined) body.executor_id = opts.executorId;
-      if (opts.cron !== undefined) body.cron_expr = opts.cron;
-      if (opts.onDemand) body.cron_expr = null;
+      if (opts.cron !== undefined) body.cron = opts.cron;
+      if (opts.onDemand) body.cron = null;
       if (opts.timezone !== undefined) body.timezone = opts.timezone;
       const autoAccept = autoAcceptValue(opts.autoAccept);
       if (autoAccept !== undefined) body.auto_accept = autoAccept;
@@ -897,7 +950,7 @@ routinesCommand
         );
       }
       const routine = await getClient(cmd).request<JsonObject>("PATCH", idPath("routines", id), jsonBody(body));
-      reportMutation(cmd, routine, `Updated Routine ${routineName(routine)} (${id}).`);
+      reportMutation(cmd, routineRecord(routine), `Updated Routine ${routineName(routine)} (${id}).`);
     } catch (err) {
       fail(cmd, err, ROUTINES_LIST);
     }
@@ -1003,7 +1056,7 @@ for (const [verb, description, done] of [
     .action(async (id: string, _options, cmd: Command) => {
       try {
         const routine = await getClient(cmd).request<JsonObject>("POST", idPath("routines", id, `/${verb}`));
-        reportMutation(cmd, routine, `${done} Routine ${routineName(routine)} (${id}).`);
+        reportMutation(cmd, routineRecord(routine), `${done} Routine ${routineName(routine)} (${id}).`);
       } catch (err) {
         fail(cmd, err, ROUTINES_LIST);
       }
@@ -1065,7 +1118,7 @@ routinesCommand
       const routine = await client.request<JsonObject>("POST", idPath("routines", id, "/archive"));
       reportMutation(
         cmd,
-        routine,
+        routineRecord(routine),
         `Archived Routine ${routineName(routine)} (${id}). Bring it back with \`${CLI_NAME} company routines restore ${id}\`.`,
       );
     } catch (err) {
@@ -1080,7 +1133,7 @@ routinesCommand
   .action(async (id: string, _options, cmd: Command) => {
     try {
       const routine = await getClient(cmd).request<JsonObject>("POST", idPath("routines", id, "/restore"));
-      reportMutation(cmd, routine, `Restored Routine ${routineName(routine)} (${id}).`);
+      reportMutation(cmd, routineRecord(routine), `Restored Routine ${routineName(routine)} (${id}).`);
     } catch (err) {
       fail(cmd, err, `${ROUTINES_LIST} --include-deleted`);
     }
@@ -1380,11 +1433,25 @@ function transitionOptions(task: JsonObject): TransitionOption[] {
   return Array.isArray(task.allowed_transitions) ? (task.allowed_transitions as TransitionOption[]) : [];
 }
 
+/**
+ * The question a Task's run asked a person, while the Task waits for the
+ * answer: question, attempt and waiting_since. Null when it waits on nobody.
+ */
+function needsInput(task: JsonObject): JsonObject | null {
+  const asked = task.needs_input;
+  return asked !== null && typeof asked === "object" ? (asked as JsonObject) : null;
+}
+
+/** How to answer a Task's question, as a sentence that ends the CLI's message. */
+function answerHint(id: string): string {
+  return `Answer it with \`ixora company tasks answer ${id} --answer '<text>'\`; the next attempt starts with the answer.`;
+}
+
 /** The Task's allowed next steps as the commands that take them. */
 function nextSteps(task: JsonObject): string {
   return transitionOptions(task)
     .filter((o) => o.allowed)
-    .map((o) => taskVerb(str(task.status), str(o.target)))
+    .map((o) => (o.target === "ready" && needsInput(task) ? "answer" : taskVerb(str(task.status), str(o.target))))
     .join(", ");
 }
 
@@ -1419,6 +1486,7 @@ function outputTask(cmd: Command, task: JsonObject): void {
     return;
   }
   const run = lastRun(task);
+  const asked = needsInput(task);
   outputDetail(
     cmd,
     {
@@ -1439,6 +1507,8 @@ function outputTask(cmd: Command, task: JsonObject): void {
         : "",
       run_error: run?.error ? sanitizeServerMessage(str(run.error)) : "",
       result: resultSummary(task),
+      question: asked ? `${str(asked.question)} (attempt ${str(asked.attempt)})` : "",
+      waiting_since: time(task.waiting_since),
       session_id: str(task.session_id),
       next_steps: nextSteps(task),
       blocked: blockedSteps(task),
@@ -1461,6 +1531,8 @@ function outputTask(cmd: Command, task: JsonObject): void {
         "Last run",
         "Run error",
         "Result",
+        "Question",
+        "Waiting since",
         "Session ID",
         "Next steps",
         "Blocked",
@@ -1482,6 +1554,8 @@ function outputTask(cmd: Command, task: JsonObject): void {
         "last_run",
         "run_error",
         "result",
+        "question",
+        "waiting_since",
         "session_id",
         "next_steps",
         "blocked",
@@ -1503,6 +1577,7 @@ tasksCommand
   .option("--project <id>", "Only this Project's Tasks")
   .addOption(new Option("--status <status>", "Only Tasks in this status").choices(TASK_STATUSES))
   .option("--failed", "Only Tasks whose last run failed or was cancelled")
+  .option("--needs-input", "Only Tasks whose run asked a person a question")
   .option("--include-deleted", "Include archived Tasks")
   .addOption(new Option("--sort-by <field>", "Sort field").choices(WORK_SORT))
   .addOption(new Option("--sort-order <order>", "Sort order").choices(["asc", "desc"]))
@@ -1518,6 +1593,7 @@ tasksCommand
           project_id: opts.project,
           status: opts.status,
           failed: opts.failed,
+          needs_input: opts.needsInput,
           limit: opts.limit,
           page: opts.page,
           include_deleted: opts.includeDeleted,
@@ -1532,7 +1608,7 @@ tasksCommand
               id: str(t.id),
               title: str(t.title),
               project_id: str(t.project_id),
-              status: str(t.status),
+              status: needsInput(t) ? `${str(t.status)} (needs input)` : str(t.status),
               executor: executorLabel(t),
               last_run: str(lastRun(t)?.status),
               archived: t.deleted_at ? "yes" : "",
@@ -1632,6 +1708,8 @@ function executorBody(opts: { executorType?: string; executorId?: string }, with
  * refuses fails with the server's reason and the steps it does allow.
  * `refuse` names why this verb does not apply to the Task's status (accept
  * and revise both move to Ready, from different statuses), or returns null.
+ * A Task whose run asked a question returns to Ready only with `answering`,
+ * which sends the reason as the answer to the attempt that asked.
  */
 async function moveTask(
   cmd: Command,
@@ -1640,11 +1718,22 @@ async function moveTask(
   reason: string,
   extra: JsonObject = {},
   refuse: (status: string, steps: string) => string | null = () => null,
+  answering = false,
 ): Promise<void> {
   const client = getClient(cmd);
   const task = await client.request<JsonObject>("GET", idPath("tasks", id));
   const status = str(task.status);
   const steps = nextSteps(task);
+  const asked = needsInput(task);
+  if (answering && !asked) {
+    throw new ConfigError(
+      `Task ${id} is not waiting for an answer: it is ${status}.${steps ? ` Next steps it allows: ${steps}.` : ""}`,
+    );
+  }
+  if (target === "ready" && asked && !answering) {
+    throw new ConfigError(`Task ${id}'s run asked a question: ${str(asked.question)}\n${answerHint(id)}`);
+  }
+  if (answering) extra = { ...extra, attempt: asked?.attempt };
   const refusal = refuse(status, steps ? ` Next steps it allows: ${steps}.` : "");
   if (refusal !== null) throw new ConfigError(refusal);
   // A Ready Task is accepted again only to change its executor; `allowed_transitions` does not list that move.
@@ -1674,6 +1763,12 @@ async function moveTask(
       }
       if (detail === "Cannot change Task status in a cancelled Project") {
         throw new ConfigError(`Task ${id}'s Project is cancelled, so the Task can only be cancelled.`);
+      }
+      // The Task's question changed between the read and the move: another answer or run came first.
+      if (/^This (answers attempt|Task is no longer waiting for an answer|Task needs input:)/.test(detail)) {
+        throw new ConfigError(
+          `Task ${id} changed since it was read. Run \`ixora company tasks get ${id}\` to see its question and next steps.`,
+        );
       }
     }
     throw err;
@@ -1720,6 +1815,21 @@ tasksCommand
     }
   });
 
+tasksCommand
+  .command("answer")
+  .argument("<id>", "Task ID")
+  .description("Answer the question a Task's run asked: the Task returns to Ready, and its next attempt starts with the answer")
+  .requiredOption("--answer <text>", "Your answer (required)")
+  .action(async (id: string, _options, cmd: Command) => {
+    try {
+      const answer = cmd.opts().answer as string;
+      if (answer.trim() === "") throw new ConfigError("--answer must not be blank.");
+      await moveTask(cmd, id, "ready", answer, {}, () => null, true);
+    } catch (err) {
+      fail(cmd, err, `${TASKS_LIST} --needs-input`);
+    }
+  });
+
 for (const [verb, target, description, reason] of [
   ["review", "in_review", "Move a Task to In review (needs an earlier run unless it is In progress)", "Moved to review"],
   ["complete", "done", "Complete a Task (needs an earlier run unless it is In review)", "Completed"],
@@ -1752,6 +1862,9 @@ function startRefusal(err: unknown, id: string, task: JsonObject): string | null
   if (err.errorId === "bindings_required") return err.message;
   const detail = sanitizeServerMessage(err.message).trim();
   const status = str(task.status);
+  if (detail.startsWith("This Task needs input")) {
+    return `Task ${id}'s run asked a question. Read it with \`ixora company tasks get ${id}\`. ${answerHint(id)}`;
+  }
   switch (detail) {
     case "Only a Backlog Task takes an executor when its run starts":
       return `The executor is chosen when a Backlog Task is accepted or starts, and Task ${id} is ${status} on ${executorLabel(task) || "its executor"}. Run \`ixora company tasks start ${id}\` without --executor-type and --executor-id. To choose another, a Ready Task takes \`ixora company tasks accept ${id} --executor-type <type> --executor-id <id>\`; any other moves back with \`ixora company tasks backlog ${id}\` first.`;
@@ -2159,7 +2272,7 @@ tasksCommand
     }
   });
 
-// ── files: a Task's folder and the shared notes ────────────────────────────
+// ── files: a Task's folder ─────────────────────────────────────────────────
 
 /** Encode each segment of a path inside a folder, keeping the slashes. */
 function encodePath(filePath: string): string {
@@ -2199,12 +2312,6 @@ async function taskFolder(cmd: Command, client: AgentOSClient, id: string | unde
     empty: `Task ${taskId} has no files yet.`,
   };
 }
-
-const NOTES_FOLDER: Folder = {
-  url: "/company/notes",
-  listCommand: "ixora company notes list",
-  empty: `There are no shared notes yet.`,
-};
 
 async function listFiles(
   cmd: Command,
@@ -2286,27 +2393,104 @@ async function readFile(
   }
 }
 
-const notesCommand = companyCommand
-  .command("notes")
-  .description("Read the shared notes agents write while they work");
+// ── attention: what waits on a person ────────────────────────────────────
 
-notesCommand
-  .command("list")
-  .description("List the shared notes")
-  .option("--limit <n>", "Results per page (at most 200)", parsePositiveInt, 20)
-  .option("--page <n>", "Page number", parsePositiveInt, 1)
-  .action(async (_options, cmd: Command) => {
-    await listFiles(cmd, async () => NOTES_FOLDER);
-  });
+const ATTENTION_VIEWS = ["me", "shared", "team", "all"] as const;
+const ATTENTION_KINDS = ["project_proposed", "proposed", "needs_input", "in_review", "failed"] as const;
+const CREATOR_TYPES = ["user", "routine", "schedule", "service_account", "unknown"] as const;
 
-notesCommand
-  .command("get")
-  .argument("[path]", "Note path, as `notes list` lists it; omit it to choose in a terminal")
-  .description("Print one note")
-  .option("--offset <n>", "Read one part from this character offset, not the whole note", parseNonNegativeInt)
-  .action(async (notePath: string | undefined, _options, cmd: Command) => {
-    await readFile(cmd, async () => NOTES_FOLDER, notePath, NOTES_FOLDER.listCommand);
-  });
+const attentionCommand = companyCommand
+  .command("attention")
+  .description("Show the Projects and Tasks that wait on a person: proposals, questions, reviews and failed runs");
+
+/** The filters `attention list` and `attention counts` share; both routes take the same ones. */
+function attentionFilters(command: Command): Command {
+  return command
+    .addOption(
+      new Option(
+        "--view <view>",
+        "Whose items: me (waiting on you), shared (on no one person), all, or team (the server's default)",
+      ).choices(ATTENTION_VIEWS),
+    )
+    .addOption(new Option("--kind <kind>", "Only items of this kind").choices(ATTENTION_KINDS))
+    .option("--goal <id>", "Only this Goal's items")
+    .addOption(new Option("--creator-type <type>", "Only items created by this kind of creator").choices(CREATOR_TYPES))
+    .option("--creator-id <id>", "Only items created by this user, Routine or service account");
+}
+
+function attentionQuery(opts: Record<string, unknown>): Record<string, unknown> {
+  return {
+    view: opts.view,
+    kind: opts.kind,
+    goal_id: opts.goal,
+    creator_type: opts.creatorType,
+    creator_id: opts.creatorId,
+  };
+}
+
+const ATTENTION_DETAIL_MAX = 120;
+
+attentionFilters(
+  attentionCommand
+    .command("list")
+    .description("List the items that wait on a person, oldest first")
+    .option("--limit <n>", "Results per page", parsePositiveInt, 20)
+    .option("--page <n>", "Page number", parsePositiveInt, 1),
+).action(async (_options, cmd: Command) => {
+  try {
+    const opts = cmd.opts();
+    const result = await getClient(cmd).request<Page>(
+      "GET",
+      path("/company/attention/items", { ...attentionQuery(opts), limit: opts.limit, page: opts.page }),
+    );
+    const data = result.data ?? [];
+    const rows =
+      getOutputFormat(cmd) === "table"
+        ? data.map((item) => {
+            const creator = (item.created_by ?? {}) as JsonObject;
+            const detail = str(item.question ?? item.reason);
+            return {
+              kind: str(item.kind),
+              id: str(item.record_id),
+              title: str(item.title),
+              goal_id: str(item.goal_id),
+              created_by: [str(creator.type), str(creator.id)].filter((part) => part !== "").join(":"),
+              waiting_on: str(item.waiting_on_user_id),
+              waiting_since: time(item.waiting_since),
+              detail: detail.length > ATTENTION_DETAIL_MAX ? `${detail.slice(0, ATTENTION_DETAIL_MAX)}…` : detail,
+            };
+          })
+        : data;
+    await outputList(cmd, rows, {
+      columns: ["KIND", "ID", "TITLE", "GOAL", "CREATED BY", "WAITING ON", "SINCE", "QUESTION OR REASON"],
+      keys: ["kind", "id", "title", "goal_id", "created_by", "waiting_on", "waiting_since", "detail"],
+      meta: result.meta,
+    });
+  } catch (err) {
+    fail(cmd, err);
+  }
+});
+
+attentionFilters(
+  attentionCommand.command("counts").description("Count the items that wait on a person, by kind"),
+).action(async (_options, cmd: Command) => {
+  try {
+    const counts = await getClient(cmd).request<JsonObject>(
+      "GET",
+      path("/company/attention/counts", attentionQuery(cmd.opts())),
+    );
+    if (getOutputFormat(cmd) !== "table") {
+      outputDetail(cmd, counts, { labels: [], keys: [] });
+      return;
+    }
+    const byKind = (counts.by_kind ?? {}) as JsonObject;
+    const row: JsonObject = { total: str(counts.total_count ?? 0) };
+    for (const kind of ATTENTION_KINDS) row[kind] = str(byKind[kind] ?? 0);
+    outputDetail(cmd, row, { labels: ["Total", ...ATTENTION_KINDS], keys: ["total", ...ATTENTION_KINDS] });
+  } catch (err) {
+    fail(cmd, err);
+  }
+});
 
 // ── apply ──────────────────────────────────────────────────────────────────
 
@@ -2317,7 +2501,7 @@ const ROUTINE_KEYS = [
   "template",
   "executor_type",
   "executor_id",
-  "cron_expr",
+  "cron",
   "timezone",
   "enabled",
   "instructions",
