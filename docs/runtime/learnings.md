@@ -127,7 +127,7 @@ ixora learnings create --namespace shared --type entity_memory \
 
 The instance does not check `content`. Agents parse it with their store's schema and skip a record that does not fit, so a record can show in `list` and still never reach an agent. Three rules:
 
-1. **Use a table-backed type.** `entity_memory`, `user_profile`, `user_memory`, `session_context`, and `decision_log` are read from the learnings table that `create` writes. `learned_knowledge` is not: agents read it from the `ibmi_learned_knowledge` vector knowledge base, which only an agent's own `save_learning` tool fills. A `learned_knowledge` record created here never comes back from `search_learnings`, and the CLI warns after creating one (ixora-ai/ixora#282).
+1. **Use a table-backed type.** `entity_memory`, `user_profile`, `user_memory`, `session_context`, and `decision_log` are read from the learnings table that `create` writes. `learned_knowledge` is not: agents read it from the `learned_knowledge` vector knowledge base, which only an agent's own `save_learning` tool fills. A `learned_knowledge` record created here never comes back from `search_learnings`, and the CLI warns after creating one (ixora-ai/ixora#282).
 2. **Repeat the identity inside `content`.** `user_profile` and `user_memory` need `user_id`; `session_context` needs `session_id`; `entity_memory` needs `entity_id` and `entity_type`; `decision_log` needs `id` and `decision`.
 3. **Match the shape agents write.** Copy one with `ixora learnings get <id> -o json`. For `entity_memory`, `entity_id` is the lowercase, underscored form of the name (`QSYS2.ACTIVE_JOB_INFO` becomes `qsys2_active_job_info`), and each fact is an object with an `id` and `content`.
 

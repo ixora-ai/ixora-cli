@@ -82,7 +82,7 @@ ixora knowledge bases
 ```text
   ID                   NAME                       EMBEDDER                   CREATED BY   DOCUMENTS
  ───────────────────────────────────────────────────────────────────────────────────────────────────
-  ibmi-knowledge       IBM i Learned Knowledge    ollama:nomic-embed-text    (built-in)   0
+  learned-knowledge    Learned Knowledge          ollama:nomic-embed-text    (built-in)   0
   security-knowledge   IBM i Security Knowledge   ollama:nomic-embed-text    (built-in)   0
   user-knowledge       User Documents             ollama:nomic-embed-text    (built-in)   1
   field-notes          Field Notes                gpu-box:nomic-embed-text   devuser      1
@@ -90,7 +90,7 @@ ixora knowledge bases
 
 - **IBM i Security Knowledge**: curated security reference (attack vectors, severity rules) that the security agent searches.
 - **User Documents**: empty at install. Upload your own documents here.
-- **IBM i Learned Knowledge**: insights agents save as they work. See [`learnings.md`](learnings.md).
+- **Learned Knowledge**: insights agents save as they work. See [`learnings.md`](learnings.md).
 
 `ID` or `NAME` is the value for `--knowledge-id` and for the `knowledge` key in an [agent manifest](agents.md). `DOCUMENTS` counts every caller's content. An embedding model marked `(unavailable)` could not be loaded at startup, for example because its provider was removed: fix the provider and restart, or run `set-embedder`.
 
@@ -338,7 +338,7 @@ done
 
 ## See also
 
-- [`learnings.md`](learnings.md): the records behind IBM i Learned Knowledge
+- [`learnings.md`](learnings.md): the records behind Learned Knowledge
 - [`memories.md`](memories.md): short facts about a user, not documents
 - [`agents.md`](agents.md): give an agent a knowledge base with the manifest's `knowledge` key
 - [`status.md`](status.md): the embedding model of the built-in bases

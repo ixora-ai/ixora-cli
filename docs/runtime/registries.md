@@ -42,7 +42,7 @@ other entries are identified by `NAME`.
   ID   NAME                       TYPE        DESCRIPTION
  ─────────────────────────────────────────────────────────
        agentos-db                 db
-       IBM i Learned Knowledge    knowledge
+       Learned Knowledge          knowledge
        IBM i Security Knowledge   knowledge
        User Documents             knowledge
        ixora                      learning
