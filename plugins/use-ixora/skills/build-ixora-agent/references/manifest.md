@@ -39,13 +39,14 @@ learning: true                       # optional: true (own namespace, reads shar
 # allow_override: true               # optional: a person may run a source on a connection of their own for one run
 filesystem:                          # optional: files kept across runs (see File systems)
   store: { scope: agent }
+# offload: true                      # optional: store large tool results (see Result offloading)
 options:                             # optional: raw agno Agent fields, under agno's names
   num_history_runs: 3
   add_history_to_context: true
 metadata: { team: order-desk }       # optional, free-form except the reserved key `ixora`
 ```
 
-The valid top-level keys are `apiVersion, kind, id, name, description, instructions, model, reasoning_model, followup_model, sources, tools, tool_files, prebuilt, toolkits, skills, knowledge, learning, company, allow_override, filesystem, options, metadata`. Keys are snake_case, and unknown keys are refused at every level with the list of valid ones. An `ixora/v2` manifest (with `profiles:`, `tools.ibmi` or `tools.toolsets`) is refused with `manifest_invalid`; rewrite it with `sources` and typed tools.
+The valid top-level keys are `apiVersion, kind, id, name, description, instructions, model, reasoning_model, followup_model, sources, tools, tool_files, prebuilt, toolkits, skills, knowledge, learning, company, allow_override, filesystem, offload, options, metadata`. Keys are snake_case, and unknown keys are refused at every level with the list of valid ones. An `ixora/v2` manifest (with `profiles:`, `tools.ibmi` or `tools.toolsets`) is refused with `manifest_invalid`; rewrite it with `sources` and typed tools.
 
 `reasoning_model` and `followup_model` name a model for one job each, in the same `provider:model-id` form as `model`. A role runs only while the instance catalog (`ixora models list`) has its model. Otherwise the role is off, and `agents diff` and `agents apply` print a warning; it never runs on another model.
 
@@ -160,6 +161,26 @@ filesystem:
 - A `user` store fails a run that has no user, such as a schedule with no owner. Use `agent` for scheduled work.
 - A shared store's owner can make it private (`ixora filesystems private <name>`); `diff` and `apply` then refuse another owner's agent with `403 file_store_private`.
 - Verify with `ixora filesystems entries --agent <id>` after a run that writes.
+
+## Result offloading
+
+With offloading on for a tool, a result longer than the threshold (16,000 characters by default) is stored, and the model gets a preview plus `read_result` and `search_result` to page through or search the rest. Turn it on for a tool that can return many rows, such as `execute_sql` or a report query.
+
+```yaml
+offload: { threshold_chars: 4000, ttl: 12h }   # every tool; or true; false turns it off for all
+tools:
+  order_count:                                 # type, source, description, statement as above
+    offload: false                             # this tool opts out of the agent-level setting
+```
+
+Left out at the agent level, only the tools with `offload: true` and the prebuilt tools an entry's `offload` names are offloaded:
+
+```yaml
+prebuilt:
+  - { source: shop, toolsets: [data], offload: [execute_sql] }
+```
+
+This works the same for Toolbox tools, `ibmi-sql` tools, IBM i toolset tools and the built-in IBM i tools. With offloading on for the whole agent, a prebuilt tool cannot opt out. `offload` beside `options.compress_tool_results` is refused.
 
 ## Skills
 
