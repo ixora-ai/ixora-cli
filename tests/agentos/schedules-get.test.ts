@@ -104,6 +104,15 @@ describe("schedules provenance projection", () => {
     expect(out).toMatch(/^Disabled Reason:\s*$/m);
   });
 
+  it("get -o json shows the cron expression as cron only", async () => {
+    getFn.mockResolvedValue(FIXTURE);
+    await run(["get", "sch-1", "-o", "json"]);
+
+    const shown = JSON.parse(stdout()) as Record<string, unknown>;
+    expect(shown.cron).toBe("0 2 * * *");
+    expect(shown).not.toHaveProperty("cron_expr");
+  });
+
   it("list rows carry user_id and disabled_reason", async () => {
     listFn.mockResolvedValue({
       data: [FIXTURE],

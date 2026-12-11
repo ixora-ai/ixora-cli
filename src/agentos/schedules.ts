@@ -34,6 +34,15 @@ export const schedulesCommand = new Command("schedules").description(
  */
 const TRIGGER_POLL_SLACK_SECONDS = 60;
 
+/**
+ * A schedule as the CLI shows it. The server returns the cron expression as
+ * both `cron` and `cron_expr`, its earlier name; the CLI shows `cron` only.
+ */
+function scheduleRecord(schedule: Record<string, unknown>): Record<string, unknown> {
+  const { cron_expr: _earlier, ...rest } = schedule;
+  return rest;
+}
+
 const MAX_RETRIES_HELP =
   "Retries after a failed run (0-10). A run the instance already accepted is not retried when its result cannot be read";
 
@@ -119,7 +128,7 @@ schedulesCommand
 
       const format = getOutputFormat(cmd);
       if (format === "json") {
-        outputDetail(cmd, result as Record<string, unknown>, {
+        outputDetail(cmd, scheduleRecord(result as Record<string, unknown>), {
           labels: [],
           keys: [],
         });
@@ -256,7 +265,7 @@ schedulesCommand
 
       const format = getOutputFormat(cmd);
       if (format === "json") {
-        outputDetail(cmd, result as Record<string, unknown>, {
+        outputDetail(cmd, scheduleRecord(result as Record<string, unknown>), {
           labels: [],
           keys: [],
         });
@@ -346,7 +355,7 @@ schedulesCommand
 
       const format = getOutputFormat(cmd);
       if (format === "json") {
-        printJson(result);
+        printJson(scheduleRecord(result));
         return;
       }
 
