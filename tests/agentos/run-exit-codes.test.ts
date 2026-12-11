@@ -167,7 +167,8 @@ describe("run exit codes and pause hints", () => {
     );
     expect(process.exitCode).toBe(EXIT_CODE_PAUSED);
     const hint = stderr.join("");
-    expect(hint).toContain("ixora teams continue ibmi-team run-T1 --session-id sess-T1 --requirements");
+    expect(hint).toContain("ixora teams continue ibmi-team run-T1 --session-id sess-T1 --confirm");
+    expect(hint).toContain("ixora teams continue ibmi-team run-T1 --session-id sess-T1 --reject");
     expect(hint).not.toContain("agents continue");
     expect(mergePausedRunSpy).not.toHaveBeenCalled();
   });
