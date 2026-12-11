@@ -21,7 +21,7 @@ ixora company apply <file> [--dry-run]
 
 - **The instance must run with a company configured.** Otherwise every command exits `1` with `<instance> does not serve Company OS: its AgentOS runs without a company configured.`
 - **Routines need the scheduler.** A scheduled Routine fires only when the instance's scheduler is on, and `trigger` fails with `Server unavailable: Scheduler is not running` without it. See [Before you schedule](schedules.md#before-you-schedule).
-- **The instance must run agno 3.3 or later.** agno 3.3 renamed Products to Goals. An older instance has no Goal routes, so `goals` commands exit `1` there with the same `does not serve Company OS` message.
+- **The instance must run agno 3.3.2 or later.** agno 3.3 renamed Products to Goals, so an older instance has no Goal routes and `goals` commands exit `1` there with the same `does not serve Company OS` message. The CLI sends a Routine's schedule as `cron`, which agno 3.3.0 refuses, and `tasks answer`, `attention` and `sources update` use routes that agno 3.3.1 added.
 - **Times** in tables are UTC (`2026-11-12 14:03`). In JSON they are epoch seconds, as the server sends them.
 
 ## Who can do what
@@ -65,12 +65,11 @@ A record belongs to the user who created it (`Created by`, `Owner`). The member 
 | Action | A member can when |
 |---|---|
 | Create a Goal; create a Project or Task, in any Goal or with no Goal | Always |
-| Edit, archive, or restore a Goal (restore: also every Project and Task its archive took); write its wiki; add or archive its Sources; create a Routine in it | They own the Goal |
+| Edit, archive, or restore a Goal (restore: also every Project and Task its archive took); write its wiki; add, edit or archive its Sources; create a Routine in it | They own the Goal |
 | Archive a Goal or Project | They own it and every live Project and Task in it (archiving takes those too) |
 | `apply` | No Goal exists yet, or they own the `company-setup` Goal |
 | Edit, pause, resume, trigger, or archive a Routine | They own the Routine |
 | Edit, approve, complete, cancel, archive, or restore a Project (restore: also every Task its archive took) | They own the Project |
-| Edit a Source | They own the Source, and it is not read from the server's disk |
 | Edit, accept, answer, start, review, cancel, archive, or restore a Task; attach or remove its context | They own the Task |
 | Write the company wiki; delete a Routine for good | Never (admin) |
 | Add, edit or restore a Source read from the server's disk (`markdown`, or `git` that is not an `https://` URL), also through `apply` | Never (admin) |
@@ -159,7 +158,7 @@ ixora company sources restore <id>
 | `website` | A public `http` or `https` URL |
 | `slack` | A channel name such as `#ops`, or a channel ID; read through the instance's Slack interface (admin only) |
 
-- Only an admin adds, edits or restores a `github` or `slack` Source, or a Source read from the server's disk: a `markdown` Source, or a `git` Source that is not an `https://` URL. A member gets `403` with the server's message.
+- Only an admin adds, edits or restores a `github` or `slack` Source, or a Source read from the server's disk: a `markdown` Source, or a `git` Source that is not an `https://` URL. A member gets `403 not_owner` with the server's message, such as `Only an admin may add, edit or restore a GitHub or Slack Source.`
 - Every user with `sources:read`, which members hold, can read the whole file or folder behind such a Source through the agents' Company tools. Add only paths every member may read.
 - A reference cannot carry credentials, a query string, or a fragment.
 - `--credential-ref` names an environment variable on the server that holds the credential. It is never the secret itself.
