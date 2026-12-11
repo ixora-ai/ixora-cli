@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { type AgentOSClient, APIError } from "@ibm/agentos-sdk";
 import chalk from "chalk";
-import { Command, Option } from "commander";
+import { Command, InvalidArgumentError, Option } from "commander";
 import { parse as parseYaml } from "yaml";
 import { formatMinute, isPromptCancellation, jsonBody } from "../lib/agentos-admin.js";
 import {
@@ -52,6 +52,7 @@ interface Page {
 
 const SOURCE_TYPES = ["git", "github", "markdown", "website", "slack"] as const;
 const TEMPLATES = ["refresh", "intake", "summary"] as const;
+const ROUTINE_SKILLS = ["scan-sources", "propose-task"] as const;
 const EXECUTOR_TYPES = ["agent", "team", "workflow"] as const;
 const GOAL_SORT = ["created_at", "updated_at"] as const;
 const ROUTINE_SORT = ["created_at", "updated_at", "next_run_at", "schedule_type", "enabled"] as const;
@@ -802,6 +803,7 @@ function outputRoutine(cmd: Command, routine: JsonObject): void {
     {
       ...routineRow(routine),
       template: str(metadata.template),
+      skills: Array.isArray(metadata.skills) ? metadata.skills.map(str).join(", ") : "",
       executor: str(routine.target_type) && str(routine.target_id) ? `${routine.target_type}:${routine.target_id}` : "",
       timezone: str(routine.timezone),
       auto_accept: autoAccept && typeof autoAccept === "object" ? "yes" : "no",
@@ -817,6 +819,7 @@ function outputRoutine(cmd: Command, routine: JsonObject): void {
         "Name",
         "Goal",
         "Template",
+        "Skills",
         "Executor",
         "Schedule",
         "Timezone",
@@ -834,6 +837,7 @@ function outputRoutine(cmd: Command, routine: JsonObject): void {
         "name",
         "goal_id",
         "template",
+        "skills",
         "executor",
         "schedule",
         "timezone",
@@ -869,6 +873,15 @@ routinesCommand
     }
   });
 
+/** `--skill <name>`, repeatable: a known Routine skill, each once, in the order given. */
+function collectSkill(value: string, previous: string[] = []): string[] {
+  if (!ROUTINE_SKILLS.includes(value as (typeof ROUTINE_SKILLS)[number])) {
+    throw new InvalidArgumentError(`Expected one of: ${ROUTINE_SKILLS.join(", ")}.`);
+  }
+  if (previous.includes(value)) throw new InvalidArgumentError(`${value} is given twice.`);
+  return [...previous, value];
+}
+
 /** Executor flags come as a pair, or not at all (the Routine then runs on Mini Agent). */
 function checkExecutorPair(type: unknown, id: unknown, where = ""): void {
   if ((type === undefined || type === null) !== (id === undefined || id === null)) {
@@ -884,7 +897,12 @@ routinesCommand
   .requiredOption("--goal <id>", "Goal ID (required)")
   .requiredOption("--name <name>", "Routine name, unique within the Goal (required)")
   .addOption(new Option("--template <template>", "Built-in instructions to start from").choices(TEMPLATES))
-  .option("--instructions <text>", "What the Routine does (required without --template)")
+  .option(
+    "--skill <name>",
+    `Built-in skill the Routine applies, repeatable and kept in the order given: ${ROUTINE_SKILLS.join(", ")}`,
+    collectSkill,
+  )
+  .option("--instructions <text>", "What the Routine does (required without --template or --skill)")
   .addOption(new Option("--executor-type <type>", "Executor kind (with --executor-id)").choices(EXECUTOR_TYPES))
   .option("--executor-id <id>", "Agent, team or workflow that runs it (default: Mini Agent)")
   .option("--cron <expr>", "Cron expression; omit for an on-demand Routine")
@@ -898,11 +916,12 @@ routinesCommand
     try {
       const opts = cmd.opts();
       checkExecutorPair(opts.executorType, opts.executorId);
-      if (!opts.template && !(typeof opts.instructions === "string" && opts.instructions.trim())) {
-        throw new ConfigError("Pass --instructions, or --template to use built-in instructions.");
+      if (!opts.template && !opts.skill && !(typeof opts.instructions === "string" && opts.instructions.trim())) {
+        throw new ConfigError("Pass --instructions, --template to use built-in instructions, or --skill.");
       }
       const body: JsonObject = { goal_id: opts.goal, name: opts.name };
       if (opts.template !== undefined) body.template = opts.template;
+      if (opts.skill !== undefined) body.skills = opts.skill;
       if (opts.instructions !== undefined) body.instructions = opts.instructions;
       if (opts.executorType !== undefined) {
         body.executor_type = opts.executorType;
@@ -2507,6 +2526,7 @@ const ROUTINE_KEYS = [
   "timezone",
   "enabled",
   "instructions",
+  "skills",
 ];
 
 function isObject(value: unknown): value is JsonObject {
@@ -2570,12 +2590,20 @@ export function validateSetup(doc: unknown, file: string): JsonObject {
     if (!nonBlank(routine.name)) throw new ConfigError(`${where}: name is required.`);
     if (names.has(routine.name)) throw new ConfigError(`${where}: name '${routine.name}' is used twice.`);
     names.add(routine.name);
-    if (routine.template !== undefined && routine.template !== null) {
-      if (!TEMPLATES.includes(routine.template as (typeof TEMPLATES)[number])) {
-        throw new ConfigError(`${where}: template must be ${TEMPLATES.join(", ")}.`);
-      }
-    } else if (!nonBlank(routine.instructions)) {
-      throw new ConfigError(`${where}: instructions are required without a template.`);
+    const hasTemplate = routine.template !== undefined && routine.template !== null;
+    if (hasTemplate && !TEMPLATES.includes(routine.template as (typeof TEMPLATES)[number])) {
+      throw new ConfigError(`${where}: template must be ${TEMPLATES.join(", ")}.`);
+    }
+    const skills = routine.skills ?? [];
+    if (
+      !Array.isArray(skills) ||
+      skills.some((skill) => !ROUTINE_SKILLS.includes(skill as (typeof ROUTINE_SKILLS)[number])) ||
+      new Set(skills).size !== skills.length
+    ) {
+      throw new ConfigError(`${where}: skills must be a list of different names from ${ROUTINE_SKILLS.join(", ")}.`);
+    }
+    if (!hasTemplate && skills.length === 0 && !nonBlank(routine.instructions)) {
+      throw new ConfigError(`${where}: instructions are required without a template or skills.`);
     }
     if (
       routine.executor_type !== undefined &&

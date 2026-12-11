@@ -822,6 +822,29 @@ describe("ixora company", () => {
       expect(process.exitCode).toBe(1);
     });
 
+    it("create sends --skill as skills in the order given, without instructions", async () => {
+      serve({ "POST /company/routines": ROUTINE });
+      await run("routines", "create", "--goal", PID, "--name", "intake", "--skill", "propose-task", "--skill", "scan-sources");
+      expect(sent("POST")).toEqual({ goal_id: PID, name: "intake", skills: ["propose-task", "scan-sources"] });
+    });
+
+    it.each([
+      ["an unknown skill", ["--skill", "triage"], "Expected one of: scan-sources, propose-task."],
+      ["a skill given twice", ["--skill", "scan-sources", "--skill", "scan-sources"], "scan-sources is given twice."],
+    ])("create refuses %s before any request", async (_label, flags, message) => {
+      await run("routines", "create", "--goal", PID, "--name", "n", ...flags);
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain(message);
+      expect(process.exit).toHaveBeenCalledWith(1);
+    });
+
+    it("get shows the Routine's skills", async () => {
+      const metadata = { ...ROUTINE.payload.metadata, template: null, skills: ["scan-sources", "propose-task"], instructions: "" };
+      serve({ "GET /company/routines/r-1": { ...ROUTINE, payload: { ...ROUTINE.payload, metadata } } });
+      await run("routines", "get", "r-1", "-o", "table");
+      expect(stdout()).toMatch(/Skills:\s+scan-sources, propose-task/);
+    });
+
     it("update sends only the changed fields; --on-demand clears cron; --no-auto-accept sends false", async () => {
       serve({ "PATCH /company/routines/r-1": ROUTINE });
       await run("routines", "update", "r-1", "--on-demand", "--no-auto-accept", "--instructions", "Check jobs");
@@ -1117,6 +1140,12 @@ describe("ixora company", () => {
     };
     const NOT_FOUND = new APIError(404, '{"detail":"Goal not found"}');
 
+    it("accepts a Routine with skills and no instructions", async () => {
+      await run("apply", setupFile("name: P\nroutines:\n  - {name: r, skills: [scan-sources, propose-task]}\n"), "--dry-run");
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(JSON.parse(stdout()).payload.routines).toEqual([{ name: "r", skills: ["scan-sources", "propose-task"] }]);
+    });
+
     it("--dry-run prints the plan and calls nothing", async () => {
       await run("apply", setupFile(YAML), "--dry-run");
       expect(requestFn).not.toHaveBeenCalled();
@@ -1232,6 +1261,10 @@ describe("ixora company", () => {
       ["a Source without reference", "name: P\nsources:\n  - type: git\n", "reference is required"],
       ["unknown Source keys", "name: P\nsources:\n  - type: git\n    reference: x\n    token: abc\n", "unknown key token"],
       ["a Routine without instructions or template", "name: P\nroutines:\n  - name: r\n", "instructions are required"],
+      ["a Routine with an empty skills list only", "name: P\nroutines:\n  - {name: r, skills: []}\n", "instructions are required without a template or skills"],
+      ["an unknown Routine skill", "name: P\nroutines:\n  - {name: r, skills: [triage]}\n", "skills must be a list of different names from scan-sources, propose-task"],
+      ["a Routine skill given twice", "name: P\nroutines:\n  - {name: r, skills: [scan-sources, scan-sources]}\n", "skills must be a list"],
+      ["skills that are not a list", "name: P\nroutines:\n  - {name: r, skills: scan-sources}\n", "skills must be a list"],
       ["a Routine with auto_accept", "name: P\nroutines:\n  - name: r\n    template: refresh\n    auto_accept: true\n", "does not take auto_accept"],
       ["a lone executor_id", "name: P\nroutines:\n  - name: r\n    template: refresh\n    executor_id: x\n", "together"],
       ["duplicate Routine names", "name: P\nroutines:\n  - {name: r, template: refresh}\n  - {name: r, template: intake}\n", "used twice"],

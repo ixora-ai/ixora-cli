@@ -188,12 +188,14 @@ ixora company routines runs <id>
 ```bash
 ixora company routines create --goal <id> --name nightly --template refresh --cron '0 2 * * *'
 ixora company routines create --goal <id> --name intake --instructions 'Turn new issues into Tasks'
+ixora company routines create --goal <id> --name evidence --skill scan-sources --skill propose-task
 ```
 
 | Flag | Effect |
 |---|---|
 | `--template refresh\|intake\|summary` | Start from built-in instructions. `summary` posts a summary of the Goal through the instance's Slack bot. It delivers only when the instance has a Slack bot (`ixora interfaces add slack`) and the Goal's metadata names `slack` and a destination, for example `--metadata '{"summary": {"interface": "slack", "destination": "#ops"}}'`. Otherwise each run fails with `Goal summary requires an interface and destination` or `Summary interface is not configured on AgentOS`. |
-| `--instructions <text>` | What the Routine does. Required without `--template`. |
+| `--skill scan-sources\|propose-task` | Apply a built-in skill. Repeat the flag for both; the Routine applies them in the order you give, before its own instructions. `scan-sources` reads each readable Source of the Goal and collects evidence. `propose-task` proposes a Backlog Task from that evidence when the instructions call for one, and leaves acceptance to the auto-accept policy. A skill cannot be added or removed later: create a new Routine for that. |
+| `--instructions <text>` | What the Routine does. Required without `--template` or `--skill`. |
 | `--executor-type agent\|team\|workflow`, `--executor-id <id>` | What runs it. Give both, or neither to use Mini Agent. |
 | `--cron <expr>` | Run on this schedule. Without it the Routine runs only when triggered. |
 | `--timezone <tz>` | Timezone for `--cron`. Default `UTC`. |
@@ -207,7 +209,7 @@ ixora company routines update <id> --cron '0 6 * * 1-5' --timezone America/Chica
 ixora company routines update <id> --on-demand --no-auto-accept
 ```
 
-Takes `--name`, `--instructions`, `--executor-type`/`--executor-id`, `--cron` or `--on-demand` (clears the schedule), `--timezone`, and `--auto-accept [policy]` or `--no-auto-accept`. Use `pause` and `resume` to change whether it is enabled. Changing the executor while a run is live exits `1` with `A run of this Routine is in progress. Wait for it to finish, then try again.`
+Takes `--name`, `--instructions`, `--executor-type`/`--executor-id`, `--cron` or `--on-demand` (clears the schedule), `--timezone`, and `--auto-accept [policy]` or `--no-auto-accept`. On a Routine with skills, `--instructions ''` removes its own instructions and keeps the skills. The skills themselves do not change. Use `pause` and `resume` to change whether it is enabled. Changing the executor while a run is live exits `1` with `A run of this Routine is in progress. Wait for it to finish, then try again.`
 
 ### `trigger`, `pause`, `resume`
 
@@ -493,9 +495,9 @@ JSON files work too. The file holds:
 | `name` | Required. |
 | `objective`, `metadata` | Optional. |
 | `sources` | A list of `{type, reference, credential_ref?, config?, id?}`, as for `sources add`. |
-| `routines` | A list of `{name, template?, instructions?, executor_type?, executor_id?, cron?, timezone?, enabled?}`, as for `routines create`. `auto_accept` is not accepted here. A Routine from `apply` has auto accept off; turn it on with `routines update <id> --auto-accept` after applying. |
+| `routines` | A list of `{name, template?, skills?, instructions?, executor_type?, executor_id?, cron?, timezone?, enabled?}`, as for `routines create`. `skills` is a list such as `[scan-sources, propose-task]`. `auto_accept` is not accepted here. A Routine from `apply` has auto accept off; turn it on with `routines update <id> --auto-accept` after applying. |
 
-The CLI checks the file before sending it: unknown keys, a missing name, a bad Source type, a Routine without a template or instructions, a lone executor field, and duplicate Routine names each exit `1`.
+The CLI checks the file before sending it: unknown keys, a missing name, a bad Source type, a Routine without a template, skills or instructions, an unknown or repeated skill, a lone executor field, and duplicate Routine names each exit `1`.
 
 A file with a `github` or `slack` Source, or a Source read from the server's disk (`markdown`, or a `git` path), needs an admin. A member's `apply` of it gets `403 not_owner` and creates nothing, even when that Source already exists.
 
