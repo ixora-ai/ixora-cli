@@ -281,6 +281,17 @@ describe("users commands", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it("role prints the server's role_reserved refusal for the scheduler role with its status and id", async () => {
+    const detail =
+      "The scheduler role belongs to the scheduler's own service account and cannot be given to a user or another service account.";
+    requestFn.mockRejectedValueOnce(new APIError(409, detail, undefined, undefined, { errorId: "role_reserved" }));
+
+    await run("users", "role", "devuser", "scheduler");
+
+    expect(stderr()).toBe(`Error: ${detail} (409 role_reserved)\n`);
+    expect(process.exitCode).toBe(1);
+  });
+
   it("the last admin's refusal prints with its status and id", async () => {
     requestFn.mockRejectedValueOnce(
       new APIError(409, "alice is the last active admin. Promote another user first.", undefined, undefined, {

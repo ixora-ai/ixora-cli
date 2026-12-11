@@ -351,12 +351,12 @@ describe("service-accounts commands", () => {
     });
 
     it("prints the instance's refusal to re-role the system account", async () => {
-      const detail = "scheduler-worker is the instance's scheduler account; its role cannot be changed.";
-      serve({ "PATCH /auth/service-accounts/scheduler-worker": refusal(409, "system_service_account", detail) });
+      const detail = "scheduler-worker is the scheduler's own service account: it cannot be minted, given another role, rotated or revoked.";
+      serve({ "PATCH /auth/service-accounts/scheduler-worker": refusal(403, "system_service_account", detail) });
 
       await run("sa", "role", "scheduler-worker", "ops");
 
-      expect(stderr()).toBe(`Error: ${detail}\n`);
+      expect(stderr()).toBe(`Error: ${detail} (403 system_service_account)\n`);
       expect(process.exitCode).toBe(1);
     });
   });
@@ -448,15 +448,15 @@ describe("service-accounts commands", () => {
     });
 
     it("prints the instance's refusal to revoke the system account", async () => {
-      const detail = "scheduler-worker is the instance's scheduler account and cannot be revoked.";
+      const detail = "scheduler-worker is the scheduler's own service account: it cannot be minted, given another role, rotated or revoked.";
       serve({
         "GET /auth/service-accounts?include_revoked=false": [SCHEDULER],
-        "DELETE /service-accounts/7b4e": refusal(409, "system_service_account", detail),
+        "DELETE /service-accounts/7b4e": refusal(403, "system_service_account", detail),
       });
 
       await run("sa", "revoke", "scheduler-worker");
 
-      expect(stderr()).toBe(`Error: ${detail}\n`);
+      expect(stderr()).toBe(`Error: ${detail} (403 system_service_account)\n`);
       expect(process.exitCode).toBe(1);
     });
 
