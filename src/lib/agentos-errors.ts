@@ -386,6 +386,9 @@ const SOURCE_REFUSALS: Record<
       "Run `ixora agents apply` in a terminal to check the certificate, or pass --trust <source>=sha256:… (or --yes), or add fingerprint: to the source.",
   },
   sqlite_admin_only: { exitCode: 1 },
+  // A source type that signs in as the instance's own cloud identity (a
+  // Google type such as bigquery): only an admin declares or uses one.
+  source_admin_only: { exitCode: 1 },
   source_host_refused: { exitCode: 1 },
   toolbox_rejected: { exitCode: 1 },
   tool_error: { exitCode: 1 },
@@ -443,6 +446,8 @@ const SOURCE_REFUSALS: Record<
       return scope ? `Ask an admin for a role that holds ${scope}: ixora roles edit <role> --add ${scope}` : undefined;
     },
   },
+  // A schedule's or a Company Task's run with no owner, of a stored agent or team.
+  run_owner_required: { exitCode: 1 },
   agent_needs_conversion: {
     exitCode: 1,
     hint: () =>

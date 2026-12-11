@@ -448,6 +448,22 @@ describe("handleError — auth and the instance's guards", () => {
       "override_people_only",
       "Only a signed-in person can run an agent on other connections: not a service account, a schedule or a chat interface.",
     ],
+    // A cloud-identity source type, at manifest level and at connection level.
+    [
+      403,
+      "source_admin_only",
+      "sources.gcp: only an admin may declare a bigquery source. This type signs in as the instance's own cloud identity, not as a login the source names.",
+    ],
+    [
+      403,
+      "source_admin_only",
+      "Connection 'warehouse' is a bigquery source: only an admin adds, changes, checks or explores one, because it signs in as the instance's own cloud identity.",
+    ],
+    [
+      403,
+      "run_owner_required",
+      "This run has no owner: a schedule or task must belong to a user or service account to run an agent or team.",
+    ],
   ])("%i %s prints the server's detail alone", (status, errorId, detail) => {
     const err = new APIError(status, detail, undefined, undefined, { errorId });
 
