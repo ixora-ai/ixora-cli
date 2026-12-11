@@ -302,7 +302,7 @@ Commands that take a model want `provider:model-id`: the provider name, a colon,
 | `ixora agents run <agent_id> '<message>' --model <provider:model-id>` | One run with this model. |
 | `ixora agents set-model <agent_id> <provider:model-id>` | The agent's default model. Persists. Owner or admin. |
 | `model:` in an agent manifest | A preference, used when the catalog has it. |
-| `ixora teams set-model <team_id> <provider:model-id>` | A team's (or member's) model until the instance restarts. |
+| `ixora teams set-model <team_id> <provider:model-id>` | A code-defined team's (or member's) model until the instance restarts. A manifest team takes its model from its manifest. |
 | `ixora models default <provider:model-id>` | The instance's default model, for every agent, member and leader with no model of its own. Applies on the next request. |
 
 `run --model` and `set-model` refuse a model outside the catalog (`400 model_not_in_catalog`); `models default` adds it first. The `set-model` picker lists the catalog. See [`agents.md`](agents.md#set-model-agent_id-model----clear) for how an agent's model is resolved.

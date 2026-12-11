@@ -7,9 +7,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 //   * missing model in non-interactive mode errors (no request)
 //   * 404 maps to an actionable error (exit 1)
 //   * a missing agent_id / team_id is chosen from GET /agents / GET /teams in a
-//     terminal with table output; with no terminal or -o json / -o compact the
-//     command names the argument without any request or prompt; an empty list
-//     says what to create; Ctrl-C at a picker propagates
+//     terminal with table output (teams: only those served from code, not
+//     is_component); with no terminal or -o json / -o compact the command
+//     names the argument without any request or prompt; an empty list says
+//     what to do; Ctrl-C at a picker propagates
+//   * a manifest team's 409 definition_managed prints the server's sentence alone
 
 const requestFn = vi.fn();
 const selectFn = vi.fn();
