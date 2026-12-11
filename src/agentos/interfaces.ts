@@ -13,7 +13,6 @@ import {
   getOutputFormat,
   outputList,
   reportMutation,
-  writeError,
 } from "../lib/agentos-output.js";
 
 // `ixora interfaces` (admin) — chat interface bots (`/interfaces`). A Slack
@@ -164,14 +163,6 @@ addCommand
           reply_to_thread_after_mention: Boolean(opts.threadFollowUps),
         }),
       );
-      // An instance without thread follow-ups drops the field and stores the bot.
-      if (opts.threadFollowUps && bot.reply_to_thread_after_mention !== true) {
-        writeError(
-          `${instanceLabel(cmd)} does not support thread follow-ups. It stored the Slack bot for ${name} without the option.`,
-        );
-        process.exitCode = 1;
-        return;
-      }
       reportMutation(
         cmd,
         { ...bot, action: "added" },

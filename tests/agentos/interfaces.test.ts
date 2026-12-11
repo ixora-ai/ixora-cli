@@ -210,21 +210,6 @@ describe("interfaces commands", () => {
       );
     });
 
-    it("fails when the returned bot does not carry thread follow-ups", async () => {
-      pipeStdin("xoxb-1\nsign-1\n");
-      // An instance without the option drops the field.
-      const { reply_to_thread_after_mention: _dropped, ...older } = BOT;
-      requestFn.mockResolvedValueOnce(older);
-
-      await run(["interfaces", "add", "slack", "--agent", "ibmi-agent", "--thread-follow-ups", "--credentials-stdin"]);
-
-      expect(stderr()).toContain(
-        "test does not support thread follow-ups. It stored the Slack bot for agent:ibmi-agent without the option.",
-      );
-      expect(stderr()).not.toContain("Stored the Slack bot for agent:ibmi-agent on test");
-      expect(process.exitCode).toBe(1);
-    });
-
     it("prompts for both values (masked) on a terminal", async () => {
       setStdinTTY(true);
       passwordFn.mockResolvedValueOnce("xoxb-typed").mockResolvedValueOnce("sign-typed");
