@@ -64,6 +64,7 @@ const BOT = {
   kind: "agent",
   target_id: "ibmi-agent",
   default_role: null,
+  reply_to_thread_after_mention: false,
   events_path: "/slack/ibmi-agent/events",
   interactions_path: "/slack/ibmi-agent/interactions",
   status: "restart",
@@ -75,6 +76,7 @@ const ASSISTANT = {
   kind: "team",
   target_id: "superagent",
   default_role: "member",
+  reply_to_thread_after_mention: true,
   events_path: "/slack/superagent/events",
   interactions_path: "/slack/superagent/interactions",
   status: "mounted",
@@ -157,7 +159,7 @@ describe("interfaces commands", () => {
         "PUT",
         "/interfaces/slack/agent/ibmi-agent",
         expect.objectContaining({
-          body: { token: "xoxb-1", signing_secret: "sign-1", default_role: null },
+          body: { token: "xoxb-1", signing_secret: "sign-1", default_role: null, reply_to_thread_after_mention: false },
         }),
       );
       expect(stderr()).toContain("Stored the Slack bot for agent:ibmi-agent on test. Restart the instance");
@@ -177,10 +179,35 @@ describe("interfaces commands", () => {
         "PUT",
         "/interfaces/slack/team/superagent",
         expect.objectContaining({
-          body: { token: "xoxb-1", signing_secret: "sign-1", default_role: "member" },
+          body: { token: "xoxb-1", signing_secret: "sign-1", default_role: "member", reply_to_thread_after_mention: false },
         }),
       );
       expect(JSON.parse(stdout())).toEqual({ ...ASSISTANT, action: "added" });
+    });
+
+    it("sends --thread-follow-ups as reply_to_thread_after_mention", async () => {
+      pipeStdin("xoxb-1\nsign-1\n");
+      requestFn.mockResolvedValueOnce(ASSISTANT);
+
+      await run([
+        "interfaces",
+        "add",
+        "slack",
+        "--team",
+        "superagent",
+        "--default-role",
+        "member",
+        "--thread-follow-ups",
+        "--credentials-stdin",
+      ]);
+
+      expect(requestFn).toHaveBeenCalledWith(
+        "PUT",
+        "/interfaces/slack/team/superagent",
+        expect.objectContaining({
+          body: { token: "xoxb-1", signing_secret: "sign-1", default_role: "member", reply_to_thread_after_mention: true },
+        }),
+      );
     });
 
     it("prompts for both values (masked) on a terminal", async () => {
@@ -199,7 +226,7 @@ describe("interfaces commands", () => {
         "PUT",
         "/interfaces/slack/agent/ibmi-agent",
         expect.objectContaining({
-          body: { token: "xoxb-typed", signing_secret: "sign-typed", default_role: null },
+          body: { token: "xoxb-typed", signing_secret: "sign-typed", default_role: null, reply_to_thread_after_mention: false },
         }),
       );
     });
@@ -264,6 +291,8 @@ describe("interfaces commands", () => {
       expect(out).toContain("member");
       expect(out).toContain("mounted");
       expect(out).toContain("2026-01-02T03:04:05Z");
+      expect(out).toContain("THREAD FOLLOW-UPS");
+      expect(out).toMatch(/team:superagent\s+member\s+✓/);
     });
 
     it("prints the route's rows as JSON", async () => {
