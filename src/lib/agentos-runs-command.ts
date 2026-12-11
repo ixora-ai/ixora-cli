@@ -28,6 +28,7 @@ import {
   buildConfirmStepRequirementsPayload,
   isContinueInFlight,
   recordArray,
+  retryAfterMs,
   sendContinue,
 } from "./agentos-continue.js";
 import { CLI_NAME } from "./constants.js";
@@ -331,10 +332,14 @@ export async function watchRun(
             return;
           }
           // The queue is still settling the previous leg: the row reads
-          // PAUSED while its ticket runs. Poll again and approve then.
+          // PAUSED while its ticket runs. Poll again and approve then, after
+          // the wait the server asks for.
           if (!isContinueInFlight(err)) throw err;
-          process.stderr.write(chalk.dim("[poll] run is settling; retrying\n"));
-          await sleep(opts.intervalMs);
+          const waitMs = retryAfterMs(err) ?? opts.intervalMs;
+          process.stderr.write(
+            chalk.dim(`[poll] run is settling; retrying in ${waitMs / 1000}s\n`),
+          );
+          await sleep(waitMs);
           continue;
         }
         sentApproval = JSON.stringify(approval.payload);

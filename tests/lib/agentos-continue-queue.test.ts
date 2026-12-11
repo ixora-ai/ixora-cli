@@ -5,6 +5,7 @@ import {
   isContinueInFlight,
   isQueueOwnedContinueRefusal,
   isRunStream,
+  retryAfterMs,
   sendContinue,
 } from "../../src/lib/agentos-continue.js";
 
@@ -16,6 +17,10 @@ import {
 const QUEUE_DETAIL =
   "Run run-1 was submitted through the durable queue; continue it with background=true (the queue owns its continuations). If background=true cannot find the run, its row is missing while the ticket survives: cancel the run and requeue the ticket from the /queue operations surface.";
 const QUEUE_409 = new ConflictError(QUEUE_DETAIL);
+
+// agno 3.3.3's detail while a queue worker still holds the run; it comes with Retry-After.
+const WORKER_DETAIL =
+  "Run run-1 is executing on a queue worker; poll the run. If that worker was lost, the run is retried or marked failed within 60 seconds of its last sign of life, and can be continued then.";
 
 function fakeClient() {
   return {
@@ -154,6 +159,7 @@ describe("sendContinue and the durable queue", () => {
   });
 
   it("recognizes the queue's in-flight refusals, and only those", () => {
+    expect(isContinueInFlight(new ConflictError(WORKER_DETAIL))).toBe(true);
     expect(
       isContinueInFlight(
         new ConflictError(
@@ -197,6 +203,39 @@ describe("sendContinue and the durable queue", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("reads Retry-After from the refusal as the real SDK client reports it", async () => {
+    const fetchFn = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ detail: WORKER_DETAIL }), {
+          status: 409,
+          headers: { "content-type": "application/json", "Retry-After": "7" },
+        }),
+    );
+    vi.stubGlobal("fetch", fetchFn);
+    try {
+      const client = new AgentOSClient({ baseUrl: "http://test", maxRetries: 0 });
+      const err = await sendContinue(
+        client,
+        "ag-1",
+        "run-1",
+        { kind: "agent", tools: "[]" },
+        { sessionId: "s-1", stream: false },
+      ).catch((e: unknown) => e);
+      expect(isContinueInFlight(err)).toBe(true);
+      expect(retryAfterMs(err)).toBe(7000);
+      expect(fetchFn).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("retryAfterMs is undefined without a usable header", () => {
+    expect(retryAfterMs(new ConflictError(WORKER_DETAIL))).toBeUndefined();
+    expect(retryAfterMs(new ConflictError("x", undefined, { "retry-after": "soon" }))).toBeUndefined();
+    expect(retryAfterMs(new ConflictError("x", undefined, { "retry-after": "0" }))).toBeUndefined();
+    expect(retryAfterMs(null)).toBeUndefined();
   });
 
   it("buildBackgroundContinueForm omits absent session and user", () => {

@@ -414,8 +414,11 @@ queue (`QueueConfig(durable=True)`). On such an instance:
   so that command works for a run this machine did not start, such as a
   Routine run. Poll it for the result, or `--watch` it.
 - `runs --watch` waits while the queue is still finishing the run's previous
-  step (the server answers `already queued or executing`) and approves on a
-  later poll.
+  step and approves on a later poll. The server then answers `is executing on
+  a queue worker`, `already queued or executing` or `settling between execution
+  legs`. When the answer carries a `Retry-After` header, the CLI waits that
+  many seconds before it tries again, and prints
+  `[poll] run is settling; retrying in <n>s`; otherwise it waits `--interval`.
 - Until the worker picks the continue up, the server still shows the run as
   `PAUSED` on the calls you resolved. `runs` then says the continue is queued
   and exits `0`, and `runs --watch` keeps polling. A pause on a new call is
