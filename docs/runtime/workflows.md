@@ -135,7 +135,7 @@ ixora workflows resume nightly-audit <run_id> --last-event-index 8
 ixora workflows cancel nightly-audit <run_id>
 ```
 
-The CLI checks that the run exists and is still running before it cancels. It reads the run's session from the background-run cache. For any other run, pass `--session-id <id>`. `--dry-run` prints the plan as JSON without cancelling.
+The CLI checks that the run exists and is still running before it cancels. It reads the run's session from the background-run cache. For any other run, pass `--session-id <id>`, which `ixora sessions list --type workflow --component-id <workflow_id>` shows. Without one, the CLI says it has no session id for the run and exits `1`. `--dry-run` prints the plan as JSON without cancelling.
 
 ---
 

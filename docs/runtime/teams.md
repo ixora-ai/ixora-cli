@@ -358,7 +358,7 @@ ixora teams resume ibmi-team <run_id> --last-event-index 12
 ixora teams cancel ibmi-team <run_id>
 ```
 
-The CLI checks that the run exists and is still running before it cancels. It reads the run's session from the background-run cache. For any other run, pass `--session-id <id>`. `--dry-run` prints the plan as JSON without cancelling.
+The CLI checks that the run exists and is still running before it cancels. It reads the run's session from the background-run cache. For any other run, pass `--session-id <id>`, which `ixora sessions list --type team --component-id <team_id>` shows. Without one, the CLI says it has no session id for the run and exits `1`. `--dry-run` prints the plan as JSON without cancelling.
 
 ---
 

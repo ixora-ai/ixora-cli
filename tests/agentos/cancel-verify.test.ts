@@ -145,10 +145,16 @@ describe("`<resource> cancel` verifies the run before reporting success (#69)", 
     // Assert the uncolored message body separately from the `Error:` prefix,
     // which chalk may wrap in ANSI codes under FORCE_COLOR.
     expect(stderr).toMatch(/Error:/);
+    // Without a session id the CLI cannot read the run, so it says that,
+    // not that the run does not exist, and where to find the session.
+    expect(stderr).toContain("The CLI has no session id for run 'totally-bogus-run-id'");
+    expect(stderr).not.toContain("not found");
     expect(stderr).toContain(
-      "Run 'totally-bogus-run-id' not found for agent 'demo-agent'.",
+      "ixora sessions list --type agent --component-id demo-agent",
     );
-    expect(stderr).toContain("ixora agents runs");
+    expect(stderr).toContain(
+      "ixora agents cancel demo-agent totally-bogus-run-id --session-id <session_id>",
+    );
     expect(stderr).not.toMatch(/Success:/);
     expect(cancelCalls()).toEqual([]);
     // The cancel endpoint must never be probed for an unverifiable run.
@@ -255,10 +261,16 @@ describe("`<resource> cancel` verifies the run before reporting success (#69)", 
 
     expect(code).toBe(1);
     expect(stderr).toMatch(/Error:/);
+    // Without a session id the CLI cannot read the run, so it says that,
+    // not that the run does not exist, and where to find the session.
+    expect(stderr).toContain("The CLI has no session id for run 'bogus-team-run'");
+    expect(stderr).not.toContain("not found");
     expect(stderr).toContain(
-      "Run 'bogus-team-run' not found for team 'demo-team'.",
+      "ixora sessions list --type team --component-id demo-team",
     );
-    expect(stderr).toContain("ixora teams runs");
+    expect(stderr).toContain(
+      "ixora teams cancel demo-team bogus-team-run --session-id <session_id>",
+    );
     expect(cancelCalls()).toEqual([]);
   });
 
@@ -272,10 +284,16 @@ describe("`<resource> cancel` verifies the run before reporting success (#69)", 
 
     expect(code).toBe(1);
     expect(stderr).toMatch(/Error:/);
+    // Without a session id the CLI cannot read the run, so it says that,
+    // not that the run does not exist, and where to find the session.
+    expect(stderr).toContain("The CLI has no session id for run 'bogus-wf-run'");
+    expect(stderr).not.toContain("not found");
     expect(stderr).toContain(
-      "Run 'bogus-wf-run' not found for workflow 'demo-wf'.",
+      "ixora sessions list --type workflow --component-id demo-wf",
     );
-    expect(stderr).toContain("ixora workflows runs");
+    expect(stderr).toContain(
+      "ixora workflows cancel demo-wf bogus-wf-run --session-id <session_id>",
+    );
     expect(cancelCalls()).toEqual([]);
   });
 

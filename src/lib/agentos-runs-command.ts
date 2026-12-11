@@ -572,7 +572,8 @@ export async function cancelRun(
 
   if (!sessionId) {
     writeError(
-      `Run '${runId}' not found for ${kind} '${resourceId}'. Run \`ixora ${plural} runs\` to list known runs, or pass --session-id to cancel a run started elsewhere.`,
+      `The CLI has no session id for run '${runId}', because the run was not started in the background on this machine, and it needs one to check the run before cancelling it. ` +
+        `Find the session with \`${CLI_NAME} sessions list --type ${kind} --component-id ${resourceId}\`, then pass it: \`${CLI_NAME} ${plural} cancel ${resourceId} ${runId} --session-id <session_id>\`.`,
     );
     process.exitCode = 1;
     return;

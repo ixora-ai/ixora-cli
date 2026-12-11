@@ -601,7 +601,7 @@ Success: Cancelled run <run_id> for agent ibmi-agent
 
 | Flag | Effect |
 |---|---|
-| `--session-id <id>` | The run's session. Needed for a run this CLI did not start with `--background`. |
+| `--session-id <id>` | The run's session. Needed for a run this CLI did not start with `--background`; `ixora sessions list --type agent --component-id <agent_id>` shows it. |
 | `--dry-run` | Check the agent exists and print the plan as JSON. |
 
 The CLI checks the run first. It exits `1` when it cannot find the run or the
