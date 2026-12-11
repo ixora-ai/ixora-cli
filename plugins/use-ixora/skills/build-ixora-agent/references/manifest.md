@@ -231,6 +231,5 @@ Apply compares the new definition with the current version. When nothing differs
 | `toolkits: 'web' is built in and takes no options.` | List `web` by name alone. |
 | `knowledge: unknown knowledge base …` | Use a display name from `ixora knowledge bases`. |
 | `agent_id_taken` or `agent_archived` | Pick another id. An archived agent's owner or an admin can restore it with `ixora components restore <id>`, then apply. |
-| `agent_id_reserved` | `ibmi-agent`, `ibmi-security-agent`, `ibmi-sysadmin-agent` and `ibmi-knowledge-agent` are for an admin. Pick another id. |
 | `not_agent_owner` | Only the agent's owner or an admin can apply to it. |
 | A `model` missing from the instance catalog | A warning only: the instance default runs unless `ixora agents set-model` overrides it, or an admin adds it with `ixora models add`. |

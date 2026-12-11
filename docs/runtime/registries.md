@@ -4,8 +4,9 @@ List the instance's **registry**: the building blocks the deployment registers
 with AgentOS. Stored components (Studio agents, teams, workflows) resolve their
 models, databases, knowledge, and tools against it.
 
-The registry holds built-in agents and teams, models, databases, vector
-databases, knowledge bases, the learning machine, and tools. Agents applied
+The registry holds models, databases, vector databases, knowledge bases, the
+learning machine, and tools, and the agents and teams that the deployment's
+packs declare in code (the default deployment declares none). Agents applied
 from a manifest are not in it: list those with [`ixora agents list`](agents.md#list)
 or [`ixora components list`](components.md#list).
 
@@ -37,21 +38,20 @@ Columns: `ID`, `NAME`, `TYPE`, `DESCRIPTION`. Only agents and teams carry an `ID
 other entries are identified by `NAME`.
 
 ```text
-  ID                    NAME                                 TYPE        DESCRIPTION
- ────────────────────────────────────────────────────────────────────────────────
-  ibmi-agent            IBM i Agent                          agent
-  ibmi-security-agent   IBM i Security Agent                 agent
-                        agentos-db                           db
-                        agentos-db:user_knowledge_contents   db
-                        User Documents                       knowledge
-                        ixora                                learning
-                        claude-sonnet-4-6                    model
-  ibmi-team             IBM i Team                           team
-                        ibmi                                 tool
+  ID   NAME                       TYPE        DESCRIPTION
+ ─────────────────────────────────────────────────────────
+       agentos-db                 db
+       IBM i Learned Knowledge    knowledge
+       IBM i Security Knowledge   knowledge
+       User Documents             knowledge
+       ixora                      learning
+       claude-sonnet-4-6          model
+       ibmi                       tool
+       PgVector                   vector_db
 ```
 
-Built-in agent and team ids carry an instance suffix when the instance sets
-`IXORA_SYSTEM_ID`, for example `ibmi-agent--prod`.
+An agent or team that a pack declares carries the instance suffix
+`--<system-id>` when the instance sets `IXORA_SYSTEM_ID`.
 
 ---
 

@@ -100,13 +100,8 @@ describe("findAttention", () => {
     ]);
   });
 
-  it("names the examples apply of ibmi-agent for a code agent and the conversion for a Studio agent", () => {
-    expect(findAttention({ ...base, runtimes: [stuck("jobs", "code"), stuck("helper", "stored")] })).toEqual([
-      {
-        subject: "jobs",
-        problem: "not runnable: the built-in agent ibmi-agent is not applied",
-        fix: "an admin applies it from the Ixora repository: ixora agents apply examples/ibmi-agents/ibmi-agent --connection system=<connection>",
-      },
+  it("names the conversion for a Studio agent", () => {
+    expect(findAttention({ ...base, runtimes: [stuck("helper", "stored")] })).toEqual([
       {
         subject: "helper",
         problem: "not runnable: it uses IBM i tools without a sources: block",

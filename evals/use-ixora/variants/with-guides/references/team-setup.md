@@ -51,7 +51,7 @@ ixora agents apply ./order-holds --connection system=ordsvc@acmedev -i prod -o j
 - There is no default connection: an agent runs only on the connections its sources name.
 - On an IBM i source, apply prints each authority the user profile lacks against the manifest's `requires`, with the grant that fixes it.
 - `ixora agents get <id>` and `ixora agents sources <id>` show each source's connection, scope and owner.
-- The four IBM i agents are example manifests in the Ixora repository's `examples/ibmi-agents`; an admin applies `ibmi-agent`, `ibmi-security-agent` and `ibmi-sysadmin-agent` with `--connection system=<name>` and `ibmi-knowledge-agent` without `--connection`, and the built-in `ibmi-team` runs once `ibmi-agent` is applied.
+- The four IBM i agents are example manifests in the Ixora repository's `examples/ibmi-agents`; you apply `ibmi-agent`, `ibmi-security-agent` and `ibmi-sysadmin-agent` with `--connection system=<name>` and `ibmi-knowledge-agent` without `--connection`, and then the team `ibmi-team` with `ixora teams apply examples/ibmi-agents/ibmi-team`.
 
 ## Toolkits
 

@@ -54,7 +54,7 @@ Everything on the instance: ixora instances info prod
 
 `NEEDS ATTENTION` lists:
 
-- **An agent that cannot run.** A manifest agent needs another apply, or a source's connection was removed or its owner disabled: the fix is `ixora agents apply <manifest> --connection <source>=<name>`, which the agent's owner or an admin runs. A code-defined agent with IBM i tools runs on the connection of `ibmi-agent`, so while no admin has applied `ibmi-agent` the fix names `ixora agents apply examples/ibmi-agents/ibmi-agent --connection system=<connection>`. An agent built in Studio that uses IBM i tools without a `sources:` block must be written as an `ixora/v3` manifest and applied. Agents with the same problem share one line.
+- **An agent that cannot run.** A manifest agent needs another apply, or a source's connection was removed or its owner disabled: the fix is `ixora agents apply <manifest> --connection <source>=<name>`, which the agent's owner or an admin runs. An agent built in Studio that uses IBM i tools without a `sources:` block must be written as an `ixora/v3` manifest and applied. Agents with the same problem share one line.
 - **A model whose provider has no key.** Shown only to callers who can read the providers.
 
 The table fits the terminal; `-o wide` shows every column in full. [`ixora agents get <id>`](agents.md#get-agent_id) has the detail for one agent: its version, each source with its connection, scope, access and state, and its schedules.

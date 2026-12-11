@@ -28,7 +28,7 @@ Success: Created service account mcp-claude-code-devuser (role mcp-client, 8 sco
 The configuration below holds its token, shown once.
 Run the command to add the server to Claude Code.
 claude mcp add --transport http ixora https://ixora-api.example.com/mcp --header "Authorization: Bearer agno_pat_5vNq3XkR9tLm2WcY7bP0dJ4hF8sA1gE6uZ3iO5nK7qT"
-The account runs as sa:mcp-claude-code-devuser, role mcp-client; IBM i tools use your connections. Rotate: `ixora sa rotate mcp-claude-code-devuser`. Revoke: `ixora sa revoke mcp-claude-code-devuser`.
+The account runs as sa:mcp-claude-code-devuser, role mcp-client; an agent it runs uses the agent's own connections. Rotate: `ixora sa rotate mcp-claude-code-devuser`. Revoke: `ixora sa revoke mcp-claude-code-devuser`.
 ```
 
 | Flag | Purpose |

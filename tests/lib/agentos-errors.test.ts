@@ -627,28 +627,8 @@ describe("describeError — 429", () => {
   });
 });
 
-// The built-in IBM i team's refusals. The server's sentences for
-// agent_id_reserved and connection_required say who applies the agent and
-// how, so the CLI prints them bare; agent_needs_conversion carries a hint.
-describe("describeError — the built-in IBM i team's refusals", () => {
-  it.each([
-    [
-      403,
-      "agent_id_reserved",
-      "ibmi-agent is reserved for the built-in IBM i team, so only an admin applies an agent with this id. Choose another id.",
-    ],
-    [
-      409,
-      "connection_required",
-      "The built-in IBM i team runs on the connection of agent ibmi-agent, which is not applied. An admin applies it from the Ixora repository with: ixora agents apply examples/ibmi-agents/ibmi-agent --connection system=<connection>",
-    ],
-  ])("%i %s prints the server's sentence alone", (status, errorId, detail) => {
-    expect(describeError(new APIError(status, detail, undefined, undefined, { errorId }))).toEqual({
-      message: detail,
-      exitCode: 1,
-    });
-  });
-
+// agent_needs_conversion carries the apply hint.
+describe("describeError — agent_needs_conversion", () => {
   it("409 agent_needs_conversion adds the apply hint", () => {
     expect(
       describeError(new APIError(409, "refused", undefined, undefined, { errorId: "agent_needs_conversion" })),

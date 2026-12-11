@@ -53,7 +53,6 @@ A scheduled run of an agent runs each source on the connection the agent's manif
 | `connection_owner_disabled` | A source runs on a personal connection whose owner is disabled | The same apply, naming another connection |
 | `agent_needs_apply` | The agent was applied before its sources were stored | `ixora agents apply <manifest>` |
 | `agent_needs_conversion` | The agent was applied as `ixora/v2`, or uses IBM i tools without a `sources:` block | Write it as an `ixora/v3` manifest and apply it |
-| `connection_required` | The target is the built-in `ibmi-team` (or a code-defined workflow with IBM i tools) and no admin has applied `ibmi-agent` | An admin applies `ibmi-agent` from the Ixora repository's `examples/ibmi-agents` |
 
 For example:
 
@@ -63,7 +62,6 @@ Error: Source system of agent order-holds has no connection: the one it named wa
 ```
 
 - **Stored team or workflow** (`/teams/<id>/runs`, `/workflows/<id>/runs`): the check runs through every agent it runs.
-- **The built-in `ibmi-team`**: every IBM i call runs on source `system` of the applied `ibmi-agent`.
 
 The instance checks again when the schedule fires, and a refused fire shows the same message under `Error` in `get-run`.
 

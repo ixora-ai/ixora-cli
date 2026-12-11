@@ -39,7 +39,6 @@ Each step depends on the one before it:
 - The result stays on the instance: Ixora sends no notification and delivers no output to Slack, email or a webhook. Read it with `schedules runs`, `get-run` and `traces`. An agent can post its own result only through a tool it calls, such as the built-in `slack` toolkit on an instance with `SLACK_TOKEN`.
 - `--timezone` defaults to `UTC`. `Next Run At` in `get` is a Unix timestamp.
 - A scheduled run always runs the agent's current version.
-- A schedule on the built-in `ibmi-team` is refused with `connection_required` until an admin applies `ibmi-agent`.
 
 ## When a schedule does not fire or fails
 

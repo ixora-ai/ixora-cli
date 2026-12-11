@@ -197,7 +197,7 @@ mcpCommand
       process.stderr.write(`The configuration below holds its token, shown once.\n${PLACEMENT[client]}\n`);
       process.stdout.write(`${config}\n`);
       process.stderr.write(
-        `The account runs as sa:${name}, role ${role.name}; IBM i tools use your connections. Rotate: \`${CLI_NAME} sa rotate ${name}\`. Revoke: \`${CLI_NAME} sa revoke ${name}\`.\n`,
+        `The account runs as sa:${name}, role ${role.name}; an agent it runs uses the agent's own connections. Rotate: \`${CLI_NAME} sa rotate ${name}\`. Revoke: \`${CLI_NAME} sa revoke ${name}\`.\n`,
       );
     } catch (err) {
       if (isPromptCancellation(err)) throw err;

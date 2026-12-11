@@ -45,7 +45,7 @@ The namespace matters for `entity_memory` and `learned_knowledge`, and the other
 | `isolated` | its own namespace | its own namespace |
 | `false` (default) | nothing | nothing |
 
-The built-in agents and the team use `shared`. A record in any other namespace, including `global`, reaches no agent. `create` requires `--namespace` for every type; use `shared` for a fact every agent should find. To move what one agent learned into the base, use [`promote`](#promote-id).
+A record in any other namespace, including `global`, reaches no agent. `create` requires `--namespace` for every type; use `shared` for a fact every agent should find. To move what one agent learned into the base, use [`promote`](#promote-id).
 
 ## Who can do what
 

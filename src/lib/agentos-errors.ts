@@ -430,18 +430,10 @@ const SOURCE_REFUSALS: Record<
   lend_confirmation_required: { exitCode: 1, hint: () => "Pass --yes to confirm" },
   agent_needs_apply: { exitCode: 1, hint: () => "Apply the agent's manifest again: ixora agents apply <manifest>" },
   connection_in_use: { exitCode: 1, hint: () => CONNECTION_IN_USE_HINT },
-  // Built-in agents (ixora-tb phase 2, S3).
-  // The server's sentence says who applies an agent with a reserved id, and
-  // which command applies ibmi-agent from the Ixora repository's examples, so
-  // neither prints a hint.
-  agent_id_reserved: { exitCode: 1 },
-  connection_required: { exitCode: 1 },
   // Team manifests (ixora-tb phase 3): the server's sentence names the id and
   // what to do; `teams apply` adds the restore command to team_archived.
   team_id_taken: { exitCode: 1 },
   team_archived: { exitCode: 1 },
-  // The server's sentence names the reserved id.
-  team_id_reserved: { exitCode: 1 },
   // A team run, continue or apply: the sentence names the member and the
   // scope (agents:<member>:run), which the hint repeats as the fix.
   member_run_denied: {

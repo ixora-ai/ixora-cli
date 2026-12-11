@@ -234,14 +234,6 @@ ixora agents apply <manifest> --connection <source>=<connection>
 
 The server refused the run with `409 connection_owner_disabled`: the source runs on a personal connection whose owner an admin disabled. Apply the manifest again with `--connection <source>=<connection>` to name another connection, or ask an admin to enable the owner (`ixora users enable`).
 
-### `The built-in IBM i team runs on the connection of agent ibmi-agent, which is not applied. …`
-
-The server refused a run of `ibmi-team` with `409 connection_required`. The built-in IBM i team runs every IBM i call on source `system` of the agent `ibmi-agent`, which is an example manifest in the Ixora repository. An admin applies it from the root of that repository:
-
-```bash
-ixora agents apply examples/ibmi-agents/ibmi-agent --connection system=<connection>
-```
-
 ### `agent_needs_apply` and `agent_needs_conversion`
 
 The server refused the run with `409`: the agent's stored version cannot run. `agent_needs_apply` means it was applied before its sources were stored: apply its manifest again. `agent_needs_conversion` means it was applied as `ixora/v2`, or it uses IBM i tools without a `sources:` block: write it as an `ixora/v3` manifest with a `sources:` block and apply it. The CLI prints the server's sentence and the command that fixes it.

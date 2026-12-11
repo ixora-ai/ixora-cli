@@ -172,7 +172,7 @@ Read [references/hardening.md](references/hardening.md) when the user wants the 
 - `--instance` picks the Ixora instance, not the database. Connection names resolve per instance, so use one instance for the whole build.
 - Explore with `ixora explore -c <conn>`, not a local `psql`, `mysql` or `ibmi` client: those sign on with their own credentials, so SQL that passes there can fail when the agent runs.
 - Unknown manifest keys are rejected, not ignored. `apiVersion: ixora/v3` is required; an `ixora/v2` manifest (with `profiles:` or `tools.ibmi`) is refused.
-- Only the agent's owner (whoever applied it first) or an admin can apply to it, roll it back, or set its model. The ids `ibmi-agent`, `ibmi-security-agent`, `ibmi-sysadmin-agent` and `ibmi-knowledge-agent` are reserved to admins while the built-in IBM i team depends on them.
+- Only the agent's owner (whoever applied it first) or an admin can apply to it, roll it back, or set its model.
 - A run id is not a trace id. Map it with `ixora traces list --run-id` first.
 - Single-quote run messages: `ixora agents run <agent-id> '<message>'`. Write an apostrophe inside as `'\''`, or rephrase.
 

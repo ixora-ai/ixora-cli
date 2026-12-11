@@ -1,6 +1,6 @@
 # `ixora teams`
 
-A team is a group of agents led by a coordinating model. `ixora teams` defines teams of applied agents from a team manifest, lists teams, runs them, and manages their runs. Teams also come from the instance's packs (code-defined) or are stored as raw [components](components.md); `teams apply` and `teams delete` work only on stored teams.
+A team is a group of agents led by a coordinating model. `ixora teams` defines teams of applied agents from a team manifest, lists teams, runs them, and manages their runs. The instance ships one team of its own, Ixora Assistant (`superagent`). Other teams are applied from team manifests or stored as raw [components](components.md); `teams apply` and `teams delete` work only on stored teams.
 
 ```bash
 ixora teams apply <manifest|dir> [--dry-run] [--expect-version <n>]
@@ -18,19 +18,13 @@ ixora teams cancel <team_id> <run_id>
 ixora teams compact <team_id> <session_id>
 ```
 
-Team runs work like [agent runs](agents.md). This page covers what differs. Examples use `ibmi-team`, the built-in team. On an instance that sets `IXORA_SYSTEM_ID`, its id carries that suffix, such as `ibmi-team--prod`. List yours with `ixora teams list`.
+Team runs work like [agent runs](agents.md). This page covers what differs. Examples use `ibmi-team`, the IBM i team that the Ixora repository keeps as an example manifest (see [The IBM i team](#the-ibm-i-team)). List the teams on your instance with `ixora teams list`.
 
 ---
 
 ## Connections in a team run
 
 Each member of a team runs on its own sources: its tool calls, of any source type, use the connections the member's manifest was applied with, whoever runs the team. A stored team's leader has no tools, so every database call is a member's call. A team run takes no connection override (`400 override_not_supported`), and a scheduled team run uses the same connections.
-
-The built-in `ibmi-team` works differently. Its leader and members are code-defined, and every IBM i tool call they make runs on source `system` of the applied manifest agent `ibmi-agent`. Until an admin applies `ibmi-agent`, a run of the team is refused with `409 connection_required`. The agent is an example manifest in the Ixora repository, and an admin applies it from the root of that repository:
-
-```bash
-ixora agents apply examples/ibmi-agents/ibmi-agent --connection system=<connection>
-```
 
 For connections, see [`connections`](connections.md). For scheduled runs, see [`schedules`](schedules.md#connections).
 
@@ -138,12 +132,25 @@ Each refusal exits `1`. The CLI prints the instance's message as is, except a `4
 | `400 manifest_invalid` | A member is not an applied `ixora/v3` agent you may see, the instructions file is missing, or the text holds a credential. |
 | `403 not_agent_owner` | Someone other than the team's owner or an admin applies to it. |
 | `403 member_run_denied` | You do not hold `agents:<id>:run` for a member. The message names the member, and the CLI adds the `ixora roles edit` command that grants the scope. `teams run` and `teams continue` give the same refusal; see [Who may run a team](#who-may-run-a-team). |
-| `409 team_id_reserved` | The id is one of the agent ids the built-in IBM i team needs. No one, an admin included, may give a team one of them. |
 | `409 team_id_taken` | The id belongs to an agent (archived or not), a code-defined agent or team, or a stored team that no team manifest defines. The message says which. |
 | `409 team_archived` | The id belongs to an archived team. The CLI adds the `ixora components restore` command. |
 | `409 version_conflict` | `--expect-version` does not match the current version. `teams create` prints its own sentence instead, because the team exists. |
 
 A team defined by a manifest is read-only through `ixora components`: an edit there is refused with `409 definition_managed`. There is no team rollback. To roll a team back, apply its earlier file from git.
+
+### The IBM i team
+
+The Ixora repository keeps the IBM i team as an example team manifest in `examples/ibmi-agents/ibmi-team`. Its leader sends each IBM i request to one or more of the four IBM i example agents (`ibmi-agent`, `ibmi-security-agent`, `ibmi-sysadmin-agent` and `ibmi-knowledge-agent`) and combines their answers. The team names the agents as its members, so you apply the four agents first and the team last. Run these commands from the root of that repository, with `acmedev` replaced by the name of your stored IBM i connection:
+
+```bash
+ixora agents apply examples/ibmi-agents/ibmi-agent --connection system=acmedev
+ixora agents apply examples/ibmi-agents/ibmi-security-agent --connection system=acmedev
+ixora agents apply examples/ibmi-agents/ibmi-sysadmin-agent --connection system=acmedev
+ixora agents apply examples/ibmi-agents/ibmi-knowledge-agent
+ixora teams apply examples/ibmi-agents/ibmi-team
+```
+
+Like every team manifest, the leader has no tools, so every IBM i call in a run is a member's call, on that member's own `system` source and under that member's approval mode. After you apply an agent again, apply the team again so that it runs the agent's new version.
 
 ---
 
@@ -185,27 +192,29 @@ sales-analyst changed its sources or tools after shop-team pinned it, so runs of
 | `gone` | The member is archived. |
 | `hidden` | You may not see the member (another person's draft, for example), so only its id and pinned version show. |
 
-With `-o json`, a stored team's answer also holds `member_pins[]`, in the shape of the members in `teams apply -o json`. A code-defined team has no member table and no `member_pins`.
+With `-o json`, a stored team's answer also holds `member_pins[]`, in the shape of the members in `teams apply -o json`. Ixora Assistant (`superagent`) has no member table and no `member_pins`.
 
 ---
 
 ## `set-model [team_id] [model]`
 
-Switch a running team's leader model, or one member's model with `--member`. The change applies from the next run and lasts until the instance restarts. Admin only: it needs the `teams:write` scope, which members do not hold.
+Switch the leader model of a team that the instance serves from code, or one member's model with `--member`. Today the only such team is Ixora Assistant (`superagent`, member `platform-builder`). The change applies from the next run and lasts until the instance restarts. Admin only: it needs the `teams:write` scope, which members do not hold.
 
 ```bash
-ixora teams set-model ibmi-team anthropic:claude-opus-4-6
-ixora teams get ibmi-team              # the Members row lists member IDs
-ixora teams set-model ibmi-team anthropic:claude-opus-4-6 --member <member_id>
+ixora teams set-model superagent anthropic:claude-opus-4-6
+ixora teams get superagent             # the Members row lists member IDs
+ixora teams set-model superagent anthropic:claude-opus-4-6 --member platform-builder
 ixora teams set-model                  # in a terminal: choose the team, then the model
 ```
+
+A team applied from a manifest is answered with ``Team '<team>' not found. Run `ixora teams list` to see available IDs.`` Its leader runs the manifest's `model` while the instance catalog holds it, else the instance default, so change the `model` in its `team.yaml` and run `ixora teams apply`. Each member runs its own agent's model, which `ixora agents set-model` changes.
 
 - `[team_id]`: omit it in a terminal to choose from the instance's teams (`ixora teams list`). With no teams, it says to create one (`ixora teams apply <manifest>`).
 - `[model]` is `provider:model-id`. Omit it in a terminal to choose from the instance's catalog (`ixora models list`).
 - Outside a terminal, or with `-o json` or `-o compact`, `set-model` never prompts: pass the team id and the model. A missing one is an error (exit `1`).
 - `--member <member_id>` targets a member, nested members included. Run `ixora teams get <team>` to see member IDs. They are not the ids `ixora agents list` shows. An empty value is rejected, and an unknown member fails with ``Team '<team>' or member '<member>' not found. Run `ixora teams get <team>` to see member IDs.``
 - A model outside the instance's catalog is refused with `400 model_not_in_catalog`, as with `agents set-model`: the message names `ixora models add`, which an admin runs to add it. A model the instance cannot build is refused with `model_unavailable`. Both print the server's message and exit `1`.
-- To change the model of every team leader and member that has no model of its own, set the instance default with [`ixora models default`](models.md), with no restart. `IXORA_LEADER_MODEL` and `IXORA_TEAM_MODEL`, when the instance environment sets them, pin team leaders and members instead; they change only with a restart.
+- To change the model of every team leader and member that has no model of its own, Ixora Assistant included, set the instance default with [`ixora models default`](models.md), with no restart.
 
 `teams run` has no `--model` flag. A per-run model choice exists only on `agents run --model`.
 
@@ -248,7 +257,7 @@ Error: Team shop-team runs agent sales-analyst, which you may not run: running t
   Ask an admin for a role that holds agents:sales-analyst:run: ixora roles edit <role> --add agents:sales-analyst:run
 ```
 
-The command exits `1`. A scheduled run is checked against the schedule owner's scopes. The built-in `ibmi-team` and Ixora Assistant (`superagent`) are not checked per member.
+The command exits `1`. A scheduled run is checked against the schedule owner's scopes. Ixora Assistant (`superagent`) is not stored on the instance, so it is not checked per member.
 
 ---
 

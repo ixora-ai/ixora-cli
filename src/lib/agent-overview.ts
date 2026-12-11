@@ -163,20 +163,12 @@ export function findAttention(input: { runtimes: AgentRuntime[]; providers: Prov
 }
 
 /**
- * Why an agent cannot run, and the fix. A code agent runs on the connection
- * of the built-in agent ibmi-agent, which an admin applies. A Studio agent
- * with IBM i tools has no sources. A manifest agent needs an apply: it was
- * applied as ixora/v2 or before its sources were stored, or a source's
- * connection is gone or its owner is disabled.
+ * Why an agent cannot run, and the fix. A Studio agent with IBM i tools has
+ * no sources. A manifest agent needs an apply: it was applied as ixora/v2 or
+ * before its sources were stored, or a source's connection is gone or its
+ * owner is disabled. The instance always reports a code agent as runnable.
  */
 function runFix(rt: AgentRuntime): Attention {
-  if (rt.source === "code") {
-    return {
-      subject: rt.id,
-      problem: "not runnable: the built-in agent ibmi-agent is not applied",
-      fix: "an admin applies it from the Ixora repository: ixora agents apply examples/ibmi-agents/ibmi-agent --connection system=<connection>",
-    };
-  }
   if (rt.source === "stored") {
     return {
       subject: rt.id,

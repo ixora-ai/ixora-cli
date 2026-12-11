@@ -138,7 +138,7 @@ const offered = (call = 0) =>
   }));
 
 const TRAILER = (name: string, roleName: string) =>
-  `The account runs as sa:${name}, role ${roleName}; IBM i tools use your connections. Rotate: \`${CLI_NAME} sa rotate ${name}\`. Revoke: \`${CLI_NAME} sa revoke ${name}\`.\n`;
+  `The account runs as sa:${name}, role ${roleName}; an agent it runs uses the agent's own connections. Rotate: \`${CLI_NAME} sa rotate ${name}\`. Revoke: \`${CLI_NAME} sa revoke ${name}\`.\n`;
 
 describe("mcp add", () => {
   let outSpy: ReturnType<typeof vi.spyOn>;

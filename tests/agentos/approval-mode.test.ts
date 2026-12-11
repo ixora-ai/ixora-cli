@@ -229,8 +229,8 @@ describe("approval mode commands", () => {
   });
 
   // The platform runs a team leader's confirmation-required tools under the
-  // instance default (ibmi-team and stored teams). Only Ixora Assistant's own
-  // confirmations always pause.
+  // instance default, and each member under its own mode. Only Ixora
+  // Assistant's own confirmations always pause.
   it("set-approval help says a team leader follows the instance default", () => {
     const help = BYPASS_HELP.replace(/\s+/g, " ");
     expect(help).toContain("its leader's tools follow the instance default");

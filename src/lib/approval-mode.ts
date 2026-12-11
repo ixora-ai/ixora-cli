@@ -39,8 +39,8 @@ export const BYPASS_HELP = [
   "",
   "An owner's bypass applies to the owner's own runs; an admin's applies to",
   "everyone. A team takes no mode: its leader's tools follow the instance",
-  "default, and each member follows the agent it copies. Ixora Assistant's",
-  "own confirmations always pause.",
+  "default, and each member runs under its own mode. Ixora Assistant's own",
+  "confirmations always pause.",
 ].join("\n");
 
 export function isApprovalMode(value: string): value is ApprovalMode {

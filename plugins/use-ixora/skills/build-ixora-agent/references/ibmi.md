@@ -39,7 +39,7 @@ An IBM i agent reads the system through SQL: Db2 for i tables and the IBM i SQL 
 - The reserved toolsets add the built-in tools: `sql` (`validate_and_run_sql`, which always pauses for approval), `discovery` (schemas, tables, columns, describe) and `cl` (`run_cl`, which always pauses). They run free-form SQL and CL with the user profile's full authority, so add them only when the agent needs them.
 - At most one IBM i source has a `prebuilt` entry. `ibmi-sql` tools may run on any IBM i source.
 
-The four IBM i example agents (`ibmi-agent`, `ibmi-security-agent`, `ibmi-sysadmin-agent`, `ibmi-knowledge-agent`) are manifests in the Ixora server repository's `examples/ibmi-agents`. An admin applies `ibmi-agent`, `ibmi-security-agent` and `ibmi-sysadmin-agent` with `ixora agents apply <dir> --connection system=<name>`, and `ibmi-knowledge-agent`, which has no IBM i source, with `ixora agents apply <dir>`. Their ids are reserved to admins. Read them as examples of an IBM i agent built from toolsets.
+The four IBM i example agents (`ibmi-agent`, `ibmi-security-agent`, `ibmi-sysadmin-agent`, `ibmi-knowledge-agent`) are manifests in the Ixora server repository's `examples/ibmi-agents`. `ibmi-agent`, `ibmi-security-agent` and `ibmi-sysadmin-agent` are applied with `ixora agents apply <dir> --connection system=<name>`, and `ibmi-knowledge-agent`, which has no IBM i source, with `ixora agents apply <dir>`. The same folder holds `ibmi-team`, a team manifest of the four, applied after them with `ixora teams apply examples/ibmi-agents/ibmi-team`. Read them as examples of an IBM i agent built from toolsets.
 
 ## `requires` and the authority findings
 

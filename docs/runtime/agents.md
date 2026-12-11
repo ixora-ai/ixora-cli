@@ -33,8 +33,9 @@ ixora agents toolsets list|get …
 Every subcommand accepts the [global flags](../global-options.md) (`--instance`,
 `--url`, `--key`, `--json`, `-o`, …).
 
-On an instance that sets `IXORA_SYSTEM_ID`, code-defined ids carry it as a
-suffix, for example `ibmi-team--prod`. Copy the exact id from `ixora agents list`.
+On an instance that sets `IXORA_SYSTEM_ID`, the id of a code-defined agent
+carries it as a suffix (`--<system-id>`). An agent applied from a manifest keeps
+the id its manifest names. Copy the exact id from `ixora agents list`.
 
 ## Who can do what
 
@@ -53,10 +54,6 @@ show member` lists what your instance's role holds.
   is whoever first applied the agent. Anyone else gets `403 not_agent_owner`.
 - **Built-in agents** have no owner. Only an admin sets a built-in agent's
   model or approval mode. No manifest can take a built-in agent's id.
-- **The IBM i example agents** (`ibmi-agent`, `ibmi-security-agent`,
-  `ibmi-sysadmin-agent`, `ibmi-knowledge-agent`) have ids that the built-in
-  IBM i team depends on, so only an admin applies an agent with one of those
-  ids. Anyone else gets `403 agent_id_reserved`.
 
 Sign-in and roles: [`access.md`](access.md).
 
@@ -261,8 +258,7 @@ use [`ixora chat`](chat.md).
 An agent that cannot run is refused with `409` and the fix: an agent applied
 before its sources were stored (`agent_needs_apply`), a source whose connection
 was removed (`source_connection_gone`) or whose owner is disabled
-(`connection_owner_disabled`), or a code agent whose built-in `ibmi-agent` is
-not applied (`connection_required`).
+(`connection_owner_disabled`).
 
 ### Running a source on another connection
 
@@ -853,11 +849,10 @@ and needs no `--connection`):
 ixora agents apply examples/ibmi-agents/ibmi-agent --connection system=acmedev
 ```
 
-The built-in IBM i team runs on source `system` of the applied `ibmi-agent`, so
-until an admin applies it a team run is refused with `409 connection_required`.
-Only an admin applies an agent under one of these ids, and anyone else gets
-`403 agent_id_reserved`; a member can apply a copy after changing its `id`. The
-folder's README lists what each agent needs from the instance.
+The same folder holds `ibmi-team`, a team manifest that delegates to the four
+agents. Apply the agents first and the team last; see
+[The IBM i team](teams.md#the-ibm-i-team). The folder's README lists what each
+agent needs from the instance.
 
 **Read-only on the instance.** An agent applied from a manifest refuses
 definition edits through [`components`](components.md) or the UI
@@ -1280,12 +1275,13 @@ ixora agents set-model order-holds --clear     # back to the manifest preference
 
 | Argument / flag | Purpose |
 |---|---|
-| `[agent_id]` | An agent applied from a manifest, or a built-in agent. An agent built in Studio keeps its model in its definition and is refused (`409 model_not_overridable`). Omit it in a terminal to choose from the instance's agents. |
+| `[agent_id]` | An agent applied from a manifest, or a code-defined agent. An agent built in Studio keeps its model in its definition and is refused (`409 model_not_overridable`). Omit it in a terminal to choose from the instance's agents. |
 | `[model]` | `provider:model-id` from the instance catalog (`ixora models list`). Omit it in a terminal to choose from the catalog. An empty catalog is an error that says to run `ixora models add`. |
 | `--clear` | Remove the override (sends `{"model": null}`). Cannot be combined with a model. |
 
 - Only the agent's owner or an admin may change it (`403 not_agent_owner`). A
-  built-in agent's model is admin-only.
+  code-defined agent's model is admin-only. Ixora Assistant (`superagent`) is a
+  team, so `agents set-model` does not reach it.
 - A model outside the catalog is refused with `model_not_in_catalog` (an admin
   adds one with `ixora models add`), and one that cannot be built with
   `model_unavailable`. Both exit `1`.
@@ -1314,10 +1310,9 @@ approval, or, with `--default`, the instance default for agents without their
 own setting. The setting is stored on the instance. It applies to the next run
 and every later one, with no restart, however the run starts: `agents run`,
 background runs, schedules, team members, runs Ixora Assistant starts, MCP,
-and `chat`. A team takes no mode of its own: the leader of `ibmi-team` (and of
-a stored team) runs with the instance default, and the members of `ibmi-team`
-run with the mode of the built-in agent each one copies (`ibmi-agent` and the
-others).
+and `chat`. A team takes no mode of its own: each member of a team runs under
+its own mode. A team manifest's leader has no tools, so it has nothing to
+approve.
 
 | Mode | Effect |
 |---|---|
@@ -1344,9 +1339,6 @@ access `read only`.
   ([`approvals`](approvals.md));
 - Ixora Assistant's own tools and Platform Builder. Their confirmations,
   such as `continue_paused_run`, always pause.
-
-Under an instance default of `bypass`, the leader of `ibmi-team` runs its own
-IBM i tools without pausing too.
 
 To stop Ixora Assistant (the team `superagent`) pausing on SQL, set the
 instance default, or the mode of the agent it delegates to.
