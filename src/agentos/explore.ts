@@ -48,6 +48,8 @@ interface Envelope {
     ran_as?: string;
     connection?: string;
     via?: string;
+    /** What the server could not do as asked, such as a schema filter it did not apply to some rows. */
+    note?: string;
   };
   ixora?: { tool: string; elapsed_ms: number; source: string };
 }
@@ -270,18 +272,23 @@ function rowsOf(op: string, env: Envelope): JsonObject | JsonObject[] {
   return env.data as JsonObject | JsonObject[];
 }
 
-/** `<ran_as> via <connection> · <n> rows · <ms> ms[ · truncated at <n> rows]`, dim on stderr. */
+/**
+ * `<ran_as> via <connection> · <n> rows · <ms> ms[ · truncated at <n> rows]`,
+ * dim on stderr, then the server's `meta.note` on its own line.
+ */
 function writeFooter(env: Envelope): void {
   const meta = env.meta;
-  if (!meta?.ran_as) return;
-  const parts = [`${meta.ran_as} via ${meta.connection}`];
-  if (meta.rows !== undefined) parts.push(`${meta.rows} rows`);
-  const ms = env.ixora?.elapsed_ms;
-  if (ms) parts.push(`${Math.round(ms)} ms`);
-  if (meta.truncated) {
-    parts.push(meta.rows === undefined ? "truncated" : `truncated at ${meta.rows} rows`);
+  if (meta?.ran_as) {
+    const parts = [`${meta.ran_as} via ${meta.connection}`];
+    if (meta.rows !== undefined) parts.push(`${meta.rows} rows`);
+    const ms = env.ixora?.elapsed_ms;
+    if (ms) parts.push(`${Math.round(ms)} ms`);
+    if (meta.truncated) {
+      parts.push(meta.rows === undefined ? "truncated" : `truncated at ${meta.rows} rows`);
+    }
+    process.stderr.write(`${chalk.dim(parts.join(" · "))}\n`);
   }
-  process.stderr.write(`${chalk.dim(parts.join(" · "))}\n`);
+  if (meta?.note) process.stderr.write(`Note: ${meta.note}\n`);
 }
 
 /**

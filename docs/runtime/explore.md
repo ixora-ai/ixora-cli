@@ -134,13 +134,14 @@ DEVUSER@ACMEDEV via devuser@acmedev · 2 rows · 84 ms
 ```
 
 - The line ends with `· truncated at <n> rows` when more rows exist.
+- When the instance could not do all that was asked, a `Note:` line follows with its explanation. For example, `tables <schema>` on a database whose table list gives some rows no schema name returns those rows unfiltered, and the note says how many.
 - `describe` prints the DDL as is, with no row count.
 - `validate` prints the referenced objects and a reminder that it only parses.
 
 | Format | Output |
 |---|---|
 | Table (a terminal) | Rows, then the line above |
-| `-o json`, or piped | The instance's result as is: `{ok, command, data, meta, ixora}`. `meta` carries `ran_as`, `connection`, `via: "explore"`, `rows`, and `truncated` |
+| `-o json`, or piped | The instance's result as is: `{ok, command, data, meta, ixora}`. `meta` carries `ran_as`, `connection`, `via: "explore"`, `rows`, `truncated`, and `note` when there is one |
 | `--json A,B` | Only those fields of each row (`validate`: of each referenced object; `describe`: of the DDL object) |
 
 A statement the instance refuses or Db2 rejects prints `Error: <CODE>: <message>` in a table, or the `ok: false` result in JSON. For example, `SQL_ERROR` with `details.sql_state` `42704` (not found) or `42501` (not authorized).
