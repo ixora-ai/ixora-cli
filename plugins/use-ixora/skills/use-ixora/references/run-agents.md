@@ -18,9 +18,9 @@ Every instance has Ixora Assistant and the IBM i team. The other agents are the 
 | `superagent` | Ixora Assistant, the default. Picks and runs other agents, teams and workflows itself, and uses the Company tools and Platform Builder. Its answer is prose, and an agent it runs that pauses brings the approval back to its own conversation. |
 | An applied agent | A question about the database it was built for. Its description says what it answers and its sources say which databases it reads (`ixora agents sources <id> --json`). |
 | An applied team | A question that spans several applied agents, for example a Postgres database and an IBM i. Slower: a leader delegates and combines the answers. |
-| `ibmi-team` | IBM i questions across the IBM i example agents. It runs only after an admin applies the example `ibmi-agent` (`409 connection_required` until then). |
+| `ibmi-team` | IBM i questions that span its built-in members (general IBM i work, security, system administration, knowledge). Its IBM i calls run on the connection of the applied example `ibmi-agent`, so it runs only after an admin applies that agent (`409 connection_required` until then). |
 
-The IBM i example agents (`ibmi-agent`, `ibmi-sysadmin-agent`, `ibmi-security-agent`, `ibmi-knowledge-agent`) exist on an instance only when an admin applied them from the server repository's `examples/ibmi-agents` with `ixora agents apply <dir> --connection system=<name>`.
+The IBM i example agents (`ibmi-agent`, `ibmi-sysadmin-agent`, `ibmi-security-agent`, `ibmi-knowledge-agent`) exist on an instance only when an admin applied them from the server repository's `examples/ibmi-agents`: `ibmi-agent`, `ibmi-sysadmin-agent` and `ibmi-security-agent` with `ixora agents apply <dir> --connection system=<name>`, and `ibmi-knowledge-agent`, which has no IBM i source, with `ixora agents apply <dir>`.
 
 Prefer the applied agent built for the user's database when one fits: its named tools were written for that task, and the read-only ones do not pause for approval. Use a team only when one question needs more than one agent. Running an agent directly gives you its run id, status and output as JSON; going through Ixora Assistant adds a model's choice of agent and a summary on top.
 

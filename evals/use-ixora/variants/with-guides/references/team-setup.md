@@ -44,14 +44,14 @@ An agent's manifest names its databases as sources, and each source runs on one 
 
 ```bash
 ixora connections add ordsvc@acmedev --type ibmi --host db.example.com --user ORDSVC --scope instance -i prod   # an admin; it prompts for the password
-ixora connections add sales_ro --type postgres --host db.example.com --database sales --user sales_ro --scope instance -i prod
+ixora connections add sales_ro --type postgres --host db.example.com --port 5432 --database sales --user sales_ro --scope instance -i prod
 ixora agents apply ./order-holds --connection system=ordsvc@acmedev -i prod -o json
 ```
 
 - There is no default connection: an agent runs only on the connections its sources name.
 - On an IBM i source, apply prints each authority the user profile lacks against the manifest's `requires`, with the grant that fixes it.
 - `ixora agents get <id>` and `ixora agents sources <id>` show each source's connection, scope and owner.
-- The four IBM i agents are example manifests in the Ixora repository's `examples/ibmi-agents`; an admin applies each with `--connection system=<name>`, and the built-in `ibmi-team` runs once `ibmi-agent` is applied.
+- The four IBM i agents are example manifests in the Ixora repository's `examples/ibmi-agents`; an admin applies `ibmi-agent`, `ibmi-security-agent` and `ibmi-sysadmin-agent` with `--connection system=<name>` and `ibmi-knowledge-agent` without `--connection`, and the built-in `ibmi-team` runs once `ibmi-agent` is applied.
 
 ## Toolkits
 

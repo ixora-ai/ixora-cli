@@ -82,7 +82,7 @@ An `ibmi` source, named or inline, may declare `requires`: the authority its too
 
 ## Prebuilt tools
 
-A `prebuilt` entry is a source name (every prebuilt tool of that source's type) or a mapping:
+A `prebuilt` entry is a source name or a mapping. A source name alone attaches the type's default toolset on a Toolbox source (`data` where the type has one, else every tool; `ixora agents prebuilt <type>` shows `default`). On an `ibmi` source it attaches nothing, so name the toolsets: `{ source: system, toolsets: [sql, discovery] }`.
 
 ```yaml
 prebuilt:
@@ -92,7 +92,8 @@ prebuilt:
 ```
 
 - On a Toolbox source, `toolsets` picks toolsets from `ixora agents prebuilt <type>`, `exclude` leaves tools off, and `confirm` makes tools pause for approval. Put `execute_sql` under `confirm:` or `exclude:` unless the login is read-only and the user wants free-form SQL to run without a pause.
-- On an `ibmi` source, `toolsets` names the reserved `sql` (`validate_and_run_sql`, which pauses for anything but a read), `discovery` (schemas, tables, columns, describe) and `cl` (`run_cl`, which always pauses), and curated toolsets from `ixora agents toolsets list`. `exclude` and `confirm` are refused: the built-in IBM i tools pause on their own. At most one `ibmi` source has a prebuilt entry.
+- On an `ibmi` source, `toolsets` names the reserved `sql` (`validate_and_run_sql`, free-form SQL that always pauses for approval), `discovery` (schemas, tables, columns, describe) and `cl` (`run_cl`, which always pauses), and curated toolsets from `ixora agents toolsets list`. `exclude` and `confirm` are refused: the built-in IBM i tools pause on their own. At most one `ibmi` source has a prebuilt entry.
+- Give prebuilt tools to one source per type. Two sources of the same type that attach the same prebuilt tool are refused (`attached from both`), so exclude the shared tools from one of them, or attach prebuilt tools to the read-only source only.
 
 ## Toolkits
 

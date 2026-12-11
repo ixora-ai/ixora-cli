@@ -36,10 +36,10 @@ An IBM i agent reads the system through SQL: Db2 for i tables and the IBM i SQL 
 
 - A named `ibmi-sql` tool ([tool-yaml.md](tool-yaml.md)) is the first choice for each question the agent must answer reliably.
 - A curated toolset is a set of tested `ibmi-sql` tools that ships with the platform. `ixora agents toolsets list` lists them, and `ixora agents toolsets get <toolset>` shows each tool's statement. Attach one under `prebuilt`: `{source: system, toolsets: [performance]}`.
-- The reserved toolsets add the built-in tools: `sql` (`validate_and_run_sql`, which pauses for anything but a read), `discovery` (schemas, tables, columns, describe) and `cl` (`run_cl`, which always pauses). They run free-form SQL and CL with the user profile's full authority, so add them only when the agent needs them.
+- The reserved toolsets add the built-in tools: `sql` (`validate_and_run_sql`, which always pauses for approval), `discovery` (schemas, tables, columns, describe) and `cl` (`run_cl`, which always pauses). They run free-form SQL and CL with the user profile's full authority, so add them only when the agent needs them.
 - At most one IBM i source has a `prebuilt` entry. `ibmi-sql` tools may run on any IBM i source.
 
-The four IBM i example agents (`ibmi-agent`, `ibmi-security-agent`, `ibmi-sysadmin-agent`, `ibmi-knowledge-agent`) are manifests in the Ixora server repository's `examples/ibmi-agents`, and an admin applies them with `ixora agents apply <dir> --connection system=<name>`. Their ids are reserved to admins. Read them as examples of an IBM i agent built from toolsets.
+The four IBM i example agents (`ibmi-agent`, `ibmi-security-agent`, `ibmi-sysadmin-agent`, `ibmi-knowledge-agent`) are manifests in the Ixora server repository's `examples/ibmi-agents`. An admin applies `ibmi-agent`, `ibmi-security-agent` and `ibmi-sysadmin-agent` with `ixora agents apply <dir> --connection system=<name>`, and `ibmi-knowledge-agent`, which has no IBM i source, with `ixora agents apply <dir>`. Their ids are reserved to admins. Read them as examples of an IBM i agent built from toolsets.
 
 ## `requires` and the authority findings
 

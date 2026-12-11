@@ -9,7 +9,7 @@ Contents: [The source](#the-source) Â· [Prebuilt toolsets](#prebuilt-toolsets) Â
 The user adds the connection once:
 
 ```bash
-ixora connections add shop_ro --type postgres --host db.example.com --database shop --user shop_ro   # prompts for the password
+ixora connections add shop_ro --type postgres --host db.example.com --port 5432 --database shop --user shop_ro   # prompts for the password
 ixora connections add support_ro --type mysql --host db.example.com --port 3306 --database support --user support_ro
 ```
 

@@ -54,7 +54,7 @@ With one instance configured, commands find it. With several, pass `--instance <
 
 Choose the connection you will explore and test with, `<conn>` below. Build with the connection the agent will run on, because its login decides what the agent can read.
 
-- **None of the right type:** ask the user to add one. For example `ixora connections add shop_ro --type postgres --host <host> --database <db> --user <login>` or `ixora connections add devuser@acmedev --type ibmi --host <host> --user <USER>`. It prompts for the password, and for IBM i shows the certificate to trust.
+- **None of the right type:** ask the user to add one. For example `ixora connections add shop_ro --type postgres --host <host> --port 5432 --database <db> --user <login>` or `ixora connections add devuser@acmedev --type ibmi --host <host> --user <USER>`. It prompts for the password, and for IBM i shows the certificate to trust.
 - **One:** use it, and tell the user which login you are testing as.
 - **Several:** ask once which one.
 
@@ -70,7 +70,7 @@ Keep the manifest plain:
 
 - One source per database, each on one connection. Add a second source only when tools need a different login, for example a write tool on a read-write login beside read tools on a read-only one.
 - Tool files hold just tools: a `tools:` mapping, nothing else. List them under `tool_files:`.
-- `prebuilt:` attaches the type's ready-made tools. `ixora agents prebuilt <type>` lists the toolsets of a Toolbox type; for IBM i, `ixora agents toolsets list` lists the curated toolsets and the reserved `sql`, `discovery` and `cl`. Leave off a prebuilt tool with `exclude:` and make one pause for approval with `confirm:`.
+- `prebuilt:` attaches the type's ready-made tools. `ixora agents prebuilt <type>` lists the toolsets of a Toolbox type; for IBM i, `ixora agents toolsets list` lists the curated toolsets and the reserved `sql`, `discovery` and `cl`. Leave off a prebuilt tool with `exclude:` and make one pause for approval with `confirm:`. Two sources of the same type cannot attach the same prebuilt tool (`attached from both`), so give prebuilt tools to the read-only source only.
 
 Read [references/manifest.md](references/manifest.md) before you set anything past name, description, instructions, sources, tools and prebuilt: `toolkits`, `skills`, `knowledge`, `learning`, `company`, `filesystem`, `options`, `allow_override`, or a key the instance rejects. Read [references/tool-yaml.md](references/tool-yaml.md) for the tool shape of each type and the mistakes only a run finds.
 
