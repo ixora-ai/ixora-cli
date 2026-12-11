@@ -125,7 +125,7 @@ Optional (defaults are the server's):
 - A new schedule is enabled at once.
 - Invalid JSON in `--payload` fails before any request is sent. An invalid cron expression or time zone fails with `422`. A duplicate name, or a target that is archived, fails with `409`.
 - Output: `ID`, `Name`, `Cron`, `Enabled`. `--json` prints the whole schedule, with the cron expression as `cron`.
-- The CLI sends the cron expression as `cron`, agno's name for it since agno 3.3.1, so `create` and `update --cron` need an instance on agno 3.3.1 or later. An older instance refuses `create` and ignores `update --cron`.
+- The CLI sends the cron expression as `cron`, agno's name for it since agno 3.3.1, so `create` and `update --cron` need an instance on agno 3.3.1 or later. An older instance drops the field without an error: `create` stores the schedule without its cron expression, so it runs only on demand, and `update --cron` leaves the cron expression unchanged. The CLI checks the schedule the instance returns, and when it does not hold the cron expression you sent, the CLI prints an error that the instance runs an agno older than 3.3.1 and exits `1`.
 
 ---
 
