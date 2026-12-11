@@ -2687,6 +2687,21 @@ describe("ixora company", () => {
       expect(JSON.parse(stdout())).toEqual(COUNTS);
     });
 
+    it("a server without the routes says it needs agno 3.3.1", async () => {
+      serve({
+        "GET /company/attention/items?limit=20&page=1": new APIError(404, '{"detail":"Not Found"}'),
+        "GET /company/attention/counts": new APIError(404, '{"detail":"Not Found"}'),
+      });
+      await run("attention", "list");
+      expect(stderr()).toContain("does not serve the attention list: its AgentOS needs agno 3.3.1 or later");
+      expect(stderr()).not.toContain("does not serve Company OS");
+      expect(process.exitCode).toBe(1);
+      process.exitCode = 0;
+      await run("attention", "counts");
+      expect(stderr()).toContain("needs agno 3.3.1 or later");
+      expect(process.exitCode).toBe(1);
+    });
+
     it("refuses an unknown --view or --kind before any request", async () => {
       await run("attention", "list", "--view", "mine");
       await run("attention", "counts", "--kind", "blocked");

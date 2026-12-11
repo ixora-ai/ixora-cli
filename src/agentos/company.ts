@@ -2430,6 +2430,21 @@ function attentionQuery(opts: Record<string, unknown>): Record<string, unknown> 
   };
 }
 
+/** A bare 404 here is a server before agno 3.3.1, which has Company OS but not these routes. */
+function failAttention(cmd: Command, err: unknown): never {
+  if (err instanceof APIError && err.status === 404) {
+    const detail = sanitizeServerMessage(err.message).trim();
+    if (detail === "" || detail === "Not Found") {
+      writeError(
+        `${instanceLabel(cmd)} does not serve the attention list: its AgentOS needs agno 3.3.1 or later, with a company configured.`,
+      );
+      process.exitCode = 1;
+      process.exit();
+    }
+  }
+  fail(cmd, err);
+}
+
 const ATTENTION_DETAIL_MAX = 120;
 
 attentionFilters(
@@ -2469,7 +2484,7 @@ attentionFilters(
       meta: result.meta,
     });
   } catch (err) {
-    fail(cmd, err);
+    failAttention(cmd, err);
   }
 });
 
@@ -2490,7 +2505,7 @@ attentionFilters(
     for (const kind of ATTENTION_KINDS) row[kind] = str(byKind[kind] ?? 0);
     outputDetail(cmd, row, { labels: ["Total", ...ATTENTION_KINDS], keys: ["total", ...ATTENTION_KINDS] });
   } catch (err) {
-    fail(cmd, err);
+    failAttention(cmd, err);
   }
 });
 
