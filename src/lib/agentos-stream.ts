@@ -230,9 +230,9 @@ function sessionFlag(sessionId: string | null): string {
 /**
  * Surface a paused run that won't be auto-confirmed, per kind: agents cache
  * the pending tools (`agents continue --confirm` reads that cache) and get
- * the confirm/reject hint; teams get the `--requirements` hint; workflows
- * the `step_requirements` hint. Hints go to stderr so they compose with
- * `-o json` / `-o compact` on stdout.
+ * the confirm/reject hint; teams get the `teams continue --confirm|--reject`
+ * hint with the session id; workflows the `step_requirements` hint. Hints go
+ * to stderr so they compose with `-o json` / `-o compact` on stdout.
  *
  * `run` is either a polled run result or a pause stream event — both carry
  * `tools[]` / `requirements[]` (agents, teams) or `step_requirements[]`
