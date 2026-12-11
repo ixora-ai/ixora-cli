@@ -100,12 +100,18 @@ describe("findAttention", () => {
     ]);
   });
 
-  it.each(["stored", "code"] as const)("names the conversion for a %s agent with IBM i tools", (kind) => {
+  it.each([
+    ["stored", "write it as an ixora/v3 manifest and apply it: ixora agents apply <manifest>"],
+    [
+      "code",
+      "write it as an ixora/v3 manifest under another id, remove the code-defined agent from its pack, and apply the manifest: ixora agents apply <manifest>",
+    ],
+  ] as const)("names the conversion for a %s agent with IBM i tools", (kind, fix) => {
     expect(findAttention({ ...base, runtimes: [stuck("helper", kind)] })).toEqual([
       {
         subject: "helper",
         problem: "not runnable: it uses IBM i tools without a sources: block",
-        fix: "write it as an ixora/v3 manifest and apply it: ixora agents apply <manifest>",
+        fix,
       },
     ]);
   });

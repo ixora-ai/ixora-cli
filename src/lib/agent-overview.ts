@@ -165,16 +165,20 @@ export function findAttention(input: { runtimes: AgentRuntime[]; providers: Prov
 
 /**
  * Why an agent cannot run, and the fix. A Studio or code-defined agent that
- * cannot run has IBM i tools and no sources. A manifest agent needs an apply:
- * it was applied as ixora/v2 or before its sources were stored, or a source's
- * connection is gone or its owner is disabled.
+ * cannot run has IBM i tools and no sources. No manifest can take a
+ * code-defined agent's id, so its fix names another id. A manifest agent needs
+ * an apply: it was applied as ixora/v2 or before its sources were stored, or a
+ * source's connection is gone or its owner is disabled.
  */
 function runFix(rt: AgentRuntime): Attention {
   if (rt.source === "stored" || rt.source === "code") {
     return {
       subject: rt.id,
       problem: "not runnable: it uses IBM i tools without a sources: block",
-      fix: "write it as an ixora/v3 manifest and apply it: ixora agents apply <manifest>",
+      fix:
+        rt.source === "code"
+          ? "write it as an ixora/v3 manifest under another id, remove the code-defined agent from its pack, and apply the manifest: ixora agents apply <manifest>"
+          : "write it as an ixora/v3 manifest and apply it: ixora agents apply <manifest>",
     };
   }
   return {
