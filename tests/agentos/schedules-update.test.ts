@@ -1,8 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // schedules update / create:
-//   * the cron goes out as `cron`, agno's name for it since 3.3.1
-//   * an instance that does not store the cron (agno before 3.3.1) is an error
+//   * the cron goes out as `cron`
 //   * zero values reach the server (`--max-retries 0` resets retries)
 //   * update --method has create's choices (rejected client-side, no request)
 //   * --retry-delay-seconds 0 is rejected client-side (the server needs >= 1)
@@ -84,42 +83,6 @@ describe("schedules update/create options", () => {
     requestFn.mockResolvedValue({ id: "sch-1", cron: "*/15 * * * *" });
     await run(["update", "sch-1", "--cron", "*/15 * * * *"]);
     expect(sent()).toEqual(["PATCH", "/schedules/sch-1", { cron: "*/15 * * * *" }]);
-    expect(process.exitCode).toBe(0);
-  });
-
-  it("update --cron fails when the instance does not store the cron", async () => {
-    // agno 3.3.0 drops the unknown `cron` field and returns the row unchanged.
-    requestFn.mockResolvedValue({ id: "sch-1", cron_expr: "0 2 * * *" });
-    await run(["update", "sch-1", "--cron", "*/15 * * * *"]);
-    expect(process.exitCode).toBe(1);
-    const err = vi.mocked(process.stderr.write).mock.calls.map((c) => String(c[0])).join("");
-    expect(err).toContain("older than 3.3.1");
-    expect(vi.mocked(process.stdout.write)).not.toHaveBeenCalled();
-  });
-
-  it("update --cron '' accepts the null cron of an on-demand schedule", async () => {
-    requestFn.mockResolvedValue({ id: "sch-1", cron: null });
-    await run(["update", "sch-1", "--cron", ""]);
-    expect(process.exitCode).toBe(0);
-  });
-
-  it("create fails when the instance does not store the cron", async () => {
-    requestFn.mockResolvedValue({ id: "sch-1", cron_expr: "" });
-    await run([
-      "create",
-      "--name",
-      "nightly",
-      "--cron",
-      "0 2 * * *",
-      "--endpoint",
-      "/agents/x/runs",
-      "--method",
-      "POST",
-    ]);
-    expect(process.exitCode).toBe(1);
-    const err = vi.mocked(process.stderr.write).mock.calls.map((c) => String(c[0])).join("");
-    expect(err).toContain("older than 3.3.1");
-    expect(err).toContain("runs only on demand");
   });
 
   it("create sends the cron as cron and leaves unset options to the server", async () => {

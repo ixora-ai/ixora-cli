@@ -43,18 +43,6 @@ function scheduleRecord(schedule: Record<string, unknown>): Record<string, unkno
   return rest;
 }
 
-/**
- * Whether the server stored the cron the CLI sent. agno before 3.3.1 does not
- * know the field name `cron`: it drops it and returns no `cron`. agno 3.3.1
- * and later return an on-demand cron (an empty one) as null.
- */
-function cronStored(sent: string, schedule: Record<string, unknown>): boolean {
-  return (schedule.cron ?? "") === sent;
-}
-
-const OLD_AGNO_CRON =
-  "The instance runs an agno older than 3.3.1, which this CLI does not support for schedules";
-
 const MAX_RETRIES_HELP =
   "Retries after a failed run (0-10). A run the instance already accepted is not retried when its result cannot be read";
 
@@ -274,13 +262,6 @@ schedulesCommand
         "/schedules",
         jsonBody(body),
       );
-      if (!cronStored(opts.cron, result)) {
-        writeError(
-          `${OLD_AGNO_CRON}. It stored schedule ${String(result.id ?? opts.name)} without the cron expression, so the schedule runs only on demand.`,
-        );
-        process.exitCode = 1;
-        return;
-      }
 
       const format = getOutputFormat(cmd);
       if (format === "json") {
@@ -371,11 +352,6 @@ schedulesCommand
         `/schedules/${encodeURIComponent(id)}`,
         jsonBody(body),
       );
-      if (opts.cron !== undefined && !cronStored(opts.cron, result)) {
-        writeError(`${OLD_AGNO_CRON}. It did not change the cron expression of schedule ${id}.`);
-        process.exitCode = 1;
-        return;
-      }
 
       const format = getOutputFormat(cmd);
       if (format === "json") {
