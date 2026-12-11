@@ -587,10 +587,14 @@ export const AGENT_MANIFEST_SCHEMA = {
     "offload": {
       "anyOf": [
         {
-          "type": "boolean"
-        },
-        {
-          "$ref": "#/$defs/OffloadSpec"
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/OffloadSpec"
+            }
+          ]
         },
         {
           "type": "null"

@@ -171,11 +171,16 @@ offload: { threshold_chars: 4000, ttl: 12h }   # every tool; or true; false turn
 tools:
   order_count:                                 # type, source, description, statement as above
     offload: false                             # this tool opts out of the agent-level setting
+```
+
+Left out at the agent level, only the tools with `offload: true` and the prebuilt tools an entry's `offload` names are offloaded:
+
+```yaml
 prebuilt:
   - { source: shop, toolsets: [data], offload: [execute_sql] }
 ```
 
-Left out at the agent level, only the tools with `offload: true` and the prebuilt tools an entry's `offload` names are offloaded. This works the same for Toolbox tools, `ibmi-sql` tools, IBM i toolset tools and the built-in IBM i tools. `offload` beside `options.compress_tool_results` is refused.
+This works the same for Toolbox tools, `ibmi-sql` tools, IBM i toolset tools and the built-in IBM i tools. With offloading on for the whole agent, a prebuilt tool cannot opt out. `offload` beside `options.compress_tool_results` is refused.
 
 ## Skills
 
