@@ -218,7 +218,7 @@ describe("streamed pauses for every kind (#137)", () => {
       "Approve: ixora teams continue ibmi-team run-T1 --session-id sess-T1 --confirm",
     );
     expect(hint).toContain(
-      "Reject:  ixora teams continue ibmi-team run-T1 --session-id sess-T1 --reject ['<note>']",
+      "Reject:  ixora teams continue ibmi-team run-T1 --session-id sess-T1 --reject\n",
     );
     expect(hint).not.toContain("-o json");
     // The agent resume surface must never be suggested for a team.

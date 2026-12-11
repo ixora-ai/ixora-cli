@@ -324,7 +324,7 @@ export function surfacePausedRun(
     `${chalk.dim(`Approve: ixora teams continue ${resourceId} ${runId} --session-id ${sessionId ?? "<session_id>"} --confirm`)}\n`,
   );
   process.stderr.write(
-    `${chalk.dim(`Reject:  ixora teams continue ${resourceId} ${runId} --session-id ${sessionId ?? "<session_id>"} --reject ['<note>']`)}\n`,
+    `${chalk.dim(`Reject:  ixora teams continue ${resourceId} ${runId} --session-id ${sessionId ?? "<session_id>"} --reject`)}\n`,
   );
   return tools;
 }

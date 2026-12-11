@@ -297,11 +297,11 @@ Resume a paused team run. Pass `--confirm`, `--reject`, `--requirements` or a me
   Tool: flag_order
   Args: {"order_id":3,"reason":"duplicate charge"}
 Approve: ixora teams continue shop-team <run_id> --session-id <session_id> --confirm
-Reject:  ixora teams continue shop-team <run_id> --session-id <session_id> --reject ['<note>']
+Reject:  ixora teams continue shop-team <run_id> --session-id <session_id> --reject
 ```
 
 - `--confirm` approves every pending tool call. The CLI reads the paused run's `requirements[]` from the server in its session, sets `tool_execution.confirmed` to `true` on each pending entry, and sends the array.
-- `--reject ['<note>']` rejects every pending tool call the same way, with `confirmed` set to `false` and the optional note as `confirmation_note`. None of the calls runs.
+- `--reject ['<note>']` rejects every pending tool call the same way (add the note after `--reject`), with `confirmed` set to `false` and the optional note as `confirmation_note`. None of the calls runs.
 - A run that is not paused on a tool confirmation is refused with `Run <run_id> is not waiting for a tool confirmation (status <status>).` and exit `1`. `--confirm` and `--reject` without `--session-id` exit `1` before any request.
 - `--requirements <json>` resolves the pause by hand, for example to approve one call and reject another. Take `requirements[]` from the paused run's `-o json` output. On each pending entry, set `tool_execution.confirmed` to `true` or `false` (optionally `tool_execution.confirmation_note`). Keep every entry's `id` and `tool_execution.tool_call_id`, and send the whole array.
 - `'<message>'` is appended to the run before it resumes.
