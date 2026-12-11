@@ -665,7 +665,9 @@ sourcesCommand
 sourcesCommand
   .command("update")
   .argument("<id>", "Source ID")
-  .description("Change what a Source reads: its reference or its config (the type stays)")
+  .description(
+    "Change what a Source reads: its reference or its config (the type stays). Only its Goal's owner or an admin may; a github, slack or server-disk Source needs an admin",
+  )
   .option("--ref <reference>", "New reference, in the form its type takes (see `sources add --help`)")
   .addOption(new Option("--config <json>", "New config as a JSON object; it replaces the old one").conflicts("resetConfig"))
   .option("--reset-config", "Clear the config, so the Source reads with its defaults")
