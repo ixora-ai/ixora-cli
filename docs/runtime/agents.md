@@ -310,7 +310,7 @@ reason and a hint:
 | `connection_not_found` | You may not name the connection, or it does not exist |
 | `override_type_mismatch` | The connection's type is not the source's |
 | `sqlite_admin_only` | A member named a `sqlite` connection |
-| `source_admin_only` | A member named a connection whose type signs in as the instance's cloud identity, such as `bigquery` |
+| `source_admin_only` | A member named a connection whose type signs in as the instance's cloud identity, such as `bigquery`, or a `redis` or `valkey` connection with `useGCPIAM` set to anything but `false` |
 | `connection_owner_disabled` | The connection's owner is disabled |
 | `override_not_supported` | The run cannot take an override: a `--background` run |
 | `toolbox_at_capacity` | Every Toolbox process, or every call slot of the agent's process, is busy; try again in a few seconds |
@@ -963,7 +963,8 @@ are its boundary, and `ATTACH` through `execute_sql` can write any file the
 instance can write. A source type that signs in as the instance's own cloud
 identity, such as `bigquery`, `spanner` or `cloud-sql-postgres`, is also for
 admins only (`source_admin_only`), because its login is the instance's and not
-one the source names. A member's database source may not name the instance's own
+one the source names. So is a `redis` or `valkey` source with `useGCPIAM` set to
+anything but `false`. A member's database source may not name the instance's own
 services or a loopback address (`source_host_refused`).
 
 **IBM i certificates.** For each inline `type: ibmi` source, `apply` settles the TLS
@@ -1007,7 +1008,7 @@ and checks no certificate.
 | `secret_missing` | 1 | A `${NAME}` has no value, or a moved source did not send its values again |
 | `secret_invalid` | 1 | A value is empty, or holds a control character such as a tab or a line break |
 | `sqlite_admin_only` | 1 | A member declared a `type: sqlite` source, or named a SQLite connection |
-| `source_admin_only` | 1 | A member declared a source type that signs in as the instance's cloud identity, such as `bigquery` |
+| `source_admin_only` | 1 | A member declared a source type that signs in as the instance's cloud identity, such as `bigquery`, or a `redis` or `valkey` source with `useGCPIAM` set to anything but `false` |
 | `source_connection_not_found` | 1 | A source's `connection` names no personal or instance connection of yours |
 | `source_type_mismatch` | 1 | A source's `type` is not its connection's type |
 | `source_access_widened` | 1 | `access: read_write` beside a `read_only` connection |
