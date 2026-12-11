@@ -21,7 +21,7 @@ ixora company apply <file> [--dry-run]
 
 - **The instance must run with a company configured.** Otherwise every command exits `1` with `<instance> does not serve Company OS: its AgentOS runs without a company configured.`
 - **Routines need the scheduler.** A scheduled Routine fires only when the instance's scheduler is on, and `trigger` fails with `Server unavailable: Scheduler is not running` without it. See [Before you schedule](schedules.md#before-you-schedule).
-- **The instance must run agno 3.3.2 or later.** agno 3.3 renamed Products to Goals, so an older instance has no Goal routes and `goals` commands exit `1` there with the same `does not serve Company OS` message.
+- **The instance must run agno 3.3.3 or later.**
 - **Times** in tables are UTC (`2026-11-12 14:03`). In JSON they are epoch seconds, as the server sends them.
 
 ## Who can do what
