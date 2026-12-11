@@ -85,8 +85,7 @@ HEALTH
   Auth    jwt
 
 SIGNED IN AS
-  User                devuser (member)
-  Default connection  devuser@acmedev
+  User  devuser (member)
 
 MODELS (2)
   Default  anthropic:claude-sonnet-4-6 (environment)
@@ -106,18 +105,20 @@ AGENTS (1)
  ────────────────────────────────
   ibmi-agent   claude-sonnet-4-6
 
-TEAMS (1)
-  ID          MODEL
- ───────────────────────────────
-  ibmi-team   claude-sonnet-4-6
+TEAMS (2)
+  ID           MODEL
+ ────────────────────────────────
+  ibmi-team    claude-sonnet-4-6
+  superagent   claude-sonnet-4-6
 
 WORKFLOWS (0)
   (none)
 
-CONNECTIONS (1)
-  NAME              HOST                  USER      DEFAULT
- ──────────────────────────────────────────────────────────
-  devuser@acmedev   acmedev.example.com   DEVUSER   *
+CONNECTIONS (2)
+  NAME              TYPE       SCOPE      TARGET
+ ─────────────────────────────────────────────────────────────────────
+  devuser@acmedev   ibmi       personal   DEVUSER@acmedev.example.com
+  shop_ro           postgres   instance   shop_ro@db.example.com/shop
 
 OTHER
   Toolkits          2 (builtin 1, personal 1)
@@ -129,7 +130,7 @@ OTHER
 - **Instance**: `MCP` is the instance's MCP server (streamable HTTP). MCP clients authenticate with a service-account token. `ixora mcp add <client>` mints one and prints the client's configuration; see [`mcp`](runtime/mcp.md). `UI` shows for a local instance: `http://localhost:13000`, the release compose file's default.
 - **Health**: `GET /health` and its round trip, then the server build from `GET /info` beside the CLI's version. When the instance cannot be reached, the command prints the cause (for example `connect ECONNREFUSED 127.0.0.1:18000`), skips the other sections, and exits `2`.
 - **Users** and **Providers** are for admins. A member sees `admin only`.
-- **Connections** are yours only: `ixora connections list --all` shows every owner's (admin).
+- **Connections** are the ones you may use, of every type: your personal ones and the instance's. `ixora connections list --all` shows every owner's (admin).
 - Each section is read on its own. One that fails shows a short note in place of its content (`admin only`, `not permitted`, `not available on this server`, `no answer within 15 s`), and the command still exits `0`. Requests time out after 15 seconds unless `--timeout` sets another value.
 
 `-o json` prints one object. Each section holds its data, or `{"error": "…"}` when it failed.
@@ -146,9 +147,10 @@ OTHER
   "providers": { "error": "admin only" },
   "users": { "error": "admin only" },
   "agents": [ { "id": "ibmi-agent", "model": "claude-sonnet-4-6" } ],
-  "teams": [ { "id": "ibmi-team", "model": "claude-sonnet-4-6" } ],
+  "teams": [ { "id": "ibmi-team", "model": "claude-sonnet-4-6" }, { "id": "superagent", "model": "claude-sonnet-4-6" } ],
   "workflows": [],
-  "connections": [ { "name": "devuser@acmedev", "host": "acmedev.example.com", "port": 8076, "user": "DEVUSER", "default": true } ],
+  "connections": [ { "name": "devuser@acmedev", "type": "ibmi", "scope": "personal", "target": "DEVUSER@acmedev.example.com" },
+                   { "name": "shop_ro", "type": "postgres", "scope": "instance", "target": "shop_ro@db.example.com/shop" } ],
   "toolkits": { "count": 2, "by_scope": { "builtin": 1, "personal": 1 } },
   "schedules": { "count": 0 },
   "service_accounts": { "active": 1 }

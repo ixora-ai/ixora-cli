@@ -150,8 +150,9 @@ ixora components delete night-ops-team
 [`restore`](#restore-component_id).
 
 For an agent this is the same as [`ixora agents delete`](agents.md#delete-agent_id):
-its bindings are removed, and every schedule that targets it is disabled until
-you restore it and resume the schedule.
+an `ixora/v3` agent's sources, their secrets and its managed connections are
+removed, and every schedule that targets it is disabled until you restore it,
+apply its manifest again, and resume the schedule.
 
 `-o json` prints `{"component_id": "<id>", "action": "archived"}`.
 
@@ -170,7 +171,7 @@ Clears `deleted_at`, so the component appears in `list` and `get` again.
 
 - A live component exits `1` with `API error (409): Component is not archived`.
 - An unknown id exits `1` with a not-found error.
-- A restored agent has no bindings. Bind it again with `ixora agents bind`.
+- A restored `ixora/v3` agent has no sources. Apply its manifest again, with its secrets: `ixora agents apply <dir>`.
 
 `-o json` prints `{"component_id": "<id>", "action": "restored"}`.
 

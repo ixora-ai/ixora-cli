@@ -33,8 +33,8 @@ ixora agents toolsets list|get …
 Every subcommand accepts the [global flags](../global-options.md) (`--instance`,
 `--url`, `--key`, `--json`, `-o`, …).
 
-On an instance that sets `IXORA_SYSTEM_ID`, built-in agent ids carry it as a
-suffix, for example `ibmi-agent--prod`. Copy the exact id from `ixora agents list`.
+On an instance that sets `IXORA_SYSTEM_ID`, code-defined ids carry it as a
+suffix, for example `ibmi-team--prod`. Copy the exact id from `ixora agents list`.
 
 ## Who can do what
 
@@ -234,6 +234,7 @@ message as `'\''`, or rephrase.
 
 ```bash
 ixora agents run ibmi-agent 'List the 10 largest tables in QSYS2'
+ixora agents run postgres-sales 'How many orders are open?'
 ixora agents run ibmi-agent '...' --stream
 ixora agents run ibmi-agent '...' --session-id <session_id>
 ixora agents run ibmi-agent '...' -o compact
@@ -339,8 +340,9 @@ refused with `override_connection_gone`.
 
 Three IBM i tools pause for your approval: `validate_and_run_sql` (ad-hoc
 SQL), `run_cl` (CL commands), and `run_write_tool` (a named tool that changes
-data). Named read-only SQL tools do not pause. A [toolkit](toolkits.md) tool
-listed under `confirm` pauses too. None of them pause when the agent's
+data). Named read-only SQL tools do not pause. A Toolbox tool marked
+`confirm: true` in the manifest pauses too, and so does a [toolkit](toolkits.md)
+tool listed under `confirm`. None of them pause when the agent's
 approval mode is `bypass` ([`set-approval`](#set-approval-agent_id-mode----clear----default)). The CLI caches the paused run
 for 24 hours and prints the next steps on stderr, so `-o json` and
 `-o compact` output on stdout stays clean:
@@ -1418,8 +1420,10 @@ ixora agents delete order-holds
 ```
 
 ```text
-Success: Agent order-holds archived (restore with `ixora components restore order-holds`).
+Success: Agent order-holds archived, and its sources, secrets and managed connections removed (restore with `ixora components restore order-holds`, then `ixora agents apply <dir>` with the secrets).
 ```
+
+An agent with no sources prints only `Success: Agent <id> archived (restore with ...)`.
 
 **`delete` archives; it does not erase.** It calls `DELETE /agents/{id}`, with
 the same semantics as [`components delete`](components.md#delete-component_id):

@@ -77,7 +77,7 @@ A record belongs to the user who created it (`Created by`, `Owner`). The member 
 - A record your service account created is yours too, whichever credential you use.
 - A Project or Task an agent proposes belongs to the user whose chat or Routine the agent ran in, so that user approves or accepts it.
 - A Task runs as its owner. A Routine runs as its owner.
-- A Routine or Task that reaches IBM i runs on the agent's [bindings](agents.md#bind-agent_id-slotconnection), whoever owns the bound connection: the same binding you reach by running the agent directly, and the same one a plain schedule uses. An unbound slot is refused (the API answers `409 bindings_required`); the CLI prints the refusal's sentence.
+- A Routine or Task that reaches a database runs on the agent's own [sources](agents.md#sources-agent_id--sources-check-agent_id): each source runs on the connection the agent was applied with, the same one a direct run or a plain schedule uses. When a source's connection was removed or its owner is disabled, a tool call on that source fails with the server's sentence, which names the `ixora agents apply --connection` command that fixes it.
 
 ### Agents in Company
 
@@ -385,11 +385,8 @@ Refusals:
 | An executor for a Task that is not in Backlog | `The executor is chosen when a Backlog Task is accepted or starts, and Task <id> is <status> on <executor>. Run ixora company tasks start <id> without --executor-type and --executor-id. To choose another, a Ready Task takes ixora company tasks accept <id> --executor-type <type> --executor-id <id>; any other moves back with ixora company tasks backlog <id> first.` |
 | A Backlog Task without an executor | `Task <id> is in Backlog. Accept it first with ixora company tasks accept <id>, or name its executor: ixora company tasks start <id> --executor-type agent --executor-id <id>.` |
 | The Project is proposed | `Task <id>'s Project is proposed. Approve it first with ixora company projects approve <project_id>.` |
-| An IBM i agent with an unbound profile (`409 bindings_required`) | `Run refused: <agent> has N profile unbound (...), and scheduled and Company runs use bindings only, never a default connection. Run: ixora agents bind <agent> <connection>` |
 | The earlier run is still being released from the queue | `Task <id>'s earlier run is still being released from the queue. Start it again in a few seconds; ixora company tasks get <id> shows its last run.` |
 | The last run completed and the Task is not In review or Ready (rare) | `Task <id>'s last run completed and the Task is <status>. Move it to review with ixora company tasks review <id>, then start or revise it.` |
-
-Company runs use profile bindings only, never a default connection. Bind the agent with the command the message names, then start again.
 
 - `--no-wait` returns once the run is queued. In a table it prints `Task <title> run <run_id> is <status>.`; under JSON output, `{run_id, session_id, status}`. A script that used `--no-wait` polls `ixora company tasks get <id> --json status,last_run`; running `start` again can start a new attempt once the first has finished.
 - `--dry-run` checks the Task exists and prints the plan, with the executor when one is given, without starting it.

@@ -2,8 +2,8 @@
 
 Two kinds of callers reach an instance:
 
-- **People** sign in with a password or a one-time code. Each person holds one [role](roles.md): `admin`, `member`, or a role an admin defines. People own connections and bindings.
-- **Service accounts** are machine identities for a product, a client application, a CI job, an MCP client, or a business process that calls the agents API. A person mints one that holds a role their own role covers. It runs as `sa:<name>` with its own sessions, memories, and traces. Its IBM i tools use its owner's connections. It reaches the agents, teams, and workflows its role allows, its owner's included.
+- **People** sign in with a password or a one-time code. Each person holds one [role](roles.md): `admin`, `member`, or a role an admin defines. People own personal connections and the agents they apply.
+- **Service accounts** are machine identities for a product, a client application, a CI job, an MCP client, or a business process that calls the agents API. A person mints one that holds a role their own role covers. It runs as `sa:<name>` with its own sessions, memories, and traces. An agent it runs uses the agent's own connections. It reaches the agents, teams, and workflows its role allows, its owner's included.
 
 A role is a named set of scopes. An admin defines roles with [`ixora roles`](roles.md), and what a person or a service account may do follows from the role it holds.
 
@@ -63,9 +63,9 @@ In a terminal, every command that talks to an instance ends with a dim line on s
 
 ```text
 $ ixora agents list -i prod
-  ID            RUNS AS                          MODEL                         APPROVALS   STATE
- ────────────────────────────────────────────────────────────────────────────────────────────────
-  order-holds   devuser@acmedev (your default)   anthropic:claude-sonnet-4-6   confirm     ready
+  ID            RUNS AS           MODEL                         APPROVALS   STATE
+ ────────────────────────────────────────────────────────────────────────────────
+  order-holds   devuser@acmedev   anthropic:claude-sonnet-4-6   confirm     ready
 prod · devuser · member
 ```
 
@@ -156,7 +156,7 @@ Success: Signed out of prod: sign-in key revoked and removed.
 
 ## `whoami`
 
-Shows who the instance thinks you are, your role, your scopes, and your [default connection](connections.md#default-name----clear).
+Shows who the instance thinks you are, your role, your scopes, and the credential you signed in with.
 
 ```text
 $ ixora whoami -i prod
@@ -164,7 +164,6 @@ User:                devuser
 Kind:                user
 Role:                analyst
 Scopes:              agents:read, agents:run, config:read, sessions:read
-Default connection:  devuser@acmedev
 Signed in with:      cli key ixp_2mWc… (devuser-laptop), expires 2026-12-22
 ```
 
@@ -177,13 +176,11 @@ Kind:                service account (owner devuser)
 Role:                ops
 Owner role:          analyst
 Scopes:              agents:read, agents:run
-Default connection:  devuser@acmedev (devuser's)
 Signed in with:      agno_pat_… (ci-nightly), expires 2026-10-23
 ```
 
 - `Role` is the role you hold. A service account shows two: its own `Role`, and the `Owner role` its scopes may never exceed. An account minted before roles shows `Role: (none: minted before roles)`.
 - `Scopes` are what you may do now: the scopes of your role. A role with more than five scopes shows its count and the first and last few. An admin's scopes show as `agent_os:admin`. A service account shows the scopes stored on the account, which are its role's scopes within its owner's role.
-- A service account shows its owner's default connection, because its IBM i tools run on its owner's connections.
 - A bootstrap key (set with `IXORA_ADMIN_TOKEN_SHA256`) shows as `bootstrap key (ixp_…), never expires`.
 - A service-account token shows as its `agno_pat_` prefix and the service account's name, never any part of the secret.
 - `-o json` prints the `/auth/me` payload with every scope.
@@ -299,14 +296,12 @@ Success: devuser is now analyst.
 Disable devuser on prod? This will:
   - sign devuser out everywhere
   - revoke devuser's 1 active service account: ci-nightly
-  - make 1 binding on devuser's connections refuse at the next tool call: order-holds → devuser/devuser@acmedev
+  - make the agent source on devuser's connections refuse at the next tool call: order-holds → devuser/devuser@acmedev
   - refuse schedules owned by devuser or sa:ci-nightly when they fire
 Continue? (y/N) y
 Success: Disabled devuser.
   Sign-in keys:      2 revoked
   Service accounts:  revoked ci-nightly
-  Bindings:          order-holds/default (devuser/devuser@acmedev) refuses with connection_owner_disabled.
-                     Rebind: ixora agents bind order-holds default=<connection>
   Schedules:         owners devuser, sa:ci-nightly are refused when they fire
   Kept:              devuser's connections devuser@acmedev and their sealed passwords.
                      Remove them with: ixora connections remove devuser/devuser@acmedev
@@ -314,7 +309,7 @@ Success: Disabled devuser.
 
 - Revokes every sign-in key and service account the user owns.
 - The user's next request, from an open CLI or UI, fails with ``Your sign-in on prod was revoked. Sign in again with `ixora login -i prod`. (401 session_revoked)``.
-- The user's connections and passwords stay. A binding on one of them refuses until the agent is bound to another connection.
+- The user's connections and passwords stay. An agent whose source runs on one of their personal connections refuses its runs (`409 connection_owner_disabled`) until its owner or an admin applies it with `--connection <source>=<name>` to name another connection. Instance connections the user added keep working.
 - The user's personal toolkits and header values stay, but the toolkits stop working: agents run without them, and `ixora toolkits test` fails with `409 toolkit_owner_disabled`. Instance toolkits the user added keep working. See [Whose credentials a run uses](toolkits.md#whose-credentials-a-run-uses).
 - The confirmation lists what will change. `--yes` skips it and is required without a terminal.
 - With no name, a terminal lists the users not yet disabled, except you, then confirms as above. To disable yourself, give your name.
@@ -345,7 +340,6 @@ Remove devuser (member, active) from prod? This deletes, for good:
   Service accounts:  ci-nightly
   Toolkits:          github
   Agents:            order-holds
-  Bindings:          order-holds/default (devuser@acmedev)
   Rows:              41 rows in 11 tables
     ai.agno_memories          6
     ai.agno_runs              12
@@ -360,13 +354,13 @@ Success: Removed devuser. The name is free for a new invite.
 - Deletes the user and everything stored for them. This cannot be undone. To keep their data, disable them instead.
 - What goes:
   - their sign-in keys, one-time codes, and service accounts;
-  - their connections, their default among them, and the sealed passwords;
+  - their personal connections and the sealed passwords;
   - their personal toolkits and header values;
   - the agents, teams, and workflows they or their service accounts own;
   - everything stored under their name or `sa:<account>`: sessions, runs, memories, learnings, traces, schedules, approvals, personal skills, and knowledge they added.
-- Bindings on their connections are deleted: those agents' slots become unbound until someone binds them again. Other users' schedules aimed at the removed agents are disabled.
+- Other users' `ixora/v3` agents lose the sources that ran on the removed user's connections: such an agent needs its manifest applied again, with its secrets, before it runs. Other users' schedules aimed at the removed agents are disabled.
 - What stays:
-  - instance toolkits they added, which become yours (their header values are sealed again under you);
+  - instance toolkits and instance connections they added, which become yours (their secrets are sealed again under you);
   - instance skills they pushed;
   - the vault audit trail.
 - The preview is a dry run of the same removal. `--yes` skips it and is required without a terminal. `-o json` prints the result.
@@ -402,8 +396,7 @@ Success: Created service account ci-nightly (principal sa:ci-nightly, owner devu
 Token (shown once; put it in your CI secret store now):
   agno_pat_5vNq3XkR9tLm2WcY7bP0dJ4hF8sA1gE6uZ3iO5nK7qT
 Role: ops (2 scopes)
-Runs as sa:ci-nightly. IBM i tools use devuser's connections: the agent's bindings, or devuser's
-default connection for agents devuser applied.
+Runs as sa:ci-nightly. An agent it runs uses the agent's own connections.
 ```
 
 | Flag | Purpose |
@@ -525,7 +518,7 @@ To widen or narrow what the product may do later, edit the role: `ixora roles ed
 
 The product runs `order-holds` whoever applied it, because the role grants it and the agent is published. If you applied it, you stay its owner: the account can run it but not change it.
 
-The product's runs use your connections: the agent's bindings, or your default connection for built-in agents and agents you applied.
+The product's runs use the agent's own connections: each source runs on the connection the agent was applied with, as it does for every caller.
 
 ---
 

@@ -30,7 +30,7 @@ ixora connections update [name] [-f <file> | --set key=value… --unset key… -
 ixora connections remove [name...] [--scope …]
 ```
 
-To read an IBM i as one of your connections while you build an agent, see [`ixora explore`](explore.md).
+To read a database as one of your connections while you build an agent, see [`ixora explore`](explore.md).
 
 ---
 

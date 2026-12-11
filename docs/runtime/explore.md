@@ -4,7 +4,8 @@ Reads a database through the instance as one of your [connections](connections.m
 
 Most of this page describes IBM i connections. [On a Toolbox connection](#on-a-toolbox-connection) says what differs on the other types.
 
-- Exploration is read-only, whatever the connection's `access` allows.
+- On an IBM i connection, exploration is read-only whatever the connection's `access` allows: the instance caps `access` at `read call` and accepts only SELECT, WITH, and VALUES ([What read-only means on IBM i](#what-read-only-means-on-ibm-i)).
+- On a Toolbox connection, `sql` has no statement gate and runs whatever the login's grants allow. A `read_only` postgres or mysql connection starts each session read-only and a `read_only` sqlite file opens read-only, but those are defaults, not limits. `tool` refuses a manifest tool marked `confirm: true` on every type.
 - The password stays in the instance's vault. The CLI never sees it.
 - It works the same on a local instance and on a remote one.
 - It does not use the host `ibmi` CLI, which keeps its own sign-ons.
@@ -28,7 +29,7 @@ ixora explore [-c, --connection <name>] <command>
 
 - `-c` takes a connection name or ID. It works before or after the command: `ixora explore -c devuser@acmedev tables ORDLIB` or `ixora explore tables ORDLIB -c devuser@acmedev`.
 - `-c` is required. Without it, the command sends nothing and exits `1` with `Name a connection: ixora explore -c <connection> …`.
-- You explore only as your own connections, admins included. An admin who names another user's connection (`<owner>/<name>`) gets `403 connection_not_owned`; for a member it is `404 connection_not_found`.
+- You explore as your own personal connections or as an instance connection. Only its owner explores a personal connection, admins included: an admin who names another user's connection (`<owner>/<name>`) gets `403 connection_not_owned`, and for a member it is `404 connection_not_found`. Only an admin explores a `sqlite` connection.
 - Connection names resolve per instance. Pass the same `--instance` to every command while you build an agent.
 
 ---
@@ -45,7 +46,7 @@ ixora explore [-c, --connection <name>] <command>
 | `validate [--] <statement>` | Parse a statement with the connection's naming and list the objects it references. Nothing runs, and it does not check that the objects exist |
 | `sql [--limit <n>] [--] <statement>` | Run one read-only statement: SELECT, WITH, or VALUES. Returns 100 rows by default |
 | `services [--filter <pattern>]` | List IBM i SQL services (`QSYS2.SERVICES_INFO`). `--filter` is a LIKE pattern on the upper-case `SERVICE_NAME`, such as `'ACTIVE_JOB%'` |
-| `tool <name> <manifest> [--param <name=value>]... [--limit <n>]` | Run one SQL tool from an agent manifest, read-only, with its parameters bound as the agent binds them ([below](#testing-a-tool-before-apply)) |
+| `tool <name> <manifest> [--param <name=value>]... [--limit <n>]` | Run one SQL tool from an agent manifest, of any source type, with its parameters bound as the agent binds them. A `confirm: true` tool is refused ([below](#testing-a-tool-before-apply)) |
 
 ```bash
 ixora explore -c devuser@acmedev tables ORDLIB
@@ -53,6 +54,13 @@ ixora explore -c devuser@acmedev columns ORDLIB ORDHDR
 ixora explore -c devuser@acmedev describe ordlib.ordhdr
 ixora explore -c devuser@acmedev validate -- 'SELECT * FROM ORDLIB.ORDHDR'
 ixora explore -c devuser@acmedev sql --limit 5 -- 'SELECT ORDNO, STATUS FROM ORDLIB.ORDHDR'
+```
+
+The same commands read a Postgres, MySQL, or SQLite connection; [On a Toolbox connection](#on-a-toolbox-connection) lists which ones each type has:
+
+```bash
+ixora explore -c shop_ro tables public
+ixora explore -c shop_ro columns public orders
 ```
 
 ### Passing a statement
@@ -96,7 +104,7 @@ ixora explore -c shop_ro sql -- 'SELECT count(*) FROM orders'
 
 ---
 
-## What read-only means
+## What read-only means on IBM i
 
 - The explore job opens with the connection's JDBC options, except that `access` is at most `read call`: `all` becomes `read call`.
 - `sql` and `tool` accept one SELECT, WITH, or VALUES statement. They refuse:
@@ -164,7 +172,8 @@ Exit codes:
 `tool` runs one SQL tool from the manifest you are about to apply, as the `-c` connection. The tool's source type must be the connection's type (`400 source_type_mismatch` otherwise):
 
 ```bash
-ixora explore -c devuser@acmedev tool holds_by_customer ./order-holds --param customer=ACME --limit 5
+ixora explore -c devuser@acmedev tool holds_by_customer ./order-holds --param customer=ACME --limit 5   # IBM i
+ixora explore -c shop_ro tool orders_by_status ./order-status --param status=open --limit 5           # Postgres
 ```
 
 - `<manifest>` is the manifest file or folder, as `ixora agents apply` takes it. The CLI finds the tool in the manifest's `tools` or in one of its `tool_files`. It sends the tool's document without its `source`, with the type of the source it names; an `ibmi-sql` tool's source must be an `ibmi` source.

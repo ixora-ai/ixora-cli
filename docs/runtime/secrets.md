@@ -12,7 +12,7 @@ Model provider keys are not secrets. Store them with [`ixora models providers ad
 
 Related:
 
-- IBM i passwords belong to [connections](connections.md), not to secrets.
+- Database passwords, IBM i included, belong to [connections](connections.md), not to secrets.
 
 ```bash
 ixora secrets set [NAME] [--value-stdin]

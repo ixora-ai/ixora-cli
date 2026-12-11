@@ -22,16 +22,17 @@ Team runs work like [agent runs](agents.md). This page covers what differs. Exam
 
 ---
 
-## IBM i connections in a team run
+## Connections in a team run
 
-Each IBM i tool call runs on a connection chosen for the agent that makes the call:
+Each member of a team runs on its own sources: its tool calls, of any source type, use the connections the member's manifest was applied with, whoever runs the team. A stored team's leader has no tools, so every database call is a member's call. A team run takes no connection override (`400 override_not_supported`), and a scheduled team run uses the same connections.
 
-1. The connection bound to that agent with `ixora agents bind`.
-2. Otherwise, your default connection (`ixora connections default`). It covers built-in agents and agents you applied.
+The built-in `ibmi-team` works differently. Its leader and members are code-defined, and every IBM i tool call they make runs on source `system` of the applied manifest agent `ibmi-agent`. Until an admin applies `ibmi-agent`, a run of the team is refused with `409 connection_required`. The agent is an example manifest in the Ixora repository, and an admin applies it from the root of that repository:
 
-A team leader with IBM i tools has its own slot. An admin binds it like a built-in agent: `ixora agents bind ibmi-team <connection>`. A member is bound under its member id (the `Members` row of `teams get`), not the id `ixora agents list` shows. When neither rule gives a connection, the tool call is refused and the error names the command that fixes it.
+```bash
+ixora agents apply examples/ibmi-agents/ibmi-agent --connection system=<connection>
+```
 
-Scheduled team runs use bindings only. See [`schedules`](schedules.md). For connections and bindings, see [`connections`](connections.md).
+For connections, see [`connections`](connections.md). For scheduled runs, see [`schedules`](schedules.md#connections).
 
 ---
 
@@ -370,6 +371,6 @@ ixora teams compact ibmi-team <session_id>
 
 ## See also
 
-- [`agents`](agents.md): runs, confirmations, bindings
+- [`agents`](agents.md): runs, confirmations, sources
 - [`schedules`](schedules.md): run a team on a cron schedule
 - [`sessions`](sessions.md) and [`traces`](traces.md): inspect a finished run

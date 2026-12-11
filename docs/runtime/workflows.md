@@ -16,7 +16,7 @@ ixora workflows cancel <workflow_id> <run_id>
 
 The IBM i Core pack ships no workflows, so `workflows list` is empty until a pack or a stored [component](components.md) adds one. Examples use `nightly-audit`; substitute an id from `ixora workflows list`.
 
-Workflow runs work like [agent](agents.md) and [team](teams.md) runs. This page covers what differs. IBM i tool calls in a workflow pick their connection the same way as in a team run: the calling agent's binding, else your default connection. Scheduled workflow runs use bindings only; see [`schedules`](schedules.md).
+Workflow runs work like [agent](agents.md) and [team](teams.md) runs. This page covers what differs. Each agent in a workflow runs on its own sources and the connections it was applied with, as in a [team run](teams.md#connections-in-a-team-run). A code-defined workflow with IBM i tools runs them on source `system` of the applied `ibmi-agent`. Scheduled workflow runs use the same connections; see [`schedules`](schedules.md#connections).
 
 ---
 

@@ -19,7 +19,7 @@ ixora interfaces remove slack [--agent <id> | --team <id>]
 
 Anyone in the Slack workspace who can message the bot can use it. A Slack member needs no Ixora user.
 
-- A Slack run has no Ixora user. Its tool calls run only on the connections bound to the agent's profile slots ([`ixora agents bind`](agents.md)). Nobody's default connection is used. A tool whose slot has no binding fails with an error that names the slot.
+- A Slack run has no Ixora user. Its tool calls run on the connections the agent's sources were applied with, as every run of the agent does ([`ixora agents get`](agents.md#get-agent_id) lists them), so each connection's login decides what anyone who can message the bot can do. A Slack run cannot run the agent on other connections.
 - The session and its memory are kept under the member's Slack user ID.
 - When a tool call pauses for approval, the bot posts the request in the thread. The member who sent the message approves or rejects it there. A Slack run always pauses for a tool that needs approval, also when the agent's approval mode is `bypass`.
 - A bot for Ixora Assistant needs `--default-role`. Every Slack member holds that role on Ixora Assistant, which decides what they can read and run through it.

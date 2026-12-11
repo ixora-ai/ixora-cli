@@ -137,7 +137,7 @@ Knowledge ID:  b31b2ccd-102a-e7d7-6d94-02ffd86288b3
 Agents:        dock-helper
 ```
 
-When no knowledge base has that ID, `get` shows the content with that ID instead. See [`get <content_id>`](#get-content-id).
+When no knowledge base has that ID, `get` shows the content with that ID instead. See [`get <content_id>`](#get-content_id).
 
 ---
 
