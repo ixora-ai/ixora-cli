@@ -36,6 +36,7 @@ ixora schedules trigger <id>
 
 - The owner is the person who created it, or `sa:<name>` for a service account. `get` and `list` show it as `Owner`.
 - A fired run runs as the owner: its session and traces belong to the owner. If the owner is disabled, each fire is refused (`401 schedule_owner_inactive`).
+- A schedule with no owner, which only a schedule written before owners were recorded can be, may not run or continue a stored agent or team. Each such fire fails with `403 run_owner_required`: `This run has no owner: a schedule or task must belong to a user or service account to run an agent or team.` The same refusal applies to a Company Task that nobody accepted.
 - Members see and manage only their own schedules. Admins see all.
 - A member can schedule only the run endpoint of an agent, team, or workflow they can run. Any other endpoint is admin only (`403 Only admins can schedule an endpoint that is not a run endpoint`).
 

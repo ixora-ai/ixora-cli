@@ -122,7 +122,7 @@ Read `sources[]` in the diff: each source's `connection` (`name`, `scope`, `owne
 
 **Lending is the user's decision.** When a source names the applier's personal connection and the agent does not use it yet, everyone who may run the agent runs on that connection. Diff lists it under `lends[]`. Without a terminal, `apply` then stops with `lend_confirmation_required` and writes nothing. Show the user the lend line and wait: on their yes, apply with `--yes`; or map the source to an instance connection with `--connection`. `--yes` also trusts the certificate of each new inline IBM i source, so never add it on your own.
 
-An `apply` reports `created`, `updated` or `unchanged`. A source error names the fix: `source_connection_not_found` (no connection of that name for you; map it with `--connection`), `source_type_mismatch`, `source_access_widened` (`access: read_write` beside a read-only connection), `sqlite_admin_only`, `toolbox_rejected` (Toolbox refused the document or could not sign on).
+An `apply` reports `created`, `updated` or `unchanged`. A source error names the fix: `source_connection_not_found` (no connection of that name for you; map it with `--connection`), `source_type_mismatch`, `source_access_widened` (`access: read_write` beside a read-only connection), `sqlite_admin_only`, `source_admin_only` (a type that signs in as the instance's cloud identity, such as `bigquery`, is for admins only), `toolbox_rejected` (Toolbox refused the document or could not sign on).
 
 ### Database guidance
 

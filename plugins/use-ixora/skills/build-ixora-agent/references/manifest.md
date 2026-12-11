@@ -221,6 +221,7 @@ Apply compares the new definition with the current version. When nothing differs
 | `secret_missing` | An inline source's `${NAME}` has no value. The user exports it or answers the prompt. |
 | `source_pin_required` | A new inline ibmi source has no certificate pin. See [ibmi.md](ibmi.md). |
 | `sqlite_admin_only` | Only an admin applies a SQLite source. |
+| `source_admin_only` | Only an admin applies a source type that signs in as the instance's cloud identity, such as `bigquery`. |
 | `source_host_refused` | A member's inline source points at a local address or the instance's own services. Use another host, or an admin's connection. |
 | `toolbox_rejected` | Toolbox refused the source document, could not reach the database, or the login was refused. The message names the field or the error. |
 | `prebuilt[…]: exclude and confirm are for Toolbox sources` | Remove them from the ibmi entry. |

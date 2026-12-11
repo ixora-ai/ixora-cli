@@ -88,7 +88,7 @@ The CLI resolves each `${NAME}` from the environment or a prompt. Without a term
 
 ### Scope and who may add
 
-`--scope instance` needs an admin (`403 admin_required`). A `sqlite` connection is admin only on every surface (`403 sqlite_admin_only`), because SQL on a SQLite file can write any file the instance can write. A member's document may not point at the instance's own addresses, such as `127.0.0.1`, link-local and metadata addresses, or the stack's services (`400 source_host_refused`). The same check applies to an admin's instance connection.
+`--scope instance` needs an admin (`403 admin_required`). A `sqlite` connection is admin only on every surface (`403 sqlite_admin_only`), because SQL on a SQLite file can write any file the instance can write. A connection whose type signs in as the instance's own cloud identity, such as `bigquery`, `spanner` or `cloud-sql-postgres`, is admin only in the same way (`403 source_admin_only`), because its login is the instance's and not one the document names. A member's document may not point at the instance's own addresses, such as `127.0.0.1`, link-local and metadata addresses, or the stack's services (`400 source_host_refused`). The same check applies to an admin's instance connection.
 
 ### An IBM i connection
 
@@ -293,6 +293,7 @@ An IBM i also disables a user profile after a few rejected sign-ons in a row (`Q
 | `secret_invalid` | 400 | A value is empty or has a control character |
 | `admin_required` | 403 | An instance connection, or `list --all`, needs an admin |
 | `sqlite_admin_only` | 403 | Only an admin adds, changes, checks or explores a SQLite connection |
+| `source_admin_only` | 403 | Only an admin adds, changes, checks or explores a connection whose type signs in as the instance's cloud identity |
 | `connection_not_owned` | 403 | Another owner's personal connection, where only the owner may act |
 | `rate_limited` | 429 | A sign-on was held: see [Sign-on limits](#sign-on-limits) |
 | `certificate_mismatch` | 400 | The IBM i daemon presents a certificate other than the pinned one. If the change is expected, run `update <name> --trust-new-certificate` |

@@ -80,7 +80,8 @@ The first line says what the apply did:
 - `--expect-version <n>` stops with `409 version_conflict` when the team's current version is not `n`.
 - The version records where the file came from in git, as `agents apply` does.
 - A warning, such as a model the instance catalog does not hold, prints on stderr.
-- `-o json` prints the instance's answer: `team_id`, `action` (`created`, `updated`, `repinned` or `unchanged`), `version`, `previous_version`, `source`, `previous_source`, `changes`, `warnings`, and `members[]` with `agent_id`, `name`, `pinned_version`, `previous_pinned_version`, `current_version` and `state`.
+- When an admin applies or diffs a change to a team that someone else owns, the instance adds a warning that names the owner: `Owned by alice, not you: this apply changes their team and the owner stays alice.` An apply never changes a team's owner.
+- `-o json` prints the instance's answer: `team_id`, `action` (`created`, `updated`, `repinned` or `unchanged`), `version`, `previous_version`, `source`, `previous_source`, `changes`, `warnings`, `owner` (the team's owner, or you on a create), and `members[]` with `agent_id`, `name`, `pinned_version`, `previous_pinned_version`, `current_version` and `state`.
 
 Anyone who may apply an agent may apply a team, if they may also run each member (`agents:<id>:run`), because the team's runs need that scope too. The first apply makes you the team's owner, and afterwards only the owner or an admin may apply to it or delete it.
 
@@ -192,6 +193,8 @@ sales-analyst changed its sources or tools after shop-team pinned it, so runs of
 | `gone` | The member is archived. |
 | `hidden` | You may not see the member (another person's draft, for example), so only its id and pinned version show. |
 
+`teams get` shows a stored team's owner in an `Owner` row, read from `GET /components/<team_id>`, and `-o json` adds `owner`. A code-defined team such as Ixora Assistant has no owner, so the row is left out and `owner` is `null`.
+
 With `-o json`, a stored team's answer also holds `member_pins[]`, in the shape of the members in `teams apply -o json`. Ixora Assistant (`superagent`) has no member table and no `member_pins`.
 
 ---
@@ -207,9 +210,9 @@ ixora teams set-model superagent anthropic:claude-opus-4-6 --member platform-bui
 ixora teams set-model                  # in a terminal: choose the team, then the model
 ```
 
-A team applied from a manifest is answered with ``Team '<team>' not found. Run `ixora teams list` to see available IDs.`` Its leader runs the manifest's `model` while the instance catalog holds it, else the instance default, so change the `model` in its `team.yaml` and run `ixora teams apply`.
+A team applied from a manifest is refused with `409 definition_managed`, and the CLI prints the instance's sentence: ``Team <team> is defined by a manifest: set model: in its manifest and run ixora teams apply.`` Its leader runs the manifest's `model` while the instance catalog holds it, else the instance default. An id that names no team prints ``Team '<team>' not found. Run `ixora teams list` to see available IDs.``
 
-- `[team_id]`: omit it in a terminal to choose from the instance's teams (`ixora teams list`). With no teams, it says to create one (`ixora teams apply <manifest>`).
+- `[team_id]`: omit it in a terminal to choose from the teams the instance serves from code. Teams applied from a manifest are not offered.
 - `[model]` is `provider:model-id`. Omit it in a terminal to choose from the instance's catalog (`ixora models list`).
 - Outside a terminal, or with `-o json` or `-o compact`, `set-model` never prompts: pass the team id and the model. A missing one is an error (exit `1`).
 - `--member <member_id>` targets a member, nested members included. Run `ixora teams get <team>` to see member IDs. They are not the ids `ixora agents list` shows. An empty value is rejected, and an unknown member fails with ``Team '<team>' or member '<member>' not found. Run `ixora teams get <team>` to see member IDs.``

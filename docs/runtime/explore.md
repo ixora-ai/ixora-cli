@@ -101,6 +101,7 @@ ixora explore -c shop_ro sql -- 'SELECT count(*) FROM orders'
 - A schema or table name that goes into a fixed query must be a plain identifier (letters, digits, `_` and `$`), else `422 invalid_identifier`.
 - `sql` has no statement gate. It runs whatever the login's grants allow. On a `read_only` postgres or mysql connection the session starts read-only, so a write fails with the database's read-only transaction error, and a `read_only` sqlite file opens with `mode=ro`, but those settings are defaults and not limits. On any other type Ixora sets nothing, and only the login's or identity's grants, or the type's own read-only field, bound what `sql` can do.
 - Only an admin explores a `sqlite` connection (`403 sqlite_admin_only`).
+- Only an admin explores a connection whose type signs in as the instance's cloud identity, such as `bigquery` (`403 source_admin_only`).
 
 ---
 

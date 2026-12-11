@@ -3,7 +3,7 @@
 Manage the model catalog of the targeted instance, its default model, and the model providers its models use. Changes made here apply without a restart.
 
 - **Catalog.** The models `agents run --model`, `agents set-model` and a manifest's `model:` accept. It has two sources:
-  - `environment`: the instance's environment defaults (`IXORA_AGENT_MODEL`, `IXORA_TEAM_MODEL`) and `IXORA_MODELS`. Only a restart changes them.
+  - `environment`: the instance's environment default (`IXORA_AGENT_MODEL`) and `IXORA_MODELS`. Only a restart changes them.
   - `api`: models an admin adds with `ixora models add`. They apply on the next request.
 - **Default model.** The model every agent, team member and team leader runs when nothing else names one. An admin sets it with `ixora models default`, and it wins over the environment default (`IXORA_AGENT_MODEL`). Agents on the default use a new one on their next request; a run in progress finishes on its model.
 - **Provider.** A named sign-on to a model API. Its name is the model-ID prefix: `vllm-lab:meta-llama/Llama-3.1-8B` runs on the provider `vllm-lab`.

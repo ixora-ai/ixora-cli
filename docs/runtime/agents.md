@@ -108,6 +108,7 @@ Agent:        order-holds
 Name:         Order Holds
 Description:  Reports orders stuck on hold and releases credit holds that qualify.
 Version:      version 4 (v1.1.0@3f9c2e1)
+Owner:        alice
 Model:        anthropic:claude-sonnet-4-6 (instance default)
 Approvals:    confirm (instance default)
 Files:        shared store acmedev-perf (read_write)
@@ -125,6 +126,9 @@ How to read it:
 - **`Version`.** The version and its git source, `<tag or branch>@<commit>`
   (see [the report](#the-apply-and-diff-report)). A built-in agent shows
   `code-defined`. An agent built in Studio shows `version <n> (built in Studio)`.
+- **`Owner`.** The user or service account that owns a stored agent: the one
+  that first applied it. The CLI reads it from `GET /components/<agent_id>`. A
+  code-defined agent has no owner, so the row is left out.
 - **`Model`.** The resolved model and the rule that picked it: `override`
   ([`set-model`](#set-model-agent_id-model----clear)), `manifest preference`, or
   `instance default`.
@@ -150,7 +154,7 @@ How to read it:
   source's state. Every user and every schedule runs on these connections.
 
 The JSON form is everything `GET /agents/{id}` returns (tools, model config,
-knowledge, …) plus `runtime`, the `GET /agents/{id}/runtime` payload:
+knowledge, …) plus `owner` (`null` when the agent has none) and `runtime`, the `GET /agents/{id}/runtime` payload:
 `source`, `version`, `source_ref`, `source_commit`, `dirty`, `runnable`,
 `allow_override`, `override_available`, `sources`, `model`, `approval` (`{mode, rule}`, `rule` is `override` or
 `default`), `schedules`.
@@ -306,6 +310,7 @@ reason and a hint:
 | `connection_not_found` | You may not name the connection, or it does not exist |
 | `override_type_mismatch` | The connection's type is not the source's |
 | `sqlite_admin_only` | A member named a `sqlite` connection |
+| `source_admin_only` | A member named a connection whose type signs in as the instance's cloud identity, such as `bigquery` |
 | `connection_owner_disabled` | The connection's owner is disabled |
 | `override_not_supported` | The run cannot take an override: a `--background` run |
 | `toolbox_at_capacity` | Every Toolbox process, or every call slot of the agent's process, is busy; try again in a few seconds |
@@ -952,7 +957,10 @@ send its values again (`secret_missing`).
 **Who may declare what.** A `type: sqlite` source is for admins only
 (`sqlite_admin_only`): a SQLite file has no login, so the instance's own files
 are its boundary, and `ATTACH` through `execute_sql` can write any file the
-instance can write. A member's database source may not name the instance's own
+instance can write. A source type that signs in as the instance's own cloud
+identity, such as `bigquery`, `spanner` or `cloud-sql-postgres`, is also for
+admins only (`source_admin_only`), because its login is the instance's and not
+one the source names. A member's database source may not name the instance's own
 services or a loopback address (`source_host_refused`).
 
 **IBM i certificates.** For each inline `type: ibmi` source, `apply` settles the TLS
@@ -996,6 +1004,7 @@ and checks no certificate.
 | `secret_missing` | 1 | A `${NAME}` has no value, or a moved source did not send its values again |
 | `secret_invalid` | 1 | A value is empty, or holds a control character such as a tab or a line break |
 | `sqlite_admin_only` | 1 | A member declared a `type: sqlite` source, or named a SQLite connection |
+| `source_admin_only` | 1 | A member declared a source type that signs in as the instance's cloud identity, such as `bigquery` |
 | `source_connection_not_found` | 1 | A source's `connection` names no personal or instance connection of yours |
 | `source_type_mismatch` | 1 | A source's `type` is not its connection's type |
 | `source_access_widened` | 1 | `access: read_write` beside a `read_only` connection |
@@ -1122,15 +1131,24 @@ switched off, never replaced by another model:
 Warning: reasoning_model 'openai:o3' is not in this instance's catalog; the agent runs with no reasoning step.
 ```
 
+When an admin applies or diffs a change to an agent that someone else owns,
+the instance adds a warning that names the owner. An apply never changes an
+agent's owner:
+
+```text
+Warning: Owned by alice, not you: this apply changes their agent and the owner stays alice.
+```
+
 **JSON.** With `-o json` both commands print the instance's response:
 
 ```text
 {agent_id, action, version, previous_version, source, previous_source,
- changes, warnings, findings, checks, suggested_requires, references,
+ changes, warnings, owner, findings, checks, suggested_requires, references,
  skills, toolkits, sources, lends}
 ```
 
 - `action` is `created`, `updated`, or `unchanged`.
+- `owner` is the agent's owner, or you on a create.
 - `source` and `previous_source` are `{ref, commit, dirty}`.
 - `suggested_requires` maps each checked source to what its tools use, in
   `requires` form: CL system names for files and libraries, `EXECUTE` on
