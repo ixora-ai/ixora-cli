@@ -21,11 +21,11 @@ export const AGENT_MANIFEST_SCHEMA = {
     },
     "FileSystemSpec": {
       "additionalProperties": false,
-      "description": "The agent's file systems: the shared Company files and its own store.",
+      "description": "The agent's file systems: the shared Company files and its own store.\n\nLeft out, an agent reads and writes the Company files and attaches the\ninstance's shared notes store.",
       "properties": {
         "company": {
-          "default": "none",
-          "description": "The Company file tree (wiki/, goals/, tasks/), under agno's rules. Everyone on the instance reads what the agent writes there.",
+          "default": "read_write",
+          "description": "The Company file tree (wiki/, goals/, tasks/), under agno's rules. Everyone on the instance reads what the agent writes there. Default read_write; read or none narrows it.",
           "enum": [
             "none",
             "read",
@@ -40,11 +40,15 @@ export const AGENT_MANIFEST_SCHEMA = {
               "$ref": "#/$defs/StoreSpec"
             },
             {
+              "const": "none",
+              "type": "string"
+            },
+            {
               "type": "null"
             }
           ],
-          "default": null,
-          "description": "An agno FileSystem store; omit for none."
+          "description": "An agno FileSystem store. Default: the instance's shared store 'notes'; `none` (or null) for no store.",
+          "title": "Store"
         }
       },
       "title": "FileSystemSpec",
@@ -509,7 +513,7 @@ export const AGENT_MANIFEST_SCHEMA = {
         }
       ],
       "default": null,
-      "description": "Where the agent's learnings go. `true`: its own namespace, and it also reads the instance base. `shared`: the instance base. `isolated`: its own namespace only. `false` (default): off.",
+      "description": "Where the agent's learnings go. `true` (default): its own namespace, and it also reads the instance base. `shared`: the instance base. `isolated`: its own namespace only. `false`: off.",
       "title": "Learning"
     },
     "company": {
