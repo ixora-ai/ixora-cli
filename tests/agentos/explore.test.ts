@@ -522,18 +522,18 @@ describe("explore commands", () => {
 
     it("prints the server's meta.note after the footer", async () => {
       const note =
-        "The schema filter 'main' was not applied to 2 of 2 rows, because list_tables on sqlite gave them no schema_name.";
+        "The schema filter 'main' was not applied to 2 of 2 rows, because list_tables on clickhouse gave them no schema_name.";
       requestFn.mockResolvedValueOnce({
         ok: true,
         command: "list_tables",
         data: [{ object_name: "customers" }, { object_name: "orders" }],
-        meta: { rows: 2, ran_as: "/data/shop.db", connection: "shop_db", via: "explore", note },
+        meta: { rows: 2, ran_as: "shop_ro@ch.example.com/shop", connection: "shop_ch", via: "explore", note },
         ixora: { tool: "list_tables", elapsed_ms: 3, source: "runtime" },
       });
-      await run(["explore", "-c", "shop_db", "tables", "main", "-o", "table"]);
+      await run(["explore", "-c", "shop_ch", "tables", "main", "-o", "table"]);
       expect(stdout()).toContain("customers");
       expect(stdout()).not.toContain(note);
-      expect(stderr()).toContain(`/data/shop.db via shop_db · 2 rows · 3 ms\nNote: ${note}\n`);
+      expect(stderr()).toContain(`shop_ro@ch.example.com/shop via shop_ch · 2 rows · 3 ms\nNote: ${note}\n`);
     });
 
     it("prints a nested value as JSON in its table cell", async () => {
