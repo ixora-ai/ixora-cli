@@ -1106,7 +1106,7 @@ describe("roles commands", () => {
       expect(stderr()).toBe("Error: No terminal to confirm in. Pass --yes to reset without a prompt.\n");
     });
 
-    it("without a name chooses admin or member in a terminal, even when member was deleted", async () => {
+    it("without a name chooses a built-in role in a terminal, even when member was deleted", async () => {
       setTTY(true);
       selectFn.mockImplementation(choose("member"));
       confirmFn.mockResolvedValueOnce(true);
@@ -1117,6 +1117,7 @@ describe("roles commands", () => {
       expect(offered()).toEqual([
         { name: "admin", enabled: true },
         { name: "member", enabled: true },
+        { name: "scheduler", enabled: true },
       ]);
       expect(requestFn).toHaveBeenCalledWith("POST", "/auth/roles/member:reset");
     });
@@ -1125,14 +1126,14 @@ describe("roles commands", () => {
       await run("roles", "reset", "--yes");
 
       expect(requestFn).not.toHaveBeenCalled();
-      expect(stderr()).toBe("Error: Give a role name (admin or member), or run in a terminal to be asked\n");
+      expect(stderr()).toBe("Error: Give a role name (admin, member or scheduler), or run in a terminal to be asked\n");
     });
 
     it("refuses a role that is not built in, before any request", async () => {
       await run("roles", "reset", "ops", "--yes");
 
       expect(requestFn).not.toHaveBeenCalled();
-      expect(stderr()).toMatch(/^Error: .*Allowed choices are admin, member\./m);
+      expect(stderr()).toMatch(/^Error: .*Allowed choices are admin, member, scheduler\./m);
       expect(exitSpy).toHaveBeenCalledWith(1);
     });
   });

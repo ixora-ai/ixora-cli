@@ -27,7 +27,7 @@ const ACTIONS = ["read", "write", "delete", "run"] as const;
 /** Resources agno scopes per id: `agents:<agent-id>:run`. */
 const PER_RESOURCE = new Set(["agents", "teams", "workflows"]);
 /** The built-in roles `reset` restores. */
-const BUILTIN_ROLES = ["admin", "member"];
+const BUILTIN_ROLES = ["admin", "member", "scheduler"];
 /** The built-in role the instance's scheduler-worker account holds; it is locked. */
 const SCHEDULER_ROLE = "scheduler";
 const ROLE_NAME = /^[a-z][a-z0-9_-]{0,31}$/;
@@ -535,13 +535,13 @@ rolesCommand
 rolesCommand
   .command("reset")
   .addArgument(new Argument("[name]", "Built-in role to restore; omit it to choose in a terminal").choices(BUILTIN_ROLES))
-  .description("Restore admin or member to its shipped scopes (admin); a deleted member comes back")
+  .description("Restore a built-in role (admin, member or scheduler) to its shipped scopes (admin); a deleted member comes back")
   .option("--yes", "Reset without the confirmation prompt")
   .action(async (nameArg: string | undefined, _options, cmd: Command) => {
     try {
       let name = nameArg;
       if (name === undefined) {
-        if (!canPick(cmd)) throw needArgument("a role name (admin or member)");
+        if (!canPick(cmd)) throw needArgument("a role name (admin, member or scheduler)");
         name = await pickOne(
           "Role to reset",
           BUILTIN_ROLES.map((r) => ({ name: r, value: r })),
