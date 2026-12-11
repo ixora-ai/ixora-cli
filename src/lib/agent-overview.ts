@@ -121,8 +121,9 @@ const KEYLESS_PROVIDERS = new Set(["ollama"]);
 /**
  * What needs the caller's attention, most urgent first:
  *   * an agent that cannot run: a source's connection is gone or its owner is
- *     disabled (a manifest agent), or the built-in agent it runs on is not
- *     applied (a code agent)
+ *     disabled, or it was applied before its sources were stored (a manifest
+ *     agent), or it uses IBM i tools without a sources: block (a Studio or
+ *     code agent)
  *   * a model an agent resolves to whose provider has no key
  *     (`providers` null: the caller may not read them, so skip)
  */

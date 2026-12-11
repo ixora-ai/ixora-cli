@@ -31,7 +31,7 @@ AGENTS (5)
   mysql-support          support_ro                        anthropic:claude-sonnet-4-6   bypass      ready
   order-holds            no connection                     anthropic:claude-sonnet-4-6   confirm     not runnable
 
-Teams    ibmi-team, superagent
+Teams    superagent
 
 NEEDS ATTENTION (1)
   ! order-holds  not runnable: its manifest needs an apply, or a source's connection is gone or its owner disabled

@@ -90,4 +90,4 @@ A statement with a string literal or `$` in a name goes through a file: `ixora e
 | forgets earlier turns, or runs on settings you did not expect | `ixora agents inspect <id> --changed` shows what differs from agno's defaults (`add_history_to_context` is off by default); set `options:` in the manifest and re-apply | agent owner or admin |
 | does better on another model | `ixora agents set-model <id> <provider:model-id>` | agent owner or admin |
 
-A built-in agent's instructions cannot be changed. Teach it through learnings and knowledge, or build a custom agent.
+A code-defined agent's instructions (a pack declares one; the default deployment ships none) cannot be changed. Teach it through learnings and knowledge, or build a custom agent.

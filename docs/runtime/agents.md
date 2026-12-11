@@ -1,7 +1,8 @@
 # `ixora agents`
 
-Run agents, and build, version, and wire your own. A built-in agent ships with
-the instance's image. An agent you build is a **manifest** that you apply to an instance.
+Run agents, and build, version, and wire your own. A code-defined agent ships
+with the instance's image when one of the deployment's packs declares it (the
+default deployment declares none). An agent you build is a **manifest** that you apply to an instance.
 
 ```bash
 ixora agents list
@@ -52,8 +53,8 @@ show member` lists what your instance's role holds.
 - **The agent's owner or an admin** can apply new versions, roll back, set
   the default model, set the approval mode, and delete (archive) it. The owner
   is whoever first applied the agent. Anyone else gets `403 not_agent_owner`.
-- **Built-in agents** have no owner. Only an admin sets a built-in agent's
-  model or approval mode. No manifest can take a built-in agent's id.
+- **Code-defined agents** have no owner. Only an admin sets a code-defined
+  agent's model or approval mode. No manifest can take a code-defined agent's id.
 
 Sign-in and roles: [`access.md`](access.md).
 
@@ -135,8 +136,9 @@ How to read it:
 - **`Schedules`.** One per line; `(paused)` marks a paused one.
 - **`Runnable`.** `no` when the agent cannot run: a manifest applied before
   its sources were stored needs another apply, a source's connection was
-  removed or its owner disabled, or a code agent's built-in `ibmi-agent` is
-  not applied. [`ixora status`](status.md) names the fix.
+  removed or its owner disabled, or the agent uses IBM i tools without a
+  `sources:` block (a Studio or code-defined agent). [`ixora status`](status.md)
+  names the fix.
 - **`Override`.** Whether a person may run the agent's sources on other
   connections for one run with [`run --connection`](#run-agent_id-message):
   `not allowed`, `allowed`, or allowed but off while the agent uses a personal

@@ -105,10 +105,9 @@ AGENTS (1)
  ────────────────────────────────
   ibmi-agent   claude-sonnet-4-6
 
-TEAMS (2)
+TEAMS (1)
   ID           MODEL
  ────────────────────────────────
-  ibmi-team    claude-sonnet-4-6
   superagent   claude-sonnet-4-6
 
 WORKFLOWS (0)
@@ -147,7 +146,7 @@ OTHER
   "providers": { "error": "admin only" },
   "users": { "error": "admin only" },
   "agents": [ { "id": "ibmi-agent", "model": "claude-sonnet-4-6" } ],
-  "teams": [ { "id": "ibmi-team", "model": "claude-sonnet-4-6" }, { "id": "superagent", "model": "claude-sonnet-4-6" } ],
+  "teams": [ { "id": "superagent", "model": "claude-sonnet-4-6" } ],
   "workflows": [],
   "connections": [ { "name": "devuser@acmedev", "type": "ibmi", "scope": "personal", "target": "DEVUSER@acmedev.example.com" },
                    { "name": "shop_ro", "type": "postgres", "scope": "instance", "target": "shop_ro@db.example.com/shop" } ],
