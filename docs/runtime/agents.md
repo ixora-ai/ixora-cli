@@ -1423,9 +1423,10 @@ CLI approves each pause for that one run.
 
 Archive an agent. Only its owner or an admin can archive it. Anyone else gets
 `403 not_agent_owner`. `delete` archives agents only: a team or workflow id is
-not found, and the CLI points to
-[`ixora components delete <id>`](components.md#delete-component_id), which
-archives those.
+not found, and the CLI points to [`ixora teams delete <id>`](teams.md#delete-team_id)
+for a team and to
+[`ixora components delete <id>`](components.md#delete-component_id) for a
+workflow.
 
 ```bash
 ixora agents delete order-holds

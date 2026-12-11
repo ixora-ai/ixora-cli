@@ -450,12 +450,13 @@ describe("agents apply/diff", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it("delete of a team or workflow id points at components delete", async () => {
+  it("delete of a team or workflow id points at teams delete and components delete", async () => {
     agentsGetFn.mockRejectedValue(new APIError(404, "Agent not found"));
     await run("delete", "ops-team");
     expect(requestFn).not.toHaveBeenCalled();
     expect(stderr()).toContain("`agents delete` archives agents only");
-    expect(stderr()).toContain("ixora components delete ops-team");
+    expect(stderr()).toContain("archive a team with `ixora teams delete ops-team`");
+    expect(stderr()).toContain("a workflow with `ixora components delete ops-team`");
     expect(process.exitCode).toBe(1);
   });
 
@@ -465,6 +466,7 @@ describe("agents apply/diff", () => {
       new APIError(404, "Agent ops-team not found", undefined, undefined, { errorId: "agent_not_found" }),
     );
     await run("delete", "ops-team");
+    expect(stderr()).toContain("ixora teams delete ops-team");
     expect(stderr()).toContain("ixora components delete ops-team");
     expect(process.exitCode).toBe(1);
   });

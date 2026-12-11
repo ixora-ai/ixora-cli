@@ -1561,7 +1561,7 @@ agentsCommand
   .command("delete")
   .argument("<agent_id>", "Agent ID to archive")
   .description(
-    "Archive an agent (the id stays reserved; undo with `components restore`). An ixora/v3 agent's sources, their secrets and managed connections are removed: after a restore, run `agents apply` with the secrets. A team or workflow is archived with `components delete`",
+    "Archive an agent (the id stays reserved; undo with `components restore`). An ixora/v3 agent's sources, their secrets and managed connections are removed: after a restore, run `agents apply` with the secrets. Archive a team with `teams delete` and a workflow with `components delete`",
   )
   .option("--dry-run", "Verify the agent exists and emit the plan as JSON")
   .action(async (agentId: string, _options, cmd) => {
@@ -1595,7 +1595,7 @@ agentsCommand
     } catch (err) {
       if (err instanceof APIError && err.status === 404) {
         writeError(
-          `Agent '${agentId}' not found. \`agents delete\` archives agents only: archive a team or workflow with \`ixora components delete ${agentId}\`. Run \`ixora agents list\` to see agent IDs.`,
+          `Agent '${agentId}' not found. \`agents delete\` archives agents only: archive a team with \`ixora teams delete ${agentId}\` and a workflow with \`ixora components delete ${agentId}\`. Run \`ixora agents list\` to see agent IDs.`,
         );
         process.exitCode = 1;
         return;
