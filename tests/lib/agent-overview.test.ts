@@ -100,8 +100,8 @@ describe("findAttention", () => {
     ]);
   });
 
-  it("names the conversion for a Studio agent", () => {
-    expect(findAttention({ ...base, runtimes: [stuck("helper", "stored")] })).toEqual([
+  it.each(["stored", "code"] as const)("names the conversion for a %s agent with IBM i tools", (kind) => {
+    expect(findAttention({ ...base, runtimes: [stuck("helper", kind)] })).toEqual([
       {
         subject: "helper",
         problem: "not runnable: it uses IBM i tools without a sources: block",

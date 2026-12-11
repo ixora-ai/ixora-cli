@@ -164,13 +164,13 @@ export function findAttention(input: { runtimes: AgentRuntime[]; providers: Prov
 }
 
 /**
- * Why an agent cannot run, and the fix. A Studio agent with IBM i tools has
- * no sources. A manifest agent needs an apply: it was applied as ixora/v2 or
- * before its sources were stored, or a source's connection is gone or its
- * owner is disabled. The instance always reports a code agent as runnable.
+ * Why an agent cannot run, and the fix. A Studio or code-defined agent that
+ * cannot run has IBM i tools and no sources. A manifest agent needs an apply:
+ * it was applied as ixora/v2 or before its sources were stored, or a source's
+ * connection is gone or its owner is disabled.
  */
 function runFix(rt: AgentRuntime): Attention {
-  if (rt.source === "stored") {
+  if (rt.source === "stored" || rt.source === "code") {
     return {
       subject: rt.id,
       problem: "not runnable: it uses IBM i tools without a sources: block",
