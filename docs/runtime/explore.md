@@ -39,7 +39,7 @@ ixora explore [-c, --connection <name>] <command>
 | Command | What it does |
 |---|---|
 | `schemas [--filter <pattern>]` | List schemas, `Q*` and `SYS*` included, at most 100. `--filter` is a SQL LIKE pattern, such as `'ORD%'` |
-| `tables [schema]` | List the tables, views, and physical files in a schema, at most 100. The schema is required on IBM i |
+| `tables [schema]` | List the tables in a schema, or in every schema the login may read. On IBM i it lists views and physical files too, at most 100, and the schema is required |
 | `columns <schema> <table>` | List a table's columns (`QSYS2.SYSCOLUMNS2`) |
 | `related <library> <file> [--type <type>]` | List the objects that depend on a file: indexes, views, triggers, keys (`SYSTOOLS.RELATED_OBJECTS`). `--type` keeps one kind, such as `INDEX`, `VIEW`, `TRIGGER`, `FOREIGN KEY`, `LOGICAL FILE` |
 | `describe <schema.object> [--type <type>]` | Print the DDL of a qualified object (`QSYS2.GENERATE_SQL`). `--type`: `TABLE` (default), `VIEW`, `INDEX`, `PROCEDURE`, `FUNCTION`, … |
@@ -91,6 +91,8 @@ A connection of any type but `ibmi` runs on a Toolbox process that the instance 
 | `tool` | One tool of the manifest | The same | The same | The same |
 
 Which built-in tools a type has comes from its prebuilt toolset in MCP Toolbox. A type without one has only `tool`, which runs a tool of your manifest.
+
+`tables` lists what the type's Toolbox `list_tables` tool lists, and on Postgres, MySQL, and SQLite that tool lists no views. List the views with `sql`: `SELECT table_schema, table_name FROM information_schema.views` on Postgres and MySQL, and `SELECT name FROM sqlite_master WHERE type = 'view'` on SQLite.
 
 ```bash
 ixora explore -c shop_ro tables public

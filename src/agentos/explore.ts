@@ -385,7 +385,7 @@ exploreCommand
 exploreCommand
   .command("tables")
   .argument("[schema]", "Schema (library); required on IBM i, optional elsewhere (SQLite has none)")
-  .description("List the tables and views in a schema, or in every schema the login may read")
+  .description("List the tables in a schema (views and physical files too on IBM i), or in every schema the login may read")
   .action(async (schema: string | undefined, _options, cmd: Command) => {
     await explore(cmd, () => ({ op: "tables", ...(schema === undefined ? {} : { schema_name: schema }) }));
   });
