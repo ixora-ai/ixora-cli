@@ -2,6 +2,7 @@
  * An agent on an instance — its sources, the resolved model, versions — and
  * the plain-text reports `ixora agents apply|diff|get` print.
  */
+import { APIError, type AgentOSClient } from "@ibm/agentos-sdk";
 import {
   sourceLabel,
   type ApplyResponse,
@@ -248,11 +249,16 @@ export function filesText(filesystem: FileSystemView | undefined): string | null
  * model, approval mode, file systems, schedules (one per line), and whether
  * it runs. The sources table prints after them.
  */
-export function runtimeDetail(runtime: AgentRuntime, description: string | null): Array<[string, string]> {
+export function runtimeDetail(
+  runtime: AgentRuntime,
+  description: string | null,
+  owner: string | null = null,
+): Array<[string, string]> {
   const rows: Array<[string, string]> = [["Agent", runtime.id]];
   if (runtime.name) rows.push(["Name", runtime.name]);
   if (description) rows.push(["Description", description]);
   rows.push(["Version", versionLine(runtime)]);
+  if (owner) rows.push(["Owner", owner]);
   rows.push([
     "Model",
     runtime.model.id ? `${runtime.model.id} (${modelRuleLabel(runtime.model.rule)})` : "(none)",
@@ -284,4 +290,25 @@ export function overrideText(runtime: Pick<AgentRuntime, "source" | "allow_overr
   if (!runtime.allow_override) return "not allowed";
   if (!runtime.override_available) return "allowed, but off while the agent uses a personal toolkit";
   return "allowed (agents run --connection <source>=<name>)";
+}
+
+/**
+ * The owner (agno `user_id`) of a stored agent or team, from
+ * `GET /components/{id}`, for `agents get` and `teams get`. Null when the
+ * instance answers with an error (no stored row, or a caller without
+ * `components:read`), when the row is another component type, or when the
+ * row has no owner (a code-defined component).
+ */
+export async function componentOwner(
+  client: AgentOSClient,
+  id: string,
+  type: "agent" | "team",
+): Promise<string | null> {
+  try {
+    const component = await client.components.get(id);
+    return component.component_type === type ? (component.user_id ?? null) : null;
+  } catch (err) {
+    if (err instanceof APIError) return null;
+    throw err;
+  }
 }

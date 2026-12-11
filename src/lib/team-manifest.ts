@@ -73,7 +73,10 @@ export interface TeamApplyResponse {
   source: ManifestSource;
   previous_source: ManifestSource | null;
   changes: ManifestChange[];
+  /** The server's notices, such as the owner notice an admin gets for someone else's team. */
   warnings: string[];
+  /** The team's owner (agno user_id), or the caller on a create; an apply never changes it. */
+  owner: string | null;
   members: MemberPin[];
 }
 

@@ -221,6 +221,23 @@ describe("agents apply/diff", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it("an admin's apply and diff over another owner's agent print the owner notice, and JSON carries owner", async () => {
+    const notice = "Owned by alice, not you: this apply changes their agent and the owner stays alice.";
+    routeRequests({
+      response: applied({ action: "updated", version: 2, previous_version: 1, owner: "alice", warnings: [notice] }),
+    });
+    const file = write("agent.yaml", MANIFEST);
+    for (const command of ["apply", "diff"]) {
+      stderrSpy.mockClear();
+      await run(command, file);
+      expect(stderr()).toContain(`Warning: ${notice}`);
+    }
+
+    stdoutSpy.mockClear();
+    await run("apply", file, "-o", "json");
+    expect(JSON.parse(stdout()).owner).toBe("alice");
+  });
+
   it("names the connection that lacks an authority, prints the fix, and surfaces warnings", async () => {
     const calls = routeRequests({
       response: applied({

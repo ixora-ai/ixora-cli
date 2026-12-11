@@ -6,10 +6,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const teamsGetFn = vi.fn();
 const requestFn = vi.fn();
+const componentsGetFn = vi.fn();
 
 vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     teams = { get: teamsGetFn };
+    components = { get: componentsGetFn };
     request = requestFn;
   }
   class StubError extends Error {}
@@ -46,6 +48,7 @@ describe("teams get members", () => {
     process.exitCode = 0;
     // A code-defined team has no stored members route: 404, no member table.
     requestFn.mockRejectedValue(new NotFoundError("Not Found"));
+    componentsGetFn.mockRejectedValue(new NotFoundError("Not Found"));
     stdoutSpy = vi
       .spyOn(process.stdout, "write")
       .mockImplementation(() => true);

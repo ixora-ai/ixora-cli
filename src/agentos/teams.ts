@@ -28,6 +28,7 @@ import {
   writeWarning,
 } from "../lib/agentos-output.js";
 import { ManifestError } from "../lib/agent-manifest.js";
+import { componentOwner } from "../lib/agent-runtime.js";
 import {
   formatTeamReport,
   loadTeamManifest,
@@ -133,36 +134,37 @@ teamsCommand
       const client = getClient(cmd);
       teamId ??= await chooseTeam(cmd, client);
       const team = await client.teams.get(teamId);
-      // A stored team's pins; null for a code-defined team.
-      const pins = await teamMembers(client, teamId);
+      // A stored team's pins and owner; null for a code-defined team.
+      const [pins, owner] = await Promise.all([
+        teamMembers(client, teamId),
+        componentOwner(client, teamId, "team"),
+      ]);
 
       const format = getOutputFormat(cmd);
       if (format === "json") {
         outputDetail(
           cmd,
-          { ...(team as Record<string, unknown>), ...(pins ? { member_pins: pins } : {}) },
+          { ...(team as Record<string, unknown>), owner, ...(pins ? { member_pins: pins } : {}) },
           { labels: [], keys: [] },
         );
         return;
       }
 
       const modelDisplay = team.model?.model ?? team.model?.name ?? "N/A";
+      const rows: Array<[string, string, string]> = [
+        ["ID", "id", team.id ?? ""],
+        ["Name", "name", team.name ?? ""],
+        ["Mode", "mode", team.mode ?? ""],
+        ["Description", "description", team.description ?? ""],
+        ...(owner ? [["Owner", "owner", owner] as [string, string, string]] : []),
+        ["Model", "model", modelDisplay],
+        ["Members", "members", memberIds(team as Record<string, unknown>).join(", ")],
+      ];
 
-      outputDetail(
-        cmd,
-        {
-          id: team.id ?? "",
-          name: team.name ?? "",
-          mode: team.mode ?? "",
-          description: team.description ?? "",
-          model: modelDisplay,
-          members: memberIds(team as Record<string, unknown>).join(", "),
-        },
-        {
-          labels: ["ID", "Name", "Mode", "Description", "Model", "Members"],
-          keys: ["id", "name", "mode", "description", "model", "members"],
-        },
-      );
+      outputDetail(cmd, Object.fromEntries(rows.map(([, key, value]) => [key, value])), {
+        labels: rows.map(([label]) => label),
+        keys: rows.map(([, key]) => key),
+      });
       if (pins && pins.length > 0) {
         process.stdout.write(`\n${[...memberTable(pins), ...memberNotes(teamId, pins)].join("\n")}\n`);
       }

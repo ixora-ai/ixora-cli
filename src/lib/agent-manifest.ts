@@ -170,7 +170,10 @@ export interface ApplyResponse {
   source: ManifestSource;
   previous_source: ManifestSource | null;
   changes: ManifestChange[];
+  /** The server's notices, such as the owner notice an admin gets for someone else's agent. */
   warnings: string[];
+  /** The agent's owner (agno user_id), or the caller on a create; an apply never changes it. */
+  owner: string | null;
   /** Missing authorities of an ibmi source's login against its `requires`; `slot` is the source name. */
   findings: Finding[];
   checks: ToolCheck[];

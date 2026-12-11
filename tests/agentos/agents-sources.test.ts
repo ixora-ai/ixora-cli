@@ -13,6 +13,7 @@ import { join } from "node:path";
 
 const requestFn = vi.fn();
 const agentsGetFn = vi.fn();
+const componentsGetFn = vi.fn();
 const agentsRunFn = vi.fn();
 const confirmFn = vi.fn();
 
@@ -28,6 +29,7 @@ vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
     agents = { get: agentsGetFn, run: agentsRunFn };
+    components = { get: componentsGetFn };
   }
   class StubError extends Error {}
   class APIError extends Error {
@@ -210,6 +212,8 @@ describe("agents with ixora/v3 sources", () => {
     process.exitCode = 0;
     requestFn.mockReset();
     agentsGetFn.mockReset();
+    // No stored row by default: get shows no Owner row.
+    componentsGetFn.mockReset().mockRejectedValue(new APIError(404, "Component not found"));
     confirmFn.mockReset();
     delete process.env.SHOP_PASSWORD;
     delete process.env.PROD_PASSWORD;
@@ -410,7 +414,7 @@ describe("agents with ixora/v3 sources", () => {
         { resource: "Agent", identifier: "sales" },
       ).message,
     ).toBe("down\n  Check the agent's sources: ixora agents sources check sales");
-    for (const errorId of ["secret_invalid", "source_host_refused", "sources_changed", "sqlite_admin_only"]) {
+    for (const errorId of ["secret_invalid", "source_host_refused", "sources_changed", "sqlite_admin_only", "source_admin_only"]) {
       expect(describeError(new APIError(400, `refused: ${errorId}`, undefined, undefined, { errorId }))).toEqual({
         message: `refused: ${errorId}`,
         exitCode: 1,

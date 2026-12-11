@@ -139,7 +139,8 @@ describe("teams apply/diff/create/delete", () => {
     clearAgentOSContext();
     process.exitCode = 0;
     requestFn.mockReset();
-    componentsGetFn.mockReset();
+    // No stored row by default: get shows no Owner row.
+    componentsGetFn.mockReset().mockRejectedValue(new APIError(404, "Component not found"));
     componentsDeleteFn.mockReset();
     teamsGetFn.mockReset();
     teamsRunFn.mockReset();
@@ -249,6 +250,25 @@ describe("teams apply/diff/create/delete", () => {
     await run("apply", write("team.yaml", TEAM));
     expect(stdout()).toContain("Applied shop-team version 3 on test:28000\n  surface    mode coordinate → route\n");
     expect(stderr()).toContain("Warning: model 'x:y' is not in this instance's catalog");
+  });
+
+  it("an admin's apply over another owner's team prints the owner notice, and JSON carries owner", async () => {
+    const notice = "Owned by alice, not you: this apply changes their team and the owner stays alice.";
+    routeRequests({
+      apply: result({ action: "updated", version: 2, previous_version: 1, owner: "alice", warnings: [notice] }),
+      diff: result({ action: "updated", version: null, previous_version: 1, owner: "alice", warnings: [notice] }),
+    });
+    const file = write("team.yaml", TEAM);
+    await run("apply", file);
+    expect(stderr()).toContain(`Warning: ${notice}`);
+
+    stderrSpy.mockClear();
+    await run("diff", file);
+    expect(stderr()).toContain(`Warning: ${notice}`);
+
+    stdoutSpy.mockClear();
+    await run("apply", file, "-o", "json");
+    expect(JSON.parse(stdout()).owner).toBe("alice");
   });
 
   it("an agent manifest is pointed at agents apply, and a team manifest at teams apply, before any request", async () => {
@@ -451,6 +471,30 @@ describe("teams apply/diff/create/delete", () => {
     const out = stdout();
     expect(out).toContain("MEMBER      PINNED  CURRENT  STATE\nbobs-draft  2       -        hidden\n");
     expect(out).toContain("bobs-draft is an agent you may not see, so its name and current version are not shown.");
+  });
+
+  it("get shows the stored team's owner in an Owner row, and -o json adds owner", async () => {
+    teamsGetFn.mockResolvedValue({ id: "shop-team", name: "Shop Team", mode: "coordinate", members: [] });
+    componentsGetFn.mockResolvedValue({ component_id: "shop-team", component_type: "team", user_id: "alice" });
+    routeRequests({ members: [member("sales-analyst", "Sales Analyst")] });
+    await run("get", "shop-team");
+    expect(stdout()).toMatch(/^Owner:\s+alice$/m);
+    expect(componentsGetFn).toHaveBeenCalledWith("shop-team");
+
+    stdoutSpy.mockClear();
+    await run("get", "shop-team", "-o", "json");
+    expect(JSON.parse(stdout()).owner).toBe("alice");
+  });
+
+  it("get of a code-defined team has no Owner row, and -o json has owner null", async () => {
+    teamsGetFn.mockResolvedValue({ id: "superagent", name: "Ixora Assistant", mode: "coordinate", members: [] });
+    routeRequests();
+    await run("get", "superagent");
+    expect(stdout()).not.toMatch(/^Owner:/m);
+
+    stdoutSpy.mockClear();
+    await run("get", "superagent", "-o", "json");
+    expect(JSON.parse(stdout()).owner).toBeNull();
   });
 
   it("get -o json carries the pins as member_pins", async () => {

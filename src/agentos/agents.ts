@@ -67,6 +67,7 @@ import {
 import {
   formatManifestReport,
   overrideText,
+  componentOwner,
   runtimeDetail,
   type AgentRuntime,
   type AgentVersion,
@@ -309,14 +310,16 @@ agentsCommand
         return;
       }
 
+      // A code-defined agent has no owner, even where a stored row shares its id.
+      const owner = runtime.source === "code" ? null : await componentOwner(client, agentId, "agent");
       if (getOutputFormat(cmd) !== "table") {
-        outputDetail(cmd, { ...(agent as Record<string, unknown>), runtime }, {
+        outputDetail(cmd, { ...(agent as Record<string, unknown>), owner, runtime }, {
           labels: [],
           keys: [],
         });
         return;
       }
-      const detail = runtimeDetail(runtime, agent.description ?? null);
+      const detail = runtimeDetail(runtime, agent.description ?? null, owner);
       outputDetail(cmd, Object.fromEntries(detail), {
         labels: detail.map(([label]) => label),
         keys: detail.map(([label]) => label),

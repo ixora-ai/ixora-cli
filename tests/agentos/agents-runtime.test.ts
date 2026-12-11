@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // Agent commands that read the runtime view:
 //   * get: agent detail + GET /agents/{id}/runtime (J5 layout; JSON merges it):
-//     Runnable, and a table of the sources with the connection each runs on
+//     Runnable, and a table of the sources with the connection each runs on;
+//     the Owner row and `owner` from GET /components/{id} (none on any error)
 //   * inspect: GET /agents/{id}/inspect (no agent_id in a TTY picks one), the
 //     common sections unless --all; the Override row from GET /agents/{id}/runtime;
 //     --changed keeps the settings not at agno's default (JSON too)
@@ -13,6 +14,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 const requestFn = vi.fn();
 const agentsGetFn = vi.fn();
 const agentsListFn = vi.fn();
+const componentsGetFn = vi.fn();
 const selectFn = vi.fn();
 const confirmFn = vi.fn();
 
@@ -25,6 +27,7 @@ vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
     agents = { get: agentsGetFn, list: agentsListFn };
+    components = { get: componentsGetFn };
   }
   class StubError extends Error {}
   // The real SDK's signature: (status, message, requestId, headers, {errorId}).
@@ -107,6 +110,8 @@ describe("agents get/inspect/versions/rollback/list", () => {
     requestFn.mockReset();
     agentsGetFn.mockReset();
     agentsListFn.mockReset();
+    // No stored row by default: no Owner row, `owner: null` in JSON.
+    componentsGetFn.mockReset().mockRejectedValue(new APIError(404, "Component not found"));
     selectFn.mockReset();
     confirmFn.mockReset();
     setTTY(true);
@@ -153,15 +158,18 @@ describe("agents get/inspect/versions/rollback/list", () => {
 
   it("get prints the runtime layout", async () => {
     agentsGetFn.mockResolvedValue({ id: "order-holds", name: "Order Holds", description: "Holds." });
+    componentsGetFn.mockResolvedValue({ component_id: "order-holds", component_type: "agent", user_id: "alice" });
     requestFn.mockResolvedValue(RUNTIME);
     await run("get", "order-holds");
     expect(requestFn).toHaveBeenCalledWith("GET", "/agents/order-holds/runtime");
+    expect(componentsGetFn).toHaveBeenCalledWith("order-holds");
     expect(stdout()).toMatch(/^Agent: {8}order-holds\nName: {9}Order Holds\n/);
     expect(screen()).toEqual([
       "Agent:  order-holds",
       "Name:  Order Holds",
       "Description:  Holds.",
       "Version:  version 4 (v1.1.0@3f9c2e1)",
+      "Owner:  alice",
       "Model:  anthropic:claude-sonnet-4-6 (instance default)",
       "Approvals:  confirm (instance default)",
       "Schedules:  order-holds-daily  0 7 * * 1-5",
@@ -223,11 +231,34 @@ describe("agents get/inspect/versions/rollback/list", () => {
     expect(screen()).toContain("Version:  version 3 (built in Studio)");
   });
 
-  it("get -o json adds the runtime to the agent payload", async () => {
+  it("get -o json adds the owner and the runtime to the agent payload", async () => {
     agentsGetFn.mockResolvedValue({ id: "order-holds", name: "Order Holds" });
+    componentsGetFn.mockResolvedValue({ component_id: "order-holds", component_type: "agent", user_id: "alice" });
     requestFn.mockResolvedValue(RUNTIME);
     await run("get", "order-holds", "-o", "json");
-    expect(JSON.parse(stdout())).toEqual({ id: "order-holds", name: "Order Holds", runtime: RUNTIME });
+    expect(JSON.parse(stdout())).toEqual({ id: "order-holds", name: "Order Holds", owner: "alice", runtime: RUNTIME });
+  });
+
+  it("get leaves out the Owner row, and JSON has owner null, when the component read is refused", async () => {
+    agentsGetFn.mockResolvedValue({ id: "order-holds", name: "Order Holds" });
+    componentsGetFn.mockRejectedValue(refusal(403, "Insufficient permissions", "insufficient_scope"));
+    requestFn.mockResolvedValue(RUNTIME);
+    await run("get", "order-holds");
+    expect(process.exitCode).toBe(0);
+    expect(screen().some((line) => line.startsWith("Owner:"))).toBe(false);
+
+    stdoutSpy.mockClear();
+    await run("get", "order-holds", "-o", "json");
+    expect(JSON.parse(stdout()).owner).toBeNull();
+  });
+
+  it("get of a code agent reads no owner, even where a stored row shares its id", async () => {
+    agentsGetFn.mockResolvedValue({ id: "jobs", name: "Jobs" });
+    componentsGetFn.mockResolvedValue({ component_id: "jobs", component_type: "agent", user_id: "alice" });
+    requestFn.mockResolvedValue({ ...RUNTIME, id: "jobs", source: "code", sources: [], schedules: [] });
+    await run("get", "jobs");
+    expect(componentsGetFn).not.toHaveBeenCalled();
+    expect(screen().some((line) => line.startsWith("Owner:"))).toBe(false);
   });
 
   // A plain-agno or workspace instance has no /runtime route: show the agent.
