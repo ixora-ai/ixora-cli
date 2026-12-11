@@ -1,61 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import type { ApplyResponse, ManifestSource } from "../../src/lib/agent-manifest.js";
+import type { ConnectionView } from "../../src/lib/connection-document.js";
 import {
-  BindError,
-  bindCommandFor,
   columns,
   connectionChoices,
   formatFindings,
   formatManifestReport,
-  formatReadiness,
-  profileRows,
   runtimeDetail,
-  parseBindArgs,
   type AgentRuntime,
-  type BindingRow,
-  type Connection,
 } from "../../src/lib/agent-runtime.js";
-
-const OHINSPECT: Connection = {
-  id: "5f0b8a52-6a3e-4a0c-9d5e-2f1c0d9e8a71",
-  owner: "ops",
-  name: "ohinspect@acmeprod",
-  host: "acmeprod.example.com",
-  port: 8076,
-  user: "OHINSPECT",
-  system_name: "ACMEPROD",
-  release: "7.5",
-  special_authorities: [],
-  group_profile: null,
-  options: {},
-  tls_fingerprint: `sha256:${"ab".repeat(32)}`,
-  credential_version: 1,
-  created_at: "2026-09-23T10:22:05Z",
-  updated_at: "2026-09-23T10:22:05Z",
-  last_checked_at: null,
-  last_used_at: null,
-  is_default: false,
-};
-const OHRELEASE: Connection = { ...OHINSPECT, name: "ohrelease@acmeprod", user: "OHRELEASE" };
-const ADAM: Connection = {
-  ...OHINSPECT,
-  owner: "adam",
-  name: "adam@acmeprod",
-  user: "ADAM",
-  special_authorities: ["*ALLOBJ"],
-  is_default: true,
-};
-
-/** A slot bound to `connection`; unbound, it runs on `fallback` (the caller's default) if given. */
-function row(slot: string, connection: Connection | null, fallback?: Connection): BindingRow {
-  const effective = connection
-    ? { connection, via: "binding" as const }
-    : fallback
-      ? { connection: fallback, via: "default" as const }
-      : null;
-  return { slot, description: null, requires: {}, connection, allow_override: false, effective };
-}
 
 function response(patch: Partial<ApplyResponse>): ApplyResponse {
   return {
@@ -67,16 +21,14 @@ function response(patch: Partial<ApplyResponse>): ApplyResponse {
     previous_source: { ref: "v1.0.0", commit: "9a1b2c3", dirty: false },
     changes: [],
     warnings: [],
-    unbound: [],
-    bind_command: null,
-    default_connection: null,
-    defaulted: [],
     findings: [],
     checks: [],
     suggested_requires: {},
     references: [],
     skills: [],
     toolkits: [],
+    sources: [],
+    lends: [],
     ...patch,
   };
 }
@@ -87,49 +39,21 @@ const DIRTY: ManifestSource = { ...TAG, dirty: true };
 const OUTSIDE_GIT: ManifestSource = { ref: null, commit: null, dirty: false };
 const NONE = new Map<string, string>();
 
-describe("parseBindArgs", () => {
-  it("maps slot=connection pairs, and a lone bare connection to the only slot", () => {
-    expect(parseBindArgs(["inspect=ohinspect@acmeprod", "release = ohrelease@acmeprod"])).toEqual({
-      inspect: "ohinspect@acmeprod",
-      release: "ohrelease@acmeprod",
-    });
-    expect(parseBindArgs(["adam@acmedev"])).toEqual({ "": "adam@acmedev" });
-  });
-
-  it.each([
-    [["inspect="], /Invalid binding 'inspect='/],
-    [["=adam@acmedev"], /Invalid binding '=adam@acmedev'/],
-    [["adam@acmedev", "release=x"], /Name the slot for 'adam@acmedev'/],
-    [["inspect=a", "inspect=b"], /Slot 'inspect' is bound twice/],
-  ])("rejects %j", (args, pattern) => {
-    expect(() => parseBindArgs(args)).toThrow(BindError);
-    expect(() => parseBindArgs(args)).toThrow(pattern);
-  });
-});
-
-describe("bindCommandFor", () => {
-  it("names only the unbound slots, and drops the slot for a single-slot agent", () => {
-    expect(bindCommandFor("order-holds", [row("inspect", OHINSPECT), row("release", null)])).toBe(
-      "ixora agents bind order-holds release=<connection>",
-    );
-    expect(bindCommandFor("jobs", [row("default", null)])).toBe("ixora agents bind jobs <connection>");
-    expect(bindCommandFor("jobs", [row("default", OHINSPECT)])).toBeNull();
-  });
-});
-
 describe("columns / connectionChoices", () => {
   it("aligns cells two spaces apart without trailing spaces", () => {
     expect(columns([["A", "BB", "C"], ["AAA", "", ""]])).toEqual(["A    BB  C", "AAA"]);
   });
 
-  it("shows each connection's system, user and special authorities", () => {
+  it("shows each connection's name, type, scope and target, and chooses it by id", () => {
+    const view = (id: string, name: string, type: string, scope: string, document: Record<string, unknown>) =>
+      ({ id, name, type, scope, document }) as unknown as ConnectionView;
     const choices = connectionChoices([
-      { ...OHINSPECT, name: "adam@acmedev", user: "ADAM", system_name: "ACMEDEV", special_authorities: ["*ALLOBJ", "*JOBCTL"] },
-      OHINSPECT,
+      view("1", "devuser@acmedev", "ibmi", "personal", { host: "acmedev.example.com", user: "DEVUSER" }),
+      view("2", "crm_ro", "postgres", "instance", { host: "db", user: "crm_ro", database: "crm" }),
     ]);
     expect(choices).toEqual([
-      { name: "adam@acmedev        ACMEDEV   ADAM       *ALLOBJ *JOBCTL", value: "adam@acmedev" },
-      { name: "ohinspect@acmeprod  ACMEPROD  OHINSPECT  (none)", value: "ohinspect@acmeprod" },
+      { name: "devuser@acmedev  ibmi      personal  DEVUSER@acmedev.example.com", value: "1" },
+      { name: "crm_ro           postgres  instance  crm_ro@db/crm", value: "2" },
     ]);
   });
 });
@@ -155,53 +79,13 @@ describe("formatFindings", () => {
     expect(lines).toEqual([
       "  ohinspect@acmeprod lacks ORDLIB/ORDDTL *USE. Run:",
       "    GRTOBJAUT OBJ(ORDLIB/ORDDTL) OBJTYPE(*FILE) USER(OHINSPECT) AUT(*USE)",
-      "  profile release lacks *JOBCTL.",
-      "  profile release: could not check PROCEDURE ORDLIB.RELEASE_HOLD EXECUTE",
+      "  source release lacks *JOBCTL.",
+      "  source release: could not check PROCEDURE ORDLIB.RELEASE_HOLD EXECUTE",
     ]);
   });
 });
 
 describe("formatManifestReport", () => {
-  const firstApply = {
-    action: "created" as const,
-    version: 1,
-    previous_version: null,
-    previous_source: null,
-    unbound: ["inspect", "release"],
-    bind_command: "ixora agents bind order-holds inspect=<connection> release=<connection>",
-  };
-
-  it("J1: unbound slots run on the applier's default; others and schedules get the bind line", () => {
-    const lines = formatManifestReport(
-      response({
-        ...firstApply,
-        source: BRANCH,
-        default_connection: "devuser@acmedev",
-        defaulted: ["inspect", "release"],
-      }),
-      { mode: "apply", instance: "local", connections: NONE },
-    );
-    expect(lines).toEqual([
-      "Applied order-holds version 1 (main@3f9c2e1) on local",
-      "  runs as you  inspect, release → your default devuser@acmedev",
-      "  for other users and schedules: ixora agents bind order-holds inspect=<connection> release=<connection>",
-    ]);
-  });
-
-  it("J1: without a default, unbound slots are not runnable and the default is offered", () => {
-    const lines = formatManifestReport(response({ ...firstApply, source: BRANCH }), {
-      mode: "apply",
-      instance: "local",
-      connections: NONE,
-    });
-    expect(lines).toEqual([
-      "Applied order-holds version 1 (main@3f9c2e1) on local",
-      "Not runnable: 2 profiles unbound",
-      "  ixora agents bind order-holds inspect=<connection> release=<connection>",
-      "  or set your default: ixora connections default <name>",
-    ]);
-  });
-
   it("J4: an authority change names the connection that lacks it and the grant", () => {
     const lines = formatManifestReport(
       response({
@@ -245,8 +129,8 @@ describe("formatManifestReport", () => {
           { class: "authority", summary: "+ ORDLIB/ORDDTL *FILE *USE → inspect" },
         ],
         checks: [
-          { tool: "line_items", slot: "inspect", level: "warning", message: "ORDLIB.ORDDTL is not declared" },
-          { tool: null, slot: "release", level: "note", message: "release is unbound; its tools were not checked" },
+          { tool: "line_items", source: "inspect", level: "warning", message: "ORDLIB.ORDDTL is not declared" },
+          { tool: null, source: "release", level: "note", message: "release's tools were not checked" },
         ],
       }),
     ).toEqual([
@@ -254,7 +138,7 @@ describe("formatManifestReport", () => {
       "  surface    + line_items (inspect)",
       "  authority  + ORDLIB/ORDDTL *FILE *USE → inspect",
       "  warning    line_items: ORDLIB.ORDDTL is not declared",
-      "  note       release is unbound; its tools were not checked",
+      "  note       release's tools were not checked",
     ]);
     expect(diff(TAG, { action: "unchanged", version: 3, previous_source: TAG })).toEqual([
       "order-holds on prod: version 3 (v1.1.0@3f9c2e1) → v1.1.0@3f9c2e1",
@@ -324,57 +208,12 @@ describe("formatManifestReport", () => {
 
   it("prints the *ALLOBJ note among the checks", () => {
     const note =
-      "profile 'default' was checked as DEVUSER (devuser@acmedev), which has *ALLOBJ: every object check passes, so these findings say nothing about least privilege. Check it under a profile without *ALLOBJ.";
+      "source 'system' was checked as DEVUSER (devuser@acmedev), which has *ALLOBJ: every object check passes, so these findings say nothing about least privilege. Check it under a profile without *ALLOBJ.";
     const lines = formatManifestReport(
-      response({ checks: [{ tool: null, slot: "default", level: "note", message: note }] }),
+      response({ checks: [{ tool: null, source: "system", level: "note", message: note }] }),
       { mode: "diff", instance: "local", connections: NONE },
     );
     expect(lines).toContain(`  note       ${note}`);
-  });
-});
-
-describe("profileRows / formatReadiness", () => {
-  it("shows the connection each slot runs on for the caller, marking their default", () => {
-    expect(
-      profileRows([row("inspect", OHINSPECT), row("release", null, ADAM), row("audit", null)]),
-    ).toEqual([
-      { profile: "inspect", connection: "ohinspect@acmeprod", user: "OHINSPECT", special: "(none)" },
-      { profile: "release", connection: "adam@acmeprod (your default)", user: "ADAM", special: "*ALLOBJ" },
-      { profile: "audit", connection: "(unbound)", user: "", special: "" },
-    ]);
-  });
-
-  it("labels a binding that allows override by who is looking", () => {
-    const OPS: Connection = { ...OHINSPECT, name: "ops@acmeprod", user: "OPS", special_authorities: ["*JOBCTL"] };
-    const BOB: Connection = { ...OHINSPECT, owner: "bob", name: "bob@acmedev", user: "BOB", is_default: true };
-    const bound = { slot: "default", description: null, requires: {}, connection: OPS, allow_override: true };
-    const onBinding: BindingRow = { ...bound, effective: { connection: OPS, via: "binding" } };
-    const onDefault: BindingRow = { ...bound, effective: { connection: BOB, via: "default" } };
-
-    // The owner or an admin: the binding, and that it allows override.
-    expect(profileRows([onBinding], true)).toEqual([
-      { profile: "default", connection: "ops@acmeprod (override allowed)", user: "OPS", special: "*JOBCTL" },
-    ]);
-    expect(profileRows([onDefault], true)[0]?.connection).toBe("ops@acmeprod (override allowed)");
-    // A caller override runs on their default.
-    expect(profileRows([onDefault])).toEqual([
-      { profile: "default", connection: "bob@acmedev (your default)", user: "BOB", special: "(none)" },
-    ]);
-    // A caller without a default: the binding.
-    expect(profileRows([onBinding])).toEqual([
-      { profile: "default", connection: "ops@acmeprod", user: "OPS", special: "*JOBCTL" },
-    ]);
-  });
-
-  it("names the bind line: not runnable, or needed by others and schedules, or nothing", () => {
-    expect(formatReadiness("order-holds", [row("inspect", OHINSPECT), row("release", null)], false)).toEqual([
-      "Not runnable: 1 profile unbound",
-      "  ixora agents bind order-holds release=<connection>",
-    ]);
-    expect(
-      formatReadiness("order-holds", [row("inspect", OHINSPECT), row("release", null, ADAM)], true),
-    ).toEqual(["For other users and schedules: ixora agents bind order-holds release=<connection>"]);
-    expect(formatReadiness("order-holds", [row("inspect", OHINSPECT)], true)).toEqual([]);
   });
 });
 
@@ -387,18 +226,16 @@ describe("runtimeDetail", () => {
     source_ref: "v1.1.0",
     source_commit: "3f9c2e1",
     dirty: false,
-    profiles: [row("inspect", OHINSPECT), row("release", OHRELEASE)],
-    unbound: [],
     runnable: true,
-    schedulable: true,
-    can_bind: true,
-    override_ignored: false,
+    allow_override: true,
+    override_available: true,
+    sources: [],
     model: { id: "anthropic:claude-sonnet-4-6", rule: "default" },
     approval: { mode: "bypass", rule: "override" },
     schedules: [{ id: "s1", name: "order-holds-daily", cron: "0 7 * * 1-5", enabled: true }],
   };
 
-  it("J5: agent, name, description, version, model and approval mode with their rules, schedules, schedulable", () => {
+  it("J5: agent, name, description, version, model and approval mode with their rules, schedules, runnable, override", () => {
     expect(runtimeDetail(runtime, "Reports orders stuck on hold.")).toEqual([
       ["Agent", "order-holds"],
       ["Name", "Order Holds"],
@@ -407,8 +244,19 @@ describe("runtimeDetail", () => {
       ["Model", "anthropic:claude-sonnet-4-6 (instance default)"],
       ["Approvals", "bypass (agent setting)"],
       ["Schedules", "order-holds-daily  0 7 * * 1-5"],
-      ["Schedulable", "yes"],
+      ["Runnable", "yes"],
+      ["Override", "allowed (agents run --connection <source>=<name>)"],
     ]);
+    expect(new Map(runtimeDetail({ ...runtime, runnable: false }, null)).get("Runnable")).toBe("no");
+  });
+
+  it("says whether a person may override the agent's connections", () => {
+    const override = (patch: Partial<AgentRuntime>) => new Map(runtimeDetail({ ...runtime, ...patch }, null)).get("Override");
+    expect(override({ allow_override: false, override_available: false })).toBe("not allowed");
+    expect(override({ override_available: false })).toBe("allowed, but off while the agent uses a personal toolkit");
+    // A code or Studio agent has no manifest to allow it: no row.
+    expect(override({ source: "code", allow_override: false, override_available: false })).toBeUndefined();
+    expect(override({ source: "stored", allow_override: false, override_available: false })).toBeUndefined();
   });
 
   it("names the instance default as the approval mode's source", () => {

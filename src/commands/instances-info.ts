@@ -4,7 +4,7 @@ import type { Command } from "commander";
 import { formatUptime, uptimeSeconds } from "../agentos/health.js";
 import type { ModelProvider } from "../agentos/model-providers.js";
 import { listServiceAccounts } from "../agentos/service-accounts.js";
-import type { Connection } from "../lib/agent-runtime.js";
+import { connectionTarget, type ConnectionView } from "../lib/connection-document.js";
 import { authHeaders, clientForContext, credentialOverride } from "../lib/agentos-client.js";
 import type { ResolvedAgentOSContext } from "../lib/agentos-context.js";
 import {
@@ -37,8 +37,6 @@ import { chooseInstance } from "./instances.js";
 
 /** Per-request timeout unless `--timeout` says otherwise: a glance should not wait a minute. */
 const INFO_TIMEOUT_SECONDS = 15;
-/** The Mapepire port, left off a connection's host. */
-const DEFAULT_IBMI_PORT = 8076;
 
 type Failed = { error: string };
 type Section<T> = T | Failed;
@@ -66,7 +64,6 @@ interface Me {
   name: string;
   kind: string;
   role: string;
-  default_connection: string | null;
 }
 
 type ListedModel = CatalogModel & { default: boolean };
@@ -97,7 +94,7 @@ export interface InstanceInfo {
   teams: Section<Array<{ id: string; model: string | null }>>;
   workflows: Section<Array<{ id: string }>>;
   connections: Section<
-    Array<{ name: string; host: string; port: number; user: string; default: boolean }>
+    Array<{ name: string; type: string; scope: string; target: string }>
   >;
   toolkits: Section<{ count: number; by_scope: Record<string, number> }>;
   schedules: Section<{ count: number }>;
@@ -286,7 +283,6 @@ async function readSections(ctx: ResolvedAgentOSContext, timeoutSeconds: number)
           name: me.name,
           kind: me.kind,
           role: me.role,
-          default_connection: me.default_connection ?? null,
         }),
       )
       // Who you are is the one section whose failure says how to fix it.
@@ -320,12 +316,11 @@ async function readSections(ctx: ResolvedAgentOSContext, timeoutSeconds: number)
     ),
     section(async () => (await client.workflows.list()).map((w) => ({ id: String(w.id ?? "") }))),
     section(async () =>
-      (await client.request<Connection[]>("GET", "/connections")).map((c) => ({
+      (await client.request<ConnectionView[]>("GET", "/connections")).map((c) => ({
         name: c.name,
-        host: c.host,
-        port: c.port,
-        user: c.user,
-        default: c.is_default,
+        type: c.type,
+        scope: c.scope,
+        target: connectionTarget(c),
       })),
     ),
     section(async () => {
@@ -513,7 +508,6 @@ async function renderInfo(info: InstanceInfo, wide: boolean, mcpDisabled: boolea
           ? `${me.user_id} ${chalk.dim(`(service account of ${me.name})`)}`
           : `${me.user_id} ${chalk.dim(`(${me.role})`)}`,
       ],
-      ["Default connection", me.default_connection ?? chalk.dim("(none)")],
     ]);
   }
 
@@ -576,16 +570,16 @@ async function renderInfo(info: InstanceInfo, wide: boolean, mcpDisabled: boolea
     "CONNECTIONS",
     info.connections,
     {
-      columns: ["NAME", "HOST", "USER", "DEFAULT"],
-      keys: ["name", "host", "user", "default"],
+      columns: ["NAME", "TYPE", "SCOPE", "TARGET"],
+      keys: ["name", "type", "scope", "target"],
       hints: { name: { protected: true } },
     },
     wide,
     (c) => ({
       name: c.name,
-      host: c.port === DEFAULT_IBMI_PORT ? c.host : `${c.host}:${c.port}`,
-      user: c.user,
-      default: c.default ? "*" : "",
+      type: c.type,
+      scope: c.scope,
+      target: c.target,
     }),
   );
 

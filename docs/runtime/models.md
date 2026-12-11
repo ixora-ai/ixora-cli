@@ -3,9 +3,9 @@
 Manage the model catalog of the targeted instance, its default model, and the model providers its models use. Changes made here apply without a restart.
 
 - **Catalog.** The models `agents run --model`, `agents set-model` and a manifest's `model:` accept. It has two sources:
-  - `environment`: the instance's environment defaults (`IXORA_AGENT_MODEL`, `IXORA_TEAM_MODEL`, `IXORA_LEADER_MODEL`) and `IXORA_MODELS`. Only a restart changes them.
+  - `environment`: the instance's environment default (`IXORA_AGENT_MODEL`) and `IXORA_MODELS`. Only a restart changes them.
   - `api`: models an admin adds with `ixora models add`. They apply on the next request.
-- **Default model.** The model every agent, team member and team leader runs when nothing else names one. An admin sets it with `ixora models default`, and it wins over the environment default (`IXORA_AGENT_MODEL`). Agents on the default use a new one on their next request; a run in progress finishes on its model. `IXORA_TEAM_MODEL` and `IXORA_LEADER_MODEL`, when the environment sets them, still pin team members and team leaders.
+- **Default model.** The model every agent, team member and team leader runs when nothing else names one. An admin sets it with `ixora models default`, and it wins over the environment default (`IXORA_AGENT_MODEL`). Agents on the default use a new one on their next request; a run in progress finishes on its model.
 - **Provider.** A named sign-on to a model API. Its name is the model-ID prefix: `vllm-lab:meta-llama/Llama-3.1-8B` runs on the provider `vllm-lab`.
   - `anthropic`, `openai` and `google` are built in: fixed URL, key required.
   - A custom API provider is one of agno's other providers that takes one API key, such as `deepseek`, `xai` or `together`: agno's URL, key required. See [Custom API providers](#custom-api-providers).
@@ -302,7 +302,7 @@ Commands that take a model want `provider:model-id`: the provider name, a colon,
 | `ixora agents run <agent_id> '<message>' --model <provider:model-id>` | One run with this model. |
 | `ixora agents set-model <agent_id> <provider:model-id>` | The agent's default model. Persists. Owner or admin. |
 | `model:` in an agent manifest | A preference, used when the catalog has it. |
-| `ixora teams set-model <team_id> <provider:model-id>` | A team's (or member's) model until the instance restarts. |
+| `ixora teams set-model <team_id> <provider:model-id>` | A code-defined team's (or member's) model until the instance restarts. A manifest team takes its model from its manifest. |
 | `ixora models default <provider:model-id>` | The instance's default model, for every agent, member and leader with no model of its own. Applies on the next request. |
 
 `run --model` and `set-model` refuse a model outside the catalog (`400 model_not_in_catalog`); `models default` adds it first. The `set-model` picker lists the catalog. See [`agents.md`](agents.md#set-model-agent_id-model----clear) for how an agent's model is resolved.

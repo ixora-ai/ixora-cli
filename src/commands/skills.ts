@@ -265,7 +265,7 @@ export const skillsCommand = new Command("skills").description(
 skillsCommand
   .command("install")
   .alias("add")
-  .description("Install the Ixora skills bundle (use-ixora, build-ibmi-agent)")
+  .description("Install the Ixora skills bundle (use-ixora, build-ixora-agent)")
   .option(
     "-g, --global",
     "Install to your user directory instead of the current project",

@@ -96,7 +96,6 @@ const ADMIN_ME = {
   scopes: ["agent_os:admin"],
   service_account: null,
   sign_in_key: null,
-  default_connection: "alice@acme",
 };
 const MEMBER_ME = { ...ADMIN_ME, user_id: "alice", name: "alice", role: "member", scopes: [] };
 
@@ -127,11 +126,9 @@ function serve(overrides: Record<string, unknown> = {}): void {
     "/connections": [
       {
         name: "alice@acme",
-        host: "acme.example.com",
-        port: 8076,
-        user: "ALICE",
-        is_default: true,
-        options: { access: "read call" },
+        type: "ibmi",
+        scope: "personal",
+        document: { type: "ibmi", host: "acme.example.com", port: 8076, user: "ALICE", options: { access: "read call" } },
       },
     ],
     "/toolkits": [{ name: "web", scope: "builtin" }],
@@ -306,13 +303,14 @@ describe("instances info", () => {
     });
     expect(info.health).toMatchObject({ ok: true, reachable: true, status: "ok" });
     expect(info.server).toMatchObject({ os_version: "1.0.0", auth_mode: "jwt" });
-    expect(info.signed_in_as).toMatchObject({ user_id: "admin", role: "admin", default_connection: "alice@acme" });
+    expect(info.signed_in_as).toMatchObject({ user_id: "admin", role: "admin" });
+    expect(info.signed_in_as).not.toHaveProperty("default_connection");
     expect(info.models).toMatchObject({ default: "anthropic:claude-sonnet-4-6", default_source: "environment" });
     expect(info.agents).toEqual([{ id: "ibmi-agent", model: "claude-sonnet-4-6" }]);
     expect(info.teams).toEqual([{ id: "ibmi-team", model: "claude-sonnet-4-6" }]);
     expect(info.workflows).toEqual([]);
     expect(info.connections).toEqual([
-      { name: "alice@acme", host: "acme.example.com", port: 8076, user: "ALICE", default: true },
+      { name: "alice@acme", type: "ibmi", scope: "personal", target: "ALICE@acme.example.com" },
     ]);
     expect(info.toolkits).toEqual({ count: 1, by_scope: { builtin: 1 } });
     expect(info.schedules).toEqual({ count: 3 });

@@ -309,9 +309,11 @@ describe("users commands", () => {
       }
       if (path === "/connections?all=true") {
         return [
-          { owner: "bob", name: "prod-ro", bound_agents: ["ibmi-sysadmin"] },
-          { owner: "bob", name: "dev", bound_agents: [] },
-          { owner: "alice", name: "devuser@acmedev", bound_agents: ["jobs-monitor"] },
+          { owner: "bob", name: "prod-ro", scope: "personal", agent: null, used_by: ["ibmi-sysadmin"] },
+          { owner: "bob", name: "sales.shop", scope: "personal", agent: "sales", used_by: ["sales"] },
+          { owner: "bob", name: "dev", scope: "personal", agent: null, used_by: [] },
+          { owner: "bob", name: "crm_ro", scope: "instance", agent: null, used_by: ["crm-agent"] },
+          { owner: "alice", name: "devuser@acmedev", scope: "personal", agent: null, used_by: ["jobs-monitor"] },
         ];
       }
       if (method === "POST" && path === "/auth/users/bob:disable") {
@@ -319,7 +321,6 @@ describe("users commands", () => {
           user: { name: "bob" },
           revoked_sign_in_keys: 2,
           revoked_service_accounts: ["ci-nightly"],
-          bindings: [{ agent_id: "ibmi-sysadmin", slot: "default", connection: "prod-ro" }],
           connections: ["prod-ro", "dev"],
           schedule_owners: ["bob", "sa:ci-nightly"],
         };
@@ -334,7 +335,7 @@ describe("users commands", () => {
         "Disable bob on test? This will:",
         "  - sign bob out everywhere",
         "  - revoke bob's 1 active service account: ci-nightly",
-        "  - make 1 binding on bob's connections refuse at the next tool call: ibmi-sysadmin → bob/prod-ro",
+        "  - make 2 agent sources on bob's connections refuse at the next tool call: ibmi-sysadmin → bob/prod-ro, sales → sales.shop (agent-owned)",
         "  - refuse schedules owned by bob or sa:ci-nightly when they fire",
       ].join("\n"),
     );
@@ -343,8 +344,6 @@ describe("users commands", () => {
         "Success: Disabled bob.",
         "  Sign-in keys:      2 revoked",
         "  Service accounts:  revoked ci-nightly",
-        "  Bindings:          ibmi-sysadmin/default (bob/prod-ro) refuses with connection_owner_disabled.",
-        "                     Rebind: ixora agents bind ibmi-sysadmin default=<connection>",
         "  Schedules:         owners bob, sa:ci-nightly are refused when they fire",
         "  Kept:              bob's connections prod-ro, dev and their sealed passwords.",
         "                     Remove them with: ixora connections remove bob/prod-ro",
@@ -367,7 +366,6 @@ describe("users commands", () => {
       user: { name: "bob" },
       revoked_sign_in_keys: 1,
       revoked_service_accounts: [],
-      bindings: [],
       connections: [],
       schedule_owners: [],
     });
@@ -443,7 +441,6 @@ describe("users commands", () => {
       service_accounts: ["ci-nightly"],
       toolkits: ["github"],
       agents: ["order-status"],
-      bindings: [{ agent_id: "ibmi-sysadmin", slot: "default", connection: "prod-ro" }],
       reassigned_toolkits: ["jira"],
       disabled_schedules: 1,
       rows: { "ai.agno_sessions": 12, "ixora.connections": 2, "ixora.principals": 1 },
@@ -454,7 +451,6 @@ describe("users commands", () => {
       "  Service accounts:  ci-nightly",
       "  Toolkits:          github",
       "  Agents:            order-status",
-      "  Bindings:          ibmi-sysadmin/default (prod-ro)",
       "  Kept as yours:     instance toolkits jira",
       "  Schedules:         1 schedule of other users aimed at these agents is disabled",
       "  Rows:              15 rows in 3 tables",
@@ -478,9 +474,7 @@ describe("users commands", () => {
       expect(confirmFn).toHaveBeenCalledTimes(1);
       expect(requestFn).toHaveBeenLastCalledWith("DELETE", "/auth/users/bob");
       expect(stderr()).toContain("Success: Removed bob. The name is free for a new invite.\n  Connections:       dev, prod-ro");
-      expect(stderr()).toContain(
-        "  Slots those bindings filled are unbound: ixora agents bind <agent> <slot>=<connection>",
-      );
+      expect(stderr()).not.toMatch(/Bindings|agents bind/);
     });
 
     it("stops when the confirmation is declined", async () => {
@@ -713,7 +707,7 @@ describe("users commands", () => {
         if (path === "/auth/service-accounts?include_revoked=false") return [];
         if (path === "/connections?all=true") return [];
         if (method === "POST" && path === "/auth/users/bob:disable") {
-          return { user: {}, revoked_sign_in_keys: 0, revoked_service_accounts: [], bindings: [], connections: [], schedule_owners: [] };
+          return { user: {}, revoked_sign_in_keys: 0, revoked_service_accounts: [], connections: [], schedule_owners: [] };
         }
         throw new Error(`unexpected ${method} ${path}`);
       });

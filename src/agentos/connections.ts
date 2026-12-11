@@ -1,66 +1,74 @@
 import { type AgentOSClient, APIError } from "@ibm/agentos-sdk";
-import chalk from "chalk";
-import { Command, InvalidArgumentError } from "commander";
+import { Command, InvalidArgumentError, Option } from "commander";
+import { stringify } from "yaml";
+import { formatTimestamp, isPromptCancellation, jsonBody, readStdinSecret } from "../lib/agentos-admin.js";
 import {
-  confirmPrompt,
-  formatTimestamp,
-  isPromptCancellation,
-  jsonBody,
-  promptSecret,
-  readStdinSecret,
-} from "../lib/agentos-admin.js";
-import { type Connection, connectionChoices, specialAuthorities } from "../lib/agent-runtime.js";
+  type CertificateConsent,
+  fingerprintHex,
+  parseFingerprint,
+  probeCertificate,
+  trustCertificate,
+} from "../lib/certificates.js";
+import { connectionChoices } from "../lib/agent-runtime.js";
 import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
-import { ConfigError, handleError, sanitizeServerMessage } from "../lib/agentos-errors.js";
-import { parsePositiveInt } from "../lib/agentos-options.js";
-import { askText, canPick, confirmAction, needArgument, pickOne } from "../lib/agentos-pick.js";
 import {
-  fmt,
+  CONNECTION_IN_USE_HINT,
+  ConfigError,
+  describeError,
+  handleError,
+  sanitizeServerMessage,
+} from "../lib/agentos-errors.js";
+import { parsePositiveInt } from "../lib/agentos-options.js";
+import { canPick, confirmAction, needArgument, pickOne } from "../lib/agentos-pick.js";
+import {
+  type AddedView,
+  type CheckResult,
+  type ConnectionView,
+  type IbmiProfile,
+  type UpdatedView,
+  collectPair,
+  connectionTarget,
+  DEFAULT_IBMI_PORT,
+  DocumentError,
+  documentFromFlags,
+  documentReferences,
+  IBMI,
+  PASSWORD,
+  readDocumentFile,
+  resolveNamedSecrets,
+  sameDocument,
+  withSet,
+} from "../lib/connection-document.js";
+import {
   getOutputFormat,
   outputDetail,
   outputList,
+  fmt,
   printJson,
-  reportMutation,
   writeError,
-  writeSuccess,
   writeWarning,
 } from "../lib/agentos-output.js";
 
-// `ixora connections` — stored IBM i sign-ons on the instance (`/connections`).
-// A connection is one system + one user profile + its stored password + JDBC
-// options + the pinned TLS certificate of the system's Mapepire daemon. Agents'
-// profile slots bind to connections (`ixora agents bind`); a user's default
-// connection (`connections default`) runs the unbound slots of the agents they
-// may use it for. The CLI never keeps the password: it goes from the prompt
-// (or stdin) straight to the instance.
+// `ixora connections` — stored database connections on the instance
+// (`/connections`). A connection is a source document of one type (ibmi,
+// postgres, mysql, sqlite, or another MCP Toolbox source type) and the
+// values of the `${NAME}` references it carries, which the instance keeps in
+// its vault. A personal connection is its owner's; an instance connection
+// is added and changed by an admin and every member may read and use it. An
+// IBM i connection also pins the TLS certificate of the system's Mapepire
+// daemon. The CLI never keeps a secret: it goes from the prompt, stdin or
+// the environment straight to the instance.
 
-const DEFAULT_PORT = 8076;
+const SCOPES = ["personal", "instance"];
 const ACCESS_LEVELS = ["read only", "read call", "all"];
-const USER_PROFILE = /^[A-Z$#@][A-Z0-9$#@_]{0,9}$/;
-const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 type JsonObject = Record<string, unknown>;
 
-/** `POST /connections/probe`: the daemon's certificate, fetched unverified. */
-interface CertificateInfo {
-  fingerprint: string;
-  subject: string;
-  issuer: string;
-  not_after: string;
-  self_signed: boolean;
-}
-
-/** How the user accepts a certificate: a fingerprint they expect, or --yes. */
-interface CertificateConsent {
-  trust?: string;
-  yes?: boolean;
-}
-
 export const connectionsCommand = new Command("connections")
-  .description("Manage stored IBM i connections (the sign-ons agents run under)")
+  .description("Manage stored database connections (IBM i, Postgres, MySQL, SQLite, …)")
   .addHelpText(
     "after",
-    "\nRead the IBM i as one of these connections: ixora explore -c <name> --help\n",
+    "\nRead a database as one of these connections: ixora explore -c <name> --help\n",
   );
 
 // ── Option coercers (run at parse time, before any request) ──────────────
@@ -74,54 +82,20 @@ function parseHost(value: string): string {
   return host;
 }
 
-function parseUserProfile(value: string): string {
-  const user = value.trim().toUpperCase();
-  if (!USER_PROFILE.test(user)) {
-    throw new InvalidArgumentError(
-      "Must be an IBM i user profile name: up to 10 characters, letters, digits, $ # @ _.",
-    );
-  }
-  return user;
-}
-
 function parsePort(value: string): number {
   const port = parsePositiveInt(value);
   if (port > 65535) throw new InvalidArgumentError("Must be a port number (1-65535).");
   return port;
 }
 
-/** `sha256:AB:CD…`, `sha256:abcd…`, or bare hex → bare lowercase hex. */
-function fingerprintHex(value: string): string {
-  return value.trim().toLowerCase().replace(/^sha256:/, "").replace(/:/g, "");
-}
-
-function parseFingerprint(value: string): string {
-  const hex = fingerprintHex(value);
-  if (!SHA256_HEX.test(hex)) {
-    throw new InvalidArgumentError(
-      "Expected a SHA-256 certificate fingerprint (sha256:<64 hex digits>).",
-    );
+/** `--option key=value` (IBM i JDBC options), repeatable; `access` must be a JDBC access level. */
+function collectOption(value: string, previous?: Record<string, string>): Record<string, string> {
+  const options = collectPair(value, previous);
+  const access = options.access;
+  if (access !== undefined && !ACCESS_LEVELS.includes(access)) {
+    throw new InvalidArgumentError(`access must be one of: ${ACCESS_LEVELS.map((a) => `'${a}'`).join(", ")}.`);
   }
-  return hex;
-}
-
-/** `--option key=value`, repeatable → `{key: value}`. */
-function collectOption(
-  value: string,
-  previous: Record<string, string> | undefined,
-): Record<string, string> {
-  const eq = value.indexOf("=");
-  const key = eq > 0 ? value.slice(0, eq).trim() : "";
-  if (!key) {
-    throw new InvalidArgumentError("Expected key=value (e.g. naming=system).");
-  }
-  const optionValue = value.slice(eq + 1).trim();
-  if (key === "access" && !ACCESS_LEVELS.includes(optionValue)) {
-    throw new InvalidArgumentError(
-      `access must be one of: ${ACCESS_LEVELS.map((a) => `'${a}'`).join(", ")}.`,
-    );
-  }
-  return { ...previous, [key]: optionValue };
+  return options;
 }
 
 function collectKey(value: string, previous: string[] = []): string[] {
@@ -130,37 +104,14 @@ function collectKey(value: string, previous: string[] = []): string[] {
   return [...previous, key];
 }
 
-/** A typed `key=value; key=value` answer → the `--option` map; undefined when blank. */
-function parseOptionList(value: string): Record<string, string> | undefined {
-  let options: Record<string, string> | undefined;
-  for (const part of value.split(";")) {
-    if (part.trim()) options = collectOption(part.trim(), options);
-  }
-  return options;
-}
-
-/** A typed `key; key` answer → the `--unset-option` keys; undefined when blank. */
-function parseKeyList(value: string): string[] | undefined {
-  const keys = value.split(";").filter((part) => part.trim());
-  return keys.length ? keys.reduce<string[]>((acc, key) => collectKey(key, acc), []) : undefined;
-}
-
-/** A prompt validator from an option coercer: its error message, or true. */
-function validateWith(parse: (value: string) => unknown): (value: string) => true | string {
-  return (value) => {
-    try {
-      parse(value);
-      return true;
-    } catch (err) {
-      return (err as Error).message;
-    }
-  };
-}
+const scopeOption = () =>
+  new Option("--scope <scope>", "Pick the personal or the instance connection when both have the name").choices(SCOPES);
 
 // ── Helpers ───────────────────────────────────────────────────────────────
 
-export function connectionPath(ref: string, suffix = ""): string {
-  return `/connections/${encodeURIComponent(ref)}${suffix}`;
+export function connectionPath(ref: string, suffix = "", scope?: string): string {
+  const query = scope ? `?scope=${encodeURIComponent(scope)}` : "";
+  return `/connections/${encodeURIComponent(ref)}${suffix}${query}`;
 }
 
 export function notFoundContext(cmd: Command, ref: string | undefined) {
@@ -172,103 +123,33 @@ export function notFoundContext(cmd: Command, ref: string | undefined) {
   };
 }
 
-/** What `add` and `check` print after a sign-on. */
-function signOnSummary(conn: Connection): string {
-  const release = conn.release ? ` (${conn.release})` : "";
+/** An IBM i's sign-on report, indented under the line that names the connection. */
+function ibmiLines(ibmi: IbmiProfile | null): string[] {
+  if (!ibmi) return [];
+  const release = ibmi.release ? ` (${ibmi.release})` : "";
   return [
-    `Signed on to ${conn.system_name ?? conn.host}${release} as ${conn.user}`,
-    `  Special authorities  ${specialAuthorities(conn)}`,
-    `  Group profile        ${conn.group_profile ?? "(none)"}`,
-  ].join("\n");
-}
-
-async function probeCertificate(
-  client: AgentOSClient,
-  host: string,
-  port: number,
-): Promise<CertificateInfo> {
-  return client.request<CertificateInfo>(
-    "POST",
-    "/connections/probe",
-    jsonBody({ host, port }),
-  );
-}
-
-/**
- * Show the certificate and get the user's trust: `--trust` must match its
- * fingerprint, `--yes` accepts it with a warning naming the fingerprint (never
- * an expired one), otherwise ask. Throws when not trusted.
- * Without a terminal to ask on (`interactive` false: piped input, or stdin
- * already carrying the password) it throws naming the `--trust` value, after
- * the certificate is shown so the user can check it.
- */
-async function trustCertificate(
-  cert: CertificateInfo,
-  host: string,
-  port: number,
-  consent: CertificateConsent,
-  interactive: boolean,
-): Promise<void> {
-  const isExpired = Date.parse(cert.not_after) < Date.now();
-  const expired = isExpired ? " (expired)" : "";
-  process.stderr.write(
-    [
-      `Certificate presented by ${host}:${port}`,
-      `  Subject      ${cert.subject}`,
-      `  Issuer       ${cert.issuer}${cert.self_signed ? " (self-signed)" : ""}`,
-      `  Expires      ${cert.not_after}${expired}`,
-      `  Fingerprint  ${cert.fingerprint}`,
-      "",
-    ].join("\n"),
-  );
-  if (consent.trust !== undefined) {
-    if (consent.trust !== fingerprintHex(cert.fingerprint)) {
-      throw new ConfigError(
-        `The certificate's fingerprint is ${cert.fingerprint}, not the one passed with --trust. Nothing was stored.`,
-      );
-    }
-    return;
-  }
-  if (consent.yes) {
-    // --yes pins whatever was presented: say what, and how to pin only the expected one.
-    if (isExpired) {
-      throw new ConfigError(
-        `The certificate expired on ${cert.not_after}: --yes does not trust an expired certificate. If it is the one you expect, pass --trust ${cert.fingerprint}. Nothing was stored.`,
-      );
-    }
-    process.stderr.write(
-      `Warning: --yes pins ${cert.fingerprint} without checking it. To pin only the certificate you expect, pass --trust ${cert.fingerprint} instead.\n`,
-    );
-    return;
-  }
-  if (!interactive) {
-    throw new ConfigError(
-      `Cannot confirm the certificate without a terminal. If it is the one you expect, pass --trust ${cert.fingerprint}. Nothing was stored.`,
-    );
-  }
-  if (!(await confirmPrompt(`Trust this certificate for ${host}?`))) {
-    throw new ConfigError("Certificate not trusted. Nothing was stored.");
-  }
+    `  System               ${ibmi.system_name ?? "(unknown)"}${release}`,
+    `  Special authorities  ${ibmi.special_authorities.length > 0 ? ibmi.special_authorities.join(" ") : "(none)"}`,
+    `  Group profile        ${ibmi.group_profile ?? "(none)"}`,
+  ];
 }
 
 /**
  * The server's 400/422 refusals whose message says what to fix (`error_id`),
  * printed bare rather than as `Invalid request:` / `Validation error:`: a bad
- * host, user, name or option; a failed sign-on (bad password, disabled
- * profile, unreachable daemon); a changed certificate. Its 409s (name taken,
- * in use, unreadable password) print bare through `handleError`.
+ * document, name or option; a failed IBM i sign-on; a changed certificate.
+ * The Toolbox and host refusals print bare through `handleError`.
  */
-const REFUSALS: ReadonlySet<string> = new Set([
-  "invalid_connection",
-  "signon_failed",
-  "certificate_mismatch",
-]);
+const REFUSALS: ReadonlySet<string> = new Set(["invalid_connection", "signon_failed", "certificate_mismatch"]);
 
 /** Print a refusal's reason and exit 1; false for any other error. */
 function reportRefusal(err: unknown, ref?: string): boolean {
-  if (!(err instanceof APIError) || !REFUSALS.has(err.errorId ?? "")) {
-    return false;
+  if (err instanceof DocumentError) {
+    writeError(err.message);
+    process.exitCode = 1;
+    return true;
   }
+  if (!(err instanceof APIError) || !REFUSALS.has(err.errorId ?? "")) return false;
   writeError(sanitizeServerMessage(err.message));
   if (ref && err.errorId === "certificate_mismatch") {
     process.stderr.write(
@@ -279,151 +160,175 @@ function reportRefusal(err: unknown, ref?: string): boolean {
   return true;
 }
 
-/** `access=all` lifts the read-only floor; say so before it is stored. */
-function warnIfWritable(options: Record<string, string> | undefined): void {
-  if (options?.access === "all") {
+/** `access=all` lifts the IBM i read-only floor; say so before it is stored. */
+function warnIfWritable(doc: JsonObject): void {
+  const options = doc.options as Record<string, string> | undefined;
+  if (doc.type === IBMI && options?.access === "all") {
     writeWarning(
       "access=all opens writes on this connection: validate_and_run_sql and run_write_tool run without the read-only gate, limited only by the user profile's authority. run_tool still runs only queries.",
     );
   }
 }
 
-/** Agents bound to a connection, for the "in use" message; [] if unknown. */
-async function boundAgents(client: AgentOSClient, ref: string): Promise<string[]> {
-  try {
-    const conn = await client.request<Connection>("GET", connectionPath(ref));
-    return conn.bound_agents ?? [];
-  } catch {
-    return [];
-  }
-}
-
 /**
- * Choose one of the caller's connections in a terminal; without one (or with
- * -o json) throw `needArgument` before any request.
+ * Choose one of the connections the caller may see in a terminal; without
+ * one (or with -o json) throw `needArgument` before any request. `filter`
+ * narrows the choices.
  */
 async function chooseConnection(
   cmd: Command,
   client: AgentOSClient,
   message: string,
-): Promise<Connection> {
+  filter: (conn: ConnectionView) => boolean = (conn) => conn.agent === null,
+): Promise<ConnectionView> {
   if (!canPick(cmd)) throw needArgument("a connection name", "ixora connections list");
-  const conns = await client.request<Connection[]>("GET", "/connections");
-  const name = await pickOne(message, connectionPicks(conns), { empty: noConnections(cmd) });
-  return conns.find((c) => c.name === name) as Connection;
-}
-
-/** The `agents bind` connection choices, with the caller's default marked. */
-function connectionPicks(conns: Connection[]): Array<{ name: string; value: string }> {
-  return connectionChoices(conns).map((choice, i) =>
-    conns[i]?.is_default ? { ...choice, name: `${choice.name}  ${chalk.dim("(default)")}` } : choice,
-  );
+  const conns = (await client.request<ConnectionView[]>("GET", "/connections")).filter(filter);
+  const id = await pickOne(message, connectionChoices(conns), { empty: noConnections(cmd) });
+  return conns.find((c) => c.id === id) as ConnectionView;
 }
 
 function noConnections(cmd: Command): string {
-  return `You have no connections on ${instanceLabel(cmd)}. Add one first: ixora connections add`;
+  return `You have no connections on ${instanceLabel(cmd)}. Add one first: ixora connections add <name> --type <type>`;
+}
+
+/**
+ * The value of each name in `names`: `--password-stdin` is the value of
+ * `${PASSWORD}`; every other name comes from the environment or a masked
+ * prompt.
+ */
+async function secretValues(
+  names: string[],
+  piped: string | undefined,
+  connection: string,
+): Promise<Record<string, string>> {
+  const values: Record<string, string> = {};
+  if (piped !== undefined) values[PASSWORD] = piped;
+  const rest = names.filter((name) => !(name in values));
+  Object.assign(
+    values,
+    await resolveNamedSecrets(rest, {
+      label: () => `connection ${connection}`,
+      ask: "run the command in a terminal to be asked",
+      fail: (message) => new ConfigError(message),
+    }),
+  );
+  return Object.fromEntries(names.map((name) => [name, values[name] as string]));
+}
+
+/** `--password-stdin` sets `${PASSWORD}`; refuse it for a document that does not reference that name. */
+function checkPasswordStdin(doc: JsonObject, passwordStdin: boolean | undefined): void {
+  if (passwordStdin && !documentReferences(doc).includes(PASSWORD)) {
+    throw new ConfigError(
+      `--password-stdin sets \${${PASSWORD}}, which this document does not reference. Export each \${NAME} it references instead.`,
+    );
+  }
+}
+
+/** Probe the IBM i's certificate and get the user's trust; returns its `sha256:` pin. */
+async function trustedPin(
+  client: AgentOSClient,
+  doc: JsonObject,
+  consent: CertificateConsent,
+  interactive: boolean,
+): Promise<string> {
+  const host = String(doc.host ?? "");
+  const port = Number(doc.port ?? DEFAULT_IBMI_PORT);
+  const cert = await probeCertificate(client, host, port);
+  await trustCertificate(cert, host, port, consent, interactive);
+  return cert.fingerprint;
 }
 
 // ── Commands ──────────────────────────────────────────────────────────────
 
 interface AddOptions extends CertificateConsent {
+  file?: string;
+  type?: string;
   host?: string;
+  port?: number;
   user?: string;
-  port: number;
-  name?: string;
+  database?: string;
+  databaseUrl?: string;
+  access?: string;
+  set?: Record<string, string>;
   option?: Record<string, string>;
+  scope: string;
   passwordStdin?: boolean;
 }
 
 connectionsCommand
   .command("add")
+  .argument("<name>", "Connection name")
   .description(
-    "Sign on to an IBM i and store the connection (pins the TLS certificate on first use)",
+    "Sign on with a source document and store the connection (an IBM i one pins its TLS certificate)",
   )
-  .option(
-    "--host <host>",
-    "IBM i host running the Mapepire daemon; omit it to be asked in a terminal",
-    parseHost,
-  )
+  .option("-f, --file <file>", "A YAML or JSON source document of any type")
+  .option("--type <type>", "Source type without a file: ibmi, postgres, mysql, sqlite, or another Toolbox type")
+  .option("--host <host>", "Database host (an IBM i: the host running the Mapepire daemon)", parseHost)
+  .option("--port <port>", "Database port (IBM i default 8076)", parsePort)
   .option(
     "--user <user>",
-    "IBM i user profile to sign on as; omit it to be asked in a terminal",
-    parseUserProfile,
+    "Database login (an IBM i: the user profile). --host, --port, --user and --database write those exact keys, and --user adds password: ${PASSWORD}; other key names (username) and an IAM login without a password (user=<name>) go through --set",
   )
-  .option("--port <port>", "Mapepire daemon port", parsePort, DEFAULT_PORT)
+  .option("--database <database>", "Database name (sqlite: the file)")
+  // Not --url: that global option names the instance.
+  .option("--database-url <url>", "postgres or mysql: user@host:port/database as a URL, without a password")
   .option(
-    "--name <name>",
-    "Connection name (default: <user>@<system>, as the IBM i reports its name)",
+    "--access <access>",
+    "read_only (default) or read_write. read_only sets the session default on postgres and mysql and opens sqlite read-only; on any other type only the login's grants or the type's own field limit it. IBM i uses --option access=…",
   )
-  .option(
-    "--option <key=value>",
-    "JDBC option, e.g. access='read call' or naming=system (repeatable)",
-    collectOption,
-  )
-  .option("--password-stdin", "Read the password from stdin instead of prompting")
+  .option("--set <key=value>", "Any other document key (repeatable)", collectPair)
+  .option("--option <key=value>", "IBM i JDBC option, e.g. access='read call' or naming=system (repeatable)", collectOption)
+  .addOption(new Option("--scope <scope>", "personal (default) or instance (admins)").choices(SCOPES).default("personal"))
+  .option("--password-stdin", "Read the value of ${PASSWORD} from stdin instead of prompting")
   .option(
     "--trust <fingerprint>",
-    "Trust the certificate only if its fingerprint is this sha256:… value (no prompt)",
+    "IBM i: trust the certificate only if its fingerprint is this sha256:… value (no prompt)",
     parseFingerprint,
   )
-  .option("--yes", "Trust the presented certificate without a prompt")
-  .action(async (_options, cmd: Command) => {
+  .option("--yes", "IBM i: trust the presented certificate without a prompt")
+  .action(async (name: string, _options, cmd: Command) => {
     const opts = cmd.optsWithGlobals<AddOptions>();
     try {
-      const missing = [
-        opts.host === undefined ? "--host <host>" : "",
-        opts.user === undefined ? "--user <user>" : "",
-      ].filter(Boolean);
-      if (missing.length && !canPick(cmd)) throw needArgument(missing.join(" and "));
-      const interactive = Boolean(process.stdin.isTTY) && !opts.passwordStdin;
-      if (!interactive && !opts.passwordStdin) {
-        throw new ConfigError(
-          "No terminal to prompt for the password. Pipe it with --password-stdin.",
+      let doc: JsonObject;
+      if (opts.file !== undefined) {
+        const flags = ["type", "host", "port", "user", "database", "databaseUrl", "access", "set", "option"].filter(
+          (key) => opts[key as keyof AddOptions] !== undefined,
         );
+        if (flags.length) {
+          const named = flags.map((f) => `--${f.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`);
+          throw new ConfigError(`-f takes the whole document; leave out ${named.join(", ")}.`);
+        }
+        doc = readDocumentFile(opts.file);
+      } else {
+        if (opts.type === undefined) throw new ConfigError("Name the source type with --type <type>, or pass a document with -f <file>.");
+        doc = documentFromFlags({ ...opts, url: opts.databaseUrl, type: opts.type });
       }
-      const piped = opts.passwordStdin
-        ? await readStdinSecret("--password-stdin")
-        : undefined;
-      const host =
-        opts.host ??
-        parseHost(
-          await askText("Host running the Mapepire daemon", { validate: validateWith(parseHost) }),
-        );
-      const user =
-        opts.user ??
-        parseUserProfile(
-          await askText("IBM i user profile", { validate: validateWith(parseUserProfile) }),
-        );
-
+      checkPasswordStdin(doc, opts.passwordStdin);
+      const interactive = Boolean(process.stdin.isTTY) && !opts.passwordStdin;
+      const piped = opts.passwordStdin ? await readStdinSecret("--password-stdin") : undefined;
       const client = getClient(cmd);
-      const cert = await probeCertificate(client, host, opts.port);
-      await trustCertificate(cert, host, opts.port, opts, interactive);
-      const password = piped ?? (await promptSecret(`Password for ${user} on ${host}:`));
-
-      const body: JsonObject = {
-        host,
-        port: opts.port,
-        user,
-        password,
-        fingerprint: cert.fingerprint,
-      };
-      if (opts.name) body.name = opts.name;
-      if (opts.option) body.options = opts.option;
-      warnIfWritable(opts.option);
-      const conn = await client.request<Connection>(
+      if (doc.type === IBMI && doc.fingerprint === undefined) {
+        doc = { ...doc, fingerprint: await trustedPin(client, doc, opts, interactive) };
+      }
+      const secrets = await secretValues(documentReferences(doc), piped, name);
+      warnIfWritable(doc);
+      const conn = await client.request<AddedView>(
         "POST",
         "/connections",
-        jsonBody(body),
+        jsonBody({ name, scope: opts.scope, document: doc, secrets }),
       );
 
       if (getOutputFormat(cmd) !== "table") {
         printJson(conn);
         return;
       }
-      const lines = [signOnSummary(conn), `Added connection ${conn.name} on ${instanceLabel(cmd)}`];
-      // An owner's first connection becomes their default.
-      if (conn.is_default) lines.push(`Default connection: ${conn.name}`);
+      const lines = [
+        `Added connection ${conn.name} (${conn.type}, ${conn.scope}).`,
+        ...ibmiLines(conn.ibmi),
+        "Give this login only the grants your agents need.",
+      ];
       process.stdout.write(`${lines.join("\n")}\n`);
+      for (const warning of conn.warnings ?? []) writeWarning(warning);
     } catch (err) {
       if (isPromptCancellation(err)) throw err;
       if (reportRefusal(err)) return;
@@ -433,40 +338,39 @@ connectionsCommand
 
 connectionsCommand
   .command("list")
-  .description("List your stored connections (--all: every owner's, admin only)")
-  .option("--all", "Include every owner's connections (admin only)")
+  .description("List your personal connections and the instance's (--all: every owner's, admin only)")
+  .option("--all", "Include every owner's connections, agent-owned ones too (admin only)")
+  .option("--type <type>", "Only connections of this type")
+  .addOption(new Option("--scope <scope>", "Only personal or only instance connections").choices(SCOPES))
   .action(async (_options, cmd: Command) => {
     try {
-      const all = Boolean(cmd.optsWithGlobals().all);
-      const conns = await getClient(cmd).request<Connection[]>(
-        "GET",
-        all ? "/connections?all=true" : "/connections",
-      );
+      const opts = cmd.optsWithGlobals<{ all?: boolean; type?: string; scope?: string }>();
+      const query = new URLSearchParams();
+      if (opts.all) query.set("all", "true");
+      if (opts.type) query.set("type", opts.type);
+      if (opts.scope) query.set("scope", opts.scope);
+      const qs = query.toString();
+      const conns = await getClient(cmd).request<ConnectionView[]>("GET", `/connections${qs ? `?${qs}` : ""}`);
 
       const rows =
         getOutputFormat(cmd) === "table"
           ? conns.map((c) => ({
+              name: c.agent ? `${c.name} (agent ${c.agent.id})` : c.name,
+              type: c.type,
+              scope: c.scope,
               owner: c.owner,
-              name: c.name,
-              system: c.system_name ?? "",
-              host: c.port === DEFAULT_PORT ? c.host : `${c.host}:${c.port}`,
-              user: c.user,
-              special: c.special_authorities.length > 0 ? c.special_authorities : "(none)",
-              access: c.options.access ?? "",
-              agents: c.bound_agents ?? [],
-              default: c.is_default ? "*" : "",
+              access: c.access,
+              target: connectionTarget(c),
+              used_by: c.used_by,
             }))
           : (conns as unknown as JsonObject[]);
-      const columns = ["NAME", "SYSTEM", "HOST", "USER", "SPECIAL", "ACCESS", "AGENTS", "DEFAULT"];
-      const keys = ["name", "system", "host", "user", "special", "access", "agents", "default"];
       await outputList(cmd, rows, {
-        columns: all ? ["OWNER", ...columns] : columns,
-        keys: all ? ["owner", ...keys] : keys,
+        columns: ["NAME", "TYPE", "SCOPE", "OWNER", "ACCESS", "TARGET", "USED BY"],
+        keys: ["name", "type", "scope", "owner", "access", "target", "used_by"],
         hints: {
           name: { protected: true },
-          special: { format: fmt.list, priority: 2 },
-          agents: { format: fmt.list, priority: 2 },
-          access: { priority: 1 },
+          used_by: { format: fmt.list, priority: 2 },
+          target: { priority: 1 },
         },
       });
     } catch (err) {
@@ -477,83 +381,52 @@ connectionsCommand
 connectionsCommand
   .command("get")
   .argument("[name]", "Connection name or ID (admins: <owner>/<name>); omit it to choose in a terminal")
-  .description("Show a connection: system, user, authorities, options, bound agents")
-  .action(async (ref: string | undefined, _options, cmd: Command) => {
+  .addOption(scopeOption())
+  .description("Show a connection: its type, scope, owner, access, the agents that use it, and its document")
+  .action(async (refArg: string | undefined, _options, cmd: Command) => {
+    let ref = refArg;
     try {
       const client = getClient(cmd);
-      ref ??= (await chooseConnection(cmd, client, "Connection")).name;
-      const conn = await client.request<Connection>("GET", connectionPath(ref));
+      let scope = cmd.optsWithGlobals<{ scope?: string }>().scope;
+      if (ref === undefined) {
+        const chosen = await chooseConnection(cmd, client, "Connection", () => true);
+        ref = chosen.id;
+        scope = undefined;
+      }
+      const conn = await client.request<ConnectionView>("GET", connectionPath(ref, "", scope));
       if (getOutputFormat(cmd) !== "table") {
         outputDetail(cmd, conn as unknown as JsonObject, { labels: [], keys: [] });
         return;
       }
-      outputDetail(
-        cmd,
-        {
-          name: conn.name,
-          id: conn.id,
-          owner: conn.owner,
-          default: conn.is_default ? "yes" : "no",
-          system: conn.system_name ?? "",
-          release: conn.release ?? "",
-          host: conn.host,
-          port: conn.port,
-          user: conn.user,
-          special: specialAuthorities(conn),
-          group: conn.group_profile ?? "(none)",
-          options: Object.entries(conn.options)
-            .map(([key, value]) => `${key}=${value}`)
-            .join(", "),
-          agents: (conn.bound_agents ?? []).join(", ") || "(none)",
-          fingerprint: conn.tls_fingerprint,
-          created: formatTimestamp(conn.created_at),
-          updated: formatTimestamp(conn.updated_at),
-          checked: formatTimestamp(conn.last_checked_at, "never"),
-          used: formatTimestamp(conn.last_used_at, "never"),
-        },
-        {
-          labels: [
-            "Name",
-            "ID",
-            "Owner",
-            "Default",
-            "System",
-            "Release",
-            "Host",
-            "Port",
-            "User",
-            "Special authorities",
-            "Group profile",
-            "JDBC options",
-            "Bound agents",
-            "TLS fingerprint",
-            "Created",
-            "Updated",
-            "Last checked",
-            "Last used",
-          ],
-          keys: [
-            "name",
-            "id",
-            "owner",
-            "default",
-            "system",
-            "release",
-            "host",
-            "port",
-            "user",
-            "special",
-            "group",
-            "options",
-            "agents",
-            "fingerprint",
-            "created",
-            "updated",
-            "checked",
-            "used",
-          ],
-        },
-      );
+      const rows: Array<[string, string, unknown]> = [
+        ["Name", "name", conn.name],
+        ["ID", "id", conn.id],
+        ["Type", "type", conn.type],
+        ["Scope", "scope", conn.scope],
+        ["Owner", "owner", conn.owner],
+        ...(conn.agent ? [["Agent", "agent", `${conn.agent.id} (source ${conn.agent.source})`] as [string, string, unknown]] : []),
+        ["Access", "access", conn.access],
+        ["Secrets", "secrets", conn.secrets.join(", ") || "(none)"],
+        ["Used by", "used_by", conn.used_by.join(", ") || "(none)"],
+        ...(conn.ibmi
+          ? ([
+              ["System", "system", conn.ibmi.system_name ?? ""],
+              ["Release", "release", conn.ibmi.release ?? ""],
+              ["Special authorities", "special", conn.ibmi.special_authorities.join(" ") || "(none)"],
+              ["Group profile", "group", conn.ibmi.group_profile ?? "(none)"],
+            ] as Array<[string, string, unknown]>)
+          : []),
+        ["Created", "created", formatTimestamp(conn.created_at)],
+        ["Updated", "updated", formatTimestamp(conn.updated_at)],
+        ["Last checked", "checked", formatTimestamp(conn.last_checked_at, "never")],
+        ["Last used", "used", formatTimestamp(conn.last_used_at, "never")],
+      ];
+      const yaml = stringify(conn.document).trimEnd().split("\n");
+      outputDetail(cmd, Object.fromEntries(rows.map(([, key, value]) => [key, value])), {
+        labels: rows.map(([label]) => label),
+        keys: rows.map(([, key]) => key),
+        trailer: `Document:\n${yaml.map((line) => `  ${line}`).join("\n")}\n`,
+      });
     } catch (err) {
       if (isPromptCancellation(err)) throw err;
       handleError(err, notFoundContext(cmd, ref));
@@ -563,20 +436,26 @@ connectionsCommand
 connectionsCommand
   .command("check")
   .argument("[name]", "Connection name or ID; omit it to choose in a terminal")
-  .description(
-    "Sign on again and refresh the release, special authorities, and group profile (exit 1 on failure)",
-  )
+  .addOption(scopeOption())
+  .description("Sign on again with the stored values (an IBM i refreshes its release and authorities); exit 1 on failure")
   .action(async (refArg: string | undefined, _options, cmd: Command) => {
     let ref = refArg;
     try {
       const client = getClient(cmd);
-      ref ??= (await chooseConnection(cmd, client, "Connection to check")).name;
-      const conn = await client.request<Connection>("POST", connectionPath(ref, "/check"));
+      let scope = cmd.optsWithGlobals<{ scope?: string }>().scope;
+      let label = ref;
+      if (ref === undefined) {
+        const chosen = await chooseConnection(cmd, client, "Connection to check");
+        ref = chosen.id;
+        label = chosen.name;
+        scope = undefined;
+      }
+      const result = await client.request<CheckResult>("POST", connectionPath(ref, "/check", scope));
       if (getOutputFormat(cmd) !== "table") {
-        printJson(conn);
+        printJson(result);
         return;
       }
-      process.stdout.write(`${signOnSummary(conn)}\nChecked connection ${conn.name}\n`);
+      process.stdout.write(`${[`${label}: signed on (${result.type}).`, ...ibmiLines(result.ibmi)].join("\n")}\n`);
     } catch (err) {
       if (isPromptCancellation(err)) throw err;
       if (reportRefusal(err, ref)) return;
@@ -584,75 +463,77 @@ connectionsCommand
     }
   });
 
-function sameOptions(a: Record<string, string>, b: Record<string, string>): boolean {
-  const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
-}
-
 interface UpdateOptions extends CertificateConsent {
+  file?: string;
+  set?: Record<string, string>;
+  unset?: string[];
   option?: Record<string, string>;
   unsetOption?: string[];
   passwordStdin?: boolean;
+  secret?: string[];
   trustNewCertificate?: boolean;
+  scope?: string;
 }
 
-/**
- * For a connection chosen in a terminal with no flags: ask what to change and
- * set the flag that change takes. The stored password needs no flag (no flags
- * means a new stored password); JDBC options are typed as `--option` and
- * `--unset-option` values.
- */
-async function chooseChange(conn: Connection, opts: UpdateOptions): Promise<void> {
-  const change = await pickOne(
-    "What to change",
-    [
-      { name: "Stored password", value: "password" },
-      { name: "JDBC options", value: "options" },
-      { name: "Pinned certificate (fetch the host's current one and pin it)", value: "certificate" },
-    ],
-    { empty: "Nothing to change" },
-  );
-  if (change === "certificate") opts.trustNewCertificate = true;
-  if (change !== "options") return;
-  const current =
-    Object.entries(conn.options)
-      .map(([key, value]) => `${key}=${value}`)
-      .join("; ") || "none";
-  opts.option = parseOptionList(
-    await askText(`Options to set, key=value separated by ';' (now: ${current}; blank for none)`, {
-      validate: validateWith(parseOptionList),
-    }),
-  );
-  opts.unsetOption = parseKeyList(
-    await askText("Options to remove, keys separated by ';' (blank for none)", {
-      validate: (value) => {
-        const valid = validateWith(parseKeyList)(value);
-        if (valid !== true) return valid;
-        return opts.option || parseKeyList(value) ? true : "Give an option to set or remove";
-      },
-    }),
-  );
+/** The document `update` sends: the file's, or the current one with the flags applied. */
+async function updatedDocument(
+  client: AgentOSClient,
+  current: ConnectionView,
+  opts: UpdateOptions,
+  interactive: boolean,
+): Promise<JsonObject> {
+  const ibmi = current.type === IBMI;
+  if ((opts.option || opts.unsetOption || opts.trustNewCertificate) && !ibmi) {
+    throw new ConfigError("--option, --unset-option and --trust-new-certificate are for IBM i connections.");
+  }
+  if (opts.file !== undefined) {
+    const other = [opts.set && "--set", opts.unset && "--unset", opts.option && "--option", opts.unsetOption && "--unset-option"].filter(Boolean);
+    if (other.length) throw new ConfigError(`-f takes the whole document; leave out ${other.join(", ")}.`);
+  }
+  let doc: JsonObject = opts.file !== undefined ? readDocumentFile(opts.file) : withSet(current.document, opts.set);
+  for (const key of opts.unset ?? []) delete doc[key];
+  if (opts.option || opts.unsetOption) {
+    const options = { ...((doc.options as Record<string, string> | undefined) ?? {}), ...opts.option };
+    for (const key of opts.unsetOption ?? []) delete options[key];
+    doc = { ...doc, options };
+  }
+  if (opts.trustNewCertificate) {
+    const host = String(doc.host ?? "");
+    const port = Number(doc.port ?? DEFAULT_IBMI_PORT);
+    const cert = await probeCertificate(client, host, port);
+    if (fingerprintHex(cert.fingerprint) === fingerprintHex(String(doc.fingerprint ?? ""))) {
+      process.stderr.write(`The certificate is unchanged: ${current.name} already pins ${cert.fingerprint}.\n`);
+    } else {
+      await trustCertificate(cert, host, port, opts, interactive);
+      doc = { ...doc, fingerprint: cert.fingerprint };
+    }
+  } else if (ibmi && opts.file !== undefined && doc.fingerprint === undefined) {
+    doc = { ...doc, fingerprint: await trustedPin(client, doc, opts, interactive) };
+  }
+  return doc;
 }
 
 connectionsCommand
   .command("update")
   .argument("[name]", "Connection name or ID; omit it to choose in a terminal")
   .description(
-    "Change a connection's stored password, JDBC options, or pinned certificate (no flags: prompt for a new stored password; no name either: choose the connection and the change)",
+    "Change a connection's document or rotate its stored secrets (no flags: prompt for a new value of each secret)",
   )
-  .option("--option <key=value>", "Set a JDBC option (repeatable)", collectOption)
-  .option("--unset-option <key>", "Remove a JDBC option (repeatable)", collectKey)
-  .option("--password-stdin", "Read the new stored password from stdin")
-  .option(
-    "--trust-new-certificate",
-    "Fetch the host's current TLS certificate and pin it",
-  )
+  .option("-f, --file <file>", "A whole new document (YAML or JSON); its type must stay the same")
+  .option("--set <key=value>", "Set a document key (repeatable)", collectPair)
+  .option("--unset <key>", "Remove a document key (repeatable)", collectKey)
+  .option("--option <key=value>", "IBM i: set a JDBC option (repeatable)", collectOption)
+  .option("--unset-option <key>", "IBM i: remove a JDBC option (repeatable)", collectKey)
+  .option("--password-stdin", "Read the new value of ${PASSWORD} from stdin")
+  .option("--secret <NAME>", "Send this secret again: from the environment, else a prompt (repeatable)", collectKey)
+  .option("--trust-new-certificate", "IBM i: fetch the host's current TLS certificate and pin it")
   .option(
     "--trust <fingerprint>",
     "With --trust-new-certificate: pin only this sha256:… fingerprint (no prompt)",
     parseFingerprint,
   )
   .option("--yes", "With --trust-new-certificate: pin the new certificate without a prompt")
+  .addOption(scopeOption())
   .action(async (refArg: string | undefined, _options, cmd: Command) => {
     const opts = cmd.optsWithGlobals<UpdateOptions>();
     let ref = refArg;
@@ -661,78 +542,69 @@ connectionsCommand
         throw new ConfigError("--trust and --yes apply only with --trust-new-certificate.");
       }
       const client = getClient(cmd);
+      let scope = opts.scope;
       if (ref === undefined) {
-        const chosen = await chooseConnection(cmd, client, "Connection to update");
-        ref = chosen.name;
-        const flags = opts.passwordStdin || opts.option || opts.unsetOption || opts.trustNewCertificate;
-        if (!flags) await chooseChange(chosen, opts);
+        ref = (await chooseConnection(cmd, client, "Connection to update")).id;
+        scope = undefined;
       }
-      const interactive = Boolean(process.stdin.isTTY) && !opts.passwordStdin;
-      // No flags at all means the J5 rotation: prompt for the new password.
-      const promptForPassword =
-        !opts.passwordStdin &&
-        !opts.option &&
-        !opts.unsetOption &&
-        !opts.trustNewCertificate;
-      if (promptForPassword && !interactive) {
+      const current = await client.request<ConnectionView>("GET", connectionPath(ref, "", scope));
+      if (current.agent) {
         throw new ConfigError(
-          "Nothing to update. Pass --password-stdin, --option, --unset-option, or --trust-new-certificate (no terminal to prompt for a new stored password).",
+          `Connection ${current.name} belongs to agent ${current.agent.id} (source ${current.agent.source}). Change it with ixora agents apply, or remove it with ixora agents delete.`,
+        );
+      }
+      const changesDocument =
+        opts.file !== undefined || opts.set || opts.unset || opts.option || opts.unsetOption || opts.trustNewCertificate;
+      const flags = changesDocument || opts.passwordStdin || opts.secret;
+      const interactive = Boolean(process.stdin.isTTY) && !opts.passwordStdin;
+      if (!flags && !interactive) {
+        throw new ConfigError(
+          "Nothing to update. Pass -f, --set, --unset, --option, --unset-option, --secret, --password-stdin or --trust-new-certificate (no terminal to prompt for new secret values).",
         );
       }
 
-      const patch: JsonObject = {};
-      const changes: string[] = [];
-      if (opts.passwordStdin) {
-        patch.password = await readStdinSecret("--password-stdin");
-        changes.push("stored password");
+      const doc = changesDocument ? await updatedDocument(client, current, opts, interactive) : current.document;
+      const changed = !sameDocument(doc, current.document);
+      const refs = documentReferences(doc);
+      checkPasswordStdin(doc, opts.passwordStdin);
+      const unknown = (opts.secret ?? []).filter((name) => !refs.includes(name));
+      if (unknown.length) {
+        throw new ConfigError(`The document does not reference ${unknown.map((n) => `\${${n}}`).join(", ")}.`);
       }
-      if (opts.option) patch.options = opts.option;
-      if (opts.unsetOption) patch.unset_options = opts.unsetOption;
-      if (opts.option || opts.unsetOption) changes.push("JDBC options");
-
-      const setsOptions = Boolean(opts.option || opts.unsetOption);
-      const current =
-        opts.trustNewCertificate || setsOptions
-          ? await client.request<Connection>("GET", connectionPath(ref))
-          : undefined;
-      if (current && opts.trustNewCertificate) {
-        const cert = await probeCertificate(client, current.host, current.port);
-        if (fingerprintHex(cert.fingerprint) === fingerprintHex(current.tls_fingerprint)) {
-          process.stderr.write(
-            `The certificate is unchanged: ${current.name} already pins ${cert.fingerprint}.\n`,
-          );
-        } else {
-          await trustCertificate(cert, current.host, current.port, opts, interactive);
-          patch.fingerprint = cert.fingerprint;
-          changes.push("pinned certificate");
-        }
+      // A changed document must come with every value it references; else
+      // send what was asked for, and with no flags rotate every secret.
+      const names = changed
+        ? refs
+        : flags
+          ? refs.filter((name) => opts.secret?.includes(name) || (opts.passwordStdin && name === PASSWORD))
+          : refs;
+      if (!changed && names.length === 0) {
+        process.stderr.write(`Nothing changed: ${current.name} already has this document.\n`);
+        return;
       }
-      if (promptForPassword) {
-        patch.password = await promptSecret(`New stored password for ${ref}:`);
-        changes.push("stored password");
-      }
-      // Only an unchanged certificate, already reported, leaves nothing to send.
-      if (changes.length === 0) return;
-
-      warnIfWritable(opts.option);
-      const conn = await client.request<Connection>(
+      const piped = opts.passwordStdin ? await readStdinSecret("--password-stdin") : undefined;
+      const secrets = await secretValues(names, piped, current.name);
+      if (changed) warnIfWritable(doc);
+      const updated = await client.request<UpdatedView>(
         "PATCH",
-        connectionPath(ref),
-        jsonBody(patch),
+        connectionPath(current.id),
+        jsonBody({ ...(changed ? { document: doc } : {}), secrets }),
       );
-      // The server keeps options that already match; do not report them.
-      if (current && setsOptions && sameOptions(conn.options, current.options)) {
-        process.stderr.write(
-          `The JDBC options are unchanged: ${conn.name} already has them.\n`,
-        );
-        changes.splice(changes.indexOf("JDBC options"), 1);
-        if (changes.length === 0) return;
+      if (getOutputFormat(cmd) !== "table") {
+        printJson(updated);
+        return;
       }
-      reportMutation(
-        cmd,
-        conn as unknown as JsonObject,
-        `Updated connection ${conn.name} on ${instanceLabel(cmd)}: ${changes.join(", ")}`,
-      );
+      const { agents, processes, agents_kept_narrow: narrow } = updated.replaced;
+      const lines = [`Updated ${updated.name}.`];
+      // `processes` counts the drained Toolbox processes, an explore process
+      // included, so it can be nonzero with no agent.
+      if (processes > 0) {
+        const of = agents.length > 0 ? ` (agents: ${agents.join(", ")})` : "";
+        lines[0] += ` Restarted ${processes} Toolbox process${processes === 1 ? "" : "es"}${of}.`;
+      }
+      for (const agent of narrow) lines.push(`${agent} keeps read_only access until it is applied again.`);
+      process.stdout.write(`${lines.join("\n")}\n`);
+      for (const warning of updated.warnings ?? []) writeWarning(warning);
     } catch (err) {
       if (isPromptCancellation(err)) throw err;
       if (reportRefusal(err, ref)) return;
@@ -743,146 +615,81 @@ connectionsCommand
 connectionsCommand
   .command("remove")
   .argument("[name...]", "Connection names or IDs; omit them to choose one in a terminal")
-  .description("Remove stored connections (refused while an agent is bound to one)")
+  .addOption(scopeOption())
+  .description("Remove stored connections (refused while an agent uses one)")
   .action(async (refArgs: string[] | undefined, _options, cmd: Command) => {
     try {
       const client = getClient(cmd);
-      const refs = refArgs ?? [];
+      let scope = cmd.optsWithGlobals<{ scope?: string }>().scope;
+      const refs = [...(refArgs ?? [])];
+      const names = new Map<string, string>();
       if (refs.length === 0) {
-        const { name } = await chooseConnection(cmd, client, "Connection to remove");
-        if (!(await confirmAction(`Remove connection ${name} on ${instanceLabel(cmd)}?`))) {
+        const chosen = await chooseConnection(cmd, client, "Connection to remove");
+        if (!(await confirmAction(`Remove connection ${chosen.name} on ${instanceLabel(cmd)}?`))) {
           process.stderr.write("Nothing changed.\n");
           return;
         }
-        refs.push(name);
+        refs.push(chosen.id);
+        names.set(chosen.id, chosen.name);
+        scope = undefined;
       }
       const removed: string[] = [];
       const failed: { name: string; error: string; agents?: string[] }[] = [];
+      // An error that is not a refusal of this one name stops the loop: a
+      // network failure or timeout (the SDK's status 0) or a failed sign-in
+      // (401) would repeat for every name. It is raised after the names
+      // already removed are printed.
+      let fault: unknown;
+      let exitCode = 0;
       for (const ref of refs) {
+        const name = names.get(ref) ?? ref;
         try {
-          await client.request("DELETE", connectionPath(ref));
-          removed.push(ref);
+          await client.request("DELETE", connectionPath(ref, "", scope));
+          removed.push(name);
         } catch (err) {
-          if (!(err instanceof APIError)) throw err;
+          if (!(err instanceof APIError) || err.status === 0 || err.status === 401) {
+            fault = err;
+            break;
+          }
           if (err.errorId === "connection_not_found") {
             failed.push({
-              name: ref,
-              error: `Connection '${ref}' not found. Run \`ixora connections list\` to see your connections.`,
+              name,
+              error: `Connection '${name}' not found. Run \`ixora connections list\` to see your connections.`,
             });
           } else if (err.errorId === "connection_in_use") {
             // The 409 body names the agents, but the SDK keeps only `detail`.
-            const agents = await boundAgents(client, ref);
-            failed.push({
-              name: ref,
-              error: agents.length
-                ? `Connection '${ref}' is bound to ${agents.join(", ")}. Bind those agents to another connection or delete them first.`
-                : err.message,
-              agents,
-            });
+            const agents = await usedBy(client, ref, scope);
+            const what = agents.length
+              ? `Connection '${name}' is used by ${agents.join(", ")}.`
+              : sanitizeServerMessage(err.message);
+            failed.push({ name, error: `${what}\n  ${CONNECTION_IN_USE_HINT}`, agents });
           } else {
-            throw err;
+            const described = describeError(err, urlContext(cmd));
+            failed.push({ name, error: described.message });
+            exitCode = Math.max(exitCode, described.exitCode);
           }
         }
       }
 
       if (getOutputFormat(cmd) !== "table") {
-        printJson({ removed, failed });
+        if (fault === undefined || removed.length || failed.length) printJson({ removed, failed });
       } else {
-        const instance = instanceLabel(cmd);
-        for (const name of removed) writeSuccess(`Removed connection ${name} on ${instance}`);
+        for (const name of removed) process.stdout.write(`Removed ${name}.\n`);
       }
       for (const { error } of failed) writeError(error);
-      if (failed.length) process.exitCode = 1;
+      if (failed.length) process.exitCode = Math.max(exitCode, 1);
+      if (fault !== undefined) throw fault;
     } catch (err) {
       if (isPromptCancellation(err)) throw err;
       handleError(err, urlContext(cmd));
     }
   });
 
-connectionsCommand
-  .command("default")
-  .argument(
-    "[name]",
-    "Connection to make your default (name or ID); omit it to choose in a terminal, or to show your default otherwise",
-  )
-  .option("--clear", "Remove your default connection")
-  .description(
-    "Show, set, or clear your default connection: it runs the unbound profile slots of built-in agents and agents you applied (never schedules)",
-  )
-  .action(async (refArg: string | undefined, options: { clear?: boolean }, cmd: Command) => {
-    let ref = refArg;
-    try {
-      const client = getClient(cmd);
-      const instance = instanceLabel(cmd);
-      let clear = Boolean(options.clear);
-      if (ref === undefined && !clear && canPick(cmd)) {
-        const conns = await client.request<Connection[]>("GET", "/connections");
-        const current = conns.find((c) => c.is_default);
-        const choice = await pickOne<string | null>(
-          "Default connection",
-          [
-            ...connectionPicks(conns),
-            {
-              name: "Clear the default",
-              value: null,
-              disabled: current ? false : "you have no default",
-            },
-          ],
-          { empty: noConnections(cmd) },
-        );
-        if (choice === current?.name) {
-          process.stderr.write(`${choice} is already your default connection on ${instance}.\n`);
-          return;
-        }
-        if (choice === null) clear = true;
-        else ref = choice;
-      }
-      if (clear) {
-        if (ref !== undefined) throw new ConfigError("Pass a connection or --clear, not both.");
-        await client.request("DELETE", "/connections:default");
-        reportMutation(
-          cmd,
-          { default_connection: null },
-          `Cleared your default connection on ${instance}`,
-        );
-        return;
-      }
-      if (ref === undefined) {
-        const conn = await client.request<Connection>("GET", "/connections:default");
-        if (getOutputFormat(cmd) !== "table") {
-          outputDetail(cmd, conn as unknown as JsonObject, { labels: [], keys: [] });
-          return;
-        }
-        process.stdout.write(
-          `Default connection on ${instance}: ${conn.name} (${conn.user} on ${conn.system_name ?? conn.host})\n`,
-        );
-        return;
-      }
-      const conn = await client.request<Connection>(
-        "PUT",
-        "/connections:default",
-        jsonBody({ connection: ref }),
-      );
-      reportMutation(
-        cmd,
-        conn as unknown as JsonObject,
-        `Your default connection on ${instance} is now ${conn.name}`,
-      );
-    } catch (err) {
-      if (isPromptCancellation(err)) throw err;
-      if (err instanceof APIError && err.errorId === "no_default_connection") {
-        writeError(
-          `You have no default connection on ${instanceLabel(cmd)}. Set one: ixora connections default <name>`,
-        );
-        process.exitCode = 1;
-        return;
-      }
-      // Another owner's connection (an admin's <owner>/<name>): the server says whose.
-      if (err instanceof APIError && err.errorId === "connection_not_owned") {
-        writeError(sanitizeServerMessage(err.message));
-        process.exitCode = 1;
-        return;
-      }
-      handleError(err, ref === undefined ? urlContext(cmd) : notFoundContext(cmd, ref));
-    }
-  });
+/** The agents that use a connection, for the "in use" message; [] if unknown. */
+async function usedBy(client: AgentOSClient, ref: string, scope?: string): Promise<string[]> {
+  try {
+    return (await client.request<ConnectionView>("GET", connectionPath(ref, "", scope))).used_by ?? [];
+  } catch {
+    return [];
+  }
+}

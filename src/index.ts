@@ -1,6 +1,7 @@
 import { chmodSync, existsSync } from "node:fs";
 import { createProgram } from "./cli.js";
 import { IXORA_DIR } from "./lib/constants.js";
+import { exitQuietlyOnEpipe } from "./lib/stdout-epipe.js";
 import { error } from "./lib/ui.js";
 
 // The config dir holds credentials: owner-only, including one an older build
@@ -10,6 +11,8 @@ try {
 } catch {
   // not ours to change
 }
+
+exitQuietlyOnEpipe();
 
 const program = createProgram();
 

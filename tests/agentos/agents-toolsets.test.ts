@@ -1,12 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // Covers `agents toolsets list` / `get <name>`:
-//   * list → raw JSON catalog, GET /toolsets
+//   * list → raw JSON catalog, GET /toolsets: the reserved sql, discovery and
+//     cl toolsets (the built-in IBM i tools) first, then the curated ones
 //   * get  → raw JSON entry, GET /toolsets/<name>
 //   * output is ALWAYS raw JSON (a table/format flag is ignored)
 //   * unknown toolset → capitalized Error on stderr, exit 1
 
 const CATALOG = [
+  { name: "sql", title: "Ad-hoc SQL", description: "Write, validate and run SQL.", tool_count: 2 },
+  { name: "discovery", title: "Discovery", description: "Schemas, tables, columns.", tool_count: 4 },
+  { name: "cl", title: "CL commands", description: "Run a CL command.", tool_count: 1 },
   {
     name: "daily_health",
     title: "Daily Health",
@@ -102,6 +106,7 @@ describe("agents toolsets", () => {
     ]);
     const stdout = stdoutSpy.mock.calls.map((c) => String(c[0])).join("");
     expect(JSON.parse(stdout)).toEqual(CATALOG);
+    expect(JSON.parse(stdout).slice(0, 3).map((t: { name: string }) => t.name)).toEqual(["sql", "discovery", "cl"]);
     expect(requestFn).toHaveBeenCalledWith("GET", "/toolsets");
   });
 

@@ -118,8 +118,8 @@ function stubFetch(routes: Record<string, (call: Call) => Response>): void {
 
 const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
 
-/** A whoami line as outputDetail pads it: the longest label is "Default connection". */
-const detail = (label: string, value: string) => `${`${label}:`.padEnd(20)} ${value}`;
+/** A whoami line as outputDetail pads it: the longest label is "Signed in with". */
+const detail = (label: string, value: string) => `${`${label}:`.padEnd(16)} ${value}`;
 
 function setTTY(value: boolean): () => void {
   const desc = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
@@ -385,7 +385,7 @@ describe("access commands", () => {
       vi.stubEnv("IXORA_KEY", PAT);
       stubFetch({
         "GET /auth/me": () =>
-          reply(200, { user_id: "sa:ci", name: "bob", kind: "service_account", role: "member", scopes: [], service_account: null, sign_in_key: null, default_connection: null }),
+          reply(200, { user_id: "sa:ci", name: "bob", kind: "service_account", role: "member", scopes: [], service_account: null, sign_in_key: null }),
       });
 
       await run("whoami", "-i", "prod", "-o", "json");
@@ -461,7 +461,6 @@ describe("access commands", () => {
               prefix: "ixp_2mWc",
               expires_at: "2026-12-22T14:12:00Z",
             },
-            default_connection: null,
           }),
       });
 
@@ -473,7 +472,7 @@ describe("access commands", () => {
       expect(lines).toContain(detail("Kind", "user"));
       expect(lines).toContain(detail("Role", "member"));
       expect(lines).toContain(detail("Scopes", "33 (agents:read agents:run teams:read … skills:write skills:delete; `--json` lists all)"));
-      expect(lines).toContain(detail("Default connection", "(none: set one with `ixora connections default <name>`)"));
+      expect(stdout()).not.toContain("Default connection");
       expect(lines).toContain(detail("Signed in with", "cli key ixp_2mWc… (bob-thinkpad), expires 2026-12-22"));
     });
 
@@ -490,7 +489,6 @@ describe("access commands", () => {
             scopes: ["agent_os:admin"],
             service_account: null,
             sign_in_key: { id: "k1", kind: "bootstrap", label: "bootstrap", prefix: "ixp_2mWc", expires_at: null },
-            default_connection: null,
           }),
       });
 
@@ -513,7 +511,6 @@ describe("access commands", () => {
             scopes: ["agents:run", "sessions:read"],
             service_account: { id: "3f0c", name: "ci-nightly", expires_at: 1792764600, role: "ops" },
             sign_in_key: null,
-            default_connection: "prod-ro",
           }),
       });
 
@@ -527,11 +524,9 @@ describe("access commands", () => {
         detail("Role", "ops"),
         detail("Owner role", "member"),
         detail("Scopes", "agents:run, sessions:read"),
-        detail("Default connection", "prod-ro (bob's)"),
         detail("Signed in with", "agno_pat_… (ci-nightly), expires 2026-10-23"),
         "",
       ]);
-      expect(lines).toContain(detail("Default connection", "prod-ro (bob's)"));
       expect(lines).toContain(detail("Signed in with", "agno_pat_… (ci-nightly), expires 2026-10-23"));
       expect(stdout()).not.toContain(PAT.slice(9, 12));
     });
@@ -547,7 +542,6 @@ describe("access commands", () => {
             scopes: ["agents:run"],
             service_account: { id: "3f0c", name: "ci-nightly", expires_at: null, role: null },
             sign_in_key: null,
-            default_connection: null,
           }),
       });
 

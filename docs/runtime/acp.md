@@ -69,7 +69,7 @@ For an agent, the client shows a **Model** selector with **Agent default** and t
 
 ## What the client sends that `ixora acp` ignores
 
-- **The working directory.** Tools run on the instance and the IBM i, not on your machine, so the directory the client sends is not used.
+- **The working directory.** Tools run on the instance and its databases, not on your machine, so the directory the client sends is not used.
 - **The client's MCP servers.** The instance's own tools and toolkits serve the agent. Configure external MCP servers with [`toolkits`](toolkits.md).
 - **Images and audio.** `ixora acp` accepts text, links, and embedded text files. It turns an embedded file into a fenced block in the message.
 

@@ -19,7 +19,7 @@ ixora interfaces remove slack [--agent <id> | --team <id>]
 
 Anyone in the Slack workspace who can message the bot can use it. A Slack member needs no Ixora user.
 
-- A Slack run has no Ixora user. Its tool calls run only on the connections bound to the agent's profile slots ([`ixora agents bind`](agents.md)). Nobody's default connection is used. A tool whose slot has no binding fails with an error that names the slot.
+- A Slack run has no Ixora user. Its tool calls run on the connections the agent's sources were applied with, as every run of the agent does ([`ixora agents get`](agents.md#get-agent_id) lists them), so each connection's login decides what anyone who can message the bot can do. A Slack run cannot run the agent on other connections.
 - The session and its memory are kept under the member's Slack user ID.
 - When a tool call pauses for approval, the bot posts the request in the thread. The member who sent the message approves or rejects it there. A Slack run always pauses for a tool that needs approval, also when the agent's approval mode is `bypass`.
 - A bot for Ixora Assistant needs `--default-role`. Every Slack member holds that role on Ixora Assistant, which decides what they can read and run through it.
@@ -38,7 +38,7 @@ printf '%s\n%s\n' "$SLACK_BOT_TOKEN" "$SLACK_SIGNING_SECRET" | ixora interfaces 
 Success: Stored the Slack bot for agent:ibmi-agent on prod. Restart the instance to apply it. Then set the Slack app's Event Subscriptions URL to <instance URL>/slack/ibmi-agent/events and its Interactivity URL to <instance URL>/slack/ibmi-agent/interactions.
 ```
 
-- Give exactly one of `--agent` and `--team`. The target is a built-in agent, an applied manifest agent, or a team. A bot for a manifest agent runs the agent's current published version.
+- Give exactly one of `--agent` and `--team`. The target is an applied manifest agent, Ixora Assistant (`--team superagent`), or a code-defined agent or team that a pack declares (the instance ships none). A bot cannot answer for a team applied from a manifest. A bot for a manifest agent runs the agent's current published version.
 - The bot token is the Slack app's Bot User OAuth Token (`xoxb-…`). The signing secret is on the app's Basic Information page.
 - In a terminal, the CLI asks for both values with masked prompts. Without a terminal, pipe them with `--credentials-stdin`: the bot token on the first line, the signing secret on the second.
 - No flag takes a value on the command line, where it would end up in shell history.

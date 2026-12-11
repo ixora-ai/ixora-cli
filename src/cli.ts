@@ -252,7 +252,7 @@ function applyOutputConfig(cmd: Command): void {
 export function createProgram(opts?: { featureConfigPath?: string }): Command {
   const program = new Command()
     .name(CLI_NAME)
-    .description("A Multi-Agent Runtime for IBM i")
+    .description("An open source agent runtime for databases")
     .version(SCRIPT_VERSION, "-V, --cli-version", "Show CLI version number")
     .configureHelp(commandsFirstHelp)
     // ── AgentOS-targeting flags (consumed by ported agno commands) ──

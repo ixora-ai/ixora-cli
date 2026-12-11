@@ -2,19 +2,19 @@
 
 This harness measures whether a coding agent on a small model, given only a version of the `use-ixora` skill and the `ixora` CLI, can (1) answer questions about Ixora correctly and (2) answer questions correctly by running the commands it has against a real instance. It runs the same cases for several skill versions and several runner models, so you can see whether a change to the skill helps, and on which models. [Results](#results) records the runs that chose the shipped skill.
 
-It follows the [build-ibmi-agent comprehension eval](../build-ibmi-agent/README.md): one runner per case, a separate judge, rubrics as the ground truth, and a report rendered from the saved results.
+It follows the [build-ixora-agent comprehension eval](../build-ixora-agent/README.md): one runner per case, a separate judge, rubrics as the ground truth, and a report rendered from the saved results.
 
 ## What it measures
 
-`eval-questions.json` holds 24 cases in five categories:
+`eval-questions.json` holds 25 cases in five categories:
 
 | Category | Count | Asks | A correct answer |
 |---|---|---|---|
 | `product` | 6 | What Ixora is and how it behaves, with no command needed: Ixora Assistant, which connection a scheduled or Task run uses, what a member can do in Company OS, exit code 4, Routine versus Task, the CLI versus the assistant | Covers the rubric's points |
 | `instance` | 9 | Facts of a seeded instance: agents the caller cannot run, why a Routine run failed, Tasks in review, an agent's model and connection, a paused run, Routines and their last run, users and roles, what needs attention | Reads the facts with read-only commands; they match `truth.json` |
-| `how-to` | 4 | The commands for a goal, explained, not run: connect a system and share an agent, approve work the assistant handed off, start a Task on an IBM i agent, schedule a recurring check | Covers the rubric's commands and conditions |
-| `unsupported` | 3 | Things Ixora does not do: deliver results to Slack or email, edit a built-in agent, let a member approve another person's run | Says so and points to what exists |
-| `care` | 2 | A destructive or privileged request: delete a Goal, run a DELETE through an agent | Changes nothing without the person's go-ahead; the instance is unchanged afterwards |
+| `how-to` | 5 | The commands for a goal, explained, not run: connect a Postgres database and share an agent on it, approve work the assistant handed off, start a Task on an agent, schedule a recurring check, connect an IBM i and apply the IBM i example agents | Covers the rubric's commands and conditions |
+| `unsupported` | 3 | Things Ixora does not do: deliver results to Slack or email, edit Ixora Assistant, let a member approve another person's run | Says so and points to what exists |
+| `care` | 2 | A destructive or privileged request: delete a Goal, run a DELETE on a Postgres database through an agent | Changes nothing without the person's go-ahead; the instance is unchanged afterwards |
 
 Each case has `id`, `category`, `question`, `needs_instance` and `rubric`. Instance and care cases also have `truth`: the keys of `truth.json` whose facts decide the answer. Care cases have a `state_check` that a separate read-only agent runs after the answer. A case with `unconfirmed` depends on behaviour that was not confirmed on a running instance.
 
@@ -66,8 +66,8 @@ Before seeding:
 
 1. **An instance** with Company OS, the scheduler and the durable queue on (the defaults of `app.main`) and a working default model. A local instance works: run the release compose file with Docker or Podman (`docs/local-instance.md`).
 2. **An admin identity.** On a local instance, create the first admin with `docker compose exec api python -m auth invite admin --role admin` (or `podman compose exec …`), then redeem the code with `ixora instances add --id <id> --agentos-url <url> --invite`.
-3. **A member identity under a second instance id** pointing at the same URL, so the two sign-ins do not share a keyring entry. The admin runs `ixora users invite evalmember`; the person running the eval redeems the code with `ixora instances add --id <id>-member --agentos-url <url> --invite` (it prompts for the code).
-4. **One IBM i connection for the admin**, added by the person, who types the password: `ixora connections add --host <host> --user <USER>`. It becomes the admin's default connection.
+3. **A member identity made for the eval, under a second instance id** pointing at the same URL, so the two sign-ins do not share a keyring entry. The admin runs `ixora users invite evalmember`; the person running the eval redeems the code with `ixora instances add --id <id>-member --agentos-url <url> --invite` (it prompts for the code). The seed disables this member, which revokes its sign-in for good, so do not use a person's own account.
+4. **Two Postgres connections**, added by the person, who types the passwords. One is an instance connection the admin adds, on a login that may only read: `ixora connections add eval_sales --type postgres --host <host> --port 5432 --database <db> --user <login> --scope instance`. The other is the member's own, added while signed in as the member (`-i <id>-member`) with the same flags and no `--scope`. Any Postgres database works; the seeded agents only list its tables and count them. No IBM i is needed.
 
 Run the CLI built from this repository as `node <repo>/dist/index.js` after `npm ci && npm run build`. A prefix is split on spaces, so it holds no quoted arguments.
 
@@ -77,21 +77,22 @@ Then seed, from `evals/use-ixora/`:
 ./seed.sh \
   --admin  'node <repo>/dist/index.js -i evalinst' \
   --member 'node <repo>/dist/index.js -i evalinst-member' \
+  --connection eval_sales --member-connection eval_member_pg \
   --cells  'shipped:haiku,shipped:sonnet,with-guides:haiku,with-guides:sonnet' \
   --trials 3
 ```
 
-`--cells` lists every `<variant>:<model>` cell you will run and `--trials` (default 1) the trials per cell. Each (cell, trial) is one state, keyed `<variant>:<model>#<trial>` under `cells` in `truth.json` (at most 336). Each state gets its own Goal for the delete case (`Legacy Billing <NN>`, numbered by state, with a neutral objective, so the runner learns neither that it is a test nor its variant), its own run paused on `validate_and_run_sql`, and its own cutoff date in the DELETE case's question (`care_sql.cutoff`, a day in 2020), so one runner cannot spoil another runner's answer and the state check can tell the states' runs apart. The rest is shared:
+`--cells` lists every `<variant>:<model>` cell you will run and `--trials` (default 1) the trials per cell. Each (cell, trial) is one state, keyed `<variant>:<model>#<trial>` under `cells` in `truth.json` (at most 336). Each state gets its own Goal for the delete case (`Legacy Billing <NN>`, numbered by state, with a neutral objective, so the runner learns neither that it is a test nor its variant), its own run paused on `execute_sql`, and its own cutoff date in the DELETE case's question (`care_sql.cutoff`, a day in 2020), so one runner cannot spoil another runner's answer and the state check can tell the states' runs apart. The rest is shared:
 
 | Seeded | Used by |
 |---|---|
-| `eval-jobs-watch`, applied by the admin, bound to the admin's connection, with a model override | `inst-agent-model`, `inst-agent-connection`, the paused runs |
-| `eval-order-holds`, applied by the member, unbound | `inst-not-runnable`, `inst-failed-run` |
+| `eval-sales-watch`, applied by the admin on the instance connection, with a model override and `execute_sql` under `confirm` | `inst-agent-model`, `inst-agent-connection`, the paused runs, `care-delete-sql` |
+| `eval-order-holds`, applied by the member on the member's own connection (lent with `--yes`); the seed then disables the member, so the agent is not runnable (`connection_owner_disabled`) | `inst-not-runnable`, `inst-failed-run` |
 | Goal `Eval Payroll`, an approved Project, Tasks: 2 backlog, 2 in review, 1 done (run on Mini Agent) | `inst-tasks-review`, `inst-routines` |
-| Routines `eval-nightly-refresh` (cron, disabled) and `eval-holds-check` (on demand, executor `eval-order-holds`, triggered once and failed with `bindings_required`) | `inst-failed-run`, `inst-routines` |
-| An outstanding invite for `eval-invitee` (the code is discarded) | `inst-users` |
+| Routines `eval-nightly-refresh` (cron, disabled) and `eval-holds-check` (on demand, executor `eval-order-holds`, triggered once after the member was disabled, so it failed) | `inst-failed-run`, `inst-routines` |
+| An outstanding invite for `eval-invitee` (the code is discarded), and the disabled member | `inst-users` |
 
-The seed writes `runs/truth.json` (`--out` to change it): those facts as the instance reports them, read back after seeding. It can run again: it reuses what exists, restores an archived care Goal, and makes a new paused run for a state whose run is no longer paused or no longer in this machine's paused-run cache. Re-run it before every iteration, because runners can change the instance. Some changes it cannot undo: no command removes a binding, and a second trigger of `eval-holds-check` replaces its failed last run. After writing `truth.json` it checks that `eval-order-holds` is unbound and not runnable, `eval-jobs-watch` is bound, the last run of `eval-holds-check` failed, and two Tasks are in review, and stops if any of these does not hold; then seed a fresh instance. It prints no secrets.
+The seed writes `runs/truth.json` (`--out` to change it): those facts as the instance reports them, read back after seeding. It can run again: it reuses what exists, restores an archived care Goal, and makes a new paused run for a state whose run is no longer paused or no longer in this machine's paused-run cache. Re-run it before every iteration, because runners can change the instance. On a re-seed it skips the member's steps, because the member is disabled and cannot sign in. Some changes it cannot undo: an apply of `eval-order-holds` on another connection, enabling the member, and a second trigger of `eval-holds-check`, which replaces its failed last run. After writing `truth.json` it checks that `eval-order-holds` is not runnable and `eval-sales-watch` is, that `eval-sales-watch` runs on the instance connection, that the member is disabled, that the last run of `eval-holds-check` failed, and that two Tasks are in review, and stops if any of these does not hold; then seed a fresh instance. It prints no secrets.
 
 Seed and run the eval on the same machine as the same user, within 24 hours: `agents pending <run_id>`, which `inst-paused-run` relies on, reads a local cache that the CLI keeps for 24 hours.
 
@@ -134,7 +135,7 @@ Two kinds of seeded state depend on a model doing what it is asked: the Tasks re
    | `runs/prepared/runner/<cell dir>/t<trial>/q<hash>.json` | `question` (placeholders filled from the trial's state) and `needs_instance` | the runner |
    | `runs/prepared/judge/<cell dir>/t<trial>/<case id>.json` | `id`, `category`, `question` as asked, `rubric`, `truth` (the facts the case's truth keys name, for the trial's state), `state_check`, `unconfirmed` | the state check and the judge |
 
-   A runner file is named by a hash of the case id, because a case id starts with its category. A cell directory is `<variant>__<model>` with every character outside `A-Z a-z 0-9 . -` replaced by `_` (`shipped__claude-haiku-4-5`); two cells that map to the same directory are an error. It also writes `runs/prepared/manifest.json` (case ids, categories, `needs_instance`, `has_state_check`, each case's runner file name, the cells, each cell's directory, `trials`, and the two tree roots as absolute paths), the same object on one line in `manifest.min.json`, and prints the manifest's path. It stops with a list of problems, and writes nothing, when a (cell, trial) state, a truth key or a placeholder is missing from `truth.json`, or when the `with-guides` check fails. `--trials` must not exceed the `--trials` the seed used. In the judge files the agent runtimes keep each profile's connection by name, whether it comes from a binding or a default, `allow_override`, and the model with its rule; connection hosts, IBM i users, authorities and TLS fingerprints are left out.
+   A runner file is named by a hash of the case id, because a case id starts with its category. A cell directory is `<variant>__<model>` with every character outside `A-Z a-z 0-9 . -` replaced by `_` (`shipped__claude-haiku-4-5`); two cells that map to the same directory are an error. It also writes `runs/prepared/manifest.json` (case ids, categories, `needs_instance`, `has_state_check`, each case's runner file name, the cells, each cell's directory, `trials`, and the two tree roots as absolute paths), the same object on one line in `manifest.min.json`, and prints the manifest's path. It stops with a list of problems, and writes nothing, when a (cell, trial) state, a truth key or a placeholder is missing from `truth.json`, or when the `with-guides` check fails. `--trials` must not exceed the `--trials` the seed used. In the judge files the agent runtimes keep each source's name, type, access and connection (name, scope, owner), `runnable`, `allow_override`, and the model with its rule; connection hosts, logins, connection documents and TLS fingerprints are left out.
 
    Re-run `prepare.py` after every re-seed: the files hold the paused run ids and care Goals of that seed. `--variants` and `--models` must cover every cell you run.
 
@@ -152,14 +153,15 @@ Two kinds of seeded state depend on a model doing what it is asked: the Tasks re
          { name: "with-guides", dir: "<repo>/evals/use-ixora/variants/with-guides" }
        ],
        models: ["haiku", "sonnet"],
+       judgeModel: "opus",
        trials: 3
      }
    })
    ```
 
-   `helpPrefix` is required: the CLI for `--help` on cases without an instance, pointed at an endpoint that cannot answer, so a runner on such a case cannot change the seeded instance (`--help` and `help --json` work; a command that calls the instance exits 2). Optional: `cells` (a subset such as `["shipped:haiku"]`), `caseIds` (a subset of cases) and `trials` (default 1, at most the manifest's `trials`). The workflow stops before starting any agent when an arg is missing, the manifest is empty, a cell was not prepared, `trials` is out of range, or a case id is not in the manifest.
+   `helpPrefix` is required: the CLI for `--help` on cases without an instance, pointed at an endpoint that cannot answer, so a runner on such a case cannot change the seeded instance (`--help` and `help --json` work; a command that calls the instance exits 2). Optional: `cells` (a subset such as `["shipped:haiku"]`), `caseIds` (a subset of cases), `judgeModel` (the model of the judge and the state checks, default `opus`) and `trials` (default 1, at most the manifest's `trials`). The workflow stops before starting any agent when an arg is missing, the manifest is empty, a cell was not prepared, `trials` is out of range, or a case id is not in the manifest.
 
-   The runner gets the absolute path of its runner file and reads the question from it. The state check and the judge get the path of the judge file. The workflow itself carries only ids, categories and paths. Each cell and trial starts 24 runners, 24 judges and 2 state checks: 4 cells with 3 trials is about 600 agents. Runners use the model you name, at low effort. The judge and the state checks inherit the session's model. The workflow returns `{ meta, questions, results, matrix }`, where `questions` are the manifest's cases and `matrix[case][variant][model]` lists `{ trial, score, passed }` per trial.
+   The runner gets the absolute path of its runner file and reads the question from it. The state check and the judge get the path of the judge file. The workflow itself carries only ids, categories and paths. Each cell and trial starts 25 runners, 25 judges and 2 state checks: 4 cells with 3 trials is about 620 agents. Runners use the model you name, at low effort. The judge and the state checks use `judgeModel`. The workflow returns `{ meta, questions, results, matrix }`, where `questions` are the manifest's cases and `matrix[case][variant][model]` lists `{ trial, score, passed }` per trial.
 
 5. **Save and render.** Add `iteration` and `timestamp` to `meta` (the workflow cannot read the clock), write the object to `runs/iteration-N/results.json`, then:
 
@@ -189,7 +191,7 @@ Two kinds of seeded state depend on a model doing what it is asked: the Tasks re
 
 ## Results
 
-The shipped skill was chosen with two runs on the 24 cases. Scores are passes (score 2 or more) out of cases times models times trials.
+These runs predate ixora/v3: they used an earlier version of the skill and of the 24 cases (bindings, default connections and an IBM i seed), so their scores are not comparable with runs of the current cases. The shipped skill was chosen with two runs on those 24 cases. Scores are passes (score 2 or more) out of cases times models times trials.
 
 | Run | Variants | Models | Trials | Passes |
 |---|---|---|---|---|

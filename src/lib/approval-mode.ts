@@ -31,7 +31,7 @@ export const BYPASS_HELP = [
   "  confirm  Each call to a confirmation-required tool (validate_and_run_sql,",
   "           run_cl, run_write_tool, a toolkit tool under confirm) pauses the",
   "           run for approval. The default.",
-  "  bypass   Those calls run without asking, on the caller's IBM i profile.",
+  "  bypass   Those calls run without asking, on the agent's connections.",
   "           validate_and_run_sql runs what the connection's access allows:",
   "           CALL on 'read call' (the default), QSYS2.QCMDEXC and so any CL",
   "           command included; any statement on 'all'. Bind a 'read only'",
@@ -39,8 +39,8 @@ export const BYPASS_HELP = [
   "",
   "An owner's bypass applies to the owner's own runs; an admin's applies to",
   "everyone. A team takes no mode: its leader's tools follow the instance",
-  "default, and each member follows the agent it copies. Ixora Assistant's",
-  "own confirmations always pause.",
+  "default, and each member runs under its own mode. Ixora Assistant's own",
+  "confirmations always pause.",
 ].join("\n");
 
 export function isApprovalMode(value: string): value is ApprovalMode {

@@ -1,6 +1,6 @@
 # Getting started
 
-Install the CLI, connect it to an Ixora instance, give the instance a model and an IBM i connection, and run an agent.
+Install the CLI, connect it to an Ixora instance, give the instance a model and a database connection, apply an agent, and run it.
 
 The CLI talks to an instance over HTTP. It never starts or stops one. An instance either runs on your machine from a release's compose file (a **local** instance) or somewhere else, such as OpenShift (a **remote** instance). `ixora instances list` shows which is which.
 
@@ -13,7 +13,7 @@ The CLI talks to an instance over HTTP. It never starts or stops one. An instanc
 - **Node.js 22 or later.** Check: `node --version`.
 - **An Ixora instance**, or Docker or Podman to run one locally ([local-instance.md](local-instance.md)).
 - **A model provider API key.** Anthropic, OpenAI, Google, or a custom API provider such as DeepSeek. An OpenAI-compatible server may need none.
-- **An IBM i running the Mapepire server** (default port `8076`), reachable from the instance, and a user profile and password for agents to run as.
+- **A database and a login for agents to use**, reachable from the instance: an IBM i running the Mapepire server (default port `8076`), or a Postgres, MySQL, or SQLite database. Other [MCP Toolbox for Databases](https://github.com/googleapis/genai-toolbox) source types load but are not verified.
 
 ---
 
@@ -68,12 +68,24 @@ Agents now run on that model. See [runtime/models.md](runtime/models.md).
 
 ---
 
-## 4. Add an IBM i connection
+## 4. Add a connection
 
-A connection is an IBM i sign-on stored on the instance: host, user profile, password, and the pinned TLS certificate of the Mapepire server.
+A connection is a database login stored on the instance. It has a type (`ibmi`, `postgres`, `mysql`, `sqlite`, or another Toolbox type), a document that says where the database is and which login to use, and secrets that the instance keeps in its vault. For a Postgres database:
 
 ```bash
-ixora connections add --host acmedev.example.com --user DEVUSER
+ixora connections add shop --type postgres --host db.example.com --port 5432 --database shop --user devuser
+```
+
+```text
+? PASSWORD (connection shop): ********
+Added connection shop (postgres, personal).
+Give this login only the grants your agents need.
+```
+
+For an IBM i, the instance signs on through the system's Mapepire server and pins its TLS certificate:
+
+```bash
+ixora connections add devuser@acmedev --type ibmi --host acmedev.example.com --user DEVUSER
 ```
 
 ```text
@@ -82,34 +94,39 @@ Certificate presented by acmedev.example.com:8076
   Issuer       CN=acmedev.example.com (self-signed)
   Fingerprint  sha256:3f9c2e1d…
 ? Trust this certificate for acmedev.example.com? Yes
-? Password for DEVUSER on acmedev.example.com: ********
-Signed on to ACMEDEV (7.4) as DEVUSER
-Added connection devuser@acmedev on local
-Default connection: devuser@acmedev
+? PASSWORD (connection devuser@acmedev): ********
+Added connection devuser@acmedev (ibmi, personal).
+  System               ACMEDEV (7.4)
+  Special authorities  (none)
+  Group profile        (none)
+Give this login only the grants your agents need.
 ```
 
-- Your first connection becomes your default. Built-in agents, and agents you apply, run on it for your own runs.
-- By default a connection allows only queries and procedure calls (`access=read call`).
+- A new connection is personal: it is yours, and only you name it in a manifest. An admin can add an instance connection that every member may name (`--scope instance`).
+- A Postgres, MySQL, or SQLite connection added with flags is `read_only` by default. An IBM i connection allows only queries and procedure calls by default (`access=read call`).
 
 See [runtime/connections.md](runtime/connections.md).
 
 ---
 
-## 5. Run an agent
+## 5. Apply and run an agent
 
-List the agents:
-
-```bash
-ixora agents list
-```
-
-Run the built-in IBM i agent:
+An agent is an `ixora/v3` manifest: an `agent.yaml` file with a `sources:` block that names the databases the agent works on, and the tools it has on each. `ixora agents init` writes a starter with one source, `main`:
 
 ```bash
-ixora agents run ibmi-agent 'What OS version is this IBM i running?'
+ixora agents init agents/order-status --source-type postgres
+ixora agents apply agents/order-status --connection main=shop
 ```
 
-Before the agent runs SQL it wrote, a CL command, or a tool that changes data, the run pauses and exits with code `4`:
+`--connection main=shop` runs the source `main` on your stored connection `shop`, so the starter's inline login is not used. The source runs on that connection for everyone who runs the agent, so `apply` asks before it lends your personal connection (`--yes` confirms without asking). Run it:
+
+```bash
+ixora agents run order-status 'Which tables hold orders?'
+```
+
+For an IBM i, start from `ixora agents init agents/order-holds --source-type ibmi` and apply it with `--connection main=devuser@acmedev`.
+
+Before an IBM i agent runs SQL it wrote, a CL command, or a tool that changes data, the run pauses and exits with code `4`:
 
 ```text
 [Run Paused -- Tool requires confirmation]
@@ -127,7 +144,9 @@ Approve it, and repeat for each pause until the agent answers:
 ixora agents continue 5b3321d3-229f-4901-883a-0303e32c5445 --confirm
 ```
 
-Add `--stream` to approve or reject inline in a terminal. Look at what the run did with `ixora traces list` and `ixora sessions list`, or open the web UI signed in as you with `ixora ui`. See [runtime/agents.md](runtime/agents.md).
+Add `--stream` to approve or reject inline in a terminal. Look at what the run did with `ixora traces list` and `ixora sessions list`, or open the web UI signed in as you with `ixora ui`. To build an agent of your own, read the schema with [`ixora explore`](runtime/explore.md) and see [runtime/agents.md](runtime/agents.md).
+
+The instance also serves Ixora Assistant, the team `superagent`, which `ixora chat` opens. Four IBM i agents (`ibmi-agent`, `ibmi-security-agent`, `ibmi-sysadmin-agent`, `ibmi-knowledge-agent`) are example manifests in the Ixora repository's `examples/ibmi-agents` folder, and you apply one with `ixora agents apply examples/ibmi-agents/ibmi-agent --connection system=<connection>`. The same folder holds the IBM i team, `ibmi-team`, which you apply with `ixora teams apply examples/ibmi-agents/ibmi-team` after the four agents ([The IBM i team](runtime/teams.md#the-ibm-i-team)).
 
 ---
 
@@ -140,13 +159,13 @@ ixora instances add --id lab --agentos-url https://lab.example.com --invite
 ixora instances list
 ```
 
-With two or more, pass `--instance <id>`, or set a default with `ixora instances default <id>`. Connections and default connections are per instance: add them on each one. See [runtime/README.md](runtime/README.md).
+With two or more, pass `--instance <id>`, or set a default with `ixora instances default <id>`. Connections and agents are per instance: add and apply them on each one. See [runtime/README.md](runtime/README.md).
 
 ---
 
 ## 7. Skills for coding agents
 
-The package includes the `use-ixora` and `build-ibmi-agent` skills. Install them into your coding agent:
+The package includes the `use-ixora` and `build-ixora-agent` skills. Install them into your coding agent:
 
 ```bash
 ixora skills install                              # this project; --global for your user directory

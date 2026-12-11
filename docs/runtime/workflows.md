@@ -14,9 +14,9 @@ ixora workflows resume <workflow_id> <run_id>
 ixora workflows cancel <workflow_id> <run_id>
 ```
 
-The IBM i Core pack ships no workflows, so `workflows list` is empty until a pack or a stored [component](components.md) adds one. Examples use `nightly-audit`; substitute an id from `ixora workflows list`.
+The Core pack ships no workflows, so `workflows list` is empty until a pack or a stored [component](components.md) adds one. Examples use `nightly-audit`; substitute an id from `ixora workflows list`.
 
-Workflow runs work like [agent](agents.md) and [team](teams.md) runs. This page covers what differs. IBM i tool calls in a workflow pick their connection the same way as in a team run: the calling agent's binding, else your default connection. Scheduled workflow runs use bindings only; see [`schedules`](schedules.md).
+Workflow runs work like [agent](agents.md) and [team](teams.md) runs. This page covers what differs. Each agent in a workflow runs on its own sources and the connections it was applied with, as in a [team run](teams.md#connections-in-a-team-run). A code-defined agent with IBM i tools has no connection to run on, so in a code-defined workflow each of its IBM i tool calls fails. Scheduled workflow runs use the same connections; see [`schedules`](schedules.md#connections).
 
 ---
 
@@ -135,7 +135,7 @@ ixora workflows resume nightly-audit <run_id> --last-event-index 8
 ixora workflows cancel nightly-audit <run_id>
 ```
 
-The CLI checks that the run exists and is still running before it cancels. It reads the run's session from the background-run cache. For any other run, pass `--session-id <id>`. `--dry-run` prints the plan as JSON without cancelling.
+The CLI checks that the run exists and is still running before it cancels. It reads the run's session from the background-run cache. For any other run, pass `--session-id <id>`, which `ixora sessions list --type workflow --component-id <workflow_id>` shows. Without one, the CLI says it has no session id for the run and exits `1`. `--dry-run` prints the plan as JSON without cancelling.
 
 ---
 

@@ -1,6 +1,6 @@
 # `ixora filesystems`
 
-An agent applied from a manifest can keep files across runs: the Company files that every agent and person on the instance shares, and a store of its own. The `filesystem` key of the manifest turns them on ([agents.md](agents.md#manifest-reference)). `ixora filesystems` reads those files and manages the stores that several agents share.
+An agent applied from a manifest can keep files across runs: the Company files that every agent and person on the instance shares, and a store of its own. The `filesystem` key of the manifest turns them on ([agents.md](agents.md#file-systems-in-a-manifest)). `ixora filesystems` reads those files and manages the stores that several agents share.
 
 ```bash
 ixora filesystems list [--agent <id>] [--query <text>]

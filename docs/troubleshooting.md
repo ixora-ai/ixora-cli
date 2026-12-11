@@ -2,7 +2,7 @@
 
 Find the message you see, then apply the fix. The CLI prints errors on stderr as `Error: …`. Exit code `1` means a problem with the request or your access; `2` means a server or network problem. See [Exit codes](global-options.md#exit-codes).
 
-A server's error text is shown as its detail only, cut at 300 characters. A validation error shows each field and its message, never the value the server echoes back, which could be a password you sent.
+A server's error text is shown as its detail only, in full, with terminal control characters removed. A validation error shows each field and its message, never the value the server echoes back, which could be a password you sent.
 
 ---
 
@@ -94,7 +94,7 @@ The instance refuses a request body over its route's allowance with `413 request
 | Request | Largest body |
 |---|---|
 | Sign-in (`login`) | 16 KiB |
-| `agents apply`, `diff`, and `bind`; `explore`; `agents skills push` | 4 MiB |
+| `agents apply` and `diff`; `explore`; `agents skills push` | 4 MiB |
 | Agent and team runs; `knowledge upload` | 32 MiB |
 | Everything else | 1 MiB |
 
@@ -152,7 +152,7 @@ You tried to give a service account a role that grants a scope your own role doe
 
 ### `<agent> is owned by <owner>: only its owner or an admin may change it`
 
-The server refused with `403 not_agent_owner`. Only a custom agent's owner, or an admin, may apply to it, bind it, roll it back, or set its default model. An agent with no owner (a built-in agent) prints `<agent> is shared (it has no owner): only an admin may change it`.
+The server refused with `403 not_agent_owner`. Only a custom agent's owner, or an admin, may apply to it, roll it back, or set its default model or approval mode. An agent with no owner (a built-in agent) prints `<agent> is shared (it has no owner): only an admin may change it`.
 
 Any member can still run the agent, and pick a model for one run:
 
@@ -168,15 +168,15 @@ The instance runs with authentication off (`IXORA_AUTH=none`, for local developm
 
 ---
 
-## IBM i connections
+## Connections
 
-The instance signs on to the IBM i, not your workstation. The Mapepire daemon port (`8076` by default) must be reachable from the API container. See [`ixora connections`](runtime/connections.md).
+The instance signs on to the database, not your workstation, so the database must be reachable from the API container: for an IBM i, the Mapepire daemon port (`8076` by default); for Postgres, MySQL, or another Toolbox type, the database's own port. Most entries below are about IBM i sign-ons. The last two apply to every type. See [`ixora connections`](runtime/connections.md).
 
 ### `<host>:<port> rejected the sign-on as <USER>` or `Could not sign on at <host>:<port>`
 
 `connections add`, `check` or `update` could not sign on. The message says which case it is, not why: the IBM i rejected the user profile and password (a wrong or expired password, or an unknown or disabled user profile), the sign-on query failed, or the host could not be reached as a Mapepire daemon. The IBM i's own reason goes to the instance's log. `connections check` exits `1` on failure.
 
-A host name that takes more than 3 seconds to resolve reads as unreachable. Add the connection by its IP address instead. For a connection already stored under that name, add another by IP address (`--name` if the default name is taken), bind its agents to it, then remove the old one.
+A host name that takes more than 3 seconds to resolve reads as unreachable. Add the connection by its IP address instead. For a connection already stored under that name, add another by IP address under a new name, apply each agent that uses the old one with `--connection <source>=<new name>`, then remove the old one.
 
 ### `… the server is busy looking up other addresses; try again in a moment`
 
@@ -208,9 +208,9 @@ It shows the new certificate and asks before pinning it. In a script, pass `--tr
 
 `--yes` pins only a certificate that has not expired. Renew the Mapepire server's certificate, or, if the expired one is the one you expect, pass `--trust sha256:…` with its fingerprint.
 
-### `Connection '<name>' is bound to <agents>.`
+### `Connection is in use by agent(s): <agents>; remove it from their manifests first`
 
-`connections remove` refuses while agents are bound to the connection. Bind those agents to another connection, or delete them, then remove it.
+`connections remove` refuses (`409 connection_in_use`) while an agent's source runs on the connection. Point those agents at another connection with `ixora agents apply <manifest> --connection <source>=<name>`, or delete them, then remove it.
 
 ### A stored password no longer decrypts
 
@@ -220,20 +220,25 @@ The server answers `409 credential_unreadable`: the connection's row was changed
 
 ## Agent runs
 
-### `<agent> is not runnable: 1 profile unbound (<slot>). Run: …`
+### `Source <source> of agent <agent> has no connection: the one it named was removed. …`
 
-The server refused the run with `409 profile_unbound`. Each of an agent's profile slots needs an IBM i connection: a binding, or your default connection. Your default connection covers built-in agents and agents you applied. Set a default, or bind the slot:
+The server refused the run with `409 source_connection_gone`: the connection a source of the agent ran on was removed. The agent's owner or an admin applies the manifest again and names another stored connection of the source's type:
 
 ```bash
-ixora connections default <connection>               # your own default
-ixora agents bind <agent_id> <slot>=<connection>     # for every user; the agent's owner or an admin only
+ixora agents apply <manifest> --connection <source>=<connection>
 ```
 
-The message names the exact `agents bind` command.
+`ixora agents sources <agent_id>` lists the agent's sources and the connection each runs on.
 
-### `Cannot schedule: <agent> has 1 profile unbound (<slot>) …`
+### `<agent>: source '<source>' runs on <owner>'s connection <connection>, and <owner> is disabled …`
 
-Scheduled runs and Company runs (Tasks and Routines) use bindings only, never a default connection. The server refuses the schedule (`Cannot schedule: …`) or the run (`Run refused: …`) with `409 bindings_required` until every slot is bound. Run the `agents bind` command the message names.
+The server refused the run with `409 connection_owner_disabled`: the source runs on a personal connection whose owner an admin disabled. Apply the manifest again with `--connection <source>=<connection>` to name another connection, or ask an admin to enable the owner (`ixora users enable`).
+
+### `agent_needs_apply` and `agent_needs_conversion`
+
+The server refused the run with `409`: the agent's stored version cannot run. `agent_needs_apply` means it was applied before its sources were stored: apply its manifest again. `agent_needs_conversion` means it was applied as `ixora/v2`, or it uses IBM i tools without a `sources:` block: write it as an `ixora/v3` manifest with a `sources:` block and apply it. The CLI prints the server's sentence and the command that fixes it.
+
+Scheduled runs, background runs and Company runs use the same connections as a direct run, so the same fixes apply to them. See [`schedules`](runtime/schedules.md#connections).
 
 ### `Model provider '<name>' is not configured on this instance.`
 

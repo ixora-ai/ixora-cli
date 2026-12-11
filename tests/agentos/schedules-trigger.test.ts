@@ -144,7 +144,7 @@ describe("schedules trigger", () => {
       status: "failed",
       status_code: 409,
       run_id: null,
-      error: JSON.stringify({ detail: "Run refused: x has 1 profile unbound (default).", error_id: "bindings_required" }),
+      error: JSON.stringify({ detail: "Agent x was applied before its sources were stored with the version. Apply its manifest again.", error_id: "agent_needs_apply" }),
     };
     triggerFn.mockResolvedValue(refused);
     for (const format of ["table", "json"]) {
@@ -152,7 +152,7 @@ describe("schedules trigger", () => {
       stderrSpy.mockClear();
       await run(["trigger", "sch-1", "-o", format]);
       const stderr = stripAnsi(stderrSpy.mock.calls.map((c) => String(c[0])).join(""));
-      expect(stderr).toContain("Error: Schedule run failed (HTTP 409): Run refused: x has 1 profile unbound (default).");
+      expect(stderr).toContain("Error: Schedule run failed (HTTP 409): Agent x was applied before its sources were stored with the version. Apply its manifest again.");
       expect(stderr).not.toContain("Schedule triggered");
       expect(process.exitCode).toBe(1);
     }

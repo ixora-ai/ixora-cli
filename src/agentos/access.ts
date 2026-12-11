@@ -80,7 +80,6 @@ interface Me {
     prefix: string;
     expires_at: string | null;
   } | null;
-  default_connection: string | null;
 }
 
 /** A configured instance to sign in to. */
@@ -322,7 +321,7 @@ function signedInWith(me: Me, credential: string | undefined): string {
 }
 
 export const whoamiCommand = new Command("whoami")
-  .description("Show who the CLI is signed in as: user or service account, role, scopes, default connection")
+  .description("Show who the CLI is signed in as: user or service account, role, scopes")
   .action(async (_options, cmd: Command) => {
     try {
       const me = await getClient(cmd).request<Me>("GET", "/auth/me");
@@ -331,11 +330,6 @@ export const whoamiCommand = new Command("whoami")
         return;
       }
       const isServiceAccount = me.kind === "service_account";
-      const defaultConnection = me.default_connection
-        ? isServiceAccount
-          ? `${me.default_connection} (${me.name}'s)`
-          : me.default_connection
-        : "(none: set one with `ixora connections default <name>`)";
       const roles: [string, string][] = isServiceAccount
         ? [
             ["Role", me.service_account?.role ?? "(none: minted before roles)"],
@@ -347,7 +341,6 @@ export const whoamiCommand = new Command("whoami")
         ["Kind", isServiceAccount ? `service account (owner ${me.name})` : me.kind],
         ...roles,
         ["Scopes", scopesText(me.scopes)],
-        ["Default connection", defaultConnection],
         ["Signed in with", signedInWith(me, getCredential(cmd))],
       ];
       outputDetail(cmd, Object.fromEntries(rows), {

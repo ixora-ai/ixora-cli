@@ -27,12 +27,12 @@ ixora agents list --json id,name     # JSON with two fields per row
 
 ```text
 $ ixora agents list
-  ID                     RUNS AS                          MODEL                         APPROVALS   STATE
- ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ibmi-agent             devuser@acmedev (your default)   anthropic:claude-sonnet-4-6   confirm     ready
-  ibmi-security-agent    devuser@acmedev (your default)   anthropic:claude-sonnet-4-6   confirm     ready
-  ibmi-sysadmin-agent    devuser@acmedev (your default)   anthropic:claude-sonnet-4-6   confirm     ready
-  ibmi-knowledge-agent   no IBM i                         anthropic:claude-sonnet-4-6   confirm     ready
+  ID                     RUNS AS                           MODEL                         APPROVALS   STATE
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ibmi-agent             acmedev                           anthropic:claude-sonnet-4-6   confirm     ready
+  ibmi-knowledge-agent   -                                 anthropic:claude-sonnet-4-6   confirm     ready
+  postgres-sales         shop: shop_ro, shop_rw: shop_rw   anthropic:claude-sonnet-4-6   confirm     ready · override
+  sqlite-inventory       inventory                         anthropic:claude-sonnet-4-6   confirm     ready
 prod · devuser · member
 ```
 

@@ -1,13 +1,13 @@
 # `ixora toolkits`
 
-A toolkit is an external MCP server stored on the instance: a URL, a transport, tool filters, and the names of the HTTP headers (API keys, tokens) sent with every request. Manifest agents name toolkits under `tools.toolkits`. Every call an agent makes through a toolkit sends data to the toolkit's host, outside the instance.
+A toolkit is an external MCP server stored on the instance: a URL, a transport, tool filters, and the names of the HTTP headers (API keys, tokens) sent with every request. Manifest agents name toolkits under `toolkits`. Every call an agent makes through a toolkit sends data to the toolkit's host, outside the instance.
 
 Two manifest keys give an agent tools. They are different things:
 
 | Manifest key | What it names | Where calls run |
 |---|---|---|
-| `tools.toolsets` | Curated IBM i SQL bundles that ship with the platform (`ixora agents toolsets list`) | On the IBM i, as the connection bound to the agent's profile slot |
-| `tools.toolkits` | External MCP servers stored on the instance (`ixora toolkits list`) | On the toolkit's host, outside the instance |
+| `prebuilt` | The prebuilt tools of a source's type: for an IBM i source the toolsets that ship with the platform (`ixora agents toolsets list`), for a Toolbox source its type's prebuilt toolset (`ixora agents prebuilt`) | On the database, as the connection the source runs on |
+| `toolkits` | External MCP servers stored on the instance (`ixora toolkits list`) | On the toolkit's host, outside the instance |
 
 ```bash
 ixora toolkits add [name] [url] [--scope personal|instance] [--transport streamable-http|sse] [--include <tool>]... [--exclude <tool>]... [--confirm <tool>]... [--prefix <p>] [--call-timeout <s>] [--header <Name>... | --header-stdin] [--dry-run]
@@ -64,9 +64,9 @@ Anyone signed in can run any agent, so the header values a toolkit sends reach e
 - **Personal toolkit:** every run sends its owner's header values. If you put your toolkit in an agent you applied, everyone who runs that agent calls the server with your header values.
 - **Instance toolkit:** every run sends the header values stored with it, which belong to the instance. Disabling the admin who added it does not stop it; `added_by` records who did.
 
-Connection bindings work the same way: the credential stays its owner's, and the agent uses it. Give a toolkit a credential that allows only what its agents need, such as a read-only token. Add a toolkit at instance scope only if every agent on the instance may use its credential. The instance audits each time it reads a header value, with the caller and the agent.
+A personal connection that an agent's source runs on works the same way: the credential stays its owner's, and the agent uses it. Give a toolkit a credential that allows only what its agents need, such as a read-only token. Add a toolkit at instance scope only if every agent on the instance may use its credential. The instance audits each time it reads a header value, with the caller and the agent.
 
-When an admin disables the owner of a personal toolkit (`ixora users disable`), the toolkit stops working, as a binding on the owner's connection does:
+When an admin disables the owner of a personal toolkit (`ixora users disable`), the toolkit stops working, as a source on the owner's personal connection does:
 
 - The instance never reads its header values.
 - Agents that name it run without its tools. The instance logs a warning.
@@ -227,7 +227,7 @@ Success: Updated toolkit github on prod
 
 - `update` changes only what you pass.
 - Only its owner updates a personal toolkit, admins included. Admins update instance toolkits.
-- The change reaches every agent that uses the toolkit from its next run. It does not create agent versions, and it does not make bindings lapse.
+- The change reaches every agent that uses the toolkit from its next run. It does not create agent versions.
 - `--include`, `--exclude`, and `--confirm` replace their lists. `--all-tools` clears the include list, so the toolkit offers every tool again. You cannot pass it together with `--include`.
 - `--header` sets or replaces one value (prompted). `--remove-header` stops sending a header and deletes its value.
 - Header values are tied to the URL. With `--server-url` on a toolkit that has headers, the CLI prompts for every stored header that you do not pass or remove. With `--header-stdin`, pipe a value for every one of them. Otherwise the instance refuses with `400 toolkit_headers_required` and names the missing headers.
@@ -281,16 +281,14 @@ github_create_issue   yes      Create an issue.
 ## In a manifest
 
 ```yaml
-tools:
-  toolsets: [daily_health]      # IBM i SQL, run as the agent's connection
-  toolkits:
-    - web                       # built in, takes no options
-    - name: github              # `- github` alone gives the agent all of the toolkit's tools
-      include_tools: [search_issues, get_issue]
-    - {name: jira, scope: instance}
-    - name: slack               # built in when the instance has a Slack token
-      include_tools: [send_message, list_channels]
-      confirm: [send_message]
+toolkits:
+  - web                         # built in, takes no options
+  - name: github                # `- github` alone gives the agent all of the toolkit's tools
+    include_tools: [search_issues, get_issue]
+  - {name: jira, scope: instance}
+  - name: slack                 # built in when the instance has a Slack token
+    include_tools: [send_message, list_channels]
+    confirm: [send_message]
 ```
 
 An entry is a toolkit name or `{name, scope, include_tools, exclude_tools, confirm}`. The name resolves as the person who applies: their personal toolkit, then the instance's, then the built-in one. `scope` (`personal`, `instance`, or `builtin`) picks one. An agent can use the applier's personal toolkits, instance toolkits, and the built-in ones. The options can only narrow the stored toolkit:
@@ -310,7 +308,7 @@ The report of `agents diff` and `agents apply` prints one line for each toolkit 
   toolkit    slack (builtin) sends data to slack.com, outside this instance
 ```
 
-Adding or removing a toolkit, switching which toolkit a name resolves to (another scope, or another person's personal one), or changing its lists in the manifest, is a `surface` change: the agent can now send what it reads on the IBM i somewhere else. When anyone but a bound connection's owner makes that change, the slots bound to that connection read as unbound until its owner binds them again. See [When a binding lapses](agents.md#bind-agent_id-slotconnection).
+Adding or removing a toolkit, switching which toolkit a name resolves to (another scope, or another person's personal one), or changing its lists in the manifest, is a `surface` change: the agent can now send what it reads from its databases somewhere else. See [The apply and diff report](agents.md#the-apply-and-diff-report).
 
 ## At run time
 

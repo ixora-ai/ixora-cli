@@ -14,6 +14,7 @@ import { AuthRequestError } from "../../src/lib/agentos-auth.js";
 import {
   continueErrorContext,
   describeError,
+  describeSourceRefusal,
   handleError,
   sanitizeServerMessage,
 } from "../../src/lib/agentos-errors.js";
@@ -414,15 +415,128 @@ describe("handleError — auth and the instance's guards", () => {
     expect(stderr()).toBe(`Error: ${detail}\n`);
   });
 
-  it("profile_unbound prints the server's bind command as is", () => {
-    const detail =
-      "order-holds is not runnable: 1 profile unbound (release). Run: ixora agents bind order-holds release=<connection>";
-    const err = new ConflictError(detail, undefined, undefined, { errorId: "profile_unbound" });
+  it.each([
+    [
+      "tool_needs_approval",
+      "Tool run_cl pauses for approval; :call runs no tool that asks first.",
+      "This tool pauses for approval. Run it through the agent: ixora agents run <agent> '<message>'",
+    ],
+    [
+      "source_connection_gone",
+      "Agent order-holds: source system's connection was removed.",
+      "Apply the agent's manifest again and name a connection: ixora agents apply <manifest> --connection <source>=<name>",
+    ],
+  ])("%s prints the server's detail and the fix", (errorId, detail, hint) => {
+    const err = new ConflictError(detail, undefined, undefined, { errorId });
 
     expect(() => handleError(err)).toThrow("__exit__");
 
-    expect(stderr()).toContain(`Error: ${detail}\n`);
-    expect(stderr()).not.toContain("API error");
+    expect(stderr()).toBe(`Error: ${detail}\n  ${hint}\n`);
+    expect(stderr()).not.toMatch(/agents bind|connections default/);
+    expect(process.exitCode).toBe(1);
+  });
+
+  // The server's sentence already says what to do, so these print it alone.
+  it.each([
+    [
+      403,
+      "override_not_allowed",
+      "Agent order-holds does not allow its connections to be overridden (its manifest does not set allow_override: true).",
+    ],
+    [
+      403,
+      "override_people_only",
+      "Only a signed-in person can run an agent on other connections: not a service account, a schedule or a chat interface.",
+    ],
+    // A cloud-identity source type, at manifest level and at connection level.
+    [
+      403,
+      "source_admin_only",
+      "sources.gcp: only an admin may declare a bigquery source. This type signs in as the instance's own cloud identity, not as a login the source names.",
+    ],
+    [
+      403,
+      "source_admin_only",
+      "Connection 'warehouse' is a bigquery source: only an admin adds, changes, checks or explores one, because it signs in as the instance's own cloud identity.",
+    ],
+    [
+      403,
+      "run_owner_required",
+      "This run has no owner: a schedule or task must belong to a user or service account to run an agent or team.",
+    ],
+  ])("%i %s prints the server's detail alone", (status, errorId, detail) => {
+    const err = new APIError(status, detail, undefined, undefined, { errorId });
+
+    expect(() => handleError(err, { resource: "Agent", identifier: "order-holds" })).toThrow("__exit__");
+
+    expect(stderr()).toBe(`Error: ${detail}\n`);
+    expect(process.exitCode).toBe(1);
+  });
+
+  // `agents run --connection` (ixora-tb phase 2, S5): the hint texts are PLAN.md 7.4's.
+  it.each([
+    [
+      400,
+      "override_type_mismatch",
+      "Source shop of agent order-holds is a postgres source and connection my_support is a mysql connection.",
+      "See the agent's sources and their types: ixora agents sources order-holds",
+    ],
+    [
+      400,
+      "override_unknown_source",
+      "Agent order-holds has no source 'nope'. Its sources: shop, shop_rw.",
+      "See the agent's sources and their types: ixora agents sources order-holds",
+    ],
+    [
+      409,
+      "override_personal_toolkit",
+      "Agent order-holds uses the personal toolkit github, so its connections cannot be overridden.",
+      "Override is off while the agent uses a personal toolkit",
+    ],
+    [
+      409,
+      "override_connection_gone",
+      "Run r1 of agent order-holds was started on a connection that is gone.",
+      "The connection this run was started on is gone. Start the run again",
+    ],
+  ])("%i %s prints the server's detail and the fix", (status, errorId, detail, hint) => {
+    const err = new APIError(status, detail, undefined, undefined, { errorId });
+
+    expect(() => handleError(err, { resource: "Agent", identifier: "order-holds" })).toThrow("__exit__");
+
+    expect(stderr()).toBe(`Error: ${detail}\n  ${hint}\n`);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it.each([
+    "Every one of the 24 Toolbox processes is busy. Try again in a few seconds.",
+    "Every one of the 16 call slots of the Toolbox process of postgres-sales is busy; nothing ran. Try again in a few seconds.",
+  ])("503 toolbox_at_capacity prints the server's sentence alone, exit 2: %s", (detail) => {
+    const err = new APIError(503, detail, undefined, undefined, { errorId: "toolbox_at_capacity" });
+
+    expect(() => handleError(err, { resource: "Agent", identifier: "postgres-sales" })).toThrow("__exit__");
+
+    expect(stderr()).toBe(`Error: ${detail}\n`);
+    expect(process.exitCode).toBe(2);
+  });
+
+  it("400 explore_ibmi_only names the connection it is given, else a placeholder", () => {
+    const err = new APIError(400, "explore describe runs on an ibmi connection only", undefined, undefined, {
+      errorId: "explore_ibmi_only",
+    });
+    expect(describeSourceRefusal(err, "shop_ro")?.message).toBe(
+      "explore describe runs on an ibmi connection only\n  Where this connection's type has execute_sql, use: ixora explore -c shop_ro sql '<statement>'",
+    );
+    expect(describeSourceRefusal(err)?.message).toContain("ixora explore -c <connection> sql '<statement>'");
+  });
+
+  it("400 override_not_supported prints the server's detail bare, not as an invalid request", () => {
+    const detail = "A continue takes no connections: a paused run continues on the connections it paused on.";
+    const err = new BadRequestError(detail, undefined, undefined, { errorId: "override_not_supported" });
+
+    expect(() => handleError(err, { resource: "Agent", identifier: "order-holds" })).toThrow("__exit__");
+
+    expect(stderr()).toBe(`Error: ${detail}\n`);
     expect(process.exitCode).toBe(1);
   });
 
@@ -457,7 +571,7 @@ describe("handleError — auth and the instance's guards", () => {
 
 // Every 4xx/5xx body the CLI prints goes through one formatter: a JSON body is
 // reduced to its detail (validation items to field and message, never the
-// echoed `input` or `ctx`), and the text is capped.
+// echoed `input` or `ctx`), and control characters are removed.
 describe("sanitizeServerMessage and the error paths that use it", () => {
   const PASSWORD = "correct-horse-battery-staple";
   const validationBody = JSON.stringify({
@@ -470,11 +584,15 @@ describe("sanitizeServerMessage and the error paths that use it", () => {
     expect(sanitizeServerMessage(validationBody)).toBe("password: String too long");
   });
 
-  it("drops a JSON body without a detail and caps long text", () => {
+  it("drops a JSON body without a detail and keeps long text whole", () => {
     expect(sanitizeServerMessage(JSON.stringify({ input: PASSWORD }))).toBe("(the response had no detail)");
-    const long = sanitizeServerMessage("x".repeat(1000));
-    expect(long).toHaveLength(301);
-    expect(long.endsWith("…")).toBe(true);
+    const sentence = `${"The source changed. ".repeat(30)}Run ixora teams apply.`;
+    expect(sanitizeServerMessage(JSON.stringify({ detail: sentence }))).toBe(sentence);
+  });
+
+  it("removes control characters but keeps tab and newline", () => {
+    expect(sanitizeServerMessage("a\u001b[31mred\u0007\u009b b\tc\nd")).toBe("a[31mred b\tc\nd");
+    expect(sanitizeServerMessage(JSON.stringify({ detail: "x\u001b]0;title\u0007y" }))).toBe("x]0;titley");
   });
 
   it.each([
@@ -526,5 +644,42 @@ describe("describeError — 429", () => {
   it("keeps the generic text for a 429 without an error_id", () => {
     const err = new RateLimitError("Too Many Requests");
     expect(describeError(err)).toEqual({ message: "Rate limited. Wait and retry.", exitCode: 2 });
+  });
+});
+
+// agent_needs_conversion carries the apply hint.
+describe("describeError — agent_needs_conversion", () => {
+  it("409 agent_needs_conversion adds the apply hint", () => {
+    expect(
+      describeError(new APIError(409, "refused", undefined, undefined, { errorId: "agent_needs_conversion" })),
+    ).toEqual({
+      message:
+        "refused\n  Write the agent as an ixora/v3 manifest with a sources: block and apply it: ixora agents apply <manifest>",
+      exitCode: 1,
+    });
+  });
+});
+
+// A stored team's run, continue or apply when the caller may not run a
+// member: the server's sentence names the member and the scope, and the hint
+// says how an admin grants that scope.
+describe("describeError — 403 member_run_denied", () => {
+  const hint = (scope: string) =>
+    `  Ask an admin for a role that holds ${scope}: ixora roles edit <role> --add ${scope}`;
+
+  it.each([
+    "Team shop-team runs agent sales-analyst, which you may not run: running the team needs agents:sales-analyst:run as well as the team's run scope.",
+    "Team shop-team names agent sales-analyst, which you may not run: a team's members need agents:sales-analyst:run, as its runs do.",
+  ])("prints the server's sentence bare with the scope hint: %s", (detail) => {
+    const err = new APIError(403, detail, undefined, undefined, { errorId: "member_run_denied" });
+    expect(describeError(err, { resource: "Team", identifier: "shop-team" })).toEqual({
+      message: `${detail}\n${hint("agents:sales-analyst:run")}`,
+      exitCode: 1,
+    });
+  });
+
+  it("prints no hint when the sentence names no scope", () => {
+    const err = new APIError(403, "refused", undefined, undefined, { errorId: "member_run_denied" });
+    expect(describeError(err)).toEqual({ message: "refused", exitCode: 1 });
   });
 });

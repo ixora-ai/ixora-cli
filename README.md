@@ -1,6 +1,6 @@
 # ixora
 
-The CLI for Ixora, AI agents for IBM i. It drives a running Ixora instance, local or remote: agents, IBM i connections, sessions, traces, and more. It does not start or stop instances: a local one runs from a release's compose file with Docker or Podman ([Run Ixora locally](docs/local-instance.md)).
+The CLI for Ixora, an open source, self-hostable agent runtime for databases, including IBM i. It drives a running Ixora instance, local or remote: agents, teams, database connections, sessions, traces, and more. It does not start or stop instances: a local one runs from a release's compose file with Docker or Podman ([Run Ixora locally](docs/local-instance.md)).
 
 > [!TIP]
 > Full documentation is in [`docs/`](docs/README.md). Start with [Getting started](docs/getting-started.md).
@@ -18,7 +18,7 @@ Requirements:
 - Node.js 22 or later
 - An Ixora instance, or Docker or Podman with Compose to run one locally
 - An API key for a model provider: Anthropic, OpenAI, Google, or a custom API provider such as DeepSeek or xAI. OpenAI-compatible servers may need none.
-- An IBM i running the [Mapepire](https://mapepire-ibmi.github.io/) server (port 8076), and a user profile for agents to run as
+- A database for agents to work on, and a login for them to use: an IBM i running the [Mapepire](https://mapepire-ibmi.github.io/) server (port 8076), or Postgres, MySQL, SQLite, or another source type of [MCP Toolbox for Databases](https://github.com/googleapis/genai-toolbox). IBM i, Postgres, MySQL, and SQLite are verified end to end; the other Toolbox types are not verified
 
 ## Quick start
 
@@ -28,12 +28,21 @@ Start a local instance with Docker or Podman ([Run Ixora locally](docs/local-ins
 ixora instances add --id local --agentos-url http://127.0.0.1:18000 --invite   # register it and sign in
 ixora models providers add anthropic                         # store a model provider key (admin)
 ixora models default anthropic:claude-sonnet-4-6             # the model agents run on
-ixora connections add --host acmedev.example.com --user DEVUSER   # store an IBM i sign-on; the first becomes your default
-ixora agents run ibmi-agent 'What OS version is this IBM i running?'
-ixora agents continue <run_id> --confirm                     # approve each SQL statement or CL command the agent runs
+ixora connections add shop --type postgres --host db.example.com --port 5432 --database shop --user devuser   # store a database login; prompts for the password
+ixora agents init agents/order-status --source-type postgres  # a starter agent.yaml with one source, main
+ixora agents apply agents/order-status --connection main=shop  # run its source on the stored connection
+ixora agents run order-status 'Which tables hold orders?'
 ```
 
-The CLI never asks for IBM i credentials up front. `ixora connections add` shows the Mapepire server's TLS certificate for you to trust, prompts for the password, and stores it encrypted on the instance. See [Getting started](docs/getting-started.md).
+For an IBM i, store the connection with `--type ibmi` and start from `ixora agents init <dir> --source-type ibmi`:
+
+```sh
+ixora connections add devuser@acmedev --type ibmi --host acmedev.example.com --user DEVUSER
+ixora agents init agents/order-holds --source-type ibmi
+ixora agents apply agents/order-holds --connection main=devuser@acmedev
+```
+
+`ixora connections add` prompts for the password and stores it encrypted on the instance; for an IBM i it also shows the Mapepire server's TLS certificate for you to trust. See [Getting started](docs/getting-started.md).
 
 ## Commands
 
@@ -44,7 +53,7 @@ The CLI never asks for IBM i credentials up front. `ixora connections add` shows
 | Command | Description |
 |---|---|
 | `instances list\|info\|add\|remove\|default` | List, inspect, register, and target instances, each labeled local or remote |
-| `whoami` | Show who the CLI is signed in as: user or service account, role, scopes, default connection |
+| `whoami` | Show who the CLI is signed in as: user or service account, role, scopes |
 | `login` / `logout` | Sign in with a password or one-time code (stores a sign-in key) / revoke the sign-in key |
 | `ui` | Open the web UI signed in as you (single-use link, valid 60 s) |
 | `users list\|invite\|role\|edit\|disable\|enable\|reset\|remove` | Manage the people who sign in (admin) |
@@ -52,7 +61,7 @@ The CLI never asks for IBM i credentials up front. `ixora connections add` shows
 | `roles list\|show\|create\|edit\|delete\|reset\|scopes` | Define roles, the named scope sets users and service accounts hold; `list`, `show` and `scopes` are open to everyone, the rest need admin |
 | `service-accounts` (`sa`) `create\|role\|list\|revoke\|rotate` | Manage service accounts: `agno_pat_` tokens that hold a role, for scripts, CI, and products |
 | `mcp add <client>` | Connect an MCP client (`claude-code`, `bob`, `langflow`, `generic`): mint a service account that holds a role and print the client's configuration |
-| `connections add\|list\|get\|check\|update\|remove\|default` | Stored IBM i sign-ons that agents run under; the TLS certificate is pinned and the password kept in the instance vault |
+| `connections add\|list\|get\|check\|update\|remove` | Stored database connections (IBM i, Postgres, MySQL, SQLite, …), personal or instance-wide; secrets kept in the instance vault, an IBM i certificate pinned |
 | `toolkits add\|list\|get\|update\|remove\|test` | External MCP servers agents call (data leaves the instance), in personal or instance scope; header values kept in the instance vault |
 | `secrets set\|list\|remove` | Instance secrets such as integration API keys, stored in the vault (admin; applied at restart) |
 | `interfaces add slack\|list\|remove slack` | Slack bots that let people message an agent or team; credentials kept in the vault (admin; applied at restart) |
@@ -63,7 +72,7 @@ The CLI never asks for IBM i credentials up front. `ixora connections add` shows
 
 | Command | Description |
 |---|---|
-| `explore schemas\|tables\|columns\|related\|describe\|validate\|sql\|services\|tool` | Read the IBM i as one of your connections, read-only, while building agents |
+| `explore schemas\|tables\|columns\|related\|describe\|validate\|sql\|services\|tool` | Read a database as one of your connections (`-c <connection>`, required) while building agents: an IBM i read-only, a Toolbox type within the login's grants |
 | `skills install\|list\|update` | Install the Ixora skills bundle into your coding agent |
 
 ### Runtime
@@ -72,9 +81,9 @@ The CLI never asks for IBM i credentials up front. `ixora connections add` shows
 |---|---|
 | `chat` | Interactive chat TUI for agents, teams, and workflows, with inline approvals; opens Ixora Assistant (the team `superagent`) when the instance serves it (terminal only) |
 | `agents list\|get\|run\|runs\|continue\|pending\|resume\|cancel` | Run agents, continue paused runs, and manage background runs |
-| `agents init\|apply\|diff\|inspect\|bind\|versions\|rollback\|set-model\|set-approval\|delete` | Create, apply, and version manifest agents; inspect an agent's effective settings; bind profile slots to connections; set an agent's default model and approval mode, and the instance's default approval mode; archive an agent |
-| `agents skills push\|list\|get\|delete` / `agents toolsets list\|get` | Platform skills that manifests reference, in personal or instance scope; the curated IBM i toolset catalog |
-| `teams list\|get\|run\|runs\|continue\|resume\|cancel\|compact\|set-model` | Run and manage teams |
+| `agents init\|apply\|diff\|sources\|call\|prebuilt\|inspect\|versions\|rollback\|set-model\|set-approval\|delete` | Create, apply, and version `ixora/v3` manifest agents; see an agent's database sources, call one of its tools, and list the prebuilt toolsets; inspect an agent's effective settings; set an agent's default model and approval mode, and the instance's default approval mode; archive an agent |
+| `agents skills push\|list\|get\|delete` / `agents toolsets list\|get` | Platform skills that manifests reference, in personal or instance scope; the IBM i toolsets a `prebuilt` entry names (the reserved `sql`, `discovery` and `cl`, and the curated ones) |
+| `teams apply\|diff\|create\|delete\|list\|get\|run\|runs\|continue\|resume\|cancel\|compact\|set-model` | Define teams of applied agents from a team manifest, run and manage them |
 | `acp --agent <id>` / `acp --team <id>` | Serve an agent or team to an Agent Client Protocol client (Zed, JetBrains, `acpx`) over stdio; tool approvals become the client's permission requests |
 | `workflows list\|get\|run\|runs\|continue\|resume\|cancel` | Run and manage workflows (**gated**) |
 | `sessions list\|get\|create\|update\|delete\|delete-all\|runs\|compactions\|browse` | Manage sessions; `browse` is interactive |
@@ -85,7 +94,7 @@ The CLI never asks for IBM i credentials up front. `ixora connections add` shows
 | `knowledge bases\|create\|get\|update\|set-embedder\|remove\|upload\|list\|search\|status\|delete\|delete-all\|config` | Create and manage knowledge bases and their content |
 | `evals list\|get\|run\|delete` | Manage eval runs (**gated**) |
 | `approvals list\|get\|resolve` | Manage approvals (**gated**) |
-| `schedules list\|get\|create\|update\|delete\|pause\|resume\|runs\|get-run\|trigger` | Manage schedules (**gated**; scheduled runs need bindings) |
+| `schedules list\|get\|create\|update\|delete\|pause\|resume\|runs\|get-run\|trigger` | Manage schedules (**gated**) |
 | `company show\|set\|apply` / `company goals\|sources\|routines\|projects\|tasks\|notes` | Company OS: company details, Goals, their Sources and Routines, Projects, Tasks, the context a Task's run is given and the files agents write; `tasks start` runs a Task and waits for it; `apply` sets up a Goal from a file |
 | `metrics get\|refresh\|refresh-status` | View and refresh metrics |
 | `databases migrate` | Re-run schema migrations on every database (`--all`) or one |
@@ -94,7 +103,7 @@ The CLI never asks for IBM i credentials up front. `ixora connections add` shows
 | `models list\|add\|remove` | List the instance's model catalog; add and remove models with no restart (`add`, `remove`: admin) |
 | `models default [model]` | Show or set the instance's default model; `--clear` goes back to the environment default (setting: admin) |
 | `models providers list\|add\|update\|check\|remove` | Manage the model providers (API keys, custom API providers, OpenAI-compatible servers) models run on, with no restart (admin) |
-| `status` | Show where you stand: who you are, each agent and the IBM i user it runs as, and what needs attention |
+| `status` | Show where you stand: who you are, each agent and the connections it runs on, and what needs attention |
 | `health` | Ping `/health` and report status, uptime, and latency |
 | `docs list\|show\|spec` | Inspect the raw HTTP API through `/openapi.json` |
 
@@ -140,7 +149,7 @@ See [docs/global-options.md](docs/global-options.md) and [docs/output-formats.md
 
 ## Skills for coding agents
 
-The `@ibm/ixora` package includes two skills: `use-ixora` (drive Ixora with this CLI) and `build-ibmi-agent` (build and test an IBM i agent). Install them into your coding agent:
+The `@ibm/ixora` package includes two skills: `use-ixora` (drive Ixora with this CLI) and `build-ixora-agent` (build and test an agent for any source type). Install them into your coding agent:
 
 ```sh
 ixora skills install                              # this project; --global for your user directory

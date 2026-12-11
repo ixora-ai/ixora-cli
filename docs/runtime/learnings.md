@@ -5,14 +5,16 @@ Learnings are what agents record as they work: facts about users, systems, and s
 ```bash
 ixora learnings list [--type <learning_type>] [--namespace <ns>] [--user-id <id>]
 ixora learnings get [learning_id]
-ixora learnings create --namespace ibmi (--content <json> | --content-file <path> | --title <text> --learning <text>)
+ixora learnings create --namespace shared (--content <json> | --content-file <path> | --title <text> --learning <text>)
 ixora learnings update <learning_id> [--content <json> | --content-file <path>] [--metadata <json>]
 ixora learnings delete <learning_id> [--dry-run]
 ixora learnings users [--type <learning_type>]
 ixora learnings delete-user <user_id> [--type <learning_type>] [--dry-run]
+ixora learnings knowledge [--agent <id> | --namespace <ns>] [--limit <n>] [--page <n>]
+ixora learnings promote <id> [--replace]
 ```
 
-Every subcommand takes `--db-id <id>` to pick a database when the instance has more than one. Without it, the instance uses its first database.
+Every subcommand except `knowledge` and `promote` takes `--db-id <id>` to pick a database when the instance has more than one. Without it, the instance uses its first database.
 
 ## What a learning is
 
@@ -34,7 +36,16 @@ Each record has:
 
 The first four types are identity-keyed. Their record ID comes from the identity (for example `user_profile_devuser` or `session_context_<session_id>`), and a second record for the same user, session, or entity is refused with `409`. Change the existing record with `update`.
 
-The namespace matters for `entity_memory` and `learned_knowledge`: Ixora's agents read only `ibmi`, so a record in any other namespace, including `global`, never reaches them. The other types ignore the namespace. `create` requires `--namespace` for every type; use `ibmi`.
+The namespace matters for `entity_memory` and `learned_knowledge`, and the other types ignore it. The namespace `shared` is the instance base. Each agent can also have a namespace of its own, `agent:<id>`, in which every `_` of the agent id is written as `.` (agent `order_holds` has the namespace `agent:order.holds`). The `learning` key of an agent's manifest decides where the agent saves and what it reads:
+
+| `learning` | Saves to | Reads |
+|---|---|---|
+| `true` | its own namespace | its own namespace and `shared` |
+| `shared` | `shared` | `shared` |
+| `isolated` | its own namespace | its own namespace |
+| `false` (default) | nothing | nothing |
+
+A record in any other namespace, including `global`, reaches no agent. `create` requires `--namespace` for every type; use `shared` for a fact every agent should find. To move what one agent learned into the base, use [`promote`](#promote-id).
 
 ## Who can do what
 
@@ -42,6 +53,7 @@ The shipped `member` role holds `learnings:read`, `learnings:write`, and `learni
 
 - **Your own learnings.** A member lists, reads, creates, updates, and deletes the learnings they own. Another user's learning answers `404`, and `--user-id` for another user is refused with `403`.
 - **Learnings with no owner** (`user_id` empty). A member lists and reads them. Only an admin updates or deletes one: a member gets `403`. A member cannot create one, because every learning a member creates is owned by the member.
+- **The instance base and agent namespaces.** Only an admin creates, updates or deletes a learning in `shared` or in an `agent:<id>` namespace: a member gets `403 admin_required`, even for a learning the member owns. A member reads an agent's namespace only for an agent they may run whose `learning` is `true`; for any other agent namespace they get `404`.
 - **Admins** see and change every learning, and can create one for any user or with no owner.
 - With `IXORA_AUTH=none` (local development), every caller is the admin `local`.
 
@@ -53,7 +65,7 @@ See [`access.md`](access.md) for roles.
 
 ```bash
 ixora learnings list
-ixora learnings list --type entity_memory --namespace ibmi
+ixora learnings list --type entity_memory --namespace shared
 ixora learnings list --user-id devuser --sort-by created_at --sort-order asc
 ixora learnings list --json learning_id,learning_type,content
 ```
@@ -91,14 +103,14 @@ The table shows the type, namespace, identity fields, and created and updated ti
 ## `create`
 
 ```bash
-ixora learnings create --namespace ibmi --type entity_memory \
+ixora learnings create --namespace shared --type entity_memory \
   --entity-type table --entity-id qsys2_active_job_info \
   --content-file active_job_info.json
 ```
 
 | Flag | Required | Purpose |
 |---|---|---|
-| `--namespace <ns>` | yes | Namespace. Use `ibmi` |
+| `--namespace <ns>` | yes | Namespace. Use `shared` for the instance base. Only an admin writes into `shared` or an `agent:<id>` namespace; a member gets `admin_required` |
 | `--type <learning_type>` | no | Default `learned_knowledge` |
 | `--content <json>` | one of three | Content as a JSON object |
 | `--content-file <path>` | one of three | Read the content object from a file |
@@ -115,7 +127,7 @@ ixora learnings create --namespace ibmi --type entity_memory \
 
 The instance does not check `content`. Agents parse it with their store's schema and skip a record that does not fit, so a record can show in `list` and still never reach an agent. Three rules:
 
-1. **Use a table-backed type.** `entity_memory`, `user_profile`, `user_memory`, `session_context`, and `decision_log` are read from the learnings table that `create` writes. `learned_knowledge` is not: agents read it from the `ibmi_learned_knowledge` vector knowledge base, which only an agent's own `save_learning` tool fills. A `learned_knowledge` record created here never comes back from `search_learnings`, and the CLI warns after creating one (ixora-ai/ixora#282).
+1. **Use a table-backed type.** `entity_memory`, `user_profile`, `user_memory`, `session_context`, and `decision_log` are read from the learnings table that `create` writes. `learned_knowledge` is not: agents read it from the `learned_knowledge` vector knowledge base, which only an agent's own `save_learning` tool fills. A `learned_knowledge` record created here never comes back from `search_learnings`, and the CLI warns after creating one (ixora-ai/ixora#282).
 2. **Repeat the identity inside `content`.** `user_profile` and `user_memory` need `user_id`; `session_context` needs `session_id`; `entity_memory` needs `entity_id` and `entity_type`; `decision_log` needs `id` and `decision`.
 3. **Match the shape agents write.** Copy one with `ixora learnings get <id> -o json`. For `entity_memory`, `entity_id` is the lowercase, underscored form of the name (`QSYS2.ACTIVE_JOB_INFO` becomes `qsys2_active_job_info`), and each fact is an object with an `id` and `content`.
 
@@ -132,7 +144,7 @@ To teach agents a fact about your system, seed `entity_memory`. `active_job_info
 }
 ```
 
-The record's ID is `entity_ibmi_table_qsys2_active_job_info`. Agents find it with their entity tools, such as `search_entities`.
+The record's ID is `entity_shared_table_qsys2_active_job_info`. Agents find it with their entity tools, such as `search_entities`.
 
 ---
 
@@ -205,6 +217,49 @@ ixora learnings delete-user devuser --type user_memory
 | `--dry-run` | Check that the user has learnings and print the plan as JSON without deleting |
 
 Without `--dry-run`, the instance reports success even when the user had no learnings.
+
+---
+
+## `knowledge`
+
+Lists the learned knowledge of one namespace, newest first. Learned knowledge is kept in a vector knowledge base, so `list` never shows it, and this is where you find the content ID that `promote` takes.
+
+```bash
+ixora learnings knowledge
+ixora learnings knowledge --agent order_holds
+ixora learnings knowledge --namespace agent:order.holds --limit 50
+```
+
+| Flag | Default | Purpose |
+|---|---|---|
+| `--agent <id>` | — | The namespace of this agent's learnings: its own for `learning: true`, `shared` for `learning: shared` |
+| `--namespace <ns>` | `shared` | A namespace by name |
+| `--limit <n>` | `20` | Results per page |
+| `--page <n>` | `1` | Page number |
+
+Pass `--agent` or `--namespace`, not both. Columns: `CONTENT ID`, `NAMESPACE`, `TITLE`, `CREATED`. `-o json` returns each entry's `learning`, `context` and `tags` as well.
+
+An admin lists any namespace. A member lists `shared`, and with `--agent` the namespace of an agent they may run whose `learning` is `true` or `shared`. Any other namespace answers `404 learning_not_found`, so the learnings of an `isolated` agent, and of an agent you may not run, are not listed here.
+
+---
+
+## `promote <id>`
+
+Copies one learning into the instance base `shared`, where every agent that reads the base finds it. The original stays where it was. Admin only: a member gets `403 admin_required`.
+
+```bash
+ixora learnings promote entity_agent:order.holds_system_acmedev
+ixora learnings promote entity_agent:order.holds_system_acmedev --replace
+ixora learnings promote 3f1c2a9e-5b7d-4c11-9a0e-2d6f8b4e7a10
+```
+
+The ID is an `entity_memory` learning ID from `list`, or a learned knowledge content ID from `knowledge`. The CLI tries it as an entity learning first, then as learned knowledge. A learned knowledge copy keeps its stored embedding, so promoting it computes nothing.
+
+| Flag | Purpose |
+|---|---|
+| `--replace` | Overwrite the base's own copy of the same entity. Without it, an entity the base already holds is refused with `409 learning_exists` |
+
+On success the CLI prints `Promoted <id> to namespace shared as <new id>.` With `-o json` it prints the server's answer. Other refusals: `404 learning_not_found` when neither kind of learning has that ID, and `400 learning_already_shared` when the learning is already in `shared`. Promoting learned knowledge a second time returns the copy made the first time.
 
 ---
 

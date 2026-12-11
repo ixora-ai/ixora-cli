@@ -20,7 +20,7 @@ The feature name is the command name.
 | `workflows` | `ixora workflows`: list, get, run, runs, continue, resume, and cancel workflow runs |
 | `evals` | `ixora evals`: list, get, run, and delete eval runs |
 | `approvals` | `ixora approvals`: list, get, and resolve approval requests |
-| `schedules` | `ixora schedules`: cron schedules for agent, team, and workflow runs. A scheduled run uses the agent's bindings, never a default connection. |
+| `schedules` | `ixora schedules`: cron schedules for agent, team, and workflow runs. A scheduled run uses the connections the agent's sources were applied with, as a direct run does. |
 
 Running a group that is off prints:
 

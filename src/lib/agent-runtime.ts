@@ -1,8 +1,8 @@
 /**
- * Agent wiring on an instance — profile bindings, the resolved model,
- * versions — and the plain-text reports `ixora agents apply|diff|bind|get`
- * print (spec journeys J1, J4, J5).
+ * An agent on an instance — its sources, the resolved model, versions — and
+ * the plain-text reports `ixora agents apply|diff|get` print.
  */
+import { APIError, type AgentOSClient } from "@ibm/agentos-sdk";
 import {
   sourceLabel,
   type ApplyResponse,
@@ -11,11 +11,16 @@ import {
   type ManifestSource,
   type Scope,
 } from "./agent-manifest.js";
-import type { TableSpec } from "./agentos-output.js";
+import type { SourceView } from "./agent-sources.js";
 import { modelRuleLabel, type ModelWiring } from "./agentos-set-model.js";
 import { approvalText, type ApprovalView } from "./approval-mode.js";
+import { connectionTarget, type ConnectionView } from "./connection-document.js";
 
-/** One authority check of a bound connection against its slot's `requires` (warn only). */
+/**
+ * One authority check of an ibmi source's login against the source's
+ * `requires` (warn only). `slot` holds the source name (the server kept the
+ * field's name).
+ */
 export interface Finding {
   slot: string;
   kind: string;
@@ -24,69 +29,6 @@ export interface Finding {
   status: "ok" | "missing" | "unknown";
   /** The GRTOBJAUT / GRANT / CHGUSRPRF line that grants it. */
   fix: string | null;
-}
-
-/** A stored connection as the server shows it (never the password). */
-export interface Connection {
-  id: string;
-  owner: string;
-  name: string;
-  host: string;
-  port: number;
-  user: string;
-  system_name: string | null;
-  release: string | null;
-  special_authorities: string[];
-  group_profile: string | null;
-  options: Record<string, string>;
-  tls_fingerprint: string;
-  credential_version: number;
-  created_at: string;
-  updated_at: string;
-  last_checked_at: string | null;
-  last_used_at: string | null;
-  /** The owner's default: it runs the unbound slots of agents the owner may use it for. */
-  is_default: boolean;
-  /** On `GET /connections` and `GET /connections/{ref}` only. */
-  bound_agents?: string[];
-}
-
-/**
- * A connection the caller may not read (`GET /connections/{ref}` is its
- * owner's and admins'), as binding rows show it: whose it is and its name.
- */
-export interface ConnectionRef {
-  owner: string;
-  name: string;
-}
-
-/** Whether a binding row carries the full connection, not only its owner and name. */
-export function isFullConnection(connection: Connection | ConnectionRef): connection is Connection {
-  return "special_authorities" in connection;
-}
-
-/**
- * `GET|PUT /agents/{id}/bindings` row: a profile slot, the connection bound to
- * it, and the one it runs on for the caller (`effective`): the binding in
- * force (the caller's default instead when it allows override), else the
- * caller's default connection, else none. Another person's connection comes
- * as a {@link ConnectionRef}, unless the caller is an admin.
- */
-export interface BindingRow {
-  slot: string;
-  description: string | null;
-  requires: Record<string, unknown>;
-  connection: Connection | ConnectionRef | null;
-  /** The binding in force allows override: a person with a default connection runs the slot on it. */
-  allow_override: boolean;
-  effective: { connection: Connection | ConnectionRef; via: "binding" | "default" } | null;
-}
-
-export interface BindResponse {
-  bindings: BindingRow[];
-  findings: Finding[];
-  /** Slot-wide notes, e.g. findings checked as a profile with *ALLOBJ. */
-  notes: string[];
 }
 
 /** The store a manifest's `filesystem.store` attaches. */
@@ -119,21 +61,19 @@ export interface AgentRuntime {
   source_ref: string | null;
   source_commit: string | null;
   dirty: boolean | null;
-  profiles: BindingRow[];
-  unbound: string[];
-  /** The caller can run it: every slot is bound or runs on their default. */
+  /** It runs as it is: every source's connection exists and its owner is enabled. */
   runnable: boolean;
-  /** A schedule can run it: every slot is bound (schedules never use defaults). */
-  schedulable: boolean;
-  /** The caller may bind it: the agent's owner or an admin. */
-  can_bind: boolean;
-  /** A binding allows override, but this version uses a personal toolkit: everyone runs on the binding. */
-  override_ignored: boolean;
+  /** The manifest's `allow_override`: a person may name other connections for one run. */
+  allow_override: boolean;
+  /** An override is possible now: `allow_override` is on and the agent uses no personal toolkit. */
+  override_available: boolean;
   model: { id: string | null; rule: ModelWiring["rule"] };
   /** Whether confirmation-required tools pause the run, and which setting chose it. */
   approval: ApprovalView;
   schedules: Array<{ id: string; name: string; cron: string; enabled: boolean }>;
   filesystem: FileSystemView;
+  /** A manifest agent's sources; empty for a code or Studio agent. */
+  sources: SourceView[];
 }
 
 /** `GET /agents/{id}/versions` row. */
@@ -160,47 +100,6 @@ export interface RollbackResult {
 }
 
 // ---------------------------------------------------------------------------
-// Bind arguments
-// ---------------------------------------------------------------------------
-
-export class BindError extends Error {}
-
-/**
- * `[<slot>=]<connection>...` → the `bindings` map `PUT /agents/{id}/bindings`
- * takes. A bare connection (key `""`) fills an agent's only slot, so it must
- * be the sole argument.
- */
-export function parseBindArgs(args: string[]): Record<string, string> {
-  const bindings: Record<string, string> = {};
-  for (const arg of args) {
-    const eq = arg.indexOf("=");
-    const slot = eq === -1 ? "" : arg.slice(0, eq).trim();
-    const connection = (eq === -1 ? arg : arg.slice(eq + 1)).trim();
-    if (!connection || (eq !== -1 && !slot)) {
-      throw new BindError(
-        `Invalid binding '${arg}'. Use <slot>=<connection>, or just <connection> for a single-slot agent.`,
-      );
-    }
-    if (!slot && args.length > 1) {
-      throw new BindError(
-        `Name the slot for '${arg}' (<slot>=<connection>): a bare connection only fills a single-slot agent.`,
-      );
-    }
-    if (slot in bindings) throw new BindError(`Slot '${slot}' is bound twice.`);
-    bindings[slot] = connection;
-  }
-  return bindings;
-}
-
-/** The `ixora agents bind` line that fills every unbound slot, or null when none is. */
-export function bindCommandFor(agentId: string, rows: BindingRow[]): string | null {
-  const unbound = rows.filter((row) => !row.connection).map((row) => row.slot);
-  if (unbound.length === 0) return null;
-  if (rows.length === 1) return `ixora agents bind ${agentId} <connection>`;
-  return `ixora agents bind ${agentId} ${unbound.map((slot) => `${slot}=<connection>`).join(" ")}`;
-}
-
-// ---------------------------------------------------------------------------
 // Text rendering
 // ---------------------------------------------------------------------------
 
@@ -220,62 +119,17 @@ export function columns(rows: string[][]): string[] {
   );
 }
 
-export function specialAuthorities(connection: Connection): string {
-  return connection.special_authorities.length > 0
-    ? connection.special_authorities.join(" ")
-    : "(none)";
-}
-
-/** One prompt choice per connection: name, system, user, special authorities, aligned. */
+/** One prompt choice per connection: name, type, scope and target, aligned; the value is its id. */
 export function connectionChoices(
-  connections: Connection[],
+  connections: ConnectionView[],
 ): Array<{ name: string; value: string }> {
-  const labels = columns(
-    connections.map((c) => [c.name, c.system_name ?? c.host, c.user, specialAuthorities(c)]),
-  );
-  return connections.map((c, i) => ({ name: labels[i] ?? c.name, value: c.name }));
+  const labels = columns(connections.map((c) => [c.name, c.type, c.scope, connectionTarget(c)]));
+  return connections.map((c, i) => ({ name: labels[i] ?? c.name, value: c.id }));
 }
-
-/** The profile table of `agents get` and `agents bind`. */
-export const PROFILE_TABLE: TableSpec = {
-  columns: ["PROFILE", "CONNECTION", "USER", "SPECIAL AUTHORITIES"],
-  keys: ["profile", "connection", "user", "special"],
-};
-
-/**
- * Each slot and the connection it runs on for the caller: bound, `(your
- * default)`, or `(unbound)`. Those who can bind the agent (`canBind`: its
- * owner or an admin) see a binding that allows override as the binding,
- * `(override allowed)`. Another person's connection shows its owner
- * (`owner: <name>`) and no user or special authorities, which the server
- * does not send.
- */
-export function profileRows(rows: BindingRow[], canBind = false): Array<Record<string, string>> {
-  return rows.map((row) => {
-    if (!row.effective) return { profile: row.slot, connection: "(unbound)", user: "", special: "" };
-    const override = canBind && row.allow_override ? row.connection : null;
-    const connection = override ?? row.effective.connection;
-    const full = isFullConnection(connection);
-    const notes = [
-      ...(full ? [] : [`owner: ${connection.owner}`]),
-      ...(override ? ["override allowed"] : row.effective.via === "default" ? ["your default"] : []),
-    ];
-    return {
-      profile: row.slot,
-      connection: notes.length > 0 ? `${connection.name} (${notes.join(", ")})` : connection.name,
-      user: full ? connection.user : "",
-      special: full ? specialAuthorities(connection) : "",
-    };
-  });
-}
-
-/** `agents get` when a binding allows override but this version uses a personal toolkit. */
-export const OVERRIDE_IGNORED =
-  "Override ignored: this version uses a personal toolkit, so everyone runs on the binding.";
 
 /**
  * Missing and uncheckable authorities, each with the line that grants it.
- * `connections` maps a slot to the name of the connection bound to it.
+ * `connections` maps a source to the name of its connection.
  */
 export function formatFindings(
   findings: Finding[],
@@ -284,7 +138,7 @@ export function formatFindings(
   const lines: string[] = [];
   for (const finding of findings) {
     if (finding.status === "ok") continue;
-    const who = connections.get(finding.slot) ?? `profile ${finding.slot}`;
+    const who = connections.get(finding.slot) ?? `source ${finding.slot}`;
     const what = finding.required ? `${finding.target} ${finding.required}` : finding.target;
     if (finding.status === "unknown") {
       lines.push(`  ${who}: could not check ${what}`);
@@ -296,57 +150,15 @@ export function formatFindings(
   return lines;
 }
 
-export function formatUnbound(unbound: string[], bindCommand: string | null): string[] {
-  if (unbound.length === 0) return [];
-  const lines = [`Not runnable: ${unbound.length} profile${unbound.length === 1 ? "" : "s"} unbound`];
-  if (bindCommand) lines.push(`  ${bindCommand}`);
-  return lines;
-}
-
 /**
- * What an agent's unbound slots mean for `bind` and `get`: "Not runnable" when
- * the caller cannot run it; when they can because a slot runs on their default
- * connection, the bind line other users and schedules still need.
- */
-export function formatReadiness(agentId: string, rows: BindingRow[], runnable: boolean): string[] {
-  const bindCommand = bindCommandFor(agentId, rows);
-  if (!bindCommand) return [];
-  if (!runnable) {
-    return formatUnbound(rows.filter((row) => !row.connection).map((row) => row.slot), bindCommand);
-  }
-  return [`For other users and schedules: ${bindCommand}`];
-}
-
-/**
- * The unbound slots of an apply or diff, for the applier: they run on the
- * applier's default connection (other users and schedules still need the bind
- * line), or, with no default, they keep the agent from running.
- */
-function formatApplyUnbound(result: ApplyResponse): string[] {
-  const { defaulted, default_connection: yourDefault, unbound, bind_command: bindCommand } = result;
-  if (defaulted.length > 0 && yourDefault) {
-    const lines = [`  runs as you  ${defaulted.join(", ")} → your default ${yourDefault}`];
-    if (bindCommand) lines.push(`  for other users and schedules: ${bindCommand}`);
-    return lines;
-  }
-  const lines = formatUnbound(unbound, bindCommand);
-  if (lines.length > 0 && !yourDefault) {
-    lines.push("  or set your default: ixora connections default <name>");
-  }
-  return lines;
-}
-
-/**
- * The `apply` / `diff` report:
+ * The `apply` / `diff` report (the sources table, lends and warnings follow it):
  *
  *   Applied order-holds version 4 (v1.1.0@3f9c2e1) on prod
- *     authority  + ORDLIB/ORDDTL *USE for inspect
+ *     authority  + ORDLIB/ORDDTL *USE for orders
  *     skill      ibmi (builtin) v1
  *     toolkit    github (personal: devuser) sends data to api.githubcopilot.com, outside this instance
- *     ohinspect@acmeprod lacks ORDLIB/ORDDTL *USE. Run:
+ *     ohinspect@acmedev lacks ORDLIB/ORDDTL *USE. Run:
  *       GRTOBJAUT OBJ(ORDLIB/ORDDTL) OBJTYPE(*FILE) USER(OHINSPECT) AUT(*USE)
- *     runs as you  release → your default devuser@acmeprod
- *     for other users and schedules: ixora agents bind order-holds release=<connection>
  *
  * `diff` heads it with `order-holds on <instance>: version 3 (v1.0.0@9a1b2c3) → <source>`.
  */
@@ -386,7 +198,6 @@ export function formatManifestReport(
   for (const check of result.checks) {
     lines.push(`  ${check.level.padEnd(9)}  ${check.tool ? `${check.tool}: ` : ""}${check.message}`);
   }
-  lines.push(...formatApplyUnbound(result));
   return lines;
 }
 
@@ -434,15 +245,20 @@ export function filesText(filesystem: FileSystemView | undefined): string | null
 }
 
 /**
- * The `agents get` detail rows (J5): agent, name, description, version,
- * resolved model, approval mode, schedules (one per line), and whether a schedule can run
- * it. The profile table and the readiness lines print after them.
+ * The `agents get` detail rows: agent, name, description, version, resolved
+ * model, approval mode, file systems, schedules (one per line), and whether
+ * it runs. The sources table prints after them.
  */
-export function runtimeDetail(runtime: AgentRuntime, description: string | null): Array<[string, string]> {
+export function runtimeDetail(
+  runtime: AgentRuntime,
+  description: string | null,
+  owner: string | null = null,
+): Array<[string, string]> {
   const rows: Array<[string, string]> = [["Agent", runtime.id]];
   if (runtime.name) rows.push(["Name", runtime.name]);
   if (description) rows.push(["Description", description]);
   rows.push(["Version", versionLine(runtime)]);
+  if (owner) rows.push(["Owner", owner]);
   rows.push([
     "Model",
     runtime.model.id ? `${runtime.model.id} (${modelRuleLabel(runtime.model.rule)})` : "(none)",
@@ -458,6 +274,41 @@ export function runtimeDetail(runtime: AgentRuntime, description: string | null)
           .map((s) => `${s.name}  ${s.cron}${s.enabled ? "" : "  (paused)"}`)
           .join("\n"),
   ]);
-  rows.push(["Schedulable", runtime.schedulable ? "yes" : "no"]);
+  rows.push(["Runnable", runtime.runnable ? "yes" : "no"]);
+  const override = overrideText(runtime);
+  if (override) rows.push(["Override", override]);
   return rows;
+}
+
+/**
+ * Whether a person may run a manifest agent's sources on other connections
+ * (`agents run --connection`), for the `Override` row of `get` and `inspect`;
+ * null for a code or Studio agent, which has no manifest to allow it.
+ */
+export function overrideText(runtime: Pick<AgentRuntime, "source" | "allow_override" | "override_available">): string | null {
+  if (runtime.source !== "manifest") return null;
+  if (!runtime.allow_override) return "not allowed";
+  if (!runtime.override_available) return "allowed, but off while the agent uses a personal toolkit";
+  return "allowed (agents run --connection <source>=<name>)";
+}
+
+/**
+ * The owner (agno `user_id`) of a stored agent or team, from
+ * `GET /components/{id}`, for `agents get` and `teams get`. Null when the
+ * instance answers with an error (no stored row, or a caller without
+ * `components:read`), when the row is another component type, or when the
+ * row has no owner (a code-defined component).
+ */
+export async function componentOwner(
+  client: AgentOSClient,
+  id: string,
+  type: "agent" | "team",
+): Promise<string | null> {
+  try {
+    const component = await client.components.get(id);
+    return component.component_type === type ? (component.user_id ?? null) : null;
+  } catch (err) {
+    if (err instanceof APIError) return null;
+    throw err;
+  }
 }

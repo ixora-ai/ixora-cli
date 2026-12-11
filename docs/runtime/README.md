@@ -25,16 +25,16 @@ Groups marked *gated* are hidden until you run `ixora features enable <group>`. 
 ### Run agents
 
 - [`chat`](chat.md): full-screen chat with an agent, team, or workflow (terminal only).
-- [`agents`](agents.md): run agents and manage their runs; define agents with `init`, `diff`, and `apply`; `inspect` their effective settings; `bind` profile slots; `versions`, `rollback`, `set-model`, `set-approval`, `delete`; `skills` and `toolsets`.
-- [`teams`](teams.md): run teams and manage their runs; `set-model` (admin).
+- [`agents`](agents.md): run agents and manage their runs; define agents with `init`, `diff`, and `apply`, and see and call an `ixora/v3` agent's database sources with `sources`, `call` and `prebuilt`; `inspect` their effective settings; `versions`, `rollback`, `set-model`, `set-approval`, `delete`; `skills` and `toolsets`.
+- [`teams`](teams.md): define teams of applied agents from a team manifest (`apply`, `diff`, `create`, `delete`), run teams and manage their runs; `set-model` (admin).
 - [`acp`](acp.md): serve an agent or team to an Agent Client Protocol client, such as Zed, a JetBrains IDE, or `acpx`.
 - [`workflows`](workflows.md): run workflows and manage their runs. *Gated.*
 
 ### Connections and access
 
-- [`connections`](connections.md): the stored IBM i sign-ons agents run under, and your default connection.
+- [`connections`](connections.md): the stored database connections (IBM i, Postgres, MySQL, SQLite, …) that agents' sources run on.
 - [`toolkits`](toolkits.md): the external MCP servers agents call, and the header values they send.
-- [`explore`](explore.md): read the IBM i as one of your connections, read-only.
+- [`explore`](explore.md): read a database as one of your connections while you build an agent.
 - [Access](access.md): `login`, `logout`, `whoami`, `ui`; `users` (admin); `service-accounts` (`sa`).
 - [`control-plane`](control-plane.md): connect os.agno.com so people signed in there use the instance as their own Ixora user (admin).
 - [`roles`](roles.md): the named scope sets users and service accounts hold; `create`, `edit`, `delete`, and `reset` are admin-only.

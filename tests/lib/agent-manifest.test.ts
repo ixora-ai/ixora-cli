@@ -18,6 +18,7 @@ import {
   validateManifest,
   withSkillNames,
 } from "../../src/lib/agent-manifest.js";
+import { AGENT_MANIFEST_SCHEMA } from "../../src/lib/agent-manifest-schema.js";
 
 let dir: string;
 beforeEach(() => {
@@ -34,24 +35,27 @@ function write(rel: string, text: string): string {
   return path;
 }
 
-const MINIMAL = "kind: Agent\nid: order-holds\nname: Order Holds\n";
+const MINIMAL = "apiVersion: ixora/v3\nkind: Agent\nid: order-holds\nname: Order Holds\n";
 
 describe("validateManifest", () => {
-  it("accepts a full v2 manifest and derives keys from the vendored schema", () => {
-    expect(MANIFEST_KEYS.has("profiles")).toBe(true);
+  it("accepts a full manifest and derives keys from the vendored schema", () => {
+    expect(MANIFEST_KEYS.has("sources")).toBe(true);
+    expect(MANIFEST_KEYS.has("profiles")).toBe(false);
     expect(MANIFEST_KEYS.has("stage")).toBe(false);
-    expect(MANIFEST_KEYS.has("db")).toBe(false);
     expect(() =>
       validateManifest({
-        apiVersion: "ixora/v2",
+        apiVersion: "ixora/v3",
         kind: "Agent",
         id: "order-holds",
         name: "Order Holds",
         description: "Holds.",
         instructions: { file: "instructions.md" },
         model: "anthropic:claude-sonnet-4-6",
-        profiles: { inspect: { requires: { objects: [] } } },
-        tools: { profile: "inspect", toolsets: [], ibmi: {}, ibmi_files: ["tools/holds.yaml"] },
+        sources: { system: { type: "ibmi", connection: "acmedev" } },
+        tools: { list_holds: { type: "ibmi-sql", source: "system", statement: "SELECT 1" } },
+        tool_files: ["tools/holds.yaml"],
+        prebuilt: [{ source: "system", toolsets: ["sql"] }],
+        toolkits: ["web", { name: "github", scope: "instance", include_tools: ["search_issues"] }],
         skills: ["ibmi", { name: "ops", version: 2 }, { path: "skills/mine" }],
         knowledge: "User Documents",
         learning: true,
@@ -61,24 +65,10 @@ describe("validateManifest", () => {
     ).not.toThrow();
   });
 
-  it("accepts tools.toolkits by name and as a narrowing mapping with a scope", () => {
-    const spec = parseManifestYaml(
-      [
-        MINIMAL.trimEnd(),
-        "tools:",
-        "  toolsets: [daily_health]",
-        "  toolkits:",
-        "    - web",
-        "    - name: github",
-        "      scope: instance",
-        "      include_tools: [search_issues, create_issue]",
-        "      exclude_tools: [delete_repo]",
-        "      confirm: [create_issue]",
-        "",
-      ].join("\n"),
-      "agent.yaml",
-    );
+  it.each(["true", "false", "shared", "isolated"])("accepts learning: %s, and the schema lists the two string modes", (value) => {
+    const spec = parseManifestYaml(`${MINIMAL}learning: ${value}\n`, "agent.yaml");
     expect(() => validateManifest(spec)).not.toThrow();
+    expect(JSON.stringify(AGENT_MANIFEST_SCHEMA.properties.learning)).toContain('"enum":["shared","isolated"]');
   });
 
   it("accepts a skills entry that picks a scope", () => {
@@ -101,12 +91,14 @@ describe("validateManifest", () => {
     [{ instructionz: "x" }, /Unknown field\(s\) in manifest: instructionz/],
     [{ stage: "published" }, /Unknown field\(s\) in manifest: stage/],
     [{ id: undefined }, /Missing required field\(s\) in manifest: id/],
-    [{ apiVersion: "ixora/v1" }, /Unsupported apiVersion 'ixora\/v1'/],
-    [{ kind: "Team" }, /Unsupported kind/],
+    [{ apiVersion: "ixora/v2" }, /Unsupported apiVersion 'ixora\/v2'. Write the agent as an ixora\/v3 manifest/],
+    [{ apiVersion: undefined }, /Missing apiVersion: set apiVersion: ixora\/v3/],
+    [{ profiles: {} }, /Unknown field\(s\) in manifest: profiles/],
+    [{ kind: "Team" }, /This is a team manifest \(kind: Team\)\. Apply it with `ixora teams apply`/],
+    [{ kind: "Workflow" }, /Unsupported kind/],
     [{ instructions: { path: "x" } }, /instructions. must be a string/],
-    [{ tools: { toolsetz: [] } }, /Unknown field\(s\) in tools: toolsetz/],
-    [{ tools: { ibmi: [] } }, /tools\.ibmi. must be a mapping/],
-    [{ tools: { ibmi_files: "tools.yaml" } }, /tools\.ibmi_files. must be a list/],
+    [{ tools: { toolsets: ["daily_health"] } }, /Tool 'toolsets' must be a mapping/],
+    [{ tool_files: "tools.yaml" }, /tool_files. must be a list/],
     [{ skills: "ibmi" }, /skills. must be a list/],
     [{ skills: [{ name: "a", path: "b" }] }, /exactly one of name or path/],
     [{ skills: [{ nam: "a" }] }, /Unknown field\(s\) in skills entry/],
@@ -142,19 +134,19 @@ describe("bundlePath", () => {
 describe("loadManifest", () => {
   it("reads a folder's agent.yaml and every file it references, keyed as the manifest names them", () => {
     write("instructions.md", "Report holds.\n");
-    write("tools/holds.yaml", "tools:\n  list_holds:\n    statement: SELECT 1\n");
+    write("tools/holds.yaml", "tools:\n  list_holds:\n    type: ibmi-sql\n    source: system\n    statement: SELECT 1\n");
     write("unrelated.md", "never sent\n");
     write(
       "agent.yaml",
-      `${MINIMAL}instructions: { file: ./instructions.md }\ntools:\n  ibmi_files: [./tools/holds.yaml]\n`,
+      `${MINIMAL}instructions: { file: ./instructions.md }\ntool_files: [./tools/holds.yaml]\n`,
     );
     const loaded = loadManifest(dir);
     expect(loaded.file).toBe(join(dir, "agent.yaml"));
     expect(loaded.manifest.instructions).toEqual({ file: "instructions.md" });
-    expect(loaded.manifest.tools?.ibmi_files).toEqual(["tools/holds.yaml"]);
+    expect(loaded.manifest.tool_files).toEqual(["tools/holds.yaml"]);
     expect(loaded.files).toEqual({
       "instructions.md": "Report holds.\n",
-      "tools/holds.yaml": "tools:\n  list_holds:\n    statement: SELECT 1\n",
+      "tools/holds.yaml": "tools:\n  list_holds:\n    type: ibmi-sql\n    source: system\n    statement: SELECT 1\n",
     });
     expect(bundlePaths(loaded)).toEqual(["agent.yaml", "instructions.md", "tools/holds.yaml"]);
   });
@@ -197,8 +189,8 @@ describe("loadManifest", () => {
     ],
     [
       "missing referenced file",
-      () => loadManifest(write("agent.yaml", `${MINIMAL}tools: { ibmi_files: [tools/x.yaml] }\n`)),
-      /tools\.ibmi_files not found/,
+      () => loadManifest(write("agent.yaml", `${MINIMAL}tool_files: [tools/x.yaml]\n`)),
+      /tool_files not found/,
     ],
     [
       "skill folder without SKILL.md",
@@ -266,40 +258,32 @@ describe("sourceLabel", () => {
 });
 
 describe("scaffoldAgent", () => {
-  it("writes a manifest, instructions, and one tool file that load and validate together", () => {
-    const files = scaffoldAgent({ id: "order-holds" });
-    expect(Object.keys(files)).toEqual(["agent.yaml", "instructions.md", "tools/system.yaml"]);
+  it("writes an ixora/v3 IBM i starter by default: one source, one tool, the built-in toolsets", () => {
+    const files = scaffoldAgent({ id: "order-holds", type: "ibmi" });
+    expect(Object.keys(files)).toEqual(["agent.yaml", "instructions.md"]);
     for (const [rel, text] of Object.entries(files)) write(rel, text);
 
     const manifest = files["agent.yaml"] ?? "";
     expect(manifest.startsWith("# yaml-language-server: $schema=")).toBe(true);
-    expect(manifest).toContain("agent-manifest.v2.schema.json");
+    expect(manifest).toContain("agent-manifest.v3.schema.json");
+    expect(manifest).not.toContain("security");
     const loaded = loadManifest(dir);
-    expect(loaded.manifest).toEqual({
-      apiVersion: "ixora/v2",
+    expect(loaded.manifest).toMatchObject({
+      apiVersion: "ixora/v3",
       kind: "Agent",
       id: "order-holds",
       name: "Order Holds",
-      description: "What this agent is for.",
       instructions: { file: "instructions.md" },
-      tools: { ibmi_files: ["tools/system.yaml"] },
+      prebuilt: [{ source: "main", toolsets: ["sql", "discovery", "cl"] }],
     });
-    expect(Object.keys(loaded.files)).toEqual(["instructions.md", "tools/system.yaml"]);
-    expect(files["instructions.md"]).toMatch(/^You report on one IBM i system\.\n\nPrefer the named SQL tools;/);
-    // It sends to system_status only what the tool selects: no CPU utilization.
-    expect(files["instructions.md"]).toContain(
-      "- For job counts, main storage, and system ASP and temporary storage, use `system_status`.",
-    );
-    expect(files["instructions.md"]).not.toMatch(/\bCPU\b/);
-    const tool = parseManifestYaml(files["tools/system.yaml"] ?? "", "tools") as {
-      tools: Record<string, { statement: string; security: unknown }>;
-    };
-    expect(tool.tools.system_status?.statement).toContain("FROM QSYS2.SYSTEM_STATUS_INFO");
-    expect(tool.tools.system_status?.security).toEqual({ readOnly: true });
+    expect(loaded.manifest.sources?.main?.type).toBe("ibmi");
+    const tool = loaded.manifest.tools?.system_status;
+    expect(tool).toMatchObject({ type: "ibmi-sql", source: "main" });
+    expect(String(tool?.statement)).toContain("FROM QSYS2.SYSTEM_STATUS_INFO");
   });
 
   it("takes a display name, quoting it when YAML needs that", () => {
-    const text = scaffoldAgent({ id: "jobs", name: "Jobs: the monitor" })["agent.yaml"] ?? "";
+    const text = scaffoldAgent({ id: "jobs", name: "Jobs: the monitor", type: "postgres" })["agent.yaml"] ?? "";
     expect(parseManifestYaml(text, "scaffold").name).toBe("Jobs: the monitor");
   });
 });

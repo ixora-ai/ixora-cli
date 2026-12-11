@@ -230,9 +230,9 @@ function sessionFlag(sessionId: string | null): string {
 /**
  * Surface a paused run that won't be auto-confirmed, per kind: agents cache
  * the pending tools (`agents continue --confirm` reads that cache) and get
- * the confirm/reject hint; teams get the `--requirements` hint; workflows
- * the `step_requirements` hint. Hints go to stderr so they compose with
- * `-o json` / `-o compact` on stdout.
+ * the confirm/reject hint; teams get the `teams continue --confirm|--reject`
+ * hint with the session id; workflows the `step_requirements` hint. Hints go
+ * to stderr so they compose with `-o json` / `-o compact` on stdout.
  *
  * `run` is either a polled run result or a pause stream event — both carry
  * `tools[]` / `requirements[]` (agents, teams) or `step_requirements[]`
@@ -310,8 +310,9 @@ export function surfacePausedRun(
     );
     return tools;
   }
-  // Teams have no paused-run cache; the approval is the run's own
-  // requirements[] resent with the decision stamped.
+  // Teams have no paused-run cache: `teams continue --confirm|--reject` reads
+  // the paused run's requirements[] from the server, in its session, and
+  // resends them with the decision stamped.
   process.stderr.write(
     `\n${chalk.yellow.bold(`[Run Paused -- ${tools.length} tool call(s) need confirmation]`)}\n`,
   );
@@ -320,7 +321,10 @@ export function surfacePausedRun(
     process.stderr.write(`  Args: ${JSON.stringify(tool.tool_args ?? {})}\n`);
   }
   process.stderr.write(
-    `${chalk.dim(`Resolve with \`ixora teams continue ${resourceId} ${runId}${sessionFlag(sessionId)} --requirements '<requirements JSON>'\`: take requirements[] from the paused run's JSON output (-o json), set tool_execution.confirmed true/false on each pending entry and send the array; or re-run the task with --bypass-confirmations to auto-approve.`)}\n`,
+    `${chalk.dim(`Approve: ixora teams continue ${resourceId} ${runId} --session-id ${sessionId ?? "<session_id>"} --confirm`)}\n`,
+  );
+  process.stderr.write(
+    `${chalk.dim(`Reject:  ixora teams continue ${resourceId} ${runId} --session-id ${sessionId ?? "<session_id>"} --reject`)}\n`,
   );
   return tools;
 }

@@ -37,12 +37,12 @@ error. The manifest's `cellDirs` maps each cell to its directory and `trials`
 gives the trial count, so the workflow builds `<dir>/t<trial>` and never
 rebuilds the name.
 
-Truth facts: the agent runtimes under bound_agent and unbound_agent are reduced
-to what the rubrics use (each profile's connection by name, whether it comes
-from a binding or a default, allow_override, runnable/schedulable, the model and
-its rule). Connection hosts, IBM i users, authorities and TLS fingerprints are
-dropped; the script refuses to write a file that still holds a host or an IBM i
-user field.
+Truth facts: the agent runtimes under watch_agent and holds_agent are reduced
+to what the rubrics use (each source's name, type, access and connection by
+name, scope and owner; runnable; allow_override; the model and approval mode
+with their rules; schedules). Source documents, hosts, database logins,
+authorities and TLS fingerprints are dropped; the script refuses to write a
+file that still holds a host, a login field, or an IBM i user profile.
 
 It exits non-zero, listing every problem, when a (cell, trial) state, a truth
 key or a placeholder is missing from truth.json, or when the with-guides
@@ -111,39 +111,45 @@ def _conn_name(conn: Any) -> Any:
 
 
 def reduce_runtime(rt: Any) -> Any:
-    """Keep what the rubrics read from `agents get`; drop connection details."""
+    """Keep what the rubrics read from `agents get`; drop connection details
+    (each source's document, which holds the host and the login)."""
     if not isinstance(rt, dict):
         return rt
-    profiles = []
-    for p in rt.get("profiles") or []:
-        eff = p.get("effective")
-        profiles.append(
+    sources = []
+    for s in rt.get("sources") or []:
+        conn = s.get("connection")
+        sources.append(
             {
-                "slot": p.get("slot"),
-                "bound_connection": _conn_name(p.get("connection")),
-                "allow_override": p.get("allow_override"),
-                "effective": (
-                    {"connection": _conn_name(eff.get("connection")), "via": eff.get("via")}
-                    if isinstance(eff, dict)
-                    else eff
+                "name": s.get("name"),
+                "type": s.get("type"),
+                "access": s.get("access"),
+                "connection": (
+                    {k: conn.get(k) for k in ("name", "scope", "owner", "agent_owned")}
+                    if isinstance(conn, dict)
+                    else _conn_name(conn)
                 ),
+                "state": s.get("state"),
+                "tools": [t.get("name") if isinstance(t, dict) else t for t in s.get("tools") or []],
             }
         )
-    keep = ("id", "source", "unbound", "bind_command", "runnable", "schedulable",
-            "can_bind", "override_ignored", "model", "schedules")
+    keep = ("id", "source", "version", "runnable", "model", "approval", "schedules",
+            "allow_override", "override_available")
     out = {k: rt[k] for k in keep if k in rt}
-    out["profiles"] = profiles
+    out["sources"] = sources
     return out
 
 
 def reduce_fact(key: str, val: Any) -> Any:
-    if key in ("bound_agent", "unbound_agent") and isinstance(val, dict) and "runtime" in val:
+    if key in ("watch_agent", "holds_agent") and isinstance(val, dict) and "runtime" in val:
         val = dict(val, runtime=reduce_runtime(val["runtime"]))
     return val
 
 
 def secrets_in(truth: Any) -> tuple[set[str], set[str]]:
-    """Hosts and IBM i users of every connection object in truth.json."""
+    """Hosts of every connection document in truth.json, and the users of its
+    IBM i documents (an IBM i user profile). A Postgres or MySQL login is
+    often also the connection's name, which the rubrics need, so it is kept
+    out of the string check; its `user` field is still refused."""
     hosts: set[str] = set()
     users: set[str] = set()
 
@@ -151,7 +157,7 @@ def secrets_in(truth: Any) -> tuple[set[str], set[str]]:
         if isinstance(v, dict):
             if isinstance(v.get("host"), str) and v["host"]:
                 hosts.add(v["host"])
-                if isinstance(v.get("user"), str) and v["user"]:
+                if v.get("type") == "ibmi" and isinstance(v.get("user"), str) and v["user"]:
                     users.add(v["user"])
             for x in v.values():
                 walk(x)
@@ -165,14 +171,14 @@ def secrets_in(truth: Any) -> tuple[set[str], set[str]]:
 
 def leaks(obj: Any, hosts: set[str], users: set[str]) -> list[str]:
     """Paths in obj that hold a host (anywhere in a string), a host/user field,
-    or a string equal to an IBM i user. A connection *name* such as
-    `<user>@<system>` is allowed: the rubrics need it."""
+    a source document, or a string equal to an IBM i user. A connection *name*
+    such as `<user>@<system>` is allowed: the rubrics need it."""
     found: list[str] = []
 
     def walk(v: Any, path: str) -> None:
         if isinstance(v, dict):
             for k, x in v.items():
-                if k in ("host", "user", "tls_fingerprint", "special_authorities"):
+                if k in ("host", "user", "document", "tls_fingerprint", "special_authorities"):
                     found.append(f"{path}.{k}")
                 walk(x, f"{path}.{k}")
         elif isinstance(v, list):

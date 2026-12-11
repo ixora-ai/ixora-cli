@@ -1,24 +1,20 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-// Agent wiring commands:
-//   * bind: [<slot>=]<connection>... → PUT /agents/{id}/bindings; no args in a
-//     TTY prompts per slot over GET /connections; no agent_id in a TTY picks
-//     from the agents with a profile slot; server 4xx detail verbatim
-//   * get: agent detail + GET /agents/{id}/runtime (J5 layout; JSON merges it);
-//     a slot on the caller's default shows `(your default)`, plus Schedulable
-//   * bind prints the server's notes (an *ALLOBJ profile) after the findings
-//   * bind --allow-override (or the prompt's yes/no) sends allow_override; the
-//     owner or an admin sees `(override allowed)`, a caller override moves
-//     sees `(your default)`, and get says when a personal toolkit ignores it
+// Agent commands that read the runtime view:
+//   * get: agent detail + GET /agents/{id}/runtime (J5 layout; JSON merges it):
+//     Runnable, and a table of the sources with the connection each runs on;
+//     the Owner row and `owner` from GET /components/{id} (none on any error)
 //   * inspect: GET /agents/{id}/inspect (no agent_id in a TTY picks one), the
-//     common sections unless --all;
+//     common sections unless --all; the Override row from GET /agents/{id}/runtime;
 //     --changed keeps the settings not at agno's default (JSON too)
 //   * versions: GET /agents/{id}/versions, SOURCE as <ref>@<commit>; rollback: POST …/versions/{v}/current
-//   * bind and rollback name the instance (host:port of --url)
+//   * rollback names the instance (host:port of --url)
+//   * list: RUNS AS names each source's connection, from GET /agents:runtime
 
 const requestFn = vi.fn();
 const agentsGetFn = vi.fn();
 const agentsListFn = vi.fn();
+const componentsGetFn = vi.fn();
 const selectFn = vi.fn();
 const confirmFn = vi.fn();
 
@@ -31,6 +27,7 @@ vi.mock("@ibm/agentos-sdk", () => {
   class AgentOSClient {
     request = requestFn;
     agents = { get: agentsGetFn, list: agentsListFn };
+    components = { get: componentsGetFn };
   }
   class StubError extends Error {}
   // The real SDK's signature: (status, message, requestId, headers, {errorId}).
@@ -79,41 +76,21 @@ function setTTY(isTTY: boolean): void {
   if (isTTY) process.env.IXORA_NO_IDENTITY = "1";
   else delete process.env.IXORA_NO_IDENTITY;
 }
-const NEED_BINDINGS =
-  "Error: Give [<slot>=]<connection>... bindings for 'order-holds', or run in a terminal to be asked (ixora agents get order-holds)";
-
-const ADAM = {
-  name: "adam@acmedev",
-  host: "acmedev.example.com",
-  user: "ADAM",
-  system_name: "ACMEDEV",
-  special_authorities: ["*ALLOBJ", "*JOBCTL"],
-};
-const OHINSPECT = { ...ADAM, name: "ohinspect@acmedev", user: "OHINSPECT", special_authorities: [] };
-const BOB = { ...ADAM, name: "bob@acmedev", user: "BOB", special_authorities: [] };
-/** Another person's connection, as the server shows it to a caller who may not read it. */
-const ADMINS = { owner: "admin", name: "ohinspect@acmedev" };
-type Conn = typeof ADAM | typeof ADMINS;
-
-/** A slot bound to `connection`; unbound, it runs on `fallback` (the caller's default) if given. */
-function slot(
-  name: string,
-  connection: Conn | null,
-  description: string | null = null,
-  fallback?: typeof ADAM,
-) {
-  const effective = connection
-    ? { connection, via: "binding" }
-    : fallback
-      ? { connection: fallback, via: "default" }
-      : null;
-  return { slot: name, description, requires: {}, connection, allow_override: false, effective };
-}
-
-/** A slot bound to `connection` allowing override; the caller runs on `mine` (their default) if given. */
-function overridable(name: string, connection: Conn, mine?: typeof ADAM) {
-  const effective = mine ? { connection: mine, via: "default" } : { connection, via: "binding" };
-  return { ...slot(name, connection), allow_override: true, effective };
+/** A source of the runtime view, on the connection `name`. */
+function source(name: string, connection: string, scope: "personal" | "instance" = "instance", owner = "admin") {
+  return {
+    name,
+    type: "postgres",
+    engine: "toolbox",
+    access: "read_only",
+    connection: { id: `id-${connection}`, name: connection, scope, owner, agent_owned: false },
+    document: null,
+    secrets: null,
+    state: "running",
+    processes: 1,
+    tools: [{ name: "top_customers" }],
+    error: null,
+  };
 }
 
 async function run(...args: string[]): Promise<void> {
@@ -122,7 +99,7 @@ async function run(...args: string[]): Promise<void> {
   await program.parseAsync(["node", "ixora", "agents", ...args, ...fmt, ...BASE]);
 }
 
-describe("agents bind/get/versions/rollback", () => {
+describe("agents get/inspect/versions/rollback/list", () => {
   let stdoutSpy: ReturnType<typeof vi.spyOn>;
   let stderrSpy: ReturnType<typeof vi.spyOn>;
 
@@ -133,6 +110,8 @@ describe("agents bind/get/versions/rollback", () => {
     requestFn.mockReset();
     agentsGetFn.mockReset();
     agentsListFn.mockReset();
+    // No stored row by default: no Owner row, `owner: null` in JSON.
+    componentsGetFn.mockReset().mockRejectedValue(new APIError(404, "Component not found"));
     selectFn.mockReset();
     confirmFn.mockReset();
     setTTY(true);
@@ -158,347 +137,6 @@ describe("agents bind/get/versions/rollback", () => {
       .map((line) => line.trim().replace(/ {2,}/g, "  "));
   const tableRules = () => stdout().split("\n").filter((line) => /^\s*─+\s*$/.test(line)).length;
 
-  // ------------------------------------------------------------------ bind
-
-  it("bind PUTs slot=connection pairs and prints the bindings, findings and what is still unbound", async () => {
-    requestFn.mockResolvedValueOnce({
-      bindings: [slot("inspect", OHINSPECT), slot("release", null)],
-      findings: [
-        {
-          slot: "inspect",
-          kind: "object",
-          target: "ORDLIB/ORDHDR",
-          required: "*USE",
-          status: "missing",
-          fix: "GRTOBJAUT OBJ(ORDLIB/ORDHDR) OBJTYPE(*FILE) USER(OHINSPECT) AUT(*USE)",
-        },
-      ],
-      notes: [],
-    });
-    await run("bind", "order-holds", "inspect=ohinspect@acmedev");
-
-    expect(requestFn).toHaveBeenCalledWith(
-      "PUT",
-      "/agents/order-holds/bindings",
-      expect.objectContaining({ body: { bindings: { inspect: "ohinspect@acmedev" } } }),
-    );
-    expect(screen()).toEqual([
-      "Bound order-holds on test",
-      "",
-      "PROFILE  CONNECTION  USER  SPECIAL AUTHORITIES",
-      "inspect  ohinspect@acmedev  OHINSPECT  (none)",
-      "release  (unbound)",
-      "",
-      "ohinspect@acmedev lacks ORDLIB/ORDHDR *USE. Run:",
-      "GRTOBJAUT OBJ(ORDLIB/ORDHDR) OBJTYPE(*FILE) USER(OHINSPECT) AUT(*USE)",
-      "Not runnable: 1 profile unbound",
-      "ixora agents bind order-holds release=<connection>",
-      "",
-    ]);
-    expect(tableRules()).toBe(1);
-  });
-
-  it("bind leaves a slot on the caller's default runnable and names the bind line schedules need", async () => {
-    requestFn.mockResolvedValueOnce({
-      bindings: [slot("inspect", OHINSPECT), slot("release", null, null, ADAM)],
-      findings: [],
-      notes: [],
-    });
-    await run("bind", "order-holds", "inspect=ohinspect@acmedev");
-    expect(screen()).toEqual([
-      "Bound order-holds on test",
-      "",
-      "PROFILE  CONNECTION  USER  SPECIAL AUTHORITIES",
-      "inspect  ohinspect@acmedev  OHINSPECT  (none)",
-      "release  adam@acmedev (your default)  ADAM  *ALLOBJ *JOBCTL",
-      "",
-      "For other users and schedules: ixora agents bind order-holds release=<connection>",
-      "",
-    ]);
-  });
-
-  it("bind prints each note after the findings", async () => {
-    const note =
-      "profile 'default' was checked as ADAM (adam@acmedev), which has *ALLOBJ: every object check passes, so these findings say nothing about least privilege. Check it under a profile without *ALLOBJ.";
-    requestFn.mockResolvedValueOnce({
-      bindings: [slot("default", ADAM)],
-      findings: [{ slot: "default", kind: "special", target: "*JOBCTL", required: "", status: "ok", fix: null }],
-      notes: [note],
-    });
-    await run("bind", "jobs", "adam@acmedev");
-    expect(screen()).toEqual([
-      "Bound jobs on test",
-      "",
-      "PROFILE  CONNECTION  USER  SPECIAL AUTHORITIES",
-      "default  adam@acmedev  ADAM  *ALLOBJ *JOBCTL",
-      "",
-      `note  ${note}`,
-      "",
-    ]);
-  });
-
-  it("bind --allow-override sends it and shows the binding it allows override on", async () => {
-    requestFn.mockResolvedValueOnce({
-      bindings: [overridable("default", OHINSPECT, ADAM)],
-      findings: [],
-      notes: [],
-    });
-    await run("bind", "jobs", "ohinspect@acmedev", "--allow-override");
-    expect(requestFn).toHaveBeenCalledWith(
-      "PUT",
-      "/agents/jobs/bindings",
-      expect.objectContaining({
-        body: { bindings: { "": "ohinspect@acmedev" }, allow_override: true },
-      }),
-    );
-    // The binder manages it: the binding, not their own default.
-    expect(screen()).toEqual([
-      "Bound jobs on test",
-      "",
-      "PROFILE  CONNECTION  USER  SPECIAL AUTHORITIES",
-      "default  ohinspect@acmedev (override allowed)  OHINSPECT  (none)",
-      "",
-    ]);
-  });
-
-  it("bind shows another person's connection in another slot by owner and name only", async () => {
-    requestFn.mockResolvedValueOnce({
-      bindings: [overridable("inspect", ADMINS), slot("release", ADAM)],
-      findings: [],
-      notes: [],
-    });
-    await run("bind", "order-holds", "release=adam@acmedev");
-    expect(process.exitCode).toBe(0);
-    expect(screen()).toEqual([
-      "Bound order-holds on test",
-      "",
-      "PROFILE  CONNECTION  USER  SPECIAL AUTHORITIES",
-      "inspect  ohinspect@acmedev (owner: admin, override allowed)",
-      "release  adam@acmedev  ADAM  *ALLOBJ *JOBCTL",
-      "",
-    ]);
-  });
-
-  it("bind with one bare connection fills the only slot", async () => {
-    requestFn.mockResolvedValueOnce({ bindings: [slot("default", ADAM)], findings: [], notes: [] });
-    await run("bind", "jobs", "adam@acmedev", "-o", "json");
-    expect(requestFn.mock.calls[0]?.[2]).toMatchObject({ body: { bindings: { "": "adam@acmedev" } } });
-    expect(JSON.parse(stdout()).bindings[0].connection.name).toBe("adam@acmedev");
-  });
-
-  it("bind rejects malformed arguments before any request", async () => {
-    await run("bind", "order-holds", "adam@acmedev", "release=x");
-    expect(requestFn).not.toHaveBeenCalled();
-    expect(stderr()).toContain("Name the slot for 'adam@acmedev'");
-    expect(process.exitCode).toBe(1);
-  });
-
-  it.each([
-    [404, "connection_not_found", "Connection 'nope' not found."],
-    [404, "agent_not_found", "Agent 'order-holds' not found."],
-    [403, "connection_not_owned", "Only the owner of connection 'bob@acmedev' can bind it."],
-    [400, "unknown_slot", "Agent 'order-holds' has no profile 'inspct'. Profiles: inspect, release."],
-    [400, "not_an_ibmi_agent", "Agent 'chat' has no IBM i profile slots."],
-    [
-      400,
-      "override_personal_toolkit",
-      "jobs uses the personal toolkit github, so its bindings cannot allow override.",
-    ],
-  ])("bind surfaces the server's %i %s detail verbatim", async (status, errorId, detail) => {
-    requestFn.mockRejectedValueOnce(refusal(status, detail, errorId));
-    await run("bind", "order-holds", "inspect=nope");
-    expect(stderr()).toBe(`Error: ${detail}\n`);
-    expect(process.exitCode).toBe(1);
-  });
-
-  it("bind with no arguments prompts per slot over the caller's connections", async () => {
-    requestFn.mockImplementation(async (method: string, path: string) => {
-      if (method === "GET" && path === "/agents/order-holds/bindings") {
-        return [slot("inspect", null, "Read orders"), slot("release", ADAM, "Release holds")];
-      }
-      if (method === "GET" && path === "/connections") return [ADAM, OHINSPECT];
-      if (method === "PUT") {
-        return { bindings: [slot("inspect", OHINSPECT), slot("release", ADAM)], findings: [], notes: [] };
-      }
-      throw new Error(`unexpected ${method} ${path}`);
-    });
-    selectFn.mockResolvedValueOnce("ohinspect@acmedev").mockResolvedValueOnce("adam@acmedev");
-    confirmFn.mockResolvedValueOnce(false);
-
-    await run("bind", "order-holds");
-
-    expect(selectFn).toHaveBeenCalledTimes(2);
-    expect(confirmFn).toHaveBeenCalledWith(expect.objectContaining({ default: false }), {
-      output: process.stderr,
-    });
-    expect(selectFn.mock.calls[0]?.[1]).toEqual({ output: process.stderr });
-    expect(selectFn.mock.calls[0]?.[0]).toMatchObject({
-      message: "inspect — Read orders",
-      default: undefined,
-      choices: [
-        { name: "adam@acmedev       ACMEDEV  ADAM       *ALLOBJ *JOBCTL", value: "adam@acmedev" },
-        { name: "ohinspect@acmedev  ACMEDEV  OHINSPECT  (none)", value: "ohinspect@acmedev" },
-      ],
-    });
-    expect(selectFn.mock.calls[1]?.[0]).toMatchObject({ message: "release — Release holds", default: "adam@acmedev" });
-    expect(requestFn).toHaveBeenLastCalledWith(
-      "PUT",
-      "/agents/order-holds/bindings",
-      expect.objectContaining({
-        body: { bindings: { inspect: "ohinspect@acmedev", release: "adam@acmedev" } },
-      }),
-    );
-    expect(stdout()).not.toContain("Not runnable");
-  });
-
-  it("bind with no arguments asks once whether to allow override, defaulting to the current binding", async () => {
-    requestFn.mockImplementation(async (method: string, path: string) => {
-      if (method === "GET" && path === "/agents/jobs/bindings") return [overridable("default", ADAM)];
-      if (method === "GET" && path === "/connections") return [ADAM];
-      return { bindings: [slot("default", ADAM)], findings: [], notes: [] };
-    });
-    selectFn.mockResolvedValue("adam@acmedev");
-    confirmFn.mockResolvedValueOnce(true);
-
-    await run("bind", "jobs");
-    expect(confirmFn).toHaveBeenCalledTimes(1);
-    expect(confirmFn.mock.calls[0]?.[0]).toMatchObject({ default: true });
-    expect(requestFn).toHaveBeenLastCalledWith(
-      "PUT",
-      "/agents/jobs/bindings",
-      expect.objectContaining({ body: { bindings: { default: "adam@acmedev" }, allow_override: true } }),
-    );
-
-    // The flag answers the question.
-    confirmFn.mockClear();
-    await run("bind", "jobs", "--allow-override");
-    expect(confirmFn).not.toHaveBeenCalled();
-    expect(requestFn).toHaveBeenLastCalledWith(
-      "PUT",
-      "/agents/jobs/bindings",
-      expect.objectContaining({ body: { bindings: { default: "adam@acmedev" }, allow_override: true } }),
-    );
-  });
-
-  it("bind with no arguments outside a terminal asks for them instead of prompting", async () => {
-    setTTY(false);
-    await expect(run("bind", "order-holds")).rejects.toThrow("__exit__");
-    expect(requestFn).not.toHaveBeenCalled();
-    expect(stderr()).toContain(NEED_BINDINGS);
-    expect(process.exitCode).toBe(1);
-  });
-
-  it("bind with no agent_id in a terminal chooses among agents with profile slots, then prompts per slot", async () => {
-    agentsListFn.mockResolvedValueOnce([
-      { id: "order-holds", name: "Order holds" },
-      { id: "knowledge", name: "knowledge" },
-      { id: "helper", name: "helper" },
-      { id: "jobs", name: "jobs" },
-    ]);
-    requestFn.mockImplementation(async (method: string, path: string) => {
-      if (method === "GET" && path === "/agents/order-holds/bindings") {
-        return [slot("inspect", OHINSPECT), slot("release", null)];
-      }
-      if (method === "GET" && path === "/agents/knowledge/bindings") return [];
-      if (method === "GET" && path === "/agents/helper/bindings") {
-        throw refusal(404, "No agent 'helper'", "agent_not_found");
-      }
-      if (method === "GET" && path === "/agents/jobs/bindings") return [slot("default", null)];
-      if (method === "GET" && path === "/connections") return [ADAM];
-      return { bindings: [slot("default", ADAM)], findings: [], notes: [] };
-    });
-    selectFn.mockResolvedValueOnce("jobs").mockResolvedValueOnce("adam@acmedev");
-    confirmFn.mockResolvedValueOnce(false);
-
-    await run("bind");
-
-    expect(selectFn.mock.calls[0]).toEqual([
-      {
-        message: "Agent",
-        choices: [
-          { name: expect.stringContaining("Order holds"), value: "order-holds" },
-          { name: "jobs", value: "jobs" },
-        ],
-      },
-      { output: process.stderr },
-    ]);
-    // The chosen agent's slots are not read twice.
-    expect(requestFn.mock.calls.filter(([method, path]) => method === "GET" && path === "/agents/jobs/bindings")).toHaveLength(1);
-    expect(requestFn).toHaveBeenLastCalledWith(
-      "PUT",
-      "/agents/jobs/bindings",
-      expect.objectContaining({ body: { bindings: { default: "adam@acmedev" } } }),
-    );
-    expect(stdout()).toContain("Bound jobs on test");
-  });
-
-  it("bind with no agent_id says so when no agent has a profile slot", async () => {
-    agentsListFn.mockResolvedValueOnce([{ id: "knowledge", name: "knowledge" }]);
-    requestFn.mockResolvedValueOnce([]);
-
-    await expect(run("bind")).rejects.toThrow("__exit__");
-
-    expect(selectFn).not.toHaveBeenCalled();
-    expect(stderr()).toContain(
-      "Error: No agents on test have profile slots to bind; only agents with IBM i tools have them. Create one: ixora agents init <dir>, then ixora agents apply <dir>",
-    );
-    expect(process.exitCode).toBe(1);
-  });
-
-  it.each([
-    ["outside a terminal", false, []],
-    ["with -o json", true, ["-o", "json"]],
-    ["with -o compact", true, ["-o", "compact"]],
-  ])("bind with no agent_id %s names the argument instead of prompting", async (_label, tty, fmt) => {
-    setTTY(tty);
-    await expect(run("bind", ...fmt)).rejects.toThrow("__exit__");
-    expect(agentsListFn).not.toHaveBeenCalled();
-    expect(requestFn).not.toHaveBeenCalled();
-    expect(selectFn).not.toHaveBeenCalled();
-    expect(stderr()).toContain("Error: Give an agent ID, or run in a terminal to be asked (ixora agents list)");
-    expect(process.exitCode).toBe(1);
-  });
-
-  it("bind with -o json in a terminal and no bindings asks for them instead of prompting", async () => {
-    await expect(run("bind", "order-holds", "-o", "json")).rejects.toThrow("__exit__");
-    expect(requestFn).not.toHaveBeenCalled();
-    expect(selectFn).not.toHaveBeenCalled();
-    expect(stderr()).toContain(NEED_BINDINGS);
-    expect(process.exitCode).toBe(1);
-  });
-
-  it("bind with no agent_id and no agents on the instance says to create one", async () => {
-    agentsListFn.mockResolvedValueOnce([]);
-    await expect(run("bind")).rejects.toThrow("__exit__");
-    expect(selectFn).not.toHaveBeenCalled();
-    expect(requestFn).not.toHaveBeenCalled();
-    expect(stderr()).toContain(
-      "Error: No agents on test have profile slots to bind; only agents with IBM i tools have them. Create one: ixora agents init <dir>, then ixora agents apply <dir>",
-    );
-    expect(process.exitCode).toBe(1);
-  });
-
-  it("bind propagates Ctrl-C at the agent picker without an error or a write", async () => {
-    agentsListFn.mockResolvedValueOnce([{ id: "jobs", name: "jobs" }]);
-    requestFn.mockResolvedValueOnce([slot("default", null)]);
-    const cancel = Object.assign(new Error("User force closed the prompt"), { name: "ExitPromptError" });
-    selectFn.mockRejectedValueOnce(cancel);
-    await expect(run("bind")).rejects.toBe(cancel);
-    expect(requestFn).toHaveBeenCalledTimes(1);
-    expect(requestFn).toHaveBeenCalledWith("GET", "/agents/jobs/bindings");
-    expect(stderr()).toBe("");
-  });
-
-  it("bind with no connections points at connections add", async () => {
-    requestFn.mockImplementation(async (_method: string, path: string) =>
-      path === "/connections" ? [] : [slot("default", null)],
-    );
-    await run("bind", "jobs");
-    expect(selectFn).not.toHaveBeenCalled();
-    expect(stderr()).toContain("ixora connections add --host <host> --user <USER>");
-    expect(process.exitCode).toBe(1);
-  });
-
   // ------------------------------------------------------------------- get
 
   const RUNTIME = {
@@ -509,12 +147,10 @@ describe("agents bind/get/versions/rollback", () => {
     source_ref: "v1.1.0",
     source_commit: "3f9c2e1",
     dirty: false,
-    profiles: [slot("inspect", OHINSPECT)],
-    unbound: [],
     runnable: true,
-    schedulable: true,
-    can_bind: false,
-    override_ignored: false,
+    allow_override: true,
+    override_available: true,
+    sources: [source("shop", "shop_ro"), source("orders", "shop_rw", "personal", "devuser")],
     model: { id: "anthropic:claude-sonnet-4-6", rule: "default" },
     approval: { mode: "confirm", rule: "default" },
     schedules: [{ id: "s1", name: "order-holds-daily", cron: "0 7 * * 1-5", enabled: true }],
@@ -522,28 +158,34 @@ describe("agents bind/get/versions/rollback", () => {
 
   it("get prints the runtime layout", async () => {
     agentsGetFn.mockResolvedValue({ id: "order-holds", name: "Order Holds", description: "Holds." });
+    componentsGetFn.mockResolvedValue({ component_id: "order-holds", component_type: "agent", user_id: "alice" });
     requestFn.mockResolvedValue(RUNTIME);
     await run("get", "order-holds");
     expect(requestFn).toHaveBeenCalledWith("GET", "/agents/order-holds/runtime");
+    expect(componentsGetFn).toHaveBeenCalledWith("order-holds");
     expect(stdout()).toMatch(/^Agent: {8}order-holds\nName: {9}Order Holds\n/);
     expect(screen()).toEqual([
       "Agent:  order-holds",
       "Name:  Order Holds",
       "Description:  Holds.",
       "Version:  version 4 (v1.1.0@3f9c2e1)",
+      "Owner:  alice",
       "Model:  anthropic:claude-sonnet-4-6 (instance default)",
       "Approvals:  confirm (instance default)",
       "Schedules:  order-holds-daily  0 7 * * 1-5",
-      "Schedulable:  yes",
+      "Runnable:  yes",
+      "Override:  allowed (agents run --connection <source>=<name>)",
       "",
-      "PROFILE  CONNECTION  USER  SPECIAL AUTHORITIES",
-      "inspect  ohinspect@acmedev  OHINSPECT  (none)",
+      "SOURCE  TYPE  CONNECTION  SCOPE  ACCESS  STATE",
+      "shop  postgres  shop_ro  instance  read_only  running",
+      "orders  postgres  shop_rw  personal: devuser  read_only  running",
       "",
     ]);
     expect(tableRules()).toBe(1);
+    expect(stdout()).not.toMatch(/PROFILE|ENGINE|bind/);
   });
 
-  it("get shows a slot running on the caller's default and that no schedule can run it", async () => {
+  it("get of a code agent that cannot run prints no sources table", async () => {
     agentsGetFn.mockResolvedValue({ id: "jobs", name: "Jobs" });
     requestFn.mockResolvedValue({
       ...RUNTIME,
@@ -554,9 +196,8 @@ describe("agents bind/get/versions/rollback", () => {
       source_ref: null,
       source_commit: null,
       dirty: null,
-      profiles: [slot("default", null, null, ADAM)],
-      unbound: ["default"],
-      schedulable: false,
+      runnable: false,
+      sources: [],
       schedules: [],
     });
     await run("get", "jobs");
@@ -567,60 +208,7 @@ describe("agents bind/get/versions/rollback", () => {
       "Model:  anthropic:claude-sonnet-4-6 (instance default)",
       "Approvals:  confirm (instance default)",
       "Schedules:  (none)",
-      "Schedulable:  no",
-      "",
-      "PROFILE  CONNECTION  USER  SPECIAL AUTHORITIES",
-      "default  adam@acmedev (your default)  ADAM  *ALLOBJ *JOBCTL",
-      "",
-      "For other users and schedules: ixora agents bind jobs <connection>",
-      "",
-    ]);
-  });
-
-  it("get shows a caller override moves their default, and the owner the binding", async () => {
-    agentsGetFn.mockResolvedValue({ id: "order-holds", name: "Order Holds" });
-    const table = () => screen().filter((line) => line.startsWith("inspect"));
-
-    requestFn.mockResolvedValue({ ...RUNTIME, profiles: [overridable("inspect", OHINSPECT, BOB)] });
-    await run("get", "order-holds");
-    expect(table()).toEqual(["inspect  bob@acmedev (your default)  BOB  (none)"]);
-
-    stdoutSpy.mockClear();
-    requestFn.mockResolvedValue({
-      ...RUNTIME,
-      can_bind: true,
-      profiles: [overridable("inspect", OHINSPECT, ADAM)],
-    });
-    await run("get", "order-holds");
-    expect(table()).toEqual(["inspect  ohinspect@acmedev (override allowed)  OHINSPECT  (none)"]);
-  });
-
-  it("get shows another person's connection by owner and name, with no user or special authorities", async () => {
-    agentsGetFn.mockResolvedValue({ id: "order-holds", name: "Order Holds" });
-    requestFn.mockResolvedValue({ ...RUNTIME, profiles: [slot("inspect", ADMINS)] });
-    await run("get", "order-holds");
-    expect(process.exitCode).toBe(0);
-    expect(stderr()).toBe("");
-    expect(screen().slice(-3)).toEqual([
-      "PROFILE  CONNECTION  USER  SPECIAL AUTHORITIES",
-      "inspect  ohinspect@acmedev (owner: admin)",
-      "",
-    ]);
-  });
-
-  it("get says when a personal toolkit keeps everyone on the binding", async () => {
-    agentsGetFn.mockResolvedValue({ id: "order-holds", name: "Order Holds" });
-    requestFn.mockResolvedValue({
-      ...RUNTIME,
-      can_bind: true,
-      override_ignored: true,
-      profiles: [overridable("inspect", OHINSPECT)],
-    });
-    await run("get", "order-holds");
-    expect(screen().slice(-4)).toEqual([
-      "inspect  ohinspect@acmedev (override allowed)  OHINSPECT  (none)",
-      "",
-      "Override ignored: this version uses a personal toolkit, so everyone runs on the binding.",
+      "Runnable:  no",
       "",
     ]);
   });
@@ -636,18 +224,41 @@ describe("agents bind/get/versions/rollback", () => {
       source_ref: null,
       source_commit: null,
       dirty: null,
-      profiles: [slot("default", ADAM)],
+      sources: [],
       schedules: [],
     });
     await run("get", "helper");
     expect(screen()).toContain("Version:  version 3 (built in Studio)");
   });
 
-  it("get -o json adds the runtime to the agent payload", async () => {
+  it("get -o json adds the owner and the runtime to the agent payload", async () => {
     agentsGetFn.mockResolvedValue({ id: "order-holds", name: "Order Holds" });
+    componentsGetFn.mockResolvedValue({ component_id: "order-holds", component_type: "agent", user_id: "alice" });
     requestFn.mockResolvedValue(RUNTIME);
     await run("get", "order-holds", "-o", "json");
-    expect(JSON.parse(stdout())).toEqual({ id: "order-holds", name: "Order Holds", runtime: RUNTIME });
+    expect(JSON.parse(stdout())).toEqual({ id: "order-holds", name: "Order Holds", owner: "alice", runtime: RUNTIME });
+  });
+
+  it("get leaves out the Owner row, and JSON has owner null, when the component read is refused", async () => {
+    agentsGetFn.mockResolvedValue({ id: "order-holds", name: "Order Holds" });
+    componentsGetFn.mockRejectedValue(refusal(403, "Insufficient permissions", "insufficient_scope"));
+    requestFn.mockResolvedValue(RUNTIME);
+    await run("get", "order-holds");
+    expect(process.exitCode).toBe(0);
+    expect(screen().some((line) => line.startsWith("Owner:"))).toBe(false);
+
+    stdoutSpy.mockClear();
+    await run("get", "order-holds", "-o", "json");
+    expect(JSON.parse(stdout()).owner).toBeNull();
+  });
+
+  it("get of a code agent reads no owner, even where a stored row shares its id", async () => {
+    agentsGetFn.mockResolvedValue({ id: "jobs", name: "Jobs" });
+    componentsGetFn.mockResolvedValue({ component_id: "jobs", component_type: "agent", user_id: "alice" });
+    requestFn.mockResolvedValue({ ...RUNTIME, id: "jobs", source: "code", sources: [], schedules: [] });
+    await run("get", "jobs");
+    expect(componentsGetFn).not.toHaveBeenCalled();
+    expect(screen().some((line) => line.startsWith("Owner:"))).toBe(false);
   });
 
   // A plain-agno or workspace instance has no /runtime route: show the agent.
@@ -714,14 +325,18 @@ describe("agents bind/get/versions/rollback", () => {
   };
 
   it("inspect prints the common sections, each named once, and how to see the rest", async () => {
-    requestFn.mockResolvedValue(INSPECT);
+    requestFn.mockImplementation((_method: string, path: string) =>
+      Promise.resolve(path.endsWith("/runtime") ? { ...RUNTIME, allow_override: false, override_available: false } : INSPECT),
+    );
     await run("inspect", "order-holds");
     expect(requestFn).toHaveBeenCalledWith("GET", "/agents/order-holds/inspect");
+    expect(requestFn).toHaveBeenCalledWith("GET", "/agents/order-holds/runtime");
     expect(screen()).toEqual([
       "Agent:  order-holds",
       "Name:  Order Holds",
       "Version:  version 4 (manifest)",
       "agno:  3.1.0",
+      "Override:  not allowed",
       "",
       "SECTION  SETTING  VALUE  SOURCE  DEFAULT",
       "model  model  claude-sonnet-4-6 (Anthropic) max_tokens=8192  override  -",
@@ -732,6 +347,17 @@ describe("agents bind/get/versions/rollback", () => {
       "",
     ]);
     expect(stderr()).toContain("2 more settings with --all");
+  });
+
+  it("inspect on an instance without the runtime route prints no Override row", async () => {
+    requestFn.mockImplementation((_method: string, path: string) =>
+      path.endsWith("/runtime")
+        ? Promise.reject(new APIError(404, "Not Found"))
+        : Promise.resolve(INSPECT),
+    );
+    await run("inspect", "order-holds");
+    expect(screen()).toContain("agno:  3.1.0");
+    expect(stdout()).not.toContain("Override");
   });
 
   it("inspect --changed shows the settings not at agno's default from every section", async () => {
@@ -864,7 +490,6 @@ describe("agents bind/get/versions/rollback", () => {
             ...RUNTIME,
             id: "order-holds",
             description: "Finds held orders.",
-            profiles: [slot("default", null, null, ADAM)],
             runnable: true,
             approval: { mode: "bypass", rule: "override" },
             schedules: [{ id: "s1", name: "Nightly", cron: "0 2 * * *", enabled: true }],
@@ -877,7 +502,9 @@ describe("agents bind/get/versions/rollback", () => {
 
     const lines = screen();
     expect(lines[0]).toBe("ID  RUNS AS  MODEL  APPROVALS  STATE");
-    expect(lines).toContain("order-holds  adam@acmedev (your default)  anthropic:claude-sonnet-4-6  bypass  ready · 1 schedule");
+    expect(lines).toContain(
+      "order-holds  shop: shop_ro, orders: shop_rw  anthropic:claude-sonnet-4-6  bypass  ready · override · 1 schedule",
+    );
     expect(stdout()).not.toContain("Finds held orders.");
     expect(requestFn).toHaveBeenCalledTimes(1);
     expect(agentsListFn).not.toHaveBeenCalled();

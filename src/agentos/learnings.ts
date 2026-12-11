@@ -8,7 +8,7 @@ import {
 } from "@ibm/agentos-sdk";
 import { parsePositiveInt } from "../lib/agentos-options.js";
 import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
-import { handleError } from "../lib/agentos-errors.js";
+import { handleError, sanitizeServerMessage } from "../lib/agentos-errors.js";
 import { emitDryRunPlan, isDryRun } from "../lib/dry-run.js";
 import {
   getOutputFormat,
@@ -20,7 +20,7 @@ import {
   writeSuccess,
   writeWarning,
 } from "../lib/agentos-output.js";
-import { isPromptCancellation } from "../lib/agentos-admin.js";
+import { isPromptCancellation, jsonBody } from "../lib/agentos-admin.js";
 import { ago, PICK_LIMIT, pageChoices, pickArgument } from "../lib/agentos-pick.js";
 
 // `ixora learnings` — agno 3.0's LearningMachine stores (`/learnings`).
@@ -28,7 +28,11 @@ import { ago, PICK_LIMIT, pageChoices, pickArgument } from "../lib/agentos-pick.
 // (camelCase: userId, agentId, sortBy, dbId, …).
 
 const NAMESPACE_HELP =
-  "Namespace the agents read from: 'ibmi' (every Ixora agent and team shares it); 'global' is not read by Ixora agents";
+  "Namespace: 'shared' is the instance base that agents with learning: true or shared read; " +
+  "'agent:<id>' (each _ in the id written as .) is one agent's own";
+
+/** `create`'s namespace help: the instance refuses a member's write into either. */
+const CREATE_NAMESPACE_HELP = `${NAMESPACE_HELP}; only an admin writes into 'shared' or 'agent:<id>'`;
 
 /** Learning types that keep one record per identity (agno upserts them). */
 const IDENTITY_KEYED_TYPES = [
@@ -308,7 +312,7 @@ learningsCommand
   .command("create")
   .description("Create a learning (default type: learned_knowledge)")
   .option("--type <learning_type>", "Learning type", "learned_knowledge")
-  .requiredOption("--namespace <ns>", NAMESPACE_HELP)
+  .requiredOption("--namespace <ns>", CREATE_NAMESPACE_HELP)
   .option("--content <json>", "Content as a JSON object")
   .option("--content-file <path>", "Read the content JSON object from a file")
   .option("--title <text>", "learned_knowledge shorthand: title (with --learning)")
@@ -617,6 +621,130 @@ learningsCommand
         listCommand: "ixora learnings users",
         ...urlContext(cmd),
       });
+    }
+  });
+
+/** One row of `GET /learnings/knowledge`. */
+interface KnowledgeEntry {
+  content_id: string;
+  namespace: string;
+  title: string | null;
+  learning: string | null;
+  context: string | null;
+  tags: string[];
+  created_at: number | null;
+}
+
+/**
+ * The refusals of Ixora's learnings routes. Their messages say what is wrong,
+ * so they print bare: without this a 404 would read as a generic "not found"
+ * and a 400 would gain an "Invalid request:" prefix.
+ */
+const LEARNING_REFUSALS: Record<string, string | undefined> = {
+  learning_not_found: undefined,
+  learning_already_shared: undefined,
+  learning_exists: "Pass --replace to overwrite the instance base's copy",
+};
+
+function learningErrorId(err: unknown): string | undefined {
+  return err instanceof APIError && err.errorId && err.errorId in LEARNING_REFUSALS ? err.errorId : undefined;
+}
+
+function handleLearningError(err: unknown, cmd: Command): never {
+  const errorId = learningErrorId(err);
+  if (errorId === undefined) handleError(err, urlContext(cmd));
+  const hint = LEARNING_REFUSALS[errorId];
+  const message = sanitizeServerMessage((err as Error).message);
+  writeError(hint ? `${message}\n  ${hint}` : message);
+  process.exitCode = 1;
+  process.exit();
+}
+
+learningsCommand
+  .command("knowledge")
+  .description(
+    "List the learned knowledge of one namespace (default 'shared'); the content IDs are what `learnings promote` takes",
+  )
+  .option("--agent <id>", "The namespace of this agent's learnings")
+  .option("--namespace <ns>", NAMESPACE_HELP)
+  .option("--limit <n>", "Results per page", parsePositiveInt, 20)
+  .option("--page <n>", "Page number", parsePositiveInt, 1)
+  .action(async (_options, cmd) => {
+    try {
+      const opts = cmd.optsWithGlobals();
+      if (opts.agent !== undefined && opts.namespace !== undefined) {
+        writeError("Pass --agent or --namespace, not both.");
+        process.exitCode = 1;
+        return;
+      }
+      const query = new URLSearchParams();
+      if (opts.agent !== undefined) query.set("agent_id", opts.agent);
+      if (opts.namespace !== undefined) query.set("namespace", opts.namespace);
+      query.set("limit", String(opts.limit));
+      query.set("page", String(opts.page));
+      const client = getClient(cmd);
+      const result = await client.request<{ data: KnowledgeEntry[]; meta: Record<string, unknown> }>(
+        "GET",
+        `/learnings/knowledge?${query.toString()}`,
+      );
+      const data = result.data ?? [];
+      const rows =
+        getOutputFormat(cmd) === "table"
+          ? data.map((k) => ({
+              content_id: k.content_id,
+              namespace: k.namespace,
+              title: k.title ?? "",
+              created_at: formatEpoch(k.created_at),
+            }))
+          : (data as unknown as JsonObject[]);
+      await outputList(cmd, rows, {
+        columns: ["CONTENT ID", "NAMESPACE", "TITLE", "CREATED"],
+        keys: ["content_id", "namespace", "title", "created_at"],
+        // The route's meta is {page, limit, total}; JSON output passes it on as is.
+        meta: result.meta as unknown as PaginationMeta,
+      });
+    } catch (err) {
+      handleLearningError(err, cmd);
+    }
+  });
+
+learningsCommand
+  .command("promote")
+  .argument("<id>", "An entity learning ID (learnings list) or a learned knowledge content ID (learnings knowledge)")
+  .description("Copy a learning into the instance base 'shared', where every agent that reads the base finds it (admin)")
+  .option("--replace", "Overwrite the base's own copy of the same entity")
+  .action(async (id: string, _options, cmd) => {
+    try {
+      const opts = cmd.optsWithGlobals();
+      const client = getClient(cmd);
+      const replace = opts.replace === true;
+      let result: JsonObject;
+      try {
+        result = await client.request<JsonObject>(
+          "POST",
+          `/learnings/${encodeURIComponent(id)}:promote`,
+          jsonBody({ replace }),
+        );
+      } catch (err) {
+        // Not an entity learning: try the id as learned knowledge.
+        if (learningErrorId(err) !== "learning_not_found") throw err;
+        result = await client.request<JsonObject>(
+          "POST",
+          `/learnings/knowledge/${encodeURIComponent(id)}:promote`,
+          jsonBody({}),
+        );
+      }
+      if (getOutputFormat(cmd) !== "table") {
+        printJson(result);
+        return;
+      }
+      const newId = (result.learning_id ?? result.content_id) as string;
+      writeSuccess(
+        `Promoted ${id} to namespace ${String(result.namespace)} as ${newId}` +
+          (result.replaced === true ? ", replacing the base's copy." : "."),
+      );
+    } catch (err) {
+      handleLearningError(err, cmd);
     }
   });
 
