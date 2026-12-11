@@ -56,6 +56,6 @@ ixora teams run <team-id> '<a question that needs one member>' --session-id <new
 ixora sessions runs <new-id> --json | jq -r '.data[].tools[]?.tool_name'   # which tools ran
 ```
 
-A team run needs `agents:<id>:run` for every member. It takes no `--connection`: each member runs on the connections it was applied with. When a member's tool pauses for approval, the team run pauses (exit `4`); show the call to the user and continue only on their yes with `ixora teams continue <team-id> <run_id> --requirements '<json>'` (the paused run's `requirements[]`, each pending entry stamped with `tool_execution.confirmed`). Ask a question that needs two members to see the leader combine them.
+A team run needs `agents:<id>:run` for every member. It takes no `--connection`: each member runs on the connections it was applied with. When a member's tool pauses for approval, the team run pauses (exit `4`); show the call to the user and continue only on their yes with `ixora teams continue <team-id> <run_id> --session-id <session_id> --confirm`, or `--reject '<note>'` on their no (the pause prints both commands with the ids filled in). Ask a question that needs two members to see the leader combine them.
 
 `ixora teams delete <team-id>` archives the team and leaves its members unchanged. An agent that a live team includes cannot be deleted until the team is.

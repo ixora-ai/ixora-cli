@@ -55,12 +55,16 @@ import {
   handleStreamRun,
   type StreamRunResult,
 } from "../lib/agentos-stream.js";
-import { startBackgroundRun } from "../lib/agentos-background.js";
+import { pollBackgroundRun, startBackgroundRun } from "../lib/agentos-background.js";
 import { writeBackgroundRun } from "../lib/agentos-background-runs.js";
 import {
+  buildConfirmRequirementsPayload,
+  buildRejectRequirementsPayload,
   type ContinuePayload,
+  hasPendingRequirement,
   isJsonArray,
   isRunStream,
+  recordArray,
   sendContinue,
 } from "../lib/agentos-continue.js";
 import {
@@ -446,11 +450,19 @@ teamsCommand
     "Continue a paused team run: resolve its pending requirements and/or add a follow-up message",
   )
   .option(
+    "--confirm",
+    "Approve every pending tool call: reads the paused run in its session (--session-id) and resends its requirements[] confirmed",
+  )
+  .option(
+    "--reject [note]",
+    "Reject every pending tool call, with an optional note: reads the paused run in its session (--session-id)",
+  )
+  .option(
     "--requirements <json>",
     "The paused run's requirements[] resent as issued, with tool_execution.confirmed (true/false) stamped on each pending entry",
   )
   .option("--stream", "Stream the response via SSE")
-  .option("--session-id <id>", "Session ID")
+  .option("--session-id <id>", "Session ID (required with --confirm or --reject)")
   .option(
     "--user-id <id>",
     "User ID for the run; ignored on a signed-in instance, which always runs as your identity (honoured only without auth, e.g. IXORA_AUTH=none)",
@@ -466,13 +478,44 @@ teamsCommand
       // Set while the continue request waits for the run.
       let continueSent = false;
       try {
-        const requirements = options.requirements as string | undefined;
-        if (message === undefined && requirements === undefined) {
+        let requirements = options.requirements as string | undefined;
+        const decide = Boolean(options.confirm) || options.reject !== undefined;
+        if ([options.confirm, options.reject !== undefined, requirements !== undefined].filter(Boolean).length > 1) {
+          writeError("Pass one of --confirm, --reject and --requirements.");
+          process.exitCode = 1;
+          return;
+        }
+        if (message === undefined && requirements === undefined && !decide) {
           writeError(
-            "Provide a follow-up message and/or --requirements <json>. See `ixora teams continue --help`.",
+            "Provide a follow-up message, --confirm, --reject or --requirements <json>. See `ixora teams continue --help`.",
           );
           process.exitCode = 1;
           return;
+        }
+        if (decide) {
+          // agno reads a run only within its session, and the CLI keeps no
+          // team pause on disk: the session id comes from the pause hint.
+          if (!options.sessionId) {
+            writeError(
+              `--confirm and --reject read the paused run from the server, which needs its session. Pass it: ixora teams continue ${teamId} ${runId} ${options.confirm ? "--confirm" : "--reject"} --session-id <session_id>`,
+            );
+            process.exitCode = 1;
+            return;
+          }
+          const run = await pollBackgroundRun(getClient(cmd), "team", teamId, runId, options.sessionId);
+          const status = String(run.status ?? "UNKNOWN");
+          const pending = recordArray(run, "requirements");
+          if (status.toUpperCase() !== "PAUSED" || !hasPendingRequirement(pending)) {
+            writeError(`Run ${runId} is not waiting for a tool confirmation (status ${status}).`);
+            process.exitCode = 1;
+            return;
+          }
+          requirements = options.confirm
+            ? buildConfirmRequirementsPayload(pending)
+            : buildRejectRequirementsPayload(
+                pending,
+                typeof options.reject === "string" ? options.reject : undefined,
+              );
         }
         if (requirements !== undefined && !isJsonArray(requirements)) {
           writeError(

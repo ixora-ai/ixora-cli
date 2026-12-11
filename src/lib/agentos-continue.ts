@@ -207,6 +207,34 @@ export function buildConfirmRequirementsPayload(requirements: Rec[]): string {
   return JSON.stringify(confirmRequirements(requirements));
 }
 
+/**
+ * Team reject: stamp `confirmed: false` (and the note, which agno reads from
+ * the requirement and its tool execution) on every requirement still awaiting
+ * confirmation; resend everything else untouched.
+ */
+export function buildRejectRequirementsPayload(requirements: Rec[], note?: string): string {
+  return JSON.stringify(
+    requirements.map((req) =>
+      awaitsConfirmation(req.tool_execution)
+        ? {
+            ...req,
+            ...(note !== undefined ? { confirmation_note: note } : {}),
+            tool_execution: {
+              ...req.tool_execution,
+              confirmed: false,
+              ...(note !== undefined ? { confirmation_note: note } : {}),
+            },
+          }
+        : req,
+    ),
+  );
+}
+
+/** True when a team run's requirements[] has a tool call still awaiting confirmation. */
+export function hasPendingRequirement(requirements: Rec[]): boolean {
+  return requirements.some((req) => awaitsConfirmation(req.tool_execution));
+}
+
 function confirmRequirements(requirements: Rec[]): Rec[] {
   return requirements.map((req) =>
     awaitsConfirmation(req.tool_execution)

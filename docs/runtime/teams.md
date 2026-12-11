@@ -12,7 +12,7 @@ ixora teams get [team_id]
 ixora teams set-model [team_id [provider:model-id]] [--member <member_id>]
 ixora teams run <team_id> '<message>' [--stream | --background] [--bypass-confirmations]
 ixora teams runs [run_id] [--watch]
-ixora teams continue <team_id> <run_id> --session-id <session_id> ['<message>'] [--requirements <json>]
+ixora teams continue <team_id> <run_id> --session-id <session_id> [--confirm | --reject ['<note>'] | --requirements <json>] ['<message>']
 ixora teams resume <team_id> <run_id>
 ixora teams cancel <team_id> <run_id>
 ixora teams compact <team_id> <session_id>
@@ -247,7 +247,7 @@ Exit codes:
 - `0`: the run finished.
 - `1`: the request was refused, for example an unknown team or a missing scope.
 - `2`: the run ended in `ERROR` (a `TeamRunError` event with `--stream`), in any output format, or the server or network failed.
-- `4`: the run paused for a tool confirmation. The pending tools and the `teams continue --requirements` hint print on stderr, with or without `--stream`. Take `requirements[]` from the `-o json` output.
+- `4`: the run paused for a tool confirmation. The pending tools and the `teams continue --confirm` and `--reject` commands, with the run's session id, print on stderr, with or without `--stream`.
 
 The run's session belongs to you. Members see only their own sessions; admins see all.
 
@@ -290,9 +290,20 @@ ixora teams runs <run_id> --watch
 
 ## `continue <team_id> <run_id> ['<message>']`
 
-Resume a paused team run. Pass `--requirements`, a message, or both, with `--session-id`: the server refuses a continue without the session id, and `teams continue` has no local cache to supply it. Take `run_id` and `session_id` from the paused run's output.
+Resume a paused team run. Pass `--confirm`, `--reject`, `--requirements` or a message, with `--session-id`: the server refuses a continue without the session id, and `teams continue` has no local cache to supply it. The paused run's output prints the `--confirm` and `--reject` commands with the run and session ids filled in.
 
-- `--requirements <json>` resolves the pause. Take `requirements[]` from the paused run's `-o json` output. On each pending entry, set `tool_execution.confirmed` to `true` or `false` (optionally `tool_execution.confirmation_note`). Keep every entry's `id` and `tool_execution.tool_call_id`, and send the whole array.
+```text
+[Run Paused -- 1 tool call(s) need confirmation]
+  Tool: flag_order
+  Args: {"order_id":3,"reason":"duplicate charge"}
+Approve: ixora teams continue shop-team <run_id> --session-id <session_id> --confirm
+Reject:  ixora teams continue shop-team <run_id> --session-id <session_id> --reject ['<note>']
+```
+
+- `--confirm` approves every pending tool call. The CLI reads the paused run's `requirements[]` from the server in its session, sets `tool_execution.confirmed` to `true` on each pending entry, and sends the array.
+- `--reject ['<note>']` rejects every pending tool call the same way, with `confirmed` set to `false` and the optional note as `confirmation_note`. None of the calls runs.
+- A run that is not paused on a tool confirmation is refused with `Run <run_id> is not waiting for a tool confirmation (status <status>).` and exit `1`. `--confirm` and `--reject` without `--session-id` exit `1` before any request.
+- `--requirements <json>` resolves the pause by hand, for example to approve one call and reject another. Take `requirements[]` from the paused run's `-o json` output. On each pending entry, set `tool_execution.confirmed` to `true` or `false` (optionally `tool_execution.confirmation_note`). Keep every entry's `id` and `tool_execution.tool_call_id`, and send the whole array.
 - `'<message>'` is appended to the run before it resumes.
 
 ```bash
@@ -303,20 +314,22 @@ reqs=$(jq -c '.requirements | map(if .tool_execution.confirmed == null then .too
 ixora teams continue ibmi-team "$run" --session-id "$session" --requirements "$reqs"
 ```
 
-Approve a tool confirmation with `--requirements` alone:
+Approve a tool confirmation with `--confirm`, `--reject` or `--requirements` alone:
 
 - A message alone does not resolve the confirmation. The run pauses again on the same requirement.
-- A message together with `--requirements` is placed before the tool's result. The next model call is rejected (`tool_use` without `tool_result`) and the run ends in `ERROR`.
+- A message together with a decision is placed before the tool's result. The next model call is rejected (`tool_use` without `tool_result`) and the run ends in `ERROR`.
 
 Send the follow-up afterwards as a new turn: `teams run --session-id <id>`.
 
 A background run on an instance with a durable job queue is continued in the background. `continue` prints `status: PENDING` (with `-o json`, `{run_id, session_id, status: "PENDING"}`) instead of the result, and the poll command. Poll it with `teams runs <run_id>`. See [Instances with a durable job queue](agents.md#instances-with-a-durable-job-queue).
 
-Teams have no `--confirm` or `--reject` shortcut and no paused-run cache. `teams run --bypass-confirmations` approves inline.
+Teams have no paused-run cache: `--confirm` and `--reject` read the run from the server each time. `teams run --bypass-confirmations` approves inline.
 
 | Flag | Effect |
 |---|---|
-| `--requirements <json>` | The resolved `requirements[]`. Must be a JSON array. |
+| `--confirm` | Approve every pending tool call of the paused run. Needs `--session-id`. |
+| `--reject ['<note>']` | Reject every pending tool call, with an optional note. Needs `--session-id`. |
+| `--requirements <json>` | The resolved `requirements[]`. Must be a JSON array. Only one of `--confirm`, `--reject` and `--requirements` may be passed. |
 | `--stream` | Stream the response. |
 | `--session-id <id>` | Session of the run. |
 | `--user-id <id>` | Same as on `run`. |
@@ -326,15 +339,11 @@ Teams have no `--confirm` or `--reject` shortcut and no paused-run cache. `teams
 When an agent or team that Ixora Assistant (the team `superagent`) runs pauses for a tool confirmation, Ixora Assistant's run pauses on its tool `continue_paused_run`. `teams run superagent` exits `4`; stderr shows `Tool: continue_paused_run` with `Args:` that hold the agent's pending calls. Resolve it with `continue`:
 
 ```bash
-ixora teams run superagent 'list the ten largest tables in ACMEDEV' -o json > paused.json   # exits 4 when paused
-run=$(jq -r .run_id paused.json)
-sid=$(jq -r .session_id paused.json)
-reqs=$(jq -c '.requirements | map(if .tool_execution.confirmed == null then .tool_execution.confirmed = true else . end)' paused.json)
-ixora teams continue superagent "$run" --session-id "$sid" --requirements "$reqs"
+ixora teams continue superagent <run_id> --session-id <session_id> --confirm
 ```
 
-- `confirmed: true` runs the agent's pending calls, and the reply holds Ixora Assistant's answer with the agent's result. A new pause exits `4` again.
-- `confirmed: false` (optionally with `confirmation_note`) ends the agent's pending calls without running them, and Ixora Assistant passes the note to the agent.
+- `--confirm` (`confirmed: true`) runs the agent's pending calls, and the reply holds Ixora Assistant's answer with the agent's result. A new pause exits `4` again.
+- `--reject ['<note>']` (`confirmed: false`, with the note as `confirmation_note`) ends the agent's pending calls without running them, and Ixora Assistant passes the note to the agent.
 
 ---
 

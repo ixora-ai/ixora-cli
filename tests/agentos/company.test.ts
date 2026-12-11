@@ -848,7 +848,7 @@ describe("ixora company", () => {
       expect(JSON.parse(stdout())).toEqual(PAUSED_ROW);
       expect(stderr()).toContain("Routine nightly run is waiting for approval.");
       expect(stderr()).toContain(
-        "ixora teams continue ops-team ar-1 --session-id s-1 --requirements '<requirements JSON>'",
+        "ixora teams continue ops-team ar-1 --session-id s-1 --confirm",
       );
       expect(stderr()).not.toContain("Error:");
       expect(stderr()).not.toContain("Warning:");
