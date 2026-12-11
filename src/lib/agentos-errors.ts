@@ -236,12 +236,14 @@ function validationItems(detail: unknown[]): string[] {
   });
 }
 
-const SERVER_MESSAGE_MAX = 300;
+/** C0 and C1 control characters other than tab and newline: terminal escapes a server's text must not carry. */
+const CONTROL_CHARACTERS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 
 /**
  * A server's error text as the CLI prints it: a JSON body is reduced to its
- * `detail` (a validation list to field and message only), and the text is cut
- * at 300 characters. Every 4xx/5xx body the CLI shows goes through here.
+ * `detail` (a validation list to field and message only), and control
+ * characters other than tab and newline are removed. The text is printed
+ * whole. Every 4xx/5xx body the CLI shows goes through here.
  */
 export function sanitizeServerMessage(message: string): string {
   let text = message;
@@ -258,7 +260,7 @@ export function sanitizeServerMessage(message: string): string {
   } catch {
     // plain text
   }
-  return text.length > SERVER_MESSAGE_MAX ? `${text.slice(0, SERVER_MESSAGE_MAX)}…` : text;
+  return text.replace(CONTROL_CHARACTERS, "");
 }
 
 function formatValidationError(message: string): string {

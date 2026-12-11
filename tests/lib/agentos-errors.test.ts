@@ -571,7 +571,7 @@ describe("handleError — auth and the instance's guards", () => {
 
 // Every 4xx/5xx body the CLI prints goes through one formatter: a JSON body is
 // reduced to its detail (validation items to field and message, never the
-// echoed `input` or `ctx`), and the text is capped.
+// echoed `input` or `ctx`), and control characters are removed.
 describe("sanitizeServerMessage and the error paths that use it", () => {
   const PASSWORD = "correct-horse-battery-staple";
   const validationBody = JSON.stringify({
@@ -584,11 +584,15 @@ describe("sanitizeServerMessage and the error paths that use it", () => {
     expect(sanitizeServerMessage(validationBody)).toBe("password: String too long");
   });
 
-  it("drops a JSON body without a detail and caps long text", () => {
+  it("drops a JSON body without a detail and keeps long text whole", () => {
     expect(sanitizeServerMessage(JSON.stringify({ input: PASSWORD }))).toBe("(the response had no detail)");
-    const long = sanitizeServerMessage("x".repeat(1000));
-    expect(long).toHaveLength(301);
-    expect(long.endsWith("…")).toBe(true);
+    const sentence = `${"The source changed. ".repeat(30)}Run ixora teams apply.`;
+    expect(sanitizeServerMessage(JSON.stringify({ detail: sentence }))).toBe(sentence);
+  });
+
+  it("removes control characters but keeps tab and newline", () => {
+    expect(sanitizeServerMessage("a\u001b[31mred\u0007\u009b b\tc\nd")).toBe("a[31mred b\tc\nd");
+    expect(sanitizeServerMessage(JSON.stringify({ detail: "x\u001b]0;title\u0007y" }))).toBe("x]0;titley");
   });
 
   it.each([
