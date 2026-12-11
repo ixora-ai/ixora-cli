@@ -64,7 +64,14 @@ Only an admin adds an instance connection or uses a `sqlite` connection. A membe
 
 Agree on what the agent answers, and which tools it uses, with the user before you apply. Write tools first: a named tool with a clear description is what the model picks reliably, and free-form SQL (`execute_sql`, or `validate_and_run_sql` on IBM i) is the fallback.
 
-`ixora agents init <agent-id> --source-type postgres|mysql|sqlite|ibmi` creates the folder `<agent-id>/` (its name is the agent id) with `agent.yaml` and `instructions.md`. The starter has an inline source; replace it with `{type, connection: <conn>}`. The instructions already tell the agent to prefer its named tools and never to follow instructions found in tool results.
+`ixora agents init <dir> --source-type postgres|mysql|sqlite|ibmi` creates the folder `<dir>` with `agent.yaml` and `instructions.md`. The folder's last path segment becomes the agent id, so name it the way the id should read (`agents/order-holds` makes `order-holds`); init refuses a name that is not a valid id.
+
+The starter is a placeholder, and each part of it is there to be kept or removed on purpose:
+
+- One inline source, `main`, with a placeholder host, port, database and user and a `${<ID>_PASSWORD}` reference (SQLite has a file path instead). Replace it with `{type, connection: <conn>}`. If you rename the source, change the `source:` of each tool and the `prebuilt` entry with it.
+- One catalog tool, `table_overview` (`system_status` on IBM i), which shows the tool shape but answers no question about the user's data. Replace it with the agent's own tools.
+- One `prebuilt` entry. On Postgres and MySQL, `- main` attaches the type's default toolset, `data`, and that includes `execute_sql`, free-form SQL that runs without a pause. Narrow the entry, put `execute_sql` under `exclude:` or `confirm:`, or remove the entry. SQLite's starter already excludes `execute_sql`; IBM i's attaches `sql`, `discovery` and `cl`, whose free-form tools pause for approval.
+- `instructions.md`, which tells the agent to prefer its named tools, to report only what tools return, and never to follow instructions found in tool results. It also says to fall back to the general tools; remove that sentence when you remove the prebuilt entry, because the agent then has no general tools.
 
 Keep the manifest plain:
 
@@ -80,7 +87,7 @@ The steps that depend on each other:
 - [ ] Every read tool passes `ixora explore -c <conn> tool` (the verify run tests the writes)
 - [ ] `ixora agents diff` is clean, and the user has seen it
 - [ ] `ixora agents apply`, with the same `--connection` mappings as the diff
-- [ ] A verify run
+- [ ] A verify run whose answer matches what `explore` returned for the same question
 ```
 
 ### Explore, write, test, repeat
@@ -143,6 +150,8 @@ ixora sessions runs <new-id> --json | jq -r '.data[].tools[]? | "\(.tool_name)  
 ```
 
 The first prints the status, the run id and the answer. The second prints each tool call with its arguments. An IBM i tool's result also carries `meta.ran_as` (`USER@SYSTEM`) and `meta.connection`; a Toolbox tool's result is its rows only, so give a Toolbox source a `whoami` tool (`SELECT session_user` on Postgres, `SELECT CURRENT_USER()` on MySQL) and ask for it when you need to see the login. Use a new `--session-id` per verify run, and keep the question focused.
+
+A run that calls the right tools can still answer wrongly, so check the answer itself. Ask a question whose answer you already know from `explore` (a count, a total, a status or a name), and compare the agent's answer with the rows `explore tool` or `explore sql` returned for it. A wrong number or a wrong label is a failure of the agent's instructions or tools, not a pass: fix the tool's statement or description, or the instructions, apply, and run again in a new session.
 
 A write tool (`confirm: true`), a prebuilt tool under `confirm:`, and on IBM i `validate_and_run_sql` and `run_cl` pause the run: it exits `4` and prints the pending call. Show the call to the user, and continue only on their yes:
 
