@@ -27,7 +27,9 @@ const ACTIONS = ["read", "write", "delete", "run"] as const;
 /** Resources agno scopes per id: `agents:<agent-id>:run`. */
 const PER_RESOURCE = new Set(["agents", "teams", "workflows"]);
 /** The built-in roles `reset` restores. */
-const BUILTIN_ROLES = ["admin", "member"];
+const BUILTIN_ROLES = ["admin", "member", "scheduler"];
+/** The built-in role the instance's scheduler-worker account holds; it is locked. */
+export const SCHEDULER_ROLE = "scheduler";
 const ROLE_NAME = /^[a-z][a-z0-9_-]{0,31}$/;
 
 type Action = (typeof ACTIONS)[number];
@@ -77,6 +79,9 @@ interface EditOptions {
 }
 
 function parseRoleName(value: string): string {
+  if (value === SCHEDULER_ROLE) {
+    throw new InvalidArgumentError(`${value} is built in: the instance's scheduler-worker account holds it.`);
+  }
   if (BUILTIN_ROLES.includes(value)) {
     throw new InvalidArgumentError(
       `${value} is built in. Restore a deleted member with \`${CLI_NAME} roles reset member\`.`,
@@ -395,7 +400,13 @@ rolesCommand
       });
       const client = getClient(cmd);
       const role = await client.request<Role>("GET", rolePath(name));
-      if (role.locked) throw new ConfigError(`The ${role.name} role is locked: it always holds ${ADMIN_SCOPE}.`);
+      if (role.locked) {
+        throw new ConfigError(
+          role.name === "admin"
+            ? `The admin role is locked: it always holds ${ADMIN_SCOPE}.`
+            : `The ${role.name} role is locked: the instance sets its scopes.`,
+        );
+      }
 
       // The full list to send, or undefined when the edit leaves the scopes alone.
       let next: string[] | undefined;
@@ -524,13 +535,13 @@ rolesCommand
 rolesCommand
   .command("reset")
   .addArgument(new Argument("[name]", "Built-in role to restore; omit it to choose in a terminal").choices(BUILTIN_ROLES))
-  .description("Restore admin or member to its shipped scopes (admin); a deleted member comes back")
+  .description("Restore a built-in role (admin, member or scheduler) to its shipped scopes (admin); a deleted member comes back")
   .option("--yes", "Reset without the confirmation prompt")
   .action(async (nameArg: string | undefined, _options, cmd: Command) => {
     try {
       let name = nameArg;
       if (name === undefined) {
-        if (!canPick(cmd)) throw needArgument("a role name (admin or member)");
+        if (!canPick(cmd)) throw needArgument("a role name (admin, member or scheduler)");
         name = await pickOne(
           "Role to reset",
           BUILTIN_ROLES.map((r) => ({ name: r, value: r })),

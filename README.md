@@ -95,7 +95,7 @@ ixora agents apply agents/order-holds --connection main=devuser@acmedev
 | `evals list\|get\|run\|delete` | Manage eval runs (**gated**) |
 | `approvals list\|get\|resolve` | Manage approvals (**gated**) |
 | `schedules list\|get\|create\|update\|delete\|pause\|resume\|runs\|get-run\|trigger` | Manage schedules (**gated**) |
-| `company show\|set\|apply` / `company goals\|sources\|routines\|projects\|tasks\|notes` | Company OS: company details, Goals, their Sources and Routines, Projects, Tasks, the context a Task's run is given and the files agents write; `tasks start` runs a Task and waits for it; `apply` sets up a Goal from a file |
+| `company show\|set\|apply` / `company goals\|sources\|routines\|projects\|tasks\|attention` | Company OS: company details, Goals, their Sources and Routines, Projects, Tasks, the context a Task's run is given, the files agents write, and what waits on a person; `tasks start` runs a Task and waits for it; `tasks answer` answers a run's question; `apply` sets up a Goal from a file |
 | `metrics get\|refresh\|refresh-status` | View and refresh metrics |
 | `databases migrate` | Re-run schema migrations on every database (`--all`) or one |
 | `registries list` | List registry items |

@@ -54,17 +54,30 @@ export function isQueueOwnedContinueRefusal(err: unknown): boolean {
 /**
  * True when AgentOS refused a continue because the durable queue still owns
  * the run's previous leg: the row already reads PAUSED while its ticket is
- * running (agno's "settling" window). The same continue succeeds a moment
- * later.
+ * queued or a queue worker still runs it (agno's "settling" window). The same
+ * continue succeeds a moment later.
  */
 export function isContinueInFlight(err: unknown): boolean {
   const e = err as { status?: unknown; message?: unknown } | null;
   return (
     e?.status === 409 &&
     typeof e.message === "string" &&
-    (e.message.includes("already queued or executing") ||
+    (e.message.includes("is executing on a queue worker") ||
+      e.message.includes("already queued or executing") ||
       e.message.includes("settling between execution legs"))
   );
+}
+
+/**
+ * The wait, in milliseconds, that a refusal's `Retry-After` header asks for
+ * (a number of seconds), or undefined when it has none.
+ */
+export function retryAfterMs(err: unknown): number | undefined {
+  const headers = (err as { headers?: Record<string, string> } | null)?.headers;
+  if (!headers) return undefined;
+  const key = Object.keys(headers).find((k) => k.toLowerCase() === "retry-after");
+  const seconds = key === undefined ? Number.NaN : Number(headers[key]);
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : undefined;
 }
 
 /** The continue form with background=true, stream=false: the queue's door. */

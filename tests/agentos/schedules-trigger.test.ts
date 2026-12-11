@@ -55,6 +55,7 @@ const BASE = ["--url", "http://test"];
 const SCHEDULE = {
   id: "sch-1",
   name: "nightly",
+  cron: "0 2 * * *",
   cron_expr: "0 2 * * *",
   endpoint: "/agents/x/runs",
   method: "POST",

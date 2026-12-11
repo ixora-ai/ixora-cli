@@ -281,6 +281,17 @@ describe("users commands", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it("role prints the server's role_reserved refusal for the scheduler role with its status and id", async () => {
+    const detail =
+      "The scheduler role belongs to the scheduler's own service account and cannot be given to a user or another service account.";
+    requestFn.mockRejectedValueOnce(new APIError(409, detail, undefined, undefined, { errorId: "role_reserved" }));
+
+    await run("users", "role", "devuser", "scheduler");
+
+    expect(stderr()).toBe(`Error: ${detail} (409 role_reserved)\n`);
+    expect(process.exitCode).toBe(1);
+  });
+
   it("the last admin's refusal prints with its status and id", async () => {
     requestFn.mockRejectedValueOnce(
       new APIError(409, "alice is the last active admin. Promote another user first.", undefined, undefined, {
@@ -607,6 +618,23 @@ describe("users commands", () => {
         expect.objectContaining({ body: { name: "dave", role: "ops" } }),
       );
       expect(stderr()).toContain("Invited dave (ops) to test.");
+    });
+
+    it("the role picker offers scheduler disabled, reserved for scheduler-worker", async () => {
+      setTTY(true);
+      inputFn.mockResolvedValueOnce("dave");
+      selectFn.mockImplementationOnce(choose("ops"));
+      const scheduler = role("scheduler", { builtin: true, locked: true, grantable: false });
+      requestFn
+        .mockResolvedValueOnce([...ROLES, scheduler])
+        .mockResolvedValueOnce({ name: "dave", role: "ops", code: "ixc_x", expires_at: "2026-09-26T14:05:00Z" });
+
+      await run("users", "invite", "-o", "table");
+
+      const choice = (selectFn.mock.calls[0]?.[0].choices as Array<{ name: string; disabled?: unknown }>).find(
+        (c) => strip(c.name).startsWith("scheduler "),
+      );
+      expect(choice?.disabled).toBe("reserved for scheduler-worker");
     });
 
     it("invite with --role types only the name", async () => {

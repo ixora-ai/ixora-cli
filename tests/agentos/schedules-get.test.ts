@@ -38,6 +38,7 @@ const FIXTURE = {
   name: "nightly",
   user_id: "key-1",
   managed_by: "agent-builder",
+  cron: "0 2 * * *",
   cron_expr: "0 2 * * *",
   endpoint: "/agents/x/runs",
   method: "POST",
@@ -86,6 +87,7 @@ describe("schedules provenance projection", () => {
 
     const out = stdout();
     expect(out).toMatch(/^Owner:\s+key-1$/m);
+    expect(out).toMatch(/^Cron:\s+0 2 \* \* \*$/m);
     expect(out).toMatch(/^Managed By:\s+agent-builder$/m);
     expect(out).toMatch(/^Target:\s+agent:x$/m);
     expect(out).toMatch(/^Enabled:\s+false$/m);
@@ -102,6 +104,15 @@ describe("schedules provenance projection", () => {
     expect(out).toMatch(/^Disabled Reason:\s*$/m);
   });
 
+  it("get -o json shows the cron expression as cron only", async () => {
+    getFn.mockResolvedValue(FIXTURE);
+    await run(["get", "sch-1", "-o", "json"]);
+
+    const shown = JSON.parse(stdout()) as Record<string, unknown>;
+    expect(shown.cron).toBe("0 2 * * *");
+    expect(shown).not.toHaveProperty("cron_expr");
+  });
+
   it("list rows carry user_id and disabled_reason", async () => {
     listFn.mockResolvedValue({
       data: [FIXTURE],
@@ -113,6 +124,7 @@ describe("schedules provenance projection", () => {
       .data;
     expect(rows[0]).toMatchObject({
       id: "sch-1",
+      cron: "0 2 * * *",
       user_id: "key-1",
       disabled_reason: "target_archived:agent:x",
     });

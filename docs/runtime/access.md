@@ -383,6 +383,7 @@ A service account holds one [role](roles.md), and its token carries that role's 
 - **Its own history.** Its sessions, memories, and traces are stored under `sa:<name>`, apart from its owner's. The account cannot read its owner's. An admin follows the account with `--user-id sa:<name>`.
 - **Following the role.** When an admin edits the role, or the owner's role changes, the instance re-scopes the account at once. A re-scope narrows or widens the account and never revokes it.
 - **Before roles.** An account minted before roles shows `-` as its role. It keeps its stored scopes, is not re-scoped, and is refused with `401 service_account_exceeds_role` if its owner's role stops covering them. `sa role` gives it a role. `sa rotate` refuses it until then.
+- **The system account.** The instance has one service account of its own, `scheduler-worker`, which holds the locked [`scheduler` role](roles.md#built-in-roles) and fires every schedule and Routine. Nobody owns it, and nobody can mint its name, give it another role, rotate it or revoke it (`403 system_service_account`). Nobody else can be given the `scheduler` role (`409 role_reserved`).
 - **Who.** Only people mint service accounts: a service-account token gets `403 people_only`. A role is the only way to give an account scopes. There is no per-account scope flag: for one agent, an admin creates a role with `agents:<agent-id>:read` and `agents:<agent-id>:run` ([example](#give-each-product-its-own-service-account)).
 
 ### `sa create [name]`
@@ -453,6 +454,7 @@ Success: legacy-bot now holds role ops: 2 scopes.
 
 - Lists your active service accounts.
 - An admin sees every owner's accounts, with an `OWNER` column. `--mine` limits the list to the admin's own.
+- The instance's system account shows as `scheduler-worker (system)`, with role `scheduler` and owner `-`. `-o json` marks it `system: true`.
 - `--all` adds revoked and expired accounts, with a `STATUS` column.
 - `ROLE` is the role the account holds: `-` for an account minted before roles, and `ops (clamped)` when its owner's role narrows what the role grants. `SCOPES` counts the scopes the account holds now.
 - `TOKEN` is the token's first 16 characters. Tokens are never listed.
@@ -466,6 +468,7 @@ Success: Revoked ci-nightly (sa:ci-nightly). Its token is refused from now on; s
 
 - The next call with the token fails with `Invalid or expired service account token (401)`. The account's sessions, memories, and traces stay under `sa:ci-nightly`.
 - With no name, a terminal lists the active accounts you can see, with their owner and expiry, and asks `Revoke ci-nightly (sa:ci-nightly)? Its token stops working.` (default no). Revoking by name does not ask.
+- The instance refuses to revoke the system account `scheduler-worker` (`403 system_service_account`).
 - An expired account can be revoked by name or ID, though the terminal list shows only active accounts. A role is not deleted while an unrevoked account holds it, expired or not, so revoke it to free the role.
 
 ### `sa rotate [name]`
@@ -479,6 +482,7 @@ Token (shown once):
 - Revokes the account, then mints it again with the same name, role, and lifetime. The scopes follow the role.
 - The new account keeps the identity `sa:ci-nightly` and its history.
 - Only the owner can rotate an account, because a re-minted account belongs to whoever mints it. An admin can revoke it instead.
+- The system account cannot be rotated. The CLI looks the account up and refuses before it sends the revoke, so nothing changes. An admin sees `scheduler-worker is a system account: the instance manages it, so its token cannot be rotated.` A member does not see the system account in their list of service accounts, so a member gets `No active service account 'scheduler-worker'.` instead. With no name, a terminal never offers it.
 - Both refusals below come before the revoke, so a refused rotation leaves the old token working:
   - An account minted before roles: ``ci-bot has no role (minted before roles). Set one first: `ixora sa role ci-bot <role>`.``
   - A role your own role no longer covers: ``Your role no longer covers role ops, so a new token cannot be minted. Pick another: `ixora sa role ci-nightly <role>`.``
@@ -539,6 +543,8 @@ The product's runs use the agent's own connections: each source runs on the conn
 | `… (400 privileged_scopes)` | `400` | The role grants write, delete, or `service_accounts` scopes. Re-run with `--allow-privileged` |
 | `… (403 service_account_lifetime)` | `403` | A member's service account expires within 90 days. Lower `--expires-in-days`, or ask an admin |
 | `… (403 service_account_mint_moved)` | `403` | The instance mints service accounts only with a role. Use `ixora sa create --role` |
+| `… (403 system_service_account)` | `403` | `scheduler-worker` is the instance's own account: it cannot be minted, given another role, rotated or revoked. Leave it alone |
+| `… (409 role_reserved)` | `409` | Only `scheduler-worker` holds the `scheduler` role. Give the user or account another role |
 | `… (403 schedule_owner_denied)` | `403` | A schedule's owner no longer holds a scope its run needs. Give the owner's role that scope, or move the schedule |
 | `… (403 authz_read_only)` | `403` | The instance's `/authz` API is read-only. Change roles with `ixora roles` |
 | `… (403 people_only)` | `403` | A service account tried something only a person may do, such as minting an account or changing a role |

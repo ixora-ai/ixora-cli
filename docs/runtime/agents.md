@@ -456,8 +456,11 @@ queue (`QueueConfig(durable=True)`). On such an instance:
   so that command works for a run this machine did not start, such as a
   Routine run. Poll it for the result, or `--watch` it.
 - `runs --watch` waits while the queue is still finishing the run's previous
-  step (the server answers `already queued or executing`) and approves on a
-  later poll.
+  step and approves on a later poll. The server then answers `is executing on
+  a queue worker`, `already queued or executing` or `settling between execution
+  legs`. When the answer carries a `Retry-After` header, the CLI waits that
+  many seconds before it tries again, and prints
+  `[poll] run is settling; retrying in <n>s`; otherwise it waits `--interval`.
 - Until the worker picks the continue up, the server still shows the run as
   `PAUSED` on the calls you resolved. `runs` then says the continue is queued
   and exits `0`, and `runs --watch` keeps polling. A pause on a new call is
@@ -848,15 +851,15 @@ personal scope, and says so on stderr.
   manifest defined (`agent_id_taken`, `agent_archived`);
 - an agent you do not own (`403 not_agent_owner`).
 
-**The IBM i example agents.** The Ixora repository keeps four IBM i agents as
-manifests in `examples/ibmi-agents/`, one folder per agent with its
+**The IBM i example agents.** The `ixora-ai/ibmi-examples` repository keeps four IBM i agents
+as manifests in `ibmi-agents/`, one folder per agent with its
 `agent.yaml` and `instructions.md`. You apply one from a checkout of that
 repository like any other manifest, and `--connection` names the stored IBM i
 connection that its `system` source runs on (the knowledge agent has no source
 and needs no `--connection`):
 
 ```bash
-ixora agents apply examples/ibmi-agents/ibmi-agent --connection system=acmedev
+ixora agents apply ibmi-agents/ibmi-agent --connection system=acmedev
 ```
 
 The same folder holds `ibmi-team`, a team manifest that delegates to the four

@@ -378,7 +378,7 @@ jq -n \
     },
     routines: [$routines.data[]
                | .routine_name as $n
-               | {id, name: $n, enabled, schedule: (.cron_expr // "on demand"),
+               | {id, name: $n, enabled, schedule: (.cron // "on demand"),
                   executor: (if $n == $failing then "agent:\($holds)"
                              elif $n == $refresh then "Mini Agent (default)" else null end),
                   last_run: (.last_run // null), next_run_at: (.next_run_at // null)}],

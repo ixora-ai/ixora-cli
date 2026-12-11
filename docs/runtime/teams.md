@@ -141,14 +141,14 @@ A team defined by a manifest is read-only through `ixora components`: an edit th
 
 ### The IBM i team
 
-The Ixora repository keeps the IBM i team as an example team manifest in `examples/ibmi-agents/ibmi-team`. Its leader sends each IBM i request to one or more of the four IBM i example agents (`ibmi-agent`, `ibmi-security-agent`, `ibmi-sysadmin-agent` and `ibmi-knowledge-agent`) and combines their answers. The team names the agents as its members, so you apply the four agents first and the team last. Run these commands from the root of that repository, with `acmedev` replaced by the name of your stored IBM i connection:
+The `ixora-ai/ibmi-examples` repository keeps the IBM i team as an example team manifest in `ibmi-agents/ibmi-team`. Its leader sends each IBM i request to one or more of the four IBM i example agents (`ibmi-agent`, `ibmi-security-agent`, `ibmi-sysadmin-agent` and `ibmi-knowledge-agent`) and combines their answers. The team names the agents as its members, so you apply the four agents first and the team last. Run these commands from the root of that repository, with `acmedev` replaced by the name of your stored IBM i connection:
 
 ```bash
-ixora agents apply examples/ibmi-agents/ibmi-agent --connection system=acmedev
-ixora agents apply examples/ibmi-agents/ibmi-security-agent --connection system=acmedev
-ixora agents apply examples/ibmi-agents/ibmi-sysadmin-agent --connection system=acmedev
-ixora agents apply examples/ibmi-agents/ibmi-knowledge-agent
-ixora teams apply examples/ibmi-agents/ibmi-team
+ixora agents apply ibmi-agents/ibmi-agent --connection system=acmedev
+ixora agents apply ibmi-agents/ibmi-security-agent --connection system=acmedev
+ixora agents apply ibmi-agents/ibmi-sysadmin-agent --connection system=acmedev
+ixora agents apply ibmi-agents/ibmi-knowledge-agent
+ixora teams apply ibmi-agents/ibmi-team
 ```
 
 Like every team manifest, the leader has no tools, so every IBM i call in a run is a member's call, on that member's own `system` source and under that member's approval mode. After you apply an agent again, apply the team again so that it runs the agent's new version.

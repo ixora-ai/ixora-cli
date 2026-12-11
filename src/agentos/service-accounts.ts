@@ -15,7 +15,7 @@ import {
 } from "../lib/agentos-output.js";
 import { askText, canPick, confirmAction, needArgument, pickOne } from "../lib/agentos-pick.js";
 import { CLI_NAME } from "../lib/constants.js";
-import { ADMIN_SCOPE, isPrivileged, listRoles, pickRole, type Role } from "./roles.js";
+import { ADMIN_SCOPE, isPrivileged, listRoles, pickRole, SCHEDULER_ROLE, type Role } from "./roles.js";
 
 // `ixora service-accounts` (alias `sa`): service accounts, the machine
 // identities a product, CI job, or business process calls the instance with.
@@ -50,6 +50,11 @@ export interface ServiceAccount {
   role: string | null;
   /** Its owner's role narrows it below its role's scopes. */
   clamped: boolean;
+  /**
+   * The instance's own account, such as scheduler-worker: nobody owns it, and
+   * the instance refuses to revoke, re-role or rotate it.
+   */
+  system?: boolean;
 }
 
 export interface CreatedServiceAccount extends ServiceAccount {
@@ -135,7 +140,7 @@ async function pickActive(
 ): Promise<ServiceAccount> {
   const now = Date.now() / 1000;
   const accounts = (await listServiceAccounts(client, { includeRevoked: false })).filter(
-    (a) => status(a, now) === "active" && keep(a),
+    (a) => status(a, now) === "active" && !a.system && keep(a),
   );
   return pickOne(
     "Service account",
@@ -158,7 +163,8 @@ async function chooseRole(
   allowPrivileged: boolean,
 ): Promise<{ role: string; allowPrivileged: boolean } | undefined> {
   const role = await pickRole(await listRoles(getClient(cmd)), {
-    disable: (r) => !r.grantable && "exceeds your role",
+    disable: (r) =>
+      (r.name === SCHEDULER_ROLE && "reserved for scheduler-worker") || (!r.grantable && "exceeds your role"),
     empty: `No role on ${instanceLabel(cmd)} is within yours. \`${CLI_NAME} roles list\` shows the roles.`,
   });
   if (!role.privileged || allowPrivileged) return { role: role.name, allowPrivileged };
@@ -334,7 +340,7 @@ serviceAccountsCommand
         getOutputFormat(cmd) === "table"
           ? shown.map((a) => ({
               owner: a.user_id ?? "-",
-              name: a.name,
+              name: a.system ? `${a.name} (system)` : a.name,
               role: a.role === null ? "-" : a.clamped ? `${a.role} (clamped)` : a.role,
               scopes: String(a.scopes.length),
               token: a.token_prefix,
@@ -440,6 +446,9 @@ serviceAccountsCommand
         );
       }
       const name = account.name;
+      if (account.system) {
+        throw new ConfigError(`${name} is a system account: the instance manages it, so its token cannot be rotated.`);
+      }
       // A re-mint belongs to whoever mints it, and a name stays with its first owner.
       if (account.user_id !== me.name) {
         throw new ConfigError(

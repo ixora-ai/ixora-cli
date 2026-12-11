@@ -63,7 +63,7 @@ Groups marked *gated* are hidden until you run `ixora features enable <group>`. 
 - [`approvals`](approvals.md): resolve approval requests. *Gated.*
 - [`evals`](evals.md): run and review evals. *Gated.*
 - [`schedules`](schedules.md): run agents, teams, and workflows on a cron schedule. *Gated.*
-- [`company`](company.md): Company OS: the company details, Goals, their Sources and Routines, Projects and Tasks, and setup from a file.
+- [`company`](company.md): Company OS: the company details, Goals, their Sources and Routines, Projects and Tasks, what waits on a person, and setup from a file.
 
 ### Platform
 

@@ -146,7 +146,7 @@ ixora agents continue 5b3321d3-229f-4901-883a-0303e32c5445 --confirm
 
 Add `--stream` to approve or reject inline in a terminal. Look at what the run did with `ixora traces list` and `ixora sessions list`, or open the web UI signed in as you with `ixora ui`. To build an agent of your own, read the schema with [`ixora explore`](runtime/explore.md) and see [runtime/agents.md](runtime/agents.md).
 
-The instance also serves Ixora Assistant, the team `superagent`, which `ixora chat` opens. Four IBM i agents (`ibmi-agent`, `ibmi-security-agent`, `ibmi-sysadmin-agent`, `ibmi-knowledge-agent`) are example manifests in the Ixora repository's `examples/ibmi-agents` folder, and you apply one with `ixora agents apply examples/ibmi-agents/ibmi-agent --connection system=<connection>`. The same folder holds the IBM i team, `ibmi-team`, which you apply with `ixora teams apply examples/ibmi-agents/ibmi-team` after the four agents ([The IBM i team](runtime/teams.md#the-ibm-i-team)).
+The instance also serves Ixora Assistant, the team `superagent`, which `ixora chat` opens. Four IBM i agents (`ibmi-agent`, `ibmi-security-agent`, `ibmi-sysadmin-agent`, `ibmi-knowledge-agent`) are example manifests in the `ibmi-agents` folder of the `ixora-ai/ibmi-examples` repository, and you apply one from a clone of it with `ixora agents apply ibmi-agents/ibmi-agent --connection system=<connection>`. The same folder holds the IBM i team, `ibmi-team`, which you apply with `ixora teams apply ibmi-agents/ibmi-team` after the four agents ([The IBM i team](runtime/teams.md#the-ibm-i-team)).
 
 ---
 

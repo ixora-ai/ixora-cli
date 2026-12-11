@@ -54,8 +54,14 @@ const { ConflictError, RateLimitError } = await import(
 const QUEUE_409 = new ConflictError(
   "Run run-1 was submitted through the durable queue; continue it with background=true (the queue owns its continuations). If background=true cannot find the run, its row is missing while the ticket survives: cancel the run and requeue the ticket from the /queue operations surface.",
 );
-const SETTLING_409 = new ConflictError(
+const QUEUED_409 = new ConflictError(
   "A continuation of run run-1 is already queued or executing; poll the run or attach via a background=true continue",
+);
+// agno 3.3.3: a queue worker still holds the run.
+const WORKER_409 = new ConflictError(
+  "Run run-1 is executing on a queue worker; poll the run. If that worker was lost, the run is retried or marked failed within 60 seconds of its last sign of life, and can be continued then.",
+  undefined,
+  { "retry-after": "2" },
 );
 const QUEUED = { run_id: "run-1", session_id: "sess-1", status: "PENDING" };
 
@@ -457,7 +463,7 @@ describe("background runs on a durable-queue AgentOS", () => {
   it("runs --watch retries an approval the queue refuses while the run settles", async () => {
     seed(true);
     agentContinueFn
-      .mockRejectedValueOnce(SETTLING_409)
+      .mockRejectedValueOnce(QUEUED_409)
       .mockRejectedValueOnce(QUEUE_409);
     const polls = [PAUSED, PAUSED, PAUSED, { ...PAUSED, status: "COMPLETED", tools: [] }];
     serve((method) => (method === "GET" ? polls.shift() : QUEUED));
@@ -469,7 +475,26 @@ describe("background runs on a durable-queue AgentOS", () => {
       String(c[1]).endsWith("/continue"),
     );
     expect(continues).toHaveLength(1);
-    expect(stderr.join("")).toContain("[poll] run is settling; retrying");
+    expect(stderr.join("")).toContain("[poll] run is settling; retrying in 1s");
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("runs --watch waits the Retry-After seconds while a queue worker holds the run", async () => {
+    seed(true);
+    agentContinueFn.mockRejectedValueOnce(WORKER_409).mockRejectedValueOnce(QUEUE_409);
+    const polls = [PAUSED, PAUSED, PAUSED, { ...PAUSED, status: "COMPLETED", tools: [] }];
+    serve((method) => (method === "GET" ? polls.shift() : QUEUED));
+    const timer = vi.spyOn(globalThis, "setTimeout");
+
+    try {
+      await run("agents", "runs", "run-1", "--watch", "--interval", "1");
+      expect(timer).toHaveBeenCalledWith(expect.any(Function), 2000);
+    } finally {
+      timer.mockRestore();
+    }
+
+    expect(agentContinueFn).toHaveBeenCalledTimes(2);
+    expect(stderr.join("")).toContain("[poll] run is settling; retrying in 2s");
     expect(process.exitCode).toBe(0);
   });
 });

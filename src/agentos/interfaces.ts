@@ -30,6 +30,8 @@ interface InterfaceInfo {
   kind: TargetKind;
   target_id: string;
   default_role: string | null;
+  /** It also follows threads where it was mentioned or has posted, and may skip an untagged reply there. */
+  reply_to_thread_after_mention: boolean;
   events_path: string;
   interactions_path: string;
   status: string;
@@ -105,14 +107,15 @@ interfacesCommand
               type: bot.type,
               target: botName(bot),
               role: bot.default_role ?? "",
+              follow_ups: bot.reply_to_thread_after_mention ? "✓" : "",
               events: bot.events_path,
               status: bot.status,
               updated: formatTimestamp(bot.updated_at),
             }))
           : (bots as unknown as JsonObject[]);
       await outputList(cmd, rows, {
-        columns: ["TYPE", "TARGET", "DEFAULT ROLE", "EVENTS PATH", "STATUS", "UPDATED"],
-        keys: ["type", "target", "role", "events", "status", "updated"],
+        columns: ["TYPE", "TARGET", "DEFAULT ROLE", "THREAD FOLLOW-UPS", "EVENTS PATH", "STATUS", "UPDATED"],
+        keys: ["type", "target", "role", "follow_ups", "events", "status", "updated"],
       });
     } catch (err) {
       handleError(err, urlContext(cmd));
@@ -135,6 +138,11 @@ addCommand
     "Role a Slack member holds on Ixora Assistant (required for it, e.g. member)",
   )
   .option(
+    "--thread-follow-ups",
+    "Also follow threads where the bot was mentioned or has posted, and let it answer or skip untagged replies there (off unless given). " +
+      "The Slack app then needs the message events and history scopes for those conversations",
+  )
+  .option(
     "--credentials-stdin",
     "Read the bot token and the signing secret from stdin, one per line",
   )
@@ -149,7 +157,11 @@ addCommand
       const bot = await getClient(cmd).request<InterfaceInfo>(
         "PUT",
         `/interfaces/slack/${kind}/${encodeURIComponent(id)}`,
-        jsonBody({ ...credentials, default_role: opts.defaultRole ?? null }),
+        jsonBody({
+          ...credentials,
+          default_role: opts.defaultRole ?? null,
+          reply_to_thread_after_mention: Boolean(opts.threadFollowUps),
+        }),
       );
       reportMutation(
         cmd,

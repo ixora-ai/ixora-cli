@@ -83,6 +83,8 @@ const GOAL = {
   deleted_at: null,
   counts: {
     projects: 2,
+    routines: 1,
+    sources: 3,
     tasks: { backlog: 1, ready: 2, in_progress: 0, in_review: 1, done: 5, cancelled: 0 },
   },
 };
@@ -94,6 +96,7 @@ const ROUTINE = {
   description: null,
   method: "POST",
   endpoint: "/agents/miniagent/runs",
+  cron: "0 2 * * *",
   cron_expr: "0 2 * * *",
   timezone: "UTC",
   timeout_seconds: 3600,
@@ -279,8 +282,8 @@ describe("ixora company", () => {
         "table",
       );
       expect(stdout()).toContain("Payroll");
-      // open tasks: backlog 1 + ready 2 + in_review 1
-      expect(stdout()).toMatch(/Payroll\s+2\s+4\s+1/);
+      // projects 2, open tasks (backlog 1 + ready 2 + in_review 1) 4, routines 1, sources 3
+      expect(stdout()).toMatch(/Payroll\s+2\s+4\s+1\s+3/);
     });
 
     it("list emits the {data, meta} envelope under -o json", async () => {
@@ -299,7 +302,8 @@ describe("ixora company", () => {
       serve({ [`GET /company/goals/${PID}?include_deleted=true`]: GOAL });
       await run("goals", "get", PID, "--include-deleted", "-o", "table");
       expect(stdout()).toMatch(/Tasks:\s+backlog 1 · ready 2 · in_progress 0 · in_review 1 · done 5 · cancelled 0/);
-      expect(stdout()).toMatch(/Routines:\s+r-1/);
+      expect(stdout()).toMatch(/Routines:\s+1 \(r-1\)/);
+      expect(stdout()).toMatch(/Sources:\s+3/);
     });
 
     it("get without an id and no terminal asks for the id without a request", async () => {
@@ -412,6 +416,22 @@ describe("ixora company", () => {
       await run("goals", "delete", PID, "--yes");
       expect(stderr()).toContain("Cannot archive with active Tasks");
       expect(stderr()).toContain("t-1  Fix QSYSOPR noise");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("delete words agno's plain 409 while a Routine of the Goal runs", async () => {
+      serve({
+        [`DELETE /company/goals/${PID}`]: new APIError(
+          409,
+          JSON.stringify({
+            detail: "Routine r-1 is running. Wait for it to finish or cancel it before deleting its Goal.",
+          }),
+        ),
+      });
+      await run("goals", "delete", PID, "--yes");
+      expect(stderr()).toBe(
+        "Error: Routine r-1 is running. Wait for its run to finish, then archive the Goal again. `ixora company routines runs r-1` shows the run.\n",
+      );
       expect(process.exitCode).toBe(1);
     });
   });
@@ -572,6 +592,85 @@ describe("ixora company", () => {
       expect(JSON.parse(stdout())).toEqual(SOURCE);
     });
 
+    it("add takes the github and slack types", async () => {
+      serve({ "POST /company/sources": { ...SOURCE, type: "github", reference: "acme/payroll" } });
+      await run(
+        "sources",
+        "add",
+        "--goal",
+        PID,
+        "--type",
+        "github",
+        "--ref",
+        "acme/payroll",
+        "--config",
+        '{"kinds": ["issues"], "days": 14}',
+        "-o",
+        "table",
+      );
+      expect(sent("POST")).toEqual({
+        goal_id: PID,
+        type: "github",
+        reference: "acme/payroll",
+        config: { kinds: ["issues"], days: 14 },
+      });
+      expect(stderr()).toContain("Added github Source s-1");
+      requestFn.mockClear();
+      serve({ "POST /company/sources": { ...SOURCE, type: "slack", reference: "#ops" } });
+      await run("sources", "add", "--goal", PID, "--type", "slack", "--ref", "#ops", "-o", "table");
+      expect(sent("POST")).toEqual({ goal_id: PID, type: "slack", reference: "#ops" });
+    });
+
+    it("add help says github and slack need an admin", async () => {
+      const sources = createProgram()
+        .commands
+        .find((c) => c.name() === "company")
+        ?.commands.find((c) => c.name() === "sources");
+      const add = sources?.commands.find((c) => c.name() === "add");
+      expect(add?.helpInformation()).toContain("github and slack need an admin");
+    });
+
+    it("update patches the reference and config", async () => {
+      serve({ "PATCH /company/sources/s-1": { ...SOURCE, reference: "https://github.com/acme/payroll2" } });
+      await run(
+        "sources",
+        "update",
+        "s-1",
+        "--ref",
+        "https://github.com/acme/payroll2",
+        "--config",
+        '{"branch": "dev"}',
+        "-o",
+        "table",
+      );
+      expect(sent("PATCH")).toEqual({ reference: "https://github.com/acme/payroll2", config: { branch: "dev" } });
+      expect(stderr()).toContain("Updated git Source s-1.");
+    });
+
+    it("update --reset-config sends a null config", async () => {
+      serve({ "PATCH /company/sources/s-1": SOURCE });
+      await run("sources", "update", "s-1", "--reset-config", "-o", "json");
+      expect(sent("PATCH")).toEqual({ config: null });
+      expect(JSON.parse(stdout())).toEqual(SOURCE);
+    });
+
+    it("update refuses no change, a blank --ref, and --config with --reset-config before any request", async () => {
+      await run("sources", "update", "s-1");
+      expect(stderr()).toContain("Nothing to change");
+      await run("sources", "update", "s-1", "--ref", " ");
+      expect(stderr()).toContain("--ref must not be blank");
+      await run("sources", "update", "s-1", "--config", "{}", "--reset-config");
+      expect(stderr()).toContain("cannot be used with");
+      expect(requestFn).not.toHaveBeenCalled();
+    });
+
+    it("update of a missing Source names the Source list", async () => {
+      serve({ "PATCH /company/sources/nope": new APIError(404, "Source not found") });
+      await run("sources", "update", "nope", "--ref", "x");
+      expect(stderr()).toContain("Source not found. Run `ixora company sources list`");
+      expect(process.exitCode).toBe(1);
+    });
+
     it("add refuses an unknown --type before any request", async () => {
       await run("sources", "add", "--goal", PID, "--type", "svn", "--ref", "x");
       expect(requestFn).not.toHaveBeenCalled();
@@ -642,6 +741,22 @@ describe("ixora company", () => {
       expect(stdout()).toMatch(/Template:\s+refresh/);
     });
 
+    it("shows the cron expression as cron only, in a table and under -o json", async () => {
+      const { cron_expr: _earlier, ...shown } = ROUTINE;
+      serve({
+        "GET /company/routines/r-1": ROUTINE,
+        "GET /company/routines?limit=20&page=1": { data: [ROUTINE], meta: META },
+      });
+      await run("routines", "get", "r-1", "-o", "table");
+      expect(stdout()).toMatch(/Schedule:\s+0 2 \* \* \*/);
+      outSpy.mockClear();
+      await run("routines", "get", "r-1", "-o", "json");
+      expect(JSON.parse(stdout())).toEqual(shown);
+      outSpy.mockClear();
+      await run("routines", "list", "-o", "json");
+      expect(JSON.parse(stdout())).toEqual({ data: [shown], meta: META });
+    });
+
     it("get without an id and no terminal asks for the id", async () => {
       await run("routines", "get");
       expect(requestFn).not.toHaveBeenCalled();
@@ -679,7 +794,7 @@ describe("ixora company", () => {
         template: "refresh",
         executor_type: "agent",
         executor_id: "ibmi-agent",
-        cron_expr: "0 2 * * *",
+        cron: "0 2 * * *",
         timezone: "America/Chicago",
         enabled: false,
         auto_accept: true,
@@ -723,10 +838,33 @@ describe("ixora company", () => {
       expect(process.exitCode).toBe(1);
     });
 
+    it("create sends --skill as skills in the order given, without instructions", async () => {
+      serve({ "POST /company/routines": ROUTINE });
+      await run("routines", "create", "--goal", PID, "--name", "intake", "--skill", "propose-task", "--skill", "scan-sources");
+      expect(sent("POST")).toEqual({ goal_id: PID, name: "intake", skills: ["propose-task", "scan-sources"] });
+    });
+
+    it.each([
+      ["an unknown skill", ["--skill", "triage"], "Expected one of: scan-sources, propose-task."],
+      ["a skill given twice", ["--skill", "scan-sources", "--skill", "scan-sources"], "scan-sources is given twice."],
+    ])("create refuses %s before any request", async (_label, flags, message) => {
+      await run("routines", "create", "--goal", PID, "--name", "n", ...flags);
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain(message);
+      expect(process.exit).toHaveBeenCalledWith(1);
+    });
+
+    it("get shows the Routine's skills", async () => {
+      const metadata = { ...ROUTINE.payload.metadata, template: null, skills: ["scan-sources", "propose-task"], instructions: "" };
+      serve({ "GET /company/routines/r-1": { ...ROUTINE, payload: { ...ROUTINE.payload, metadata } } });
+      await run("routines", "get", "r-1", "-o", "table");
+      expect(stdout()).toMatch(/Skills:\s+scan-sources, propose-task/);
+    });
+
     it("update sends only the changed fields; --on-demand clears cron; --no-auto-accept sends false", async () => {
       serve({ "PATCH /company/routines/r-1": ROUTINE });
       await run("routines", "update", "r-1", "--on-demand", "--no-auto-accept", "--instructions", "Check jobs");
-      expect(sent("PATCH")).toEqual({ cron_expr: null, auto_accept: false, instructions: "Check jobs" });
+      expect(sent("PATCH")).toEqual({ cron: null, auto_accept: false, instructions: "Check jobs" });
     });
 
     it("update refuses --cron with --on-demand", async () => {
@@ -996,14 +1134,14 @@ describe("ixora company", () => {
       "routines:",
       "  - name: nightly",
       "    template: refresh",
-      '    cron_expr: "0 2 * * *"',
+      '    cron: "0 2 * * *"',
       "",
     ].join("\n");
     const BODY = {
       name: "Payroll",
       objective: "Keep ACMEDEV payroll jobs healthy",
       sources: [{ type: "git", reference: "https://github.com/acme/payroll", config: { branch: "main" } }],
-      routines: [{ name: "nightly", template: "refresh", cron_expr: "0 2 * * *" }],
+      routines: [{ name: "nightly", template: "refresh", cron: "0 2 * * *" }],
     };
     const SETUP = {
       id: "company-setup",
@@ -1017,6 +1155,12 @@ describe("ixora company", () => {
     };
     const NOT_FOUND = new APIError(404, '{"detail":"Goal not found"}');
 
+    it("accepts a Routine with skills and no instructions", async () => {
+      await run("apply", setupFile("name: P\nroutines:\n  - {name: r, skills: [scan-sources, propose-task]}\n"), "--dry-run");
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(JSON.parse(stdout()).payload.routines).toEqual([{ name: "r", skills: ["scan-sources", "propose-task"] }]);
+    });
+
     it("--dry-run prints the plan and calls nothing", async () => {
       await run("apply", setupFile(YAML), "--dry-run");
       expect(requestFn).not.toHaveBeenCalled();
@@ -1026,6 +1170,24 @@ describe("ixora company", () => {
         target: "company-setup",
         payload: BODY,
       });
+    });
+
+    it("takes github and slack Sources", async () => {
+      const file = setupFile(
+        [
+          "name: Payroll",
+          "sources:",
+          "  - {type: github, reference: acme/payroll, config: {kinds: [issues]}}",
+          "  - {type: slack, reference: '#ops'}",
+          "",
+        ].join("\n"),
+      );
+      await run("apply", file, "--dry-run");
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(JSON.parse(stdout()).payload.sources).toEqual([
+        { type: "github", reference: "acme/payroll", config: { kinds: ["issues"] } },
+        { type: "slack", reference: "#ops" },
+      ]);
     });
 
     it("reads JSON files too", async () => {
@@ -1109,10 +1271,16 @@ describe("ixora company", () => {
       ["a missing name", "objective: x\n", "name is required"],
       ["the agno 3.2 purpose key", "name: P\npurpose: x\n", "unknown key purpose"],
       ["an id", "id: mine\nname: P\n", "remove id and user_id"],
-      ["a bad Source type", "name: P\nsources:\n  - type: svn\n    reference: x\n", "type must be git, markdown, website"],
+      ["a bad Source type", "name: P\nsources:\n  - type: svn\n    reference: x\n", "type must be git, github, markdown, website, slack"],
+      ["cron under its earlier name", "name: P\nroutines:\n  - {name: r, template: refresh, cron_expr: '0 2 * * *'}\n", "unknown key cron_expr"],
       ["a Source without reference", "name: P\nsources:\n  - type: git\n", "reference is required"],
       ["unknown Source keys", "name: P\nsources:\n  - type: git\n    reference: x\n    token: abc\n", "unknown key token"],
       ["a Routine without instructions or template", "name: P\nroutines:\n  - name: r\n", "instructions are required"],
+      ["a Routine with an empty skills list only", "name: P\nroutines:\n  - {name: r, skills: []}\n", "instructions are required without a template or skills"],
+      ["an unknown Routine skill", "name: P\nroutines:\n  - {name: r, skills: [triage]}\n", "skills must be a list of different names from scan-sources, propose-task"],
+      ["a Routine skill given twice", "name: P\nroutines:\n  - {name: r, skills: [scan-sources, scan-sources]}\n", "skills must be a list"],
+      ["skills that are not a list", "name: P\nroutines:\n  - {name: r, skills: scan-sources}\n", "skills must be a list"],
+      ["a null skills key", "name: P\nroutines:\n  - {name: r, skills: null, instructions: go}\n", "skills must be a list"],
       ["a Routine with auto_accept", "name: P\nroutines:\n  - name: r\n    template: refresh\n    auto_accept: true\n", "does not take auto_accept"],
       ["a lone executor_id", "name: P\nroutines:\n  - name: r\n    template: refresh\n    executor_id: x\n", "together"],
       ["duplicate Routine names", "name: P\nroutines:\n  - {name: r, template: refresh}\n  - {name: r, template: intake}\n", "used twice"],
@@ -1795,6 +1963,102 @@ describe("ixora company", () => {
       expect(sent("POST")).toEqual({ target: "ready", reason: "Keep the messages from QSECOFR" });
     });
 
+    describe("a Task whose run asked a question", () => {
+      const QUESTION = "Which library holds the payroll files, ACMEDEV or ACMEPRD?";
+      const ASKING = {
+        ...TASK,
+        status: "in_review",
+        job_id: "run-2",
+        result: { run_id: "run-2", status: "COMPLETED", content: "I need to know the library.", needs_input: QUESTION },
+        waiting_since: T,
+        needs_input: {
+          kind: "needs_input",
+          task_id: "t-1",
+          goal_id: PID,
+          title: TASK.title,
+          attempt: 2,
+          question: QUESTION,
+          waiting_since: T,
+          action: { name: "answer_and_retry", label: "Answer and retry" },
+        },
+        allowed_transitions: [
+          option("backlog"),
+          option("ready"),
+          option("in_progress", false, "This Task needs input: answer its question, and the next attempt starts with the answer"),
+          option("done"),
+          option("cancelled"),
+        ],
+      };
+
+      it("get shows the question, the attempt that asked it, and answer as the next step", async () => {
+        serve({ "GET /company/tasks/t-1": ASKING });
+        await run("tasks", "get", "t-1", "-o", "table");
+        expect(stdout()).toMatch(/Question:\s+Which library holds the payroll files, ACMEDEV or ACMEPRD\? \(attempt 2\)/);
+        expect(stdout()).toMatch(/Waiting since:\s+\S/);
+        expect(stdout()).toMatch(/Next steps:\s+backlog, answer, complete, cancel/);
+      });
+
+      it("list --needs-input sends the filter and marks the Task", async () => {
+        serve({ "GET /company/tasks?needs_input=true&limit=20&page=1": { data: [ASKING], meta: META } });
+        await run("tasks", "list", "--needs-input", "-o", "table");
+        expect(stdout()).toMatch(/t-1\s+Clear QSYSOPR backlog\s+p-1\s+in_review \(needs input\)/);
+      });
+
+      it("revise shows the question and the answer command instead of posting", async () => {
+        serve({ "GET /company/tasks/t-1": ASKING });
+        await run("tasks", "revise", "t-1", "--reason", "Use ACMEDEV");
+        expect(calls()).toEqual([["GET", "/company/tasks/t-1"]]);
+        expect(stderr()).toContain(`Task t-1's run asked a question: ${QUESTION}`);
+        expect(stderr()).toContain("ixora company tasks answer t-1 --answer '<text>'");
+        expect(process.exitCode).toBe(1);
+      });
+
+      it("answer sends the answer as the reason, with the attempt that asked", async () => {
+        serve({
+          "GET /company/tasks/t-1": ASKING,
+          "POST /company/tasks/t-1/transitions": { ...TASK, status: "ready" },
+        });
+        await run("tasks", "answer", "t-1", "--answer", "ACMEDEV", "-o", "table");
+        expect(sent("POST")).toEqual({ target: "ready", reason: "ACMEDEV", attempt: 2 });
+        expect(stderr()).toContain("(t-1) is ready on agent:ibmi-agent.");
+      });
+
+      it("answer refuses a Task that asked nothing, and a blank answer, before posting", async () => {
+        serve({ "GET /company/tasks/t-1": { ...TASK, status: "in_review", needs_input: null } });
+        await run("tasks", "answer", "t-1", "--answer", "ACMEDEV");
+        expect(calls()).toEqual([["GET", "/company/tasks/t-1"]]);
+        expect(stderr()).toContain("Task t-1 is not waiting for an answer: it is in_review.");
+        requestFn.mockClear();
+        await run("tasks", "answer", "t-1", "--answer", "  ");
+        expect(requestFn).not.toHaveBeenCalled();
+        expect(stderr()).toContain("--answer must not be blank");
+      });
+
+      it.each([
+        "This answers attempt 2 of the Task, which is on attempt 3. Read the Task again.",
+        "This Task is no longer waiting for an answer. Read the Task again.",
+      ])("answer words a stale read (%s) as a Task that changed", async (detail) => {
+        serve({ "GET /company/tasks/t-1": ASKING, "POST /company/tasks/t-1/transitions": new APIError(409, detail) });
+        await run("tasks", "answer", "t-1", "--answer", "ACMEDEV");
+        expect(stderr()).toContain("Task t-1 changed since it was read. Run `ixora company tasks get t-1`");
+        expect(process.exitCode).toBe(1);
+      });
+
+      it("start names the answer command when the server refuses with the question", async () => {
+        serve({
+          "GET /company/tasks/t-1": ASKING,
+          "POST /company/tasks/t-1/runs": new APIError(
+            409,
+            "This Task needs input: answer its question, and the next attempt starts with the answer",
+          ),
+        });
+        await run("tasks", "start", "t-1");
+        expect(stderr()).toContain("Task t-1's run asked a question. Read it with `ixora company tasks get t-1`.");
+        expect(stderr()).toContain("ixora company tasks answer t-1 --answer '<text>'");
+        expect(process.exitCode).toBe(1);
+      });
+    });
+
     it("a member cannot accept: the missing scope prints with 403 and exits 1", async () => {
       serve({ "GET /company/tasks/t-1": BACKLOG_TASK, "POST /company/tasks/t-1/transitions": MEMBER_403() });
       await run("tasks", "accept", "t-1");
@@ -2312,7 +2576,7 @@ describe("ixora company", () => {
 
   // ── files ─────────────────────────────────────────────────────────────────
 
-  describe("Task files and notes", () => {
+  describe("Task files", () => {
     const FILE = { path: "reports/summary.md", size_bytes: 120, version: 2, updated_at: T };
 
     it("tasks files lists the Task's folder with paging", async () => {
@@ -2360,18 +2624,6 @@ describe("ixora company", () => {
       expect(process.exitCode).toBe(1);
     });
 
-    it("notes list and get read the shared notes", async () => {
-      serve({
-        "GET /company/notes?limit=20&page=1": { data: [{ ...FILE, path: "ops.md" }], meta: META },
-        "GET /company/notes/ops.md?offset=0": { content: "# Ops", metadata: FILE, next_offset: null },
-      });
-      await run("notes", "list", "-o", "table");
-      expect(stdout()).toMatch(/ops\.md\s+120/);
-      outSpy.mockClear();
-      await run("notes", "get", "ops.md", "-o", "table");
-      expect(stdout()).toBe("# Ops\n");
-    });
-
     it("tasks file without an id or path in a terminal picks the Task, then the file", async () => {
       setTTY(true);
       serve({
@@ -2396,33 +2648,88 @@ describe("ixora company", () => {
       expect(stdout()).toContain("reports/summary.md");
     });
 
-    it("notes get without a path and no terminal names the list command", async () => {
-      await run("notes", "get");
-      expect(requestFn).not.toHaveBeenCalled();
-      expect(stderr()).toContain("Give a file path");
-      expect(stderr()).toContain("ixora company notes list");
-      expect(process.exitCode).toBe(1);
-    });
-
-    it("notes get without a path in a terminal picks the note; an empty folder says so", async () => {
-      setTTY(true);
-      serve({
-        "GET /company/notes?limit=50": { data: [{ ...FILE, path: "ops.md" }], meta: META },
-        "GET /company/notes/ops.md?offset=0": { content: "# Ops", metadata: FILE, next_offset: null },
-      });
-      selectFn.mockResolvedValueOnce("ops.md");
-      await run("notes", "get", "-o", "table");
-      expect(stdout()).toBe("# Ops\n");
-      serve({ "GET /company/notes?limit=50": { data: [], meta: { ...META, total_count: 0 } } });
-      await run("notes", "get", "-o", "table");
-      expect(stderr()).toContain("There are no shared notes yet.");
-    });
-
     it("a server without the routes says it needs agno 3.2.1", async () => {
-      serve({ "GET /company/notes?limit=20&page=1": new APIError(404, "Not Found") });
-      await run("notes", "list");
+      serve({ "GET /company/tasks/t-1/files?limit=20&page=1": new APIError(404, "Not Found") });
+      await run("tasks", "files", "t-1");
       expect(stderr()).toContain("does not serve Company files: its AgentOS needs agno 3.2.1 or later");
       expect(process.exitCode).toBe(1);
+    });
+  });
+  // ── attention ─────────────────────────────────────────────────────────────
+
+  describe("attention", () => {
+    const ITEM = {
+      kind: "needs_input",
+      record_type: "task",
+      record_id: "t-1",
+      title: "Clear QSYSOPR backlog",
+      project_id: "p-1",
+      goal_id: PID,
+      question: "Which library holds the payroll files?",
+      reason: "I need to know the library.",
+      created_by: { type: "routine", id: "r-1" },
+      sources: [],
+      waiting_on_user_id: "alice",
+      waiting_since: T,
+      actions: [{ name: "open", label: "Open Task" }, { name: "answer", label: "Answer and return to Ready", attempt: 2 }],
+    };
+    const COUNTS = {
+      total_count: 3,
+      by_kind: { project_proposed: 0, proposed: 1, needs_input: 1, in_review: 1, failed: 0 },
+    };
+
+    it("list sends every filter with paging and shows the question", async () => {
+      serve({
+        [`GET /company/attention/items?view=me&kind=needs_input&goal_id=${PID}&creator_type=routine&creator_id=r-1&limit=20&page=1`]:
+          { data: [ITEM], meta: META },
+      });
+      await run(
+        "attention",
+        "list",
+        "--view",
+        "me",
+        "--kind",
+        "needs_input",
+        "--goal",
+        PID,
+        "--creator-type",
+        "routine",
+        "--creator-id",
+        "r-1",
+        "-o",
+        "table",
+      );
+      expect(stdout()).toMatch(/needs_input\s+t-1\s+Clear QSYSOPR backlog/);
+      expect(stdout()).toContain("routine:r-1");
+      expect(stdout()).toContain("alice");
+      expect(stdout()).toContain("Which library holds the payroll files?");
+    });
+
+    it("list emits the {data, meta} envelope under -o json", async () => {
+      serve({ "GET /company/attention/items?limit=20&page=1": { data: [ITEM], meta: META } });
+      await run("attention", "list", "-o", "json");
+      expect(JSON.parse(stdout())).toEqual({ data: [ITEM], meta: META });
+    });
+
+    it("counts sends the same filters and shows each kind", async () => {
+      serve({ "GET /company/attention/counts?view=shared&creator_type=user&creator_id=alice": COUNTS });
+      await run("attention", "counts", "--view", "shared", "--creator-type", "user", "--creator-id", "alice", "-o", "table");
+      expect(stdout()).toMatch(/Total:\s+3/);
+      expect(stdout()).toMatch(/needs_input:\s+1/);
+      expect(stdout()).toMatch(/failed:\s+0/);
+    });
+
+    it("counts passes the payload through under -o json", async () => {
+      serve({ "GET /company/attention/counts": COUNTS });
+      await run("attention", "counts", "-o", "json");
+      expect(JSON.parse(stdout())).toEqual(COUNTS);
+    });
+
+    it("refuses an unknown --view or --kind before any request", async () => {
+      await run("attention", "list", "--view", "mine");
+      await run("attention", "counts", "--kind", "blocked");
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(process.exit).toHaveBeenCalledWith(1);
     });
   });
 });
