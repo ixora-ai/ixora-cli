@@ -71,6 +71,20 @@ describe("validateManifest", () => {
     expect(JSON.stringify(AGENT_MANIFEST_SCHEMA.properties.learning)).toContain('"enum":["shared","isolated"]');
   });
 
+  it("accepts offload at the agent, on a tool and on a prebuilt entry", () => {
+    const spec = parseManifestYaml(
+      `${MINIMAL}offload: { threshold_chars: 4000, ttl: 12h }\n` +
+        "sources: { shop: { type: postgres, connection: shop_ro } }\n" +
+        "tools: { top: { type: postgres-sql, source: shop, description: Top, statement: SELECT 1, offload: false } }\n" +
+        "prebuilt: [{ source: shop, toolsets: [data], offload: [execute_sql] }]\n",
+      "agent.yaml",
+    );
+    expect(MANIFEST_KEYS.has("offload")).toBe(true);
+    expect(() => validateManifest(spec)).not.toThrow();
+    const bad = parseManifestYaml(`${MINIMAL}prebuilt: [{ source: shop, offload: execute_sql }]\n`, "agent.yaml");
+    expect(() => validateManifest(bad)).toThrow(/prebuilt entry's offload must be a list of names/);
+  });
+
   it("accepts a skills entry that picks a scope", () => {
     const spec = parseManifestYaml(
       `${MINIMAL}skills: [{ name: ibmi, scope: instance }, { name: ops, scope: personal, version: 2 }]\n`,

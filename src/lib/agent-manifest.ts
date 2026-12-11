@@ -74,6 +74,13 @@ export interface AgentManifest {
   learning?: boolean | "shared" | "isolated";
   /** Company tools (on by default); `false` leaves them off. */
   company?: boolean;
+  /**
+   * Result offloading: `true` or `{threshold_chars, ttl}` for every tool (a
+   * tool opts out with `offload: false`), `false` for none. Left out, only
+   * the tools that set `offload: true` and the prebuilt tools an entry's
+   * `offload` names.
+   */
+  offload?: boolean | { threshold_chars?: number; ttl?: string };
   options?: Record<string, unknown>;
   metadata?: Record<string, unknown>;
   /**
@@ -89,15 +96,16 @@ export interface AgentManifest {
   [key: string]: unknown;
 }
 
-/** A `prebuilt` entry: which of a source type's built-in toolsets to attach, which tools to leave off, which pause for approval. */
+/** A `prebuilt` entry: which of a source type's built-in toolsets to attach, which tools to leave off, which pause for approval, which offload large results. */
 export interface PrebuiltRef {
   source: string;
   toolsets?: string[];
   exclude?: string[];
   confirm?: string[];
+  offload?: string[];
 }
 
-const PREBUILT_KEYS: ReadonlySet<string> = new Set(["source", "toolsets", "exclude", "confirm"]);
+const PREBUILT_KEYS: ReadonlySet<string> = new Set(["source", "toolsets", "exclude", "confirm", "offload"]);
 
 /** The ibmi source type runs natively over Mapepire; every other type runs through Toolbox. */
 export const IBMI_SOURCE_TYPE = "ibmi";
@@ -443,7 +451,7 @@ function validateSources(spec: AgentManifest): void {
     for (const entry of prebuilt as unknown[]) {
       if (typeof entry === "string") continue;
       if (!isMapping(entry) || typeof entry.source !== "string") {
-        throw new ManifestError("Each prebuilt entry must be a source name or {source, toolsets, exclude, confirm}.");
+        throw new ManifestError("Each prebuilt entry must be a source name or {source, toolsets, exclude, confirm, offload}.");
       }
       const bad = unknownKeys(entry, PREBUILT_KEYS);
       if (bad.length > 0) {
@@ -451,7 +459,7 @@ function validateSources(spec: AgentManifest): void {
           `Unknown field(s) in prebuilt entry: ${bad.join(", ")}. Valid keys: ${[...PREBUILT_KEYS].join(", ")}.`,
         );
       }
-      for (const key of ["toolsets", "exclude", "confirm"] as const) {
+      for (const key of ["toolsets", "exclude", "confirm", "offload"] as const) {
         const list = entry[key];
         if (list !== undefined && !(Array.isArray(list) && list.every((item) => typeof item === "string"))) {
           throw new ManifestError(`A prebuilt entry's ${key} must be a list of names.`);
