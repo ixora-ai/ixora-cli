@@ -46,6 +46,8 @@ export interface ToolkitRef {
   include_tools?: string[] | null;
   exclude_tools?: string[];
   confirm?: string[];
+  /** Tools whose large results are stored instead of sent to the model whole. */
+  offload?: string[];
 }
 
 export interface AgentManifest {
@@ -96,8 +98,6 @@ export interface PrebuiltRef {
   exclude?: string[];
   confirm?: string[];
 }
-
-const PREBUILT_KEYS: ReadonlySet<string> = new Set(["source", "toolsets", "exclude", "confirm"]);
 
 /** The ibmi source type runs natively over Mapepire; every other type runs through Toolbox. */
 export const IBMI_SOURCE_TYPE = "ibmi";
@@ -296,6 +296,7 @@ function modelKeys(property: string): ReadonlySet<string> {
 
 export const MANIFEST_KEYS: ReadonlySet<string> = new Set(Object.keys(schema.properties ?? {}));
 export const SKILL_REF_KEYS = modelKeys("skills");
+const PREBUILT_KEYS = modelKeys("prebuilt");
 const REQUIRED_KEYS = schema.required ?? [];
 
 /** PLAN section 2: source and tool names, and the `${NAME}` references a source may hold. */

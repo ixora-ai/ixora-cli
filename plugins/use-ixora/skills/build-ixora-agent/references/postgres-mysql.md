@@ -22,14 +22,14 @@ sources:
 
 ## Prebuilt toolsets
 
-`ixora agents prebuilt postgres` and `ixora agents prebuilt mysql` list each type's toolsets and their tools. On Postgres they are `data` (`execute_sql`, `list_tables`, `list_views`, `list_schemas`, and others), `monitor` (active queries, locks, query statistics) and `health`. Attach them under `prebuilt`, and put `execute_sql` under `confirm:` so each free-form statement pauses for approval, or under `exclude:` to leave it off:
+`ixora agents prebuilt postgres` and `ixora agents prebuilt mysql` list each type's toolsets and their tools. On Postgres they are `data` (`execute_sql`, `list_tables`, `list_views`, `list_schemas`, and others), `monitor` (active queries, locks, query statistics), `health`, `view-config` and `replication`. On MySQL they are `data` (`execute_sql`, `list_tables`, `get_query_plan`, `list_active_queries`) and `monitor`. `data` is the default. Attach them under `prebuilt` ([agent manifest reference](https://ixora-docs.mintlify.app/guides/manifests/agent.md)), and put `execute_sql` under `confirm:` so each free-form statement pauses for approval, or under `exclude:` to leave it off:
 
 ```yaml
 prebuilt:
   - { source: shop, toolsets: [data, monitor], confirm: [execute_sql] }
 ```
 
-The monitor and health tools read the database's statistics views, which need grants of their own (below).
+The monitor and health tools, and `list_active_queries` on MySQL, read the database's statistics views, which need grants of their own (below).
 
 ## A read-only login
 
@@ -55,7 +55,7 @@ MySQL:
 -- roles/support.sql: a read-only login for source 'support' of agent <agent-id>.
 CREATE USER 'support_ro'@'%' IDENTIFIED BY '<choose>';
 GRANT SELECT, SHOW VIEW ON support.* TO 'support_ro'@'%';
--- Only for the monitor toolset: other sessions' queries and the performance schema. PROCESS grants no write privilege.
+-- Only for list_active_queries (in data and monitor) and the monitor toolset: other sessions' queries and the performance schema. PROCESS grants no write privilege.
 GRANT PROCESS ON *.* TO 'support_ro'@'%';
 GRANT SELECT ON performance_schema.* TO 'support_ro'@'%';
 ```
@@ -66,7 +66,7 @@ After the user creates the login and adds its connection, read back what it may 
 
 ## A login for writes
 
-A tool that changes data runs on a source of its own, on a login with only the write it needs, and sets `confirm: true`:
+A tool that changes data runs on a source of its own, on a login with only the write it needs, and sets `confirm: true`. The tool keys are in [Write SQL tools](https://ixora-docs.mintlify.app/guides/build/sql-tools.md), and the access each type needs in [Write to a database](https://ixora-docs.mintlify.app/guides/build/write-tools.md):
 
 ```sql
 -- Postgres: flag orders for review, nothing else.
@@ -90,7 +90,7 @@ tools:
     confirm: true
 ```
 
-The connection must be added with `--access read_write`; `access: read_write` on a source whose connection is read-only is refused. When the write connection is the user's personal one, applying the agent lends it to everyone who may run the agent (SKILL.md, Diff and apply).
+The connection must be added with `--access read_write`; `access: read_write` on a source whose connection is read-only is refused (`source_access_widened`): a manifest can only narrow a connection's access. When the write connection is the user's personal one, applying the agent lends it to everyone who may run the agent (SKILL.md, Diff and apply).
 
 ## SQLite and other types
 

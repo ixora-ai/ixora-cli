@@ -65,6 +65,22 @@ describe("validateManifest", () => {
     ).not.toThrow();
   });
 
+  it("accepts offload on the agent, a tool, and a prebuilt entry, and still refuses an unknown prebuilt key", () => {
+    const spec = {
+      apiVersion: "ixora/v3",
+      kind: "Agent",
+      id: "shop-orders",
+      name: "Shop Orders",
+      offload: { threshold_chars: 8000 },
+      sources: { shop: { type: "postgres", connection: "shop_ro" } },
+      tools: { count_orders: { type: "postgres-sql", source: "shop", statement: "SELECT 1", offload: false } },
+      prebuilt: [{ source: "shop", toolsets: ["data"], offload: ["execute_sql"] }],
+    };
+    expect(() => validateManifest(spec)).not.toThrow();
+    const bad = { ...spec, prebuilt: [{ source: "shop", bogus: 1 }] };
+    expect(() => validateManifest(bad as never)).toThrow(/Unknown field\(s\) in prebuilt entry: bogus\. Valid keys: .*offload/);
+  });
+
   it.each(["true", "false", "shared", "isolated"])("accepts learning: %s, and the schema lists the two string modes", (value) => {
     const spec = parseManifestYaml(`${MINIMAL}learning: ${value}\n`, "agent.yaml");
     expect(() => validateManifest(spec)).not.toThrow();

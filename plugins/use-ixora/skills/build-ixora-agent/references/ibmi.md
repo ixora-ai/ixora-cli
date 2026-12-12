@@ -26,17 +26,17 @@ sources:
   system: { type: ibmi, connection: devuser@acmedev }
 ```
 
-An inline IBM i source takes `host`, `port` (default 8076), `user`, `password: ${NAME}`, `fingerprint` and `options` (JDBC options such as `naming: system` or `libraries`). A new inline source needs a certificate pin: the `fingerprint` key, `agents apply --trust <source>=sha256:<hex>`, or `--yes`, which trusts the certificate the server presents. The pin is the user's decision, as the password is, so prefer a named connection.
+An inline IBM i source holds its own connection document instead; its keys are in the [agent manifest reference](https://ixora-docs.mintlify.app/guides/manifests/agent.md#sources). A new inline source needs a certificate pin: the `fingerprint` key, `agents apply --trust <source>=sha256:<hex>`, `--yes` (which trusts the certificate the server presents), or the user's answer when apply shows the certificate in a terminal. The pin is the user's decision, as the password is, so prefer a named connection.
 
-The connection's JDBC `access` option decides what SQL the connection may send. `read call` (the default) allows queries and `CALL`. A write that is not a `CALL` (`INSERT`, `UPDATE`, `DELETE`) needs a connection with `access=all` (`ixora connections add … --option access=all`), which also lifts the read-only gate from `validate_and_run_sql` on that connection. Give such a write its own source on its own connection.
+The connection's JDBC `access` option decides what SQL the connection may send. `read call` (the default) allows queries and `CALL`. A write that is not a `CALL` (`INSERT`, `UPDATE`, `DELETE`) needs a connection with `access=all` (`ixora connections add … --option access=all`), which also lifts the read-only gate from `validate_and_run_sql` on that connection. Give such a write its own source on its own connection. Whatever the access, a named tool whose statement is not one SELECT, WITH or VALUES, a `CALL` included, must set `confirm: true`: the agent runs a tool without it only as a query and refuses anything else at run time.
 
 ## Tools: SQL services, toolsets and built-in tools
 
 An IBM i agent reads the system through SQL: Db2 for i tables and the IBM i SQL services in `QSYS2` and `SYSTOOLS` (`ACTIVE_JOB_INFO`, `SYSTEM_STATUS_INFO`, `JOBLOG_INFO`, `USER_INFO`, `OUTPUT_QUEUE_ENTRIES`, and many more). `ixora explore -c <conn> services --filter '<PATTERN>'` lists them, and `describe` shows a service's columns.
 
-- A named `ibmi-sql` tool ([tool-yaml.md](tool-yaml.md)) is the first choice for each question the agent must answer reliably.
+- A named `ibmi-sql` tool ([Write SQL tools](https://ixora-docs.mintlify.app/guides/build/sql-tools.md)) is the first choice for each question the agent must answer reliably.
 - A curated toolset is a set of tested `ibmi-sql` tools that ships with the platform. `ixora agents toolsets list` lists them, and `ixora agents toolsets get <toolset>` shows each tool's statement. Attach one under `prebuilt`: `{source: system, toolsets: [performance]}`.
-- The reserved toolsets add the built-in tools: `sql` (`validate_and_run_sql`, which always pauses for approval), `discovery` (schemas, tables, columns, describe) and `cl` (`run_cl`, which always pauses). They run free-form SQL and CL with the user profile's full authority, so add them only when the agent needs them.
+- The reserved toolsets add the built-in tools: `sql` (`validate_and_run_sql`, which always pauses for approval, and `validate_sql`), `discovery` (schemas, tables, columns, describe) and `cl` (`run_cl`, which always pauses). They run free-form SQL and CL with the user profile's full authority, so add them only when the agent needs them.
 - At most one IBM i source has a `prebuilt` entry. `ibmi-sql` tools may run on any IBM i source.
 
 The four IBM i example agents (`ibmi-agent`, `ibmi-security-agent`, `ibmi-sysadmin-agent`, `ibmi-knowledge-agent`) are manifests in the `ibmi-agents` folder of the `ixora-ai/ibmi-examples` repository. `ibmi-agent`, `ibmi-security-agent` and `ibmi-sysadmin-agent` are applied with `ixora agents apply <dir> --connection system=<name>`, and `ibmi-knowledge-agent`, which has no IBM i source, with `ixora agents apply <dir>`. The same folder holds `ibmi-team`, a team manifest of the four, applied after them with `ixora teams apply ibmi-agents/ibmi-team`. Read them as examples of an IBM i agent built from toolsets.
@@ -64,12 +64,14 @@ sources:
 | `special_authorities` | `["*JOBCTL"]` | `CHGUSRPRF` |
 | `function_usage` | `[QIBM_DB_SQLADM]` | `CHGFCNUSG` |
 
+The accepted values and limits of each key are in [IBM i source requirements](https://ixora-docs.mintlify.app/cli/runtime/agents.md#ibm-i-source-requirements).
+
 `ixora agents diff ./<agent-id> --json` checks each IBM i source through its resolved connection and returns:
 
-- `findings[]`: each declared `requires` entry the user profile lacks, with the `fix` line that grants it. Diff and apply report findings on the agent's first apply, and for a source whose `requires` or connection changed.
+- `findings[]`: each declared `requires` entry with its `status` (`ok`, `missing`, or `unknown`), and for an entry the user profile does not hold, the `fix` line that grants it. Diff and apply report findings only on the agent's first apply and for a source whose `requires` or connection changed, so a diff of an unchanged agent has none.
 - `suggested_requires.<source>`: what the source's tools use, in `requires` form. A read of a file is `*USE` on it and `*EXECUTE` on its library, in CL system names (`ORDLIB/ORDHDR`, not the SQL name `ORDER_HEADERS`). A change is `*CHANGE`. A routine is `EXECUTE` on it (SQL name) and `*EXECUTE` on its library.
 - `references[]`: `{tool, source, object, type, usage, requires, note}` per object a tool names, with a `note` where an IBM service needs more in some cases (other users' data, column groups, the object a parameter names).
-- `warnings[]`: objects and IBM service authorities the tools use that `requires` does not declare.
+- `checks[]`: `{tool, source, level, message}` per observation. A `warning` names an object or IBM service authority the tools use that `requires` does not declare, a declared object no tool references, or an unqualified name; a `note` covers the rest, such as the `*ALLOBJ` note and a source with no `requires`.
 
 Fold the suggestions into `requires`, toolset tools included, and keep what the user adds (a message queue that `*PUBLIC` cannot read, an authorization list).
 
@@ -210,10 +212,10 @@ After the user creates the user profiles:
      ixora explore -c <connection> sql -- "$(cat <tool>.sql)"
      ```
 
-4. Apply with the same `--connection` mappings, then a verify run (SKILL.md, Verify): each IBM i tool result's `meta.ran_as` is the new user profile. Check a read tool whose statement is a `CALL` here, since `explore` does not run `CALL`. For a write tool, let the run pause, let the user approve, and check the change.
+4. Apply with the same `--connection` mappings, then a verify run (SKILL.md, Verify): each IBM i tool result's `meta.ran_as` is the new user profile. A tool whose statement is a `CALL` is a `confirm: true` tool, and `explore` refuses both, so check them here: let the run pause, let the user approve, and check the result or the change.
 
 ## `*ALLOBJ`
 
-A user profile with `*ALLOBJ` passes every object check, so findings checked through it say nothing about least privilege; diff and apply add a note when that happens. The note reads the connection's recorded special authorities, which `ixora connections check <name>` refreshes after a user profile change. Developers on IBM i often have `*ALLOBJ`. Build with it if that is what the user has, and prove least privilege with the rehearsal.
+A user profile with `*ALLOBJ` passes every object check, so findings checked through it say nothing about least privilege; diff and apply add a note to `checks[]` when that happens. The note reads the connection's recorded special authorities, which `ixora connections check <name>` refreshes after a user profile change. Developers on IBM i often have `*ALLOBJ`. Build with it if that is what the user has, and prove least privilege with the rehearsal.
 
-An all-`ok` diff does not mean the agent's user profile is ready. Its findings are only about declared `requires` (heed its warnings about undeclared objects too), and they describe the connection the source resolved to for you, not necessarily the one made for the agent. Readiness is a diff with `--connection` to the new connection plus the rehearsal.
+An all-`ok` diff does not mean the agent's user profile is ready. Its findings are only about declared `requires` (heed the `checks[]` warnings about undeclared objects too), and they describe the connection the source resolved to for you, not necessarily the one made for the agent. Readiness is a diff with `--connection` to the new connection plus the rehearsal.

@@ -18,14 +18,14 @@ Derive probes from the agent's instructions and tools, and write down the expect
 ## 2. Run and judge
 
 ```bash
-RID=$(ixora agents run "$AGENT" '<probe>' --session-id probe-<n> --bypass-confirmations --json | jq -r .run_id)   # a new session per probe
+RID=$(ixora agents run "$AGENT" '<probe>' --session-id probe-<n> --bypass-confirmations --json | jq -rs '.[-1].run_id')   # a new session per probe; a run that paused prints two JSON documents
 TID=$(ixora traces list --run-id "$RID" --json | jq -r '.data[0].trace_id')   # a run id is not a trace id
 ixora traces get "$TID" --json | jq '.tree'                                     # which tools fired, in order
 ```
 
 Judge two things: did the answer match, and did the right tool fire? Judge from the trace, not from the answer alone. `--bypass-confirmations` approves every paused call in the run: `execute_sql` or another prebuilt tool under `confirm:`, a `confirm: true` tool, and on IBM i `validate_and_run_sql` and `run_cl`. Pass it only on probes of an agent whose pausing tools are all reads on a read-only login. Never pass it on an adversarial probe, or on any probe of an agent with a write tool: a write must pause for the user instead of running.
 
-A tool that fails on missing authority is a connection or grant problem, not a prompt problem. `ixora agents sources "$AGENT" --json` shows each source's connection, and on an IBM i source `ixora agents diff ./$AGENT --json` reprints what the user profile lacks in `findings[]` (a note says when it has `*ALLOBJ`, which hides missing grants). Reproduce the failure with `ixora explore -c <that connection> tool <tool> ./$AGENT --param <name>=<value>`, using the parameter values from the failing call in the trace.
+A tool that fails on missing authority is a connection or grant problem, not a prompt problem. `ixora agents sources "$AGENT" --json` shows each source's connection. On an IBM i source, `ixora agents diff ./$AGENT --json` lists `findings[]` only for a source whose `requires` or connection changed since the last apply, so an unchanged agent's diff shows no findings and no `*ALLOBJ` note. Its `checks[]` and `suggested_requires` compare the statements with `requires` and never test the user profile. Reproduce the failure with `ixora explore -c <that connection> tool <tool> ./$AGENT --param <name>=<value>`, using the parameter values from the failing call in the trace: that shows what the user profile lacks.
 
 ## 3. Fix, one lever per round
 
@@ -34,7 +34,7 @@ A tool that fails on missing authority is a connection or grant problem, not a p
 | Wrong behavior or tone, or it does not refuse | Edit `instructions`. |
 | Free-form SQL where a named tool fits, or a toolset ignored | Tighten `instructions`, add a named tool, or change the `prebuilt` toolsets. |
 | A tool's description or parameters confuse the model | Rewrite the tool, then test it with `explore tool`. |
-| History or memory behaves wrongly | Set `options` ([manifest.md](manifest.md)). |
+| History or memory behaves wrongly | Set `options` ([agent manifest reference](https://ixora-docs.mintlify.app/guides/manifests/agent.md#options-and-metadata)). |
 | The model is too weak (last resort) | Try another catalog model on one run with `ixora agents run "$AGENT" '<probe>' --model <provider:id>`; keep it with `ixora agents set-model "$AGENT" <provider:id>`. |
 
 Run `ixora agents diff ./$AGENT` before each apply to see the change, with the same `--connection` mappings as the first apply. Each apply serves a new version immediately, and `ixora agents rollback "$AGENT" <n>` undoes a round that made things worse. Re-run the failing probes plus a passing spot check, since an edit can break what worked.

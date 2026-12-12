@@ -14,7 +14,6 @@ const SKILL = "plugins/use-ixora/skills/build-ixora-agent";
 const PAGES = [
   `${SKILL}/SKILL.md`,
   `${SKILL}/references/introspection.md`,
-  `${SKILL}/references/tool-yaml.md`,
   "docs/runtime/explore.md",
 ];
 // What double quotes would change: `$` in names, `$#`, a delimited identifier;
