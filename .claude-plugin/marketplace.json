@@ -10,7 +10,7 @@
       "name": "use-ixora",
       "source": "./plugins/use-ixora",
       "description": "Operate the Ixora platform from the command line with the ixora CLI — local instances with Docker or Podman, instances (local and remote), agents, teams, workflows, traces, sessions, memories, knowledge.",
-      "version": "0.1.2",
+      "version": "0.2.0",
       "author": { "name": "ixora-ai" },
       "license": "Apache-2.0",
       "keywords": ["ixora", "ibm-i", "agentos", "cli", "agent", "trace", "session", "knowledge"],

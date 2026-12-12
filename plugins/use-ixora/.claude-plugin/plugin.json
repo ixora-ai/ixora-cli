@@ -1,7 +1,7 @@
 {
   "name": "use-ixora",
   "description": "Operate Ixora, an agent runtime for databases including IBM i, from the command line with the ixora CLI (instances and sign-in, database connections of any type, agent and team runs and approvals, traces, knowledge, learnings, schedules), and build agents and teams for Postgres, MySQL, SQLite and IBM i from manifests.",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "author": { "name": "ixora-ai" },
   "license": "Apache-2.0",
   "keywords": ["ixora", "agentos", "database", "postgres", "mysql", "ibm-i", "cli", "agent", "team", "connections", "trace", "schedules", "manifest"]

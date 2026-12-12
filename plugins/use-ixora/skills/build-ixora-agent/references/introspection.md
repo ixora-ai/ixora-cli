@@ -48,4 +48,4 @@ ixora explore -c <conn> validate -- "$(cat <file>.sql)"  # parse only, with the 
 3. **`ixora agents diff`** validates the manifest and every tool's shape on the instance, resolves each source's connection, and for an `ibmi` source checks the statements against `requires` through that connection and returns `suggested_requires` and `findings`.
 4. **The verify run** (SKILL.md, Verify) is the only proof that the model picks the right tool and that the source's connection runs it, and the only test of a write tool or an IBM i `CALL`. Call an agent done only after a clean verify run.
 
-The use-ixora skill's `docs/runtime/explore.md` is the full command reference.
+The full command reference is https://ixora-docs.mintlify.app/cli/runtime/explore.md.

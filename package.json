@@ -18,9 +18,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "lint": "tsc --noEmit",
-    "prepublishOnly": "npm run build",
-    "prepack": "node scripts/sync-plugin-docs.mjs",
-    "postpack": "node scripts/sync-plugin-docs.mjs --restore"
+    "prepublishOnly": "npm run build"
   },
   "keywords": [
     "ibm-i",

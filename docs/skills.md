@@ -12,7 +12,7 @@ The bundle has two skills:
 
 | Skill | What it does |
 |---|---|
-| `use-ixora` | Operate the platform: running a local instance with Docker or Podman, instances, sign-in, running agents, teams and workflows, and reading traces, sessions, knowledge and memories. |
+| `use-ixora` | Operate the platform: running a local instance with Docker or Podman, instances, sign-in, running agents, teams and workflows, and reading traces, sessions, knowledge and memories. It reads the CLI reference, guides and examples from the docs site (https://ixora-docs.mintlify.app), and falls back to `--help` for the installed CLI. |
 | `build-ixora-agent` | Build a custom agent for a database (Postgres, MySQL, SQLite, IBM i, or another MCP Toolbox type): explore the database with `ixora explore` as one of your connections, write an `agent.yaml` manifest whose sources name stored connections, check it with `ixora agents diff`, apply it with `ixora agents apply`, and test it with a verify run. It also writes team manifests for `ixora teams apply`. |
 
 These are skills for your coding agent. Platform skills, the `SKILL.md` bundles your Ixora agents load at run time, are a different thing: see `ixora agents skills` in [`agents`](runtime/agents.md).
