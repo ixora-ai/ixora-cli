@@ -6,6 +6,7 @@ import {
   outputDetail,
   outputList,
   printJson,
+  writeError,
   writeSuccess,
   writeWarning,
 } from "../lib/agentos-output.js";
@@ -89,9 +90,15 @@ metricsCommand
         background: Boolean(opts.background),
       });
 
+      // agno answers 200 with status "disabled" or "failed" when nothing
+      // was refreshed; those exit 1 in every output format.
+      const refused =
+        !Array.isArray(result) && (result.status === "disabled" || result.status === "failed");
+
       const format = getOutputFormat(cmd);
       if (format === "json") {
         printJson(result);
+        if (refused) process.exitCode = 1;
         return;
       }
 
@@ -113,6 +120,11 @@ metricsCommand
       ).replace(/\.?$/, ".");
       if (result.status === "already_running") {
         writeWarning(`${message} ${REFRESH_STATUS_HINT}`);
+        return;
+      }
+      if (refused) {
+        writeError(message);
+        process.exitCode = 1;
         return;
       }
       writeSuccess(`${message} ${REFRESH_STATUS_HINT}`);

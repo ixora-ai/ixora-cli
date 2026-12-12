@@ -18,14 +18,13 @@ Run agno's schema migrations on every database the instance owns (`--all`) or on
 ```bash
 ixora databases migrate --all
 ixora databases migrate agentos-db
-ixora databases migrate --all --target-version 2.5.6
 ```
 
 | Argument / flag | Purpose |
 |---|---|
 | `<db_id>` | One database. An Ixora instance has one, `agentos-db`. `all` means the same as `--all`. |
 | `--all` | Every local database the instance owns. Databases owned by another AgentOS are skipped and named in a `Skipped remote databases` warning after the success line. |
-| `--target-version <v>` | Migrate to this agno schema version instead of the latest. `2.5.6` is the schema before agno 3.0. |
+| `--target-version <v>` | Migrate to this agno schema version instead of the latest. |
 
 Pass a `<db_id>` or `--all`, not both and not neither. The CLI rejects either mistake before sending a request (exit 1).
 
@@ -66,7 +65,7 @@ agno stops a database's migration at the first failing table and records the tab
 ## When to run it
 
 - **After a failed boot migration.** Duplicate schedule names, for example, stop the agno 3.0 migration. Remove the duplicates (`ixora schedules list`, after `ixora features enable schedules`), then run `ixora databases migrate --all`.
-- **Before going back to an older image.** Run `ixora databases migrate --all --target-version 2.5.6` against the new image, then re-pin the old one. The metrics table is not reverted once it holds per-user rows (the API logs a warning and skips it); restore a volume backup in that case. See [Back up and restore](../local-instance.md#back-up-and-restore).
+- **Not to go back to an older image.** A migration to a lower version does not undo the newer schema: agno 3.3's migration reverts nothing, and the next boot of the newer image migrates forward again. To go back, restore the volume backup you took before the upgrade. See [Back up and restore](../local-instance.md#back-up-and-restore).
 - **When a command says so.** agno checks a table's schema the first time it reads it, so `ixora health` stays green while a command fails with:
 
   ```text

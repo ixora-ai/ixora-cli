@@ -219,6 +219,16 @@ sessionsCommand
   .action(async (sessionId: string, _options, cmd) => {
     try {
       const opts = cmd.optsWithGlobals();
+      if (
+        opts.name === undefined &&
+        opts.state === undefined &&
+        opts.metadata === undefined &&
+        opts.summary === undefined
+      ) {
+        writeError("Nothing to update: pass --name, --state, --metadata and/or --summary.");
+        process.exitCode = 1;
+        return;
+      }
 
       let parsedState: Record<string, unknown> | undefined;
       if (opts.state) {

@@ -36,6 +36,24 @@ export function parseNonNegativeInt(value: string): number {
   return n;
 }
 
+/** Coercer for --timeout: a number of seconds above zero. */
+export function parsePositiveSeconds(value: string): number {
+  const n = Number(value.trim());
+  if (value.trim() === "" || !Number.isFinite(n) || n <= 0) {
+    throw new InvalidArgumentError("Must be a number of seconds above zero.");
+  }
+  return n;
+}
+
+/** Coercer for an evaluation threshold: an integer from 1 to 10. */
+export function parseThreshold(value: string): number {
+  const n = parseStrictInt(value);
+  if (n < 1 || n > 10) {
+    throw new InvalidArgumentError("Must be an integer from 1 to 10.");
+  }
+  return n;
+}
+
 // ── Skill and toolkit scopes ─────────────────────────────────────────────
 // Every skill and toolkit lives in one scope; a bare name resolves for the
 // caller, most specific first: personal → instance → builtin.

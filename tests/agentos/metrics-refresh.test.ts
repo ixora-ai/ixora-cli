@@ -113,6 +113,20 @@ describe("metrics refresh", () => {
     expect(stderr()).not.toMatch(/Success:/);
   });
 
+  it("exits 1 when metrics are disabled or the refresh failed, in a table and in JSON", async () => {
+    for (const status of ["disabled", "failed"]) {
+      for (const format of ["table", "json"]) {
+        process.exitCode = 0;
+        stderrSpy.mockClear();
+        refreshFn.mockResolvedValue({ status, message: "Metrics calculation is turned off" });
+        await run(["refresh", "-o", format]);
+        expect(stderr()).not.toMatch(/Success:/);
+        if (format === "table") expect(stderr()).toMatch(/Error: Metrics calculation is turned off\./);
+        expect(process.exitCode).toBe(1);
+      }
+    }
+  });
+
   it("--background passes through and prints the started status", async () => {
     refreshFn.mockResolvedValue({
       status: "started",

@@ -114,6 +114,7 @@ export const statusCommand = new Command("status")
 
       if (getOutputFormat(cmd) !== "table") {
         printJson(summary);
+        if (!health.ok) process.exitCode = 1;
         return;
       }
 

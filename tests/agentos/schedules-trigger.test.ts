@@ -44,6 +44,10 @@ vi.mock("@ibm/agentos-sdk", () => {
   };
 });
 
+const pollFn = vi.fn();
+vi.mock("../../src/lib/agentos-background.js", () => ({ pollBackgroundRun: pollFn }));
+vi.mock("../../src/lib/agentos-background-runs.js", () => ({ trackBackgroundRun: vi.fn() }));
+
 const { APIError } = await import("@ibm/agentos-sdk");
 const { createProgram } = await import("../../src/cli.js");
 const { resetClient } = await import("../../src/lib/agentos-client.js");
@@ -157,6 +161,28 @@ describe("schedules trigger", () => {
       expect(stderr).not.toContain("Schedule triggered");
       expect(process.exitCode).toBe(1);
     }
+  });
+
+  it("exits 4 and names the paused run's approval, in a table and in JSON", async () => {
+    triggerFn.mockResolvedValue({ ...RUN, status: "paused", session_id: "s-1" });
+    pollFn.mockResolvedValue({ status: "PAUSED" });
+    for (const format of ["table", "json"]) {
+      process.exitCode = 0;
+      stderrSpy.mockClear();
+      pollFn.mockClear();
+      await run(["trigger", "sch-1", "-o", format]);
+      const stderr = stripAnsi(stderrSpy.mock.calls.map((c) => String(c[0])).join(""));
+      expect(stderr).toContain("Schedule sch-1 run is waiting for approval.");
+      expect(stderr).not.toContain("Schedule triggered");
+      expect(pollFn).toHaveBeenCalledWith(expect.anything(), "agent", "x", "run-1", "s-1");
+      expect(process.exitCode).toBe(4);
+    }
+  });
+
+  it("applies a --json field list", async () => {
+    await run(["trigger", "sch-1", "--json", "id,status"]);
+    const stdout = stdoutSpy.mock.calls.map((c) => String(c[0])).join("");
+    expect(JSON.parse(stdout)).toEqual({ id: "srun-1", status: "success" });
   });
 
   it("keeps an explicit --timeout as the bound", async () => {

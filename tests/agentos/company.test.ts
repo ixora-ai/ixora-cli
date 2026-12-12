@@ -430,7 +430,7 @@ describe("ixora company", () => {
       });
       await run("goals", "delete", PID, "--yes");
       expect(stderr()).toBe(
-        "Error: Routine r-1 is running. Wait for its run to finish, then archive the Goal again. `ixora company routines runs r-1` shows the run.\n",
+        "Error: Routine r-1 is running. Wait for its run to finish, or stop it with `ixora company routines cancel r-1`, then archive the Goal again.\n",
       );
       expect(process.exitCode).toBe(1);
     });
