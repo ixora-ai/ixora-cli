@@ -25,14 +25,15 @@ databasesCommand
   .argument("[db_id]", "Database ID (see `ixora status`)")
   .description(
     "Re-run schema migrations on one database or on every database the instance owns. " +
-      "The API migrates at boot, so this is for re-running after a failed migration " +
-      "or rolling back with --target-version. Covers the agentos-db table set; " +
+      "The API migrates its databases to the new version at boot after an upgrade, so this " +
+      "is for re-running after a failed boot migration. It is not a way back to an older " +
+      "image: restore the backup you took before the upgrade. Covers the agentos-db table set; " +
       "knowledge contents tables are migrated at boot only.",
   )
   .option("--all", "Migrate every local database the AgentOS owns")
   .option(
     "--target-version <version>",
-    "Migrate to this agno schema version (e.g. 2.5.6 to roll back) instead of the latest",
+    "Migrate to this agno schema version instead of the latest",
   )
   .action(async (dbId: string | undefined, _options, cmd) => {
     const opts = cmd.optsWithGlobals();
