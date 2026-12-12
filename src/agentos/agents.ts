@@ -681,27 +681,12 @@ agentsCommand
           if (!cached) return;
         }
 
-        if (options.confirm) {
-          if (!cached) {
-            writeError(
-              `No cached paused state for run ${runId}. The cache may have expired (>24h) or this run was never paused.`,
-            );
-            process.exitCode = 1;
-            return;
-          }
-          tools = buildConfirmPayload(cached.tools);
-          if (!sessionId && cached.session_id) sessionId = cached.session_id;
-        } else if (options.reject !== undefined) {
-          if (!cached) {
-            writeError(
-              `No cached paused state for run ${runId}. The cache may have expired (>24h) or this run was never paused.`,
-            );
-            process.exitCode = 1;
-            return;
-          }
-          const note =
-            typeof options.reject === "string" ? options.reject : undefined;
-          tools = buildRejectPayload(cached.tools, note);
+        if (cached && (options.confirm || options.reject !== undefined)) {
+          // Set by the cache or by the server read above, which exits when it finds nothing.
+          const note = typeof options.reject === "string" ? options.reject : undefined;
+          tools = options.confirm
+            ? buildConfirmPayload(cached.tools)
+            : buildRejectPayload(cached.tools, note);
           if (!sessionId && cached.session_id) sessionId = cached.session_id;
         } else if (toolResults) {
           tools = toolResults;

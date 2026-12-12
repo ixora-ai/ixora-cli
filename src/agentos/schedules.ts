@@ -1,4 +1,5 @@
 import { parseNonNegativeInt, parsePositiveInt } from "../lib/agentos-options.js";
+import chalk from "chalk";
 import { Command, Option } from "commander";
 import {
   getBaseUrl,
@@ -14,7 +15,7 @@ import {
   getOutputFormat,
   outputDetail,
   outputList,
-  printJson,
+  printJsonRecord,
   reportMutation,
   writeError,
   writeSuccess,
@@ -22,6 +23,9 @@ import {
 import { isPromptCancellation, jsonBody } from "../lib/agentos-admin.js";
 import type { AgentOSClient } from "@ibm/agentos-sdk";
 import { ago, PICK_LIMIT, pageChoices, pickArgument } from "../lib/agentos-pick.js";
+import { pollBackgroundRun } from "../lib/agentos-background.js";
+import { trackBackgroundRun } from "../lib/agentos-background-runs.js";
+import { EXIT_CODE_PAUSED, surfacePausedRun } from "../lib/agentos-stream.js";
 
 export const schedulesCommand = new Command("schedules").description(
   "Manage schedules",
@@ -232,7 +236,7 @@ schedulesCommand
       const client = getClient(cmd);
 
       let payload: Record<string, unknown> | undefined;
-      if (opts.payload) {
+      if (opts.payload !== undefined) {
         try {
           payload = JSON.parse(opts.payload);
         } catch {
@@ -251,7 +255,7 @@ schedulesCommand
         method: opts.method,
       };
       if (opts.description !== undefined) body.description = opts.description;
-      if (payload) body.payload = payload;
+      if (payload !== undefined) body.payload = payload;
       if (opts.timezone !== undefined) body.timezone = opts.timezone;
       if (opts.timeoutSeconds !== undefined) body.timeout_seconds = opts.timeoutSeconds;
       if (opts.maxRetries !== undefined) body.max_retries = opts.maxRetries;
@@ -322,7 +326,7 @@ schedulesCommand
       const client = getClient(cmd);
 
       let payload: Record<string, unknown> | undefined;
-      if (opts.payload) {
+      if (opts.payload !== undefined) {
         try {
           payload = JSON.parse(opts.payload);
         } catch {
@@ -340,7 +344,7 @@ schedulesCommand
       if (opts.endpoint !== undefined) body.endpoint = opts.endpoint;
       if (opts.method !== undefined) body.method = opts.method;
       if (opts.description !== undefined) body.description = opts.description;
-      if (payload) body.payload = payload;
+      if (payload !== undefined) body.payload = payload;
       if (opts.timezone !== undefined) body.timezone = opts.timezone;
       if (opts.timeoutSeconds !== undefined) body.timeout_seconds = opts.timeoutSeconds;
       if (opts.maxRetries !== undefined) body.max_retries = opts.maxRetries;
@@ -355,7 +359,7 @@ schedulesCommand
 
       const format = getOutputFormat(cmd);
       if (format === "json") {
-        printJson(scheduleRecord(result));
+        printJsonRecord(cmd, scheduleRecord(result));
         return;
       }
 
@@ -538,7 +542,7 @@ schedulesCommand
 
       const format = getOutputFormat(cmd);
       if (format === "json") {
-        printJson(result);
+        printJsonRecord(cmd, result as Record<string, unknown>);
         return;
       }
 
@@ -641,10 +645,28 @@ schedulesCommand
         process.exitCode = 1;
       };
 
+      // A paused run waits for a person to approve a tool call: say how to
+      // resolve it and exit 4, as `company routines trigger` does.
+      const reportPaused = async () => {
+        process.stderr.write(`${chalk.yellow(`Schedule ${id} run is waiting for approval.`)}\n`);
+        const target = /^\/(agents|teams|workflows)\/([^/]+)\/runs\/?$/.exec(String(schedule.endpoint ?? ""));
+        const runId = typeof run.run_id === "string" ? run.run_id : "";
+        if (target && runId) {
+          const kind = target[1].slice(0, -1) as "agent" | "team" | "workflow";
+          const resourceId = decodeURIComponent(target[2]);
+          const sessionId = typeof run.session_id === "string" && run.session_id ? run.session_id : null;
+          const executorRun = await pollBackgroundRun(client, kind, resourceId, runId, sessionId);
+          trackBackgroundRun(kind, resourceId, runId, sessionId, "PAUSED", `Schedule ${id}`);
+          surfacePausedRun(kind, resourceId, runId, sessionId, executorRun);
+        }
+        process.exitCode = EXIT_CODE_PAUSED;
+      };
+
       const format = getOutputFormat(cmd);
       if (format === "json") {
-        printJson(result);
+        printJsonRecord(cmd, run);
         if (failed) reportFailure();
+        else if (run.status === "paused") await reportPaused();
         return;
       }
 
@@ -678,6 +700,7 @@ schedulesCommand
         },
       );
       if (failed) reportFailure();
+      else if (run.status === "paused") await reportPaused();
       else writeSuccess("Schedule triggered.");
     } catch (err) {
       if (triggered && isTimeoutError(err)) {

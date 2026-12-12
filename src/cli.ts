@@ -48,6 +48,7 @@ import { tracesCommand } from "./agentos/traces.js";
 import { usersCommand } from "./agentos/users.js";
 import { workflowsCommand } from "./agentos/workflows.js";
 import { credentialOverride, instanceLabel } from "./lib/agentos-client.js";
+import { parsePositiveSeconds } from "./lib/agentos-options.js";
 import { setAgentOSContext } from "./lib/agentos-context.js";
 import { getOutputFormat } from "./lib/agentos-output.js";
 import { identityLine, signedInAs } from "./lib/identity.js";
@@ -276,7 +277,7 @@ export function createProgram(opts?: { featureConfigPath?: string }): Command {
     .option(
       "--timeout <seconds>",
       "Override request timeout in seconds",
-      (v: string) => Number.parseFloat(v),
+      parsePositiveSeconds,
     )
     .option("--no-color", "Disable color output")
     .option(

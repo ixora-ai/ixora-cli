@@ -32,7 +32,7 @@ const NAMESPACE_HELP =
   "'agent:<id>' (each _ in the id written as .) is one agent's own";
 
 /** `create`'s namespace help: the instance refuses a member's write into either. */
-const CREATE_NAMESPACE_HELP = `${NAMESPACE_HELP}; only an admin writes into 'shared' or 'agent:<id>'`;
+const CREATE_NAMESPACE_HELP = `Required. ${NAMESPACE_HELP}; only an admin writes into 'shared' or 'agent:<id>'`;
 
 /** Learning types that keep one record per identity (agno upserts them). */
 const IDENTITY_KEYED_TYPES = [

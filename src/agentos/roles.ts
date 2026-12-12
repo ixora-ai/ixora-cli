@@ -585,7 +585,26 @@ rolesCommand
         roleName === undefined ? undefined : client.request<Role>("GET", rolePath(roleName)),
       ]);
       if (getOutputFormat(cmd) !== "table") {
-        printJson(catalog);
+        if (!role) {
+          printJson(catalog);
+          return;
+        }
+        // With --role, each cell says whether the role grants it, in place of
+        // the caller's own `held`.
+        const granted = grants(role);
+        printJson({
+          role: role.name,
+          resources: catalog.resources.map((row) => ({
+            resource: row.resource,
+            actions: Object.fromEntries(
+              Object.entries(row.actions).map(([action, cell]) => {
+                const { held: _held, ...rest } = cell as ScopeCell;
+                return [action, { ...rest, granted: granted(cell as ScopeCell) }];
+              }),
+            ),
+          })),
+          per_resource: role.scopes.filter((s) => s.split(":").length === 3),
+        });
         return;
       }
       const lines = [

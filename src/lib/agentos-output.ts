@@ -406,6 +406,14 @@ export function calculateColWidths(
 }
 
 /**
+ * Write one record as JSON, projected to a `--json <fields>` list when given.
+ */
+export function printJsonRecord(cmd: Command, data: Record<string, unknown>): void {
+  const fields = getJsonFields(cmd);
+  printJson(fields ? selectFields(data, fields) : data);
+}
+
+/**
  * Render a single record as either JSON or a key-value table.
  */
 export function outputDetail(
@@ -421,13 +429,7 @@ export function outputDetail(
   let format = getOutputFormat(cmd);
   if (format === "compact") format = "json";
   if (format === "json") {
-    const fields = getJsonFields(cmd);
-    if (fields) {
-      const filtered = selectFields(data, fields);
-      process.stdout.write(`${JSON.stringify(filtered, null, 2)}\n`);
-      return;
-    }
-    process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+    printJsonRecord(cmd, data);
     return;
   }
 

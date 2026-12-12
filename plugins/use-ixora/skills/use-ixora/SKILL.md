@@ -82,7 +82,7 @@ Always ask the CLI for JSON and parse it; never read or parse the table output.
 
 - End every command you run with `--json`, or `--json id,name` to keep only those fields, and parse the result with `jq`. Do not use `-o table` or `-o wide`: tables shorten ids, cut long values, hide columns and show relative times, so a table is not safe to read or parse. Write your own summary of the parsed JSON for the user.
 - Put `--json` last, or before `--`: it takes the next word as its field list. A field list that matches nothing prints a warning on stderr; run with bare `--json` to see the real field names (traces use `trace_id`, not `id`).
-- Exit codes: `0` success, `1` refused or bad input, `2` server or network failure or a run that ended in error, `4` paused for approval. `schedules trigger` exits `0` for a paused run, and `company routines trigger` and `company tasks start` exit `1` for a failed or cancelled run.
+- Exit codes: `0` success, `1` refused or bad input, `2` server or network failure or a run that ended in error, `4` paused for approval. `schedules trigger`, `company routines trigger` and `company tasks start` exit `1` for a failed or cancelled run.
 - Times in JSON: `created_at` in the `--json` output of `agents run` and `agents runs <run_id>` (teams too), and the `created_at`, `updated_at`, `triggered_at`, `completed_at` and `next_run_at` of schedules and Company records, are epoch seconds in UTC. Convert one with `jq '.created_at | todate'`, not by hand, and give the time as UTC. `sessions` and `traces` output has ISO 8601 times, a run's `created_at` in `sessions runs` included.
 
 ## Rules that are easy to get wrong

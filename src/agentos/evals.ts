@@ -1,4 +1,4 @@
-import { parseNonNegativeInt, parsePositiveInt } from "../lib/agentos-options.js";
+import { parseNonNegativeInt, parsePositiveInt, parseThreshold } from "../lib/agentos-options.js";
 import { Command, Option } from "commander";
 import { getClient, instanceLabel, urlContext } from "../lib/agentos-client.js";
 import { handleError } from "../lib/agentos-errors.js";
@@ -256,8 +256,8 @@ evalsCommand
   )
   .option(
     "--threshold <n>",
-    "Score threshold (1-10), only with numeric scoring",
-    (v: string) => Number.parseFloat(v),
+    "Score threshold, an integer from 1 to 10, only with numeric scoring",
+    parseThreshold,
   )
   .option(
     "--warmup-runs <n>",

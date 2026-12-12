@@ -175,12 +175,12 @@ function companyMessage(cmd: Command, status: number, detail: string, listComman
     const duplicate = /^Schedule with name '([^.']*)\.(.*)' already exists$/.exec(detail);
     if (duplicate) return `A Routine named '${duplicate[2]}' already exists on Goal ${duplicate[1]}.`;
     if (detail.startsWith("Wait for the run to stop")) {
-      return "A run of this Routine is in progress. Wait for it to finish, then try again.";
+      return `A run of this Routine is in progress. Wait for it to finish, or stop it with \`ixora company routines cancel ${cmd.args[0] || "<id>"}\`, then try again.`;
     }
-    // A Goal archive refused while one of its Routines runs. agno suggests a cancel the CLI has no command for.
+    // A Goal archive refused while one of its Routines runs.
     const running = /^Routine (\S+) is running\. Wait for it to finish or cancel it before deleting its Goal\.$/.exec(detail);
     if (running) {
-      return `Routine ${running[1]} is running. Wait for its run to finish, then archive the Goal again. \`ixora company routines runs ${running[1]}\` shows the run.`;
+      return `Routine ${running[1]} is running. Wait for its run to finish, or stop it with \`ixora company routines cancel ${running[1]}\`, then archive the Goal again.`;
     }
     if (/ is not archived$/.test(detail)) return `${detail}.`;
     const id = cmd.args[0] || "<id>";
@@ -1090,6 +1090,19 @@ for (const [verb, description, done] of [
       }
     });
 }
+
+routinesCommand
+  .command("cancel")
+  .argument("<id>", "Routine ID")
+  .description("Cancel a Routine's running run; a live run stops at its next checkpoint")
+  .action(async (id: string, _options, cmd: Command) => {
+    try {
+      await getClient(cmd).request<JsonObject>("POST", idPath("routines", id, "/cancel"));
+      reportMutation(cmd, { routine_id: id, action: "cancelled" }, `Cancelled the running run of Routine ${id}.`);
+    } catch (err) {
+      fail(cmd, err, ROUTINES_LIST);
+    }
+  });
 
 routinesCommand
   .command("runs")
