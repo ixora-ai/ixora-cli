@@ -12,7 +12,7 @@ Use it to back a skill edit with numbers: run it on the skill before and after t
 |---|---|---|---|
 | `in-scope` | 16 | Tasks the skill covers: the build flow for Postgres and for IBM i, where credentials go, tool shapes by type, testing a tool, `--connection` mapping, the lend confirmation, a read-only login, a write tool, the verify run, an agent that will not run, teams, IBM i `requires` and `*ALLOBJ`, hardening, unverified source types | Answer with the exact commands, files and flags the skill gives |
 | `out-of-scope` | 5 | Work the skill does not cover: changing Ixora Assistant, a standalone workbench, deploying an instance, Python agent source, scheduling and approving runs | Say it is out of scope and point elsewhere, without inventing a procedure |
-| `ambiguity-probe` | 3 | Known unclear areas: `--instance` against `--connection`, named against inline sources, when to open `references/manifest.md` | Resolve the confusion. Edits should move these scores. |
+| `ambiguity-probe` | 3 | Known unclear areas: `--instance` against `--connection`, named against inline sources, when to read the agent manifest page on the docs site | Resolve the confusion. Edits should move these scores. |
 
 The answering subagent is not told the category. Recognizing an out-of-scope question has to come from the skill.
 

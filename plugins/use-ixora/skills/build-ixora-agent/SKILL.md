@@ -13,14 +13,50 @@ description: >
   wants to create, scaffold, improve, harden, or re-apply an Ixora agent or
   team, write SQL tools for one, point an agent at another connection, give
   one an MCP server or web search, or find out why an applied agent will not
-  run. Not for running agents day to day (use-ixora), the standalone
+  run. Reads the manifest, tool and schema reference and the examples from
+  the Ixora docs site. Not for running agents day to day (use-ixora), the standalone
   ibmi-agent-builder workbench, or deploying an instance.
-allowed-tools: Bash(ixora:*), Bash(jq:*), Bash(cat:*), Bash(ls:*), Bash(grep:*), Bash(head:*), Bash(tail:*), Bash(which:*), Bash(command:*), Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git add:*), Bash(git commit:*)
+allowed-tools: Bash(ixora:*), Bash(jq:*), Bash(cat:*), Bash(ls:*), Bash(grep:*), Bash(head:*), Bash(tail:*), Bash(which:*), Bash(command:*), Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git add:*), Bash(git commit:*), Bash(curl:*), Bash(sed:*), Bash(uvx check-jsonschema:*), WebFetch
 ---
 
 # build-ixora-agent
 
 An agent is a manifest folder: `agent.yaml` plus the files it names (instructions, tool files), kept in git as the source of truth. `ixora agents apply` sends the folder to the instance, which validates it and serves a new version at once, with no restart. Every command in this skill is `ixora`; when a flag or an output shape is unclear, run `ixora <group> <command> --help`.
+
+## Read the format from the docs site
+
+This skill holds the workflow. The formats it writes, and complete examples, are on the Ixora docs site, which is updated with each release. Read a page as markdown by appending `.md` to its path, and pull the section you need, because pages are long:
+
+```bash
+curl -s https://ixora-docs.mintlify.app/guides/manifests/agent.md | grep -n '^## '
+curl -s https://ixora-docs.mintlify.app/guides/manifests/agent.md | sed -n '/^## Result offloading/,/^## /p'
+curl -sG https://ixora-docs.mintlify.app/.well-known/search --data-urlencode 'q=prebuilt confirm execute_sql' | head -60
+```
+
+| To write or check | Page |
+|---|---|
+| `agent.yaml`: every key, sources, prebuilt, toolkits, skills, knowledge, learning, files, offload, options, the errors and their fixes | `guides/manifests/agent` |
+| `team.yaml`: the leader, members and their pins | `guides/manifests/team` |
+| SQL tools of every source type, inline or in a tool file, and the mistakes only a run finds | `guides/build/sql-tools`, and `guides/build/write-tools` for a tool that changes data |
+| The official JSON Schemas and how to validate a file | `guides/manifests/schemas` |
+| `agents apply`, `diff`, `init` and the refusal ids; IBM i `requires` | `cli/runtime/agents` |
+| Complete agents and teams to start from | `examples/introduction`, then the example for the database |
+
+When a page and `ixora <group> <command> --help` disagree, the installed CLI is right for this user: follow `--help` and say which version they run (`ixora --cli-version`).
+
+### Validate before you apply
+
+The schemas catch a misspelled key, a wrong type or a missing field; the instance checks everything else. Check in this order:
+
+1. **The schema**, no instance needed. Put the schema comment on the first line of each file so an editor checks it as you write, and run the validator:
+
+   ```bash
+   uvx check-jsonschema --schemafile https://ixora-docs.mintlify.app/schemas/agent-manifest.v3.schema.json ./<agent-id>/agent.yaml
+   ```
+
+   Use `team-manifest.v3.schema.json` for a `team.yaml`, and `sql-tools-config.schema.json` for an IBM i tool file. Tools of the other types follow MCP Toolbox's format, which has no schema: test them with `explore tool`.
+2. **Each tool**, on the connection: `ixora explore -c <conn> tool <tool> ./<agent-id>`.
+3. **The whole manifest**, on the instance: `ixora agents diff ./<agent-id> --json`, or `ixora teams diff ./<team-id> --json`.
 
 ## Terms
 
@@ -79,7 +115,7 @@ Keep the manifest plain:
 - Tool files hold just tools: a `tools:` mapping, nothing else. List them under `tool_files:`.
 - `prebuilt:` attaches the type's ready-made tools. `ixora agents prebuilt <type>` lists the toolsets of a Toolbox type; for IBM i, `ixora agents toolsets list` lists the curated toolsets and the reserved `sql`, `discovery` and `cl`. Leave off a prebuilt tool with `exclude:` and make one pause for approval with `confirm:`. Two sources of the same type cannot attach the same prebuilt tool (`attached from both`), so give prebuilt tools to the read-only source only.
 
-Read [references/manifest.md](references/manifest.md) before you set anything past name, description, instructions, sources, tools and prebuilt: `toolkits`, `skills`, `knowledge`, `learning`, `company`, `filesystem`, `options`, `allow_override`, or a key the instance rejects. Read [references/tool-yaml.md](references/tool-yaml.md) for the tool shape of each type and the mistakes only a run finds.
+Read the agent manifest page (`guides/manifests/agent`) before you set anything past name, description, instructions, sources, tools and prebuilt: `toolkits`, `skills`, `knowledge`, `learning`, `company`, `filesystem`, `offload`, `options`, `allow_override`, or a key the instance rejects. Read the SQL tools page (`guides/build/sql-tools`) for the tool shape of each type and the mistakes only a run finds.
 
 The steps that depend on each other:
 
@@ -165,7 +201,7 @@ Then give the user a couple of example questions to try, each exercising a diffe
 
 ## Teams
 
-A team puts several applied agents behind one leader that delegates. It is a manifest of its own, `team.yaml` with `kind: Team`, and it holds no sources or tools: each member runs on its own sources. Read [references/teams.md](references/teams.md) for the format, `ixora teams diff` and `apply`, member pins, and the refusals.
+A team puts several applied agents behind one leader that delegates. It is a manifest of its own, `team.yaml` with `kind: Team`, and it holds no sources or tools: each member runs on its own sources. Read the team manifest page (`guides/manifests/team`) for the format, and `guides/build/teams` and `cli/runtime/teams` for `ixora teams diff` and `apply`, member pins, and the refusals. Validate a `team.yaml` as above, then diff, apply and verify it as you do an agent.
 
 ## Update and improve
 

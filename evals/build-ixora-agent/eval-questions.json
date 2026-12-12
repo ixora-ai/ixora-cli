@@ -30,7 +30,7 @@
       "id": "tool-shape-by-type",
       "category": "in-scope",
       "question": "How do I write a named SQL tool with an integer parameter for a MySQL source, and how is that different on IBM i?",
-      "rubric": "A tool under `tools:` (or a tool file listed in `tool_files`) keyed by name, with `type: mysql-sql`, `source: <source name>`, `description`, `statement` with `?` placeholders in parameter order, and `parameters` as a list of objects each with `name`, `type` (`integer`) and `description`. Quote descriptions that contain commas inside a flow mapping. On IBM i: `type: ibmi-sql`, `:name` placeholders matching parameter names, the sql-tools-config schema validated on diff, numeric bounds are `min`/`max` (not `minimum`/`maximum`), lowercase types (`number` is invalid), `default` written in the declared type; `profile:` and `security:` are refused. A Toolbox tool's fields are parsed only when it runs, so `explore tool` is what catches them (`RUNTIME_TOOLBOX_UNAVAILABLE` with Toolbox's parse error). Cite references/tool-yaml.md."
+      "rubric": "A tool under `tools:` (or a tool file listed in `tool_files`) keyed by name, with `type: mysql-sql`, `source: <source name>`, `description`, `statement` with `?` placeholders in parameter order, and `parameters` as a list of objects each with `name`, `type` (`integer`) and `description`. Quote descriptions that contain commas inside a flow mapping. On IBM i: `type: ibmi-sql`, `:name` placeholders matching parameter names, the sql-tools-config schema validated on diff, numeric bounds are `min`/`max` (not `minimum`/`maximum`), lowercase types (`number` is invalid), `default` written in the declared type; `profile:` and `security:` are refused. A Toolbox tool's fields are parsed only when it runs, so `explore tool` is what catches them (`RUNTIME_TOOLBOX_UNAVAILABLE` with Toolbox's parse error). Cite the docs site's SQL tools page (guides/build/sql-tools)."
     },
     {
       "id": "test-tool-before-apply",
@@ -78,7 +78,7 @@
       "id": "teams",
       "category": "in-scope",
       "question": "I have a Postgres sales agent and an IBM i operations agent. How do I give users one entry point that uses both?",
-      "rubric": "A team manifest `team.yaml`: `apiVersion: ixora/v3`, `kind: Team`, id, name, description, instructions (inline or `{file}`), optional `model`, `mode` (coordinate default, route, broadcast) and `members` (1-32 applied ixora/v3 agent ids). No sources or tools: each member runs on its own connections. `ixora teams diff` then `ixora teams apply`; actions created/updated/repinned/unchanged; members are pinned at their current version, so re-apply the team after a member changes (states current, stale, blocked with `409 sources_changed`, gone, hidden in `teams get --json` member_pins). Applying and running need `agents:<id>:run` on every member (`403 member_run_denied`). Verify with `ixora teams run <id> '<q>' --session-id <new> -o compact`; a member pause pauses the team, continued with `teams continue … --session-id <id> --confirm` (or `--requirements`) on the user's yes. Cite references/teams.md."
+      "rubric": "A team manifest `team.yaml`: `apiVersion: ixora/v3`, `kind: Team`, id, name, description, instructions (inline or `{file}`), optional `model`, `mode` (coordinate default, route, broadcast) and `members` (1-32 applied ixora/v3 agent ids). No sources or tools: each member runs on its own connections. `ixora teams diff` then `ixora teams apply`; actions created/updated/repinned/unchanged; members are pinned at their current version, so re-apply the team after a member changes (states current, stale, blocked with `409 sources_changed`, gone, hidden in `teams get --json` member_pins). Applying and running need `agents:<id>:run` on every member (`403 member_run_denied`). Verify with `ixora teams run <id> '<q>' --session-id <new> -o compact`; a member pause pauses the team, continued with `teams continue … --session-id <id> --confirm` (or `--requirements`) on the user's yes. Cite the docs site's team manifest page (guides/manifests/team)."
     },
     {
       "id": "ibmi-requires",
@@ -149,8 +149,8 @@
     {
       "id": "amb-when-manifest-ref",
       "category": "ambiguity-probe",
-      "question": "When do I need to open references/manifest.md rather than work from SKILL.md alone?",
-      "rubric": "Before setting anything past name, description, instructions, sources, tools and prebuilt: toolkits, skills, knowledge, learning, company, filesystem, options, allow_override, or when the instance rejects a key. It lists every valid top-level key and the error-to-fix table. Tool shapes are in references/tool-yaml.md, explore per type in introspection.md."
+      "question": "When do I need to read the docs site's agent manifest page rather than work from SKILL.md alone?",
+      "rubric": "Before setting anything past name, description, instructions, sources, tools and prebuilt: toolkits, skills, knowledge, learning, company, filesystem, options, allow_override, or when the instance rejects a key. That page (guides/manifests/agent) lists every key and the error-to-fix table, and the schema is at /schemas/agent-manifest.v3.schema.json. Tool shapes are on guides/build/sql-tools, explore per type in references/introspection.md."
     }
   ]
 }
