@@ -52,7 +52,7 @@ interface Page {
 
 const SOURCE_TYPES = ["git", "github", "markdown", "website", "slack"] as const;
 const TEMPLATES = ["refresh", "intake", "summary"] as const;
-const ROUTINE_SKILLS = ["scan-sources", "propose-task"] as const;
+const ROUTINE_SKILLS = ["scan-sources", "propose-task", "report-finding"] as const;
 const EXECUTOR_TYPES = ["agent", "team", "workflow"] as const;
 const GOAL_SORT = ["created_at", "updated_at"] as const;
 const ROUTINE_SORT = ["created_at", "updated_at", "next_run_at", "schedule_type", "enabled"] as const;
@@ -80,7 +80,7 @@ const PROJECTS_LIST = "ixora company projects list";
 const TASKS_LIST = "ixora company tasks list";
 
 export const companyCommand = new Command("company").description(
-  "Manage Company OS: company details, Goals, Sources, Routines, Projects, Tasks and what needs attention",
+  "Manage Company OS: company details, Goals, Sources, Routines, Projects, Tasks, Findings and what needs attention",
 );
 
 // ── shared helpers ─────────────────────────────────────────────────────────
@@ -2435,7 +2435,7 @@ async function readFile(
 // ── attention: what waits on a person ────────────────────────────────────
 
 const ATTENTION_VIEWS = ["me", "shared", "team", "all"] as const;
-const ATTENTION_KINDS = ["project_proposed", "proposed", "needs_input", "in_review", "failed"] as const;
+const ATTENTION_KINDS = ["project_proposed", "proposed", "needs_input", "in_review", "failed", "finding"] as const;
 const CREATOR_TYPES = ["user", "routine", "schedule", "service_account", "unknown"] as const;
 
 const attentionCommand = companyCommand
@@ -2530,6 +2530,134 @@ attentionFilters(
     fail(cmd, err);
   }
 });
+
+// ── findings: what Routines and agents learned ───────────────────────────
+
+const findingsCommand = companyCommand
+  .command("findings")
+  .description("Read the Findings Routines and agents reported, and acknowledge them");
+
+/** Who reported a Finding: the agent, else the Routine. */
+function reporter(finding: JsonObject): string {
+  if (finding.agent_id) return `agent:${str(finding.agent_id)}`;
+  if (finding.team_id) return `team:${str(finding.team_id)}`;
+  return finding.routine_id ? `routine:${str(finding.routine_id)}` : "";
+}
+
+/** One line per evidence item: the Source or agent tool it came from, and its link when it has one. */
+function evidenceLines(finding: JsonObject): string {
+  const items = Array.isArray(finding.evidence) ? (finding.evidence as JsonObject[]) : [];
+  return items.map((item) => [str(item.source_id), str(item.link)].filter((part) => part !== "").join(" ")).join("\n");
+}
+
+findingsCommand
+  .command("list")
+  .description("List Findings, newest first: a Goal's, a Routine's, or the company-wide ones")
+  .option("--goal <id>", "Only this Goal's Findings")
+  .option("--routine <id>", "Only Findings this Routine reported, across its runs")
+  .option("--pending", "Only Findings nobody has acknowledged")
+  .option("--limit <n>", "Results per page", parsePositiveInt, 20)
+  .option("--page <n>", "Page number", parsePositiveInt, 1)
+  .action(async (_options, cmd: Command) => {
+    try {
+      const opts = cmd.opts<{ goal?: string; routine?: string; pending?: boolean; limit: number; page: number }>();
+      const base = opts.goal ? idPath("goals", opts.goal, "/findings") : "/company/findings";
+      const result = await getClient(cmd).request<Page>(
+        "GET",
+        path(base, {
+          routine_id: opts.routine,
+          acknowledged: opts.pending ? "false" : undefined,
+          limit: opts.limit,
+          page: opts.page,
+        }),
+      );
+      const data = result.data ?? [];
+      const rows =
+        getOutputFormat(cmd) === "table"
+          ? data.map((f) => ({
+              id: str(f.id),
+              title: str(f.title),
+              goal_id: str(f.goal_id),
+              reported_by: reporter(f),
+              created_at: time(f.created_at),
+              acknowledged: f.acknowledged_at ? "yes" : "",
+            }))
+          : data;
+      await outputList(cmd, rows, {
+        columns: ["ID", "TITLE", "GOAL", "REPORTED BY", "REPORTED", "ACKNOWLEDGED"],
+        keys: ["id", "title", "goal_id", "reported_by", "created_at", "acknowledged"],
+        meta: result.meta,
+      });
+    } catch (err) {
+      fail(cmd, err);
+    }
+  });
+
+findingsCommand
+  .command("get")
+  .argument("<id>", "Finding ID")
+  .description("Show a Finding: what was found, why it matters, and its evidence")
+  .action(async (id: string, _options, cmd: Command) => {
+    try {
+      const finding = await getClient(cmd).request<JsonObject>("GET", idPath("findings", id));
+      if (getOutputFormat(cmd) !== "table") {
+        outputDetail(cmd, finding, { labels: [], keys: [] });
+        return;
+      }
+      outputDetail(
+        cmd,
+        {
+          id: str(finding.id),
+          title: str(finding.title),
+          goal_id: str(finding.goal_id),
+          reported_by: reporter(finding),
+          routine_id: str(finding.routine_id),
+          run_id: str(finding.run_id),
+          created_at: time(finding.created_at),
+          acknowledged_at: time(finding.acknowledged_at),
+          finding: str(finding.finding),
+          why_it_matters: str(finding.why_it_matters),
+          uncertainty: str(finding.uncertainty),
+          recommendation: str(finding.recommendation),
+          evidence: evidenceLines(finding),
+        },
+        {
+          labels: ["ID", "Title", "Goal", "Reported by", "Routine", "Run ID", "Reported", "Acknowledged", "Finding", "Why it matters", "Uncertainty", "Recommendation", "Evidence"],
+          keys: ["id", "title", "goal_id", "reported_by", "routine_id", "run_id", "created_at", "acknowledged_at", "finding", "why_it_matters", "uncertainty", "recommendation", "evidence"],
+        },
+      );
+    } catch (err) {
+      fail(cmd, err);
+    }
+  });
+
+findingsCommand
+  .command("ack")
+  .argument("[id]", "Finding ID; omit it with --goal or --all")
+  .description("Acknowledge a Finding, or every pending Finding of a Goal or of the company")
+  .option("--goal <id>", "Acknowledge every pending Finding of this Goal")
+  .option("--all", "Acknowledge every pending company-wide Finding")
+  .action(async (id: string | undefined, _options, cmd: Command) => {
+    try {
+      const opts = cmd.opts<{ goal?: string; all?: boolean }>();
+      if ([id !== undefined, opts.goal !== undefined, opts.all === true].filter(Boolean).length !== 1) {
+        throw new ConfigError("Pass a Finding ID, --goal <id> or --all.");
+      }
+      const client = getClient(cmd);
+      if (id !== undefined) {
+        const finding = await client.request<JsonObject>("POST", idPath("findings", id, "/acknowledge"));
+        reportMutation(cmd, finding, `Acknowledged Finding ${str(finding.title)} (${str(finding.id)}).`);
+        return;
+      }
+      const result = await client.request<JsonObject>(
+        "POST",
+        opts.goal ? idPath("goals", opts.goal, "/findings/acknowledge") : "/company/findings/acknowledge",
+      );
+      reportMutation(cmd, result, `Acknowledged ${str(result.acknowledged ?? 0)} Finding(s).`);
+    } catch (err) {
+      fail(cmd, err);
+    }
+  });
 
 // ── apply ──────────────────────────────────────────────────────────────────
 

@@ -845,7 +845,7 @@ describe("ixora company", () => {
     });
 
     it.each([
-      ["an unknown skill", ["--skill", "triage"], "Expected one of: scan-sources, propose-task."],
+      ["an unknown skill", ["--skill", "triage"], "Expected one of: scan-sources, propose-task, report-finding."],
       ["a skill given twice", ["--skill", "scan-sources", "--skill", "scan-sources"], "scan-sources is given twice."],
     ])("create refuses %s before any request", async (_label, flags, message) => {
       await run("routines", "create", "--goal", PID, "--name", "n", ...flags);
@@ -2730,6 +2730,67 @@ describe("ixora company", () => {
       await run("attention", "counts", "--kind", "blocked");
       expect(requestFn).not.toHaveBeenCalled();
       expect(process.exit).toHaveBeenCalledWith(1);
+    });
+  });
+
+  // ── findings ──────────────────────────────────────────────────────────────
+
+  describe("findings", () => {
+    const FINDING = {
+      id: "f-1",
+      goal_id: PID,
+      routine_id: "r-1",
+      agent_id: "shop-watch",
+      run_id: "run-1",
+      key: "cancel-spike",
+      title: "Cancellations rose to 31 percent",
+      finding: "31 percent of today's orders were cancelled.",
+      why_it_matters: "The Goal keeps cancellations under 10 percent.",
+      uncertainty: null,
+      recommendation: "Check the payment provider.",
+      evidence: [{ source_id: "agent:shop-watch/cancel_rate", link: null, content_hash: "h" }],
+      created_at: T,
+      acknowledged_at: null,
+    };
+
+    it("list reads a Goal's pending Findings and shows who reported them", async () => {
+      serve({ [`GET /company/goals/${PID}/findings?acknowledged=false&limit=20&page=1`]: { data: [FINDING], meta: META } });
+      await run("findings", "list", "--goal", PID, "--pending", "-o", "table");
+      expect(stdout()).toMatch(/f-1\s+Cancellations rose to 31 percent/);
+      expect(stdout()).toContain("agent:shop-watch");
+    });
+
+    it("list reads company-wide or one Routine's Findings", async () => {
+      serve({ "GET /company/findings?routine_id=r-1&limit=20&page=1": { data: [FINDING], meta: META } });
+      await run("findings", "list", "--routine", "r-1", "-o", "json");
+      expect(JSON.parse(stdout())).toEqual({ data: [FINDING], meta: META });
+    });
+
+    it("get shows the finding and its evidence", async () => {
+      serve({ "GET /company/findings/f-1": FINDING });
+      await run("findings", "get", "f-1", "-o", "table");
+      expect(stdout()).toContain("Why it matters");
+      expect(stdout()).toContain("agent:shop-watch/cancel_rate");
+      expect(stdout()).toContain("Check the payment provider.");
+    });
+
+    it("ack acknowledges one Finding or a Goal's", async () => {
+      serve({
+        "POST /company/findings/f-1/acknowledge": { ...FINDING, acknowledged_at: T },
+        [`POST /company/goals/${PID}/findings/acknowledge`]: { acknowledged: 2 },
+      });
+      await run("findings", "ack", "f-1", "-o", "table");
+      expect(stderr() + stdout()).toContain("Acknowledged Finding Cancellations rose to 31 percent");
+      await run("findings", "ack", "--goal", PID, "-o", "table");
+      expect(stderr() + stdout()).toContain("Acknowledged 2 Finding(s).");
+    });
+
+    it("ack needs exactly one of an ID, --goal or --all", async () => {
+      await run("findings", "ack");
+      await run("findings", "ack", "f-1", "--all");
+      expect(requestFn).not.toHaveBeenCalled();
+      expect(stderr()).toContain("Error: Pass a Finding ID, --goal <id> or --all.");
+      expect(process.exitCode).toBe(1);
     });
   });
 });
