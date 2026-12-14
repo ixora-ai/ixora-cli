@@ -2435,7 +2435,7 @@ async function readFile(
 // ── attention: what waits on a person ────────────────────────────────────
 
 const ATTENTION_VIEWS = ["me", "shared", "team", "all"] as const;
-const ATTENTION_KINDS = ["project_proposed", "proposed", "needs_input", "in_review", "failed"] as const;
+const ATTENTION_KINDS = ["project_proposed", "proposed", "needs_input", "in_review", "failed", "finding"] as const;
 const CREATOR_TYPES = ["user", "routine", "schedule", "service_account", "unknown"] as const;
 
 const attentionCommand = companyCommand
