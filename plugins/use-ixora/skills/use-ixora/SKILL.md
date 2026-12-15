@@ -56,14 +56,16 @@ The Ixora docs site, https://ixora-docs.mintlify.app, holds the CLI reference (e
 
 - **List every page** with its one-line summary at https://ixora-docs.mintlify.app/llms.txt. Do not fetch `llms-full.txt`: it is the whole site in one file, over 1 MB.
 
-The site is organized in four parts:
+The site has six tabs. `home/features` lists every task with the page to start from, so read it when you do not know where a topic lives. Every page ends with a `Next steps` table whose first row is the next page in the sidebar.
 
-| Part | Paths | Read it for |
+| Tab | Paths | Read it for |
 |---|---|---|
-| CLI reference | `cli/overview`, `cli/instances`, `cli/runtime/<group>` (one page per command group, such as `cli/runtime/connections`) | Exact flags, output fields, exit codes, refusals and scopes |
-| Guides | `guides/cli/*` (running agents, inspecting runs, scripting), `guides/build/*`, `guides/setup/*`, `guides/deploy/*`, `guides/connect/*`, `guides/automate/*` | How to do a task end to end |
-| Concepts and features | `home/*`, `features/*` | What a part of Ixora is and how the parts relate |
+| Get started | `home/*` | What Ixora is, install, the Quickstart, and how the parts relate |
+| Build agents | `guides/build/*`, `guides/manifests/*`, `features/supported-databases` | Writing, testing, and changing agents and teams; every manifest key; which database types work |
+| Use agents | `guides/cli/*` (running agents, approvals, inspecting runs, scripting), `guides/automate/*`, `guides/connect/*` | Running and approving, schedules and Company OS, MCP, ACP, the web UI and Slack |
+| Deploy and operate | `guides/deploy/*`, `guides/setup/*` | Deploying an instance, models, members and service accounts |
 | Examples | `examples/*` | Complete agents and teams for Postgres, MySQL, SQLite and IBM i |
+| Reference | `cli/overview`, `cli/instances`, `cli/runtime/<group>` (one page per command group, such as `cli/runtime/connections`) | Exact flags, output fields, exit codes, refusals and scopes |
 
 A local instance is set up from `home/installation`. Global options, output formats and exit codes are in `cli/overview`.
 
