@@ -63,7 +63,7 @@ The site has six tabs. `home/features` lists every task with the page to start f
 | Get started | `home/*` | What Ixora is, install, the Quickstart, and how the parts relate |
 | Build agents | `guides/build/*`, `guides/manifests/*`, `features/supported-databases` | Writing, testing, and changing agents and teams; every manifest key; which database types work |
 | Use agents | `guides/cli/*` (running agents, approvals, inspecting runs, scripting), `guides/automate/*`, `guides/connect/*` | Running and approving, schedules and Company OS, MCP, ACP, the web UI and Slack |
-| Deploy and operate | `guides/deploy/*`, `guides/setup/*` | Deploying an instance, models, members and service accounts |
+| Deploy and operate | `guides/deploy/*`, `guides/setup/*`, `home/admins-and-members` | Deploying an instance, models, admins and members, and service accounts |
 | Examples | `examples/*` | Complete agents and teams for Postgres, MySQL, SQLite and IBM i |
 | Reference | `cli/overview`, `cli/instances`, `cli/runtime/<group>` (one page per command group, such as `cli/runtime/connections`) | Exact flags, output fields, exit codes, refusals and scopes |
 
