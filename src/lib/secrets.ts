@@ -124,13 +124,6 @@ export function keyringAvailable(): boolean {
   return keyringStatus().available;
 }
 
-/** Test hook: clear the cached load/probe state. */
-export function resetKeyringCache(): void {
-  entryCtor = undefined;
-  probeStatus = undefined;
-  loadError = "";
-}
-
 function keyringGet(account: string): string {
   const Entry = loadKeyring();
   if (!Entry) {

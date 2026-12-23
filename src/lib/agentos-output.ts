@@ -531,14 +531,6 @@ export function writeWarning(msg: string): void {
 }
 
 /**
- * Mask an API key for safe display.
- */
-export function maskKey(key: string | undefined | null): string {
-  if (!key) return "(not set)";
-  return `${key.slice(0, 3)}...${key.slice(-4)}`;
-}
-
-/**
  * Handle --no-color flag by setting NO_COLOR env var so chalk auto-disables.
  */
 export function handleNoColorFlag(cmd: Command): void {
