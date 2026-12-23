@@ -34,6 +34,9 @@ const LIST = `${CLI_NAME} mcp tools list`;
 
 const toolPath = (name: string): string => `/mcp-tools/${encodeURIComponent(name)}`;
 
+/** What a 404 on a tool's own route says is missing. */
+const toolContext = (name: string | undefined) => ({ resource: "MCP tool", identifier: name, listCommand: LIST });
+
 async function fetchTools(cmd: Command): Promise<McpTools> {
   return getClient(cmd).request<McpTools>("GET", "/mcp-tools");
 }
@@ -81,7 +84,14 @@ mcpToolsCommand
           `A client sees it when its role can run the ${tool.kind}.`,
       );
     } catch (err) {
-      handleError(err, urlContext(cmd));
+      handleError(err, {
+        ...urlContext(cmd),
+        ...(what && {
+          resource: what.kind === "agent" ? "Published agent" : "Published team",
+          identifier: what.id,
+          listCommand: `${CLI_NAME} ${what.kind}s list`,
+        }),
+      });
     }
   });
 
@@ -156,7 +166,7 @@ mcpToolsCommand
         `Updated the MCP tool ${name}${tool.name === name ? "" : `, now ${tool.name},`} on ${instanceLabel(cmd)}.`,
       );
     } catch (err) {
-      handleError(err, urlContext(cmd));
+      handleError(err, { ...urlContext(cmd), ...toolContext(name) });
     }
   });
 
@@ -165,8 +175,8 @@ mcpToolsCommand
   .argument("[tool]", "The tool's name; omit it to choose in a terminal")
   .description("Withdraw a published tool; its agent or team stays")
   .action(async (given: string | undefined, _options, cmd: Command) => {
+    let name = given;
     try {
-      let name = given;
       if (name === undefined) {
         if (!canPick(cmd)) throw needArgument("<tool>", LIST);
         const { tools } = await fetchTools(cmd);
@@ -188,7 +198,7 @@ mcpToolsCommand
       );
     } catch (err) {
       if (isPromptCancellation(err)) throw err;
-      handleError(err, urlContext(cmd));
+      handleError(err, { ...urlContext(cmd), ...toolContext(name) });
     }
   });
 

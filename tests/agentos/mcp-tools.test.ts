@@ -30,10 +30,11 @@ vi.mock("@ibm/agentos-sdk", () => {
     }
   }
   class StubError extends Error {}
+  class NotFoundError extends APIError {}
   return {
     AgentOSClient,
     APIError,
-    NotFoundError: StubError,
+    NotFoundError,
     AuthenticationError: StubError,
     BadRequestError: StubError,
     ConflictError: StubError,
@@ -44,7 +45,7 @@ vi.mock("@ibm/agentos-sdk", () => {
   };
 });
 
-const { APIError } = await import("@ibm/agentos-sdk");
+const { APIError, NotFoundError } = await import("@ibm/agentos-sdk");
 const { createProgram } = await import("../../src/cli.js");
 const { resetClient } = await import("../../src/lib/agentos-client.js");
 const { clearAgentOSContext } = await import("../../src/lib/agentos-context.js");
@@ -139,6 +140,12 @@ describe("mcp tools add", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it("names the agent and the list command when it is not there", async () => {
+    requestFn.mockRejectedValue(new NotFoundError(404, "No published agent 'nope'."));
+    await run("add", "--agent", "nope");
+    expect(stderr).toContain("Published agent 'nope' not found. Run `ixora agents list`");
+  });
+
   it("prints the instance's refusal", async () => {
     requestFn.mockRejectedValue(
       new APIError(409, "The agent 'order-holds' is already published as 'holds'.", undefined, undefined, {
@@ -202,6 +209,12 @@ describe("mcp tools remove", () => {
     requestFn.mockResolvedValue(undefined);
     await run("remove", "order-holds");
     expect(sent()).toEqual([["DELETE", "/mcp-tools/order-holds", undefined]]);
+  });
+
+  it("names the tool that is not there", async () => {
+    requestFn.mockRejectedValue(new NotFoundError(404, "No published tool 'gone'."));
+    await run("remove", "gone");
+    expect(stderr).toContain("MCP tool 'gone' not found. Run `ixora mcp tools list`");
   });
 
   it("needs a name without a terminal", async () => {

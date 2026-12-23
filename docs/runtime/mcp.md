@@ -135,7 +135,7 @@ Success: Published agent order-holds as the MCP tool explain_order_hold on local
 
 - **A tool's arguments.** `message`; `background`, as on `run_agent`; and `session_id`, to go on from an earlier result.
 - **Who publishes.** The owner of the agent or team, or an admin. Each agent or team has at most one tool. Only a published version can be a tool, and a built-in component such as Ixora Assistant cannot.
-- **Who sees it.** A client whose role can run the agent (`agents:run`, or `agents:<id>:run`). Publishing grants nothing: the role still decides. `list` follows the same rule.
+- **Who sees it.** A client whose role can run the agent (`agents:run`, or `agents:<id>:run`). Publishing grants nothing: the role still decides. `list` follows the same rule. Give the role the `:read` scope too: `get_run`, which returns a run longer than 20 seconds, needs both.
 - **No restart.** A change applies to a client's next request. A client that keeps its tool list, such as Claude Code, shows it after it reconnects.
 - **The tool follows the agent.** It runs the agent's current version. Deleting the agent or team deletes its tool.
 - **Tool names.** At most 64 letters, digits, `-` and `_`, starting with a letter or `_`, and not the name of a built-in tool.
@@ -202,7 +202,8 @@ Each tool checks the account's scopes:
 | `<name> belongs to another user. Pass --name <account>.` | `409 service_account_name_taken` | Pass `--name` |
 | `A member's service account expires within 90 days: …` | `403 service_account_lifetime` | A member's `--expires-in-days` is at most 90, and `--never-expires` is for admins |
 | ``Give the agent or team to publish: --agent <id> or --team <id> …`` | none | Pass one of them to `mcp tools add` |
-| `No published agent '<id>'.` | `404 agent_not_found`, `team_not_found` | Check the id with `ixora agents list`. A draft must be published first |
+| `Published agent '<id>' not found. …` | `404 agent_not_found`, `team_not_found` | Check the id with `ixora agents list`. A draft must be published first |
+| `MCP tool '<tool>' not found. …` | `404 mcp_tool_not_found` | Check the name with `ixora mcp tools list` |
 | `… is already published as '<tool>'.` | `409 mcp_tool_exists` | Change that tool with `mcp tools update` |
 | `An MCP tool named '<tool>' already exists.` | `409 mcp_tool_name_taken` | Pass another `--as` |
 | `The agent '<id>' has no description. …` | `422 description_required` | Pass `--description` |
