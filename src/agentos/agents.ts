@@ -73,8 +73,9 @@ import {
   type AgentVersion,
   type RollbackResult,
 } from "../lib/agent-runtime.js";
+import { fetchPage } from "../lib/catalog-page.js";
 import type { ConnectionView } from "../lib/connection-document.js";
-import { approvalCell, fetchAgentsWithRuntime, overviewRow, stateText } from "../lib/agent-overview.js";
+import { approvalCell, fetchAgentsPage, overviewRow, stateText } from "../lib/agent-overview.js";
 import {
   inspectDetail,
   SETTINGS_TABLE,
@@ -207,15 +208,10 @@ agentsCommand
       const client = getClient(cmd);
       const limit = opts.limit as number;
       const page = opts.page as number;
-      const start = (page - 1) * limit;
-      const pageOf = <T>(all: T[]) => ({
-        paged: all.slice(start, start + limit),
-        meta: { page, limit, total_pages: Math.ceil(all.length / limit), total_count: all.length },
-      });
 
       if (getOutputFormat(cmd) !== "table") {
-        const { paged, meta } = pageOf(await client.agents.list());
-        await outputList(cmd, paged as unknown as Record<string, unknown>[], {
+        const { items, meta } = await fetchPage<Record<string, unknown>>(client, "/agents", page, limit);
+        await outputList(cmd, items, {
           columns: [],
           keys: [],
           meta,
@@ -225,8 +221,7 @@ agentsCommand
 
       // The table says how each agent stands for you: who it runs as, its
       // model, its approval mode, whether it can run. The description is in `-o wide`.
-      const { paged } = pageOf(await fetchAgentsWithRuntime(client));
-      const rows = paged.map(({ agent, runtime }) => ({
+      const rows = (await fetchAgentsPage(client, page, limit)).map(({ agent, runtime }) => ({
         ...overviewRow(agent, runtime),
         description: agent.description ?? "",
       }));

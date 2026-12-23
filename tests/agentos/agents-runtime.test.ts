@@ -484,7 +484,7 @@ describe("agents get/inspect/versions/rollback/list", () => {
 
   it("list shows who each agent runs as for you, its model, approval mode and state, from one GET /agents:runtime; the description under -o wide", async () => {
     requestFn.mockImplementation(async (_method: string, path: string) => {
-      if (path === "/agents:runtime") {
+      if (path === "/agents:runtime?page=1&limit=20") {
         return [
           {
             ...RUNTIME,
@@ -516,20 +516,26 @@ describe("agents get/inspect/versions/rollback/list", () => {
   });
 
   it("list falls back to GET /agents with no runtime view where the instance has no /agents:runtime", async () => {
-    requestFn.mockRejectedValue(new APIError(404, "Not found"));
-    agentsListFn.mockResolvedValue([
-      { id: "plain", name: "Plain", description: "No runtime view.", model: { model: "gpt-4o" } },
-    ]);
+    requestFn.mockImplementation(async (_method: string, path: string) => {
+      if (path !== "/agents?page=1&limit=20") throw new APIError(404, "Not found");
+      return [{ id: "plain", name: "Plain", description: "No runtime view.", model: { model: "gpt-4o" } }];
+    });
     await run("list");
 
     expect(screen()).toContain("plain  -  gpt-4o  -  -");
   });
 
   it("list -o json is the /agents payload, with no runtime reads", async () => {
-    agentsListFn.mockResolvedValue([{ id: "order-holds", name: "Order holds" }]);
-    await run("list", "-o", "json");
+    requestFn.mockResolvedValue({
+      data: [{ id: "order-holds", name: "Order holds" }],
+      meta: { page: 2, limit: 1, total_pages: 3, total_count: 3, search_time_ms: 0 },
+    });
+    await run("list", "--limit", "1", "--page", "2", "-o", "json");
 
-    expect(JSON.parse(stdout()).data).toEqual([{ id: "order-holds", name: "Order holds" }]);
-    expect(requestFn).not.toHaveBeenCalled();
+    expect(JSON.parse(stdout())).toEqual({
+      data: [{ id: "order-holds", name: "Order holds" }],
+      meta: { page: 2, limit: 1, total_pages: 3, total_count: 3 },
+    });
+    expect(requestFn.mock.calls.map((call) => call[1])).toEqual(["/agents?page=2&limit=1"]);
   });
 });
