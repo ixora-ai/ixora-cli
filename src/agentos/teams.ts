@@ -57,6 +57,7 @@ import {
 } from "../lib/agentos-stream.js";
 import { pollBackgroundRun, startBackgroundRun } from "../lib/agentos-background.js";
 import { writeBackgroundRun } from "../lib/agentos-background-runs.js";
+import { fetchPage } from "../lib/catalog-page.js";
 import {
   buildConfirmRequirementsPayload,
   buildRejectRequirementsPayload,
@@ -93,20 +94,14 @@ teamsCommand
     try {
       const opts = cmd.optsWithGlobals();
       const client = getClient(cmd);
-      const teams = await client.teams.list();
+      const { items, meta } = await fetchPage<Record<string, unknown>>(
+        client,
+        "/teams",
+        opts.page as number,
+        opts.limit as number,
+      );
 
-      const limit = opts.limit as number;
-      const page = opts.page as number;
-      const start = (page - 1) * limit;
-      const paged = teams.slice(start, start + limit);
-      const meta = {
-        page,
-        limit,
-        total_pages: Math.ceil(teams.length / limit),
-        total_count: teams.length,
-      };
-
-      await outputList(cmd, paged as unknown as Record<string, unknown>[], {
+      await outputList(cmd, items, {
         columns: ["ID", "NAME", "MODE", "DESCRIPTION"],
         keys: ["id", "name", "mode", "description"],
         meta,
