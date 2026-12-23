@@ -1,6 +1,6 @@
 # `ixora mcp`
 
-Every instance serves MCP (the Model Context Protocol) at `<api-url>/mcp`, over streamable HTTP. An MCP client connected to it can run the instance's agents, teams, and workflows and read sessions. `ixora mcp add` connects a client: it mints a service account that holds a role and prints the client's configuration.
+Every instance serves MCP (the Model Context Protocol) at `<api-url>/mcp`, over streamable HTTP. An MCP client connected to it can run the instance's agents, teams, and workflows and read sessions. `ixora mcp add` connects a client: it mints a service account that holds a role and prints the client's configuration. `ixora mcp tools` chooses which agents and teams clients see as tools of their own.
 
 ```bash
 ixora mcp add <client> [--role <role>] [--name <account>] [--server <key>] [--allow-privileged] [--expires-in-days <n> | --never-expires]
@@ -43,7 +43,7 @@ The account runs as sa:mcp-claude-code-devuser, role mcp-client; an agent it run
 - **Output.** The configuration, with the token inline, goes to stdout alone, followed by one newline. Everything else goes to stderr: what was minted, where to put the configuration, that the token is shown once, and how to rotate or revoke the account. `ixora mcp add … > file` and `… | pbcopy` hold only the configuration.
 - **The token is shown once.** Nothing is written to disk, and no later response shows it. To get a new one, run `ixora sa rotate <account>`: the old token stops working.
 - **`-o json` or `--json`** prints one object and nothing on stderr: `{client, server, url, service_account, token, config}`. `config` is the text that table output prints to stdout. A pipe alone keeps the text form.
-- **The account.** It is an ordinary [service account](access.md#service-accounts-sa) named `--name`, owned by you, that holds the role. It runs as `sa:<name>`, with its own sessions, memories, and traces. List, rotate, and revoke it with `ixora sa list`, `sa rotate`, and `sa revoke`; there are no other `mcp` subcommands.
+- **The account.** It is an ordinary [service account](access.md#service-accounts-sa) named `--name`, owned by you, that holds the role. It runs as `sa:<name>`, with its own sessions, memories, and traces. List, rotate, and revoke it with `ixora sa list`, `sa rotate`, and `sa revoke`.
 - **What the client reaches.** Within the role, the account lists and runs every published agent, team, and workflow, yours and the instance's included, as `sa:<name>`. It changes only what it creates. Its sessions are its own.
 - **Database access.** An agent the client runs uses the agent's own connections: each source runs on the connection the agent was applied with, as it does for every caller. A service account cannot run an agent on other connections.
 - **The role is the ceiling.** The client can do only what the role's scopes allow, and only within your own role. `403 role_exceeds_owner` means the role grants a scope yours does not.
@@ -104,6 +104,45 @@ A card title with a space or another character a shell would split is quoted in 
 
 ---
 
+## Publish agents as tools
+
+```bash
+ixora mcp tools add --agent <id> | --team <id> [--as <tool>] [--description <text>]
+ixora mcp tools list [--all]
+ixora mcp tools update <tool> [--as <tool>] [--description <text>]
+ixora mcp tools remove [tool]
+ixora mcp tools builtin on|off
+```
+
+A published agent or team is a tool of its own on `/mcp`, next to `run_agent`. A client's model chooses it by its name and description and sends only a message, with no agent id to look up.
+
+```bash
+ixora mcp tools add --agent order-holds --as explain_order_hold \
+  --description 'Explains why a customer order is on hold. Give it an order number.'
+```
+
+```text
+Success: Published agent order-holds as the MCP tool explain_order_hold on local. A client sees it when its role can run the agent.
+```
+
+| Command | Does |
+|---|---|
+| `add` | Publishes one agent (`--agent`) or team (`--team`). `--as` names the tool; the default is the id. `--description` is what the client reads to choose the tool; the default is the agent's or team's own description |
+| `list` | The published tools you can run. `--all` adds the built-in tools. A table ends with whether the built-in tools are on |
+| `update` | Renames the tool or changes its description. `--description ''` shows the agent's or team's own again |
+| `remove` | Withdraws the tool. The agent or team stays. With no name, a terminal asks you to choose |
+| `builtin on\|off` | Serves or hides the built-in tools for every client of the instance (admin) |
+
+- **A tool's arguments.** `message`; `background`, as on `run_agent`; and `session_id`, to go on from an earlier result.
+- **Who publishes.** The owner of the agent or team, or an admin. Each agent or team has at most one tool. Only a published version can be a tool, and a built-in component such as Ixora Assistant cannot.
+- **Who sees it.** A client whose role can run the agent (`agents:run`, or `agents:<id>:run`). Publishing grants nothing: the role still decides. `list` follows the same rule.
+- **No restart.** A change applies to a client's next request. A client that keeps its tool list, such as Claude Code, shows it after it reconnects.
+- **The tool follows the agent.** It runs the agent's current version. Deleting the agent or team deletes its tool.
+- **Tool names.** At most 64 letters, digits, `-` and `_`, starting with a letter or `_`, and not the name of a built-in tool.
+- **`builtin off`.** Clients see only the published tools, and `get_run`, `continue_run`, and `cancel_run`, which then work only on runs of published agents and teams. It changes what every client is offered. It does not take a scope away: a token whose role can run other agents still can over the HTTP API.
+
+---
+
 ## Roles for MCP clients
 
 An MCP client needs a role of its own. `member` holds far more than a client does, so an admin defines a narrow one once, and anyone who holds those scopes uses it:
@@ -124,6 +163,7 @@ Each tool checks the account's scopes:
 | `get_agentos_config` | `config:read` |
 | `run_agent` | `agents:run` |
 | `run_team` | `teams:run` |
+| A published tool | `agents:run` or `teams:run`, or the `:run` scope of that one agent or team |
 | `run_workflow` | `workflows:run` |
 | `continue_run`, `cancel_run` | the `:run` scope of the run's kind |
 | `get_sessions`, `get_session_runs` | `sessions:read` |
@@ -161,3 +201,8 @@ Each tool checks the account's scopes:
 | ``<name> exists. Rotate its token with …`` | `409 service_account_exists` | Rotate it, or pass `--name` |
 | `<name> belongs to another user. Pass --name <account>.` | `409 service_account_name_taken` | Pass `--name` |
 | `A member's service account expires within 90 days: …` | `403 service_account_lifetime` | A member's `--expires-in-days` is at most 90, and `--never-expires` is for admins |
+| ``Give the agent or team to publish: --agent <id> or --team <id> …`` | none | Pass one of them to `mcp tools add` |
+| `No published agent '<id>'.` | `404 agent_not_found`, `team_not_found` | Check the id with `ixora agents list`. A draft must be published first |
+| `… is already published as '<tool>'.` | `409 mcp_tool_exists` | Change that tool with `mcp tools update` |
+| `An MCP tool named '<tool>' already exists.` | `409 mcp_tool_name_taken` | Pass another `--as` |
+| `The agent '<id>' has no description. …` | `422 description_required` | Pass `--description` |

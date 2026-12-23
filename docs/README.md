@@ -21,7 +21,7 @@
 - [Access](runtime/access.md): `login`, `logout`, `whoami`, `ui`; `users` (`list`, `invite`, `role`, `edit`, `disable`, `enable`, `reset`, `remove`; admin); `service-accounts`, alias `sa` (`create`, `role`, `list`, `revoke`, `rotate`).
 - [Control plane](runtime/control-plane.md): `control-plane` (`connect`, `status`, `disconnect`; admin), sign-in from os.agno.com as your own Ixora user.
 - [Roles](runtime/roles.md): `roles` (`list`, `show`, `create`, `edit`, `delete`, `reset`, `scopes`), the named scope sets that users and service accounts hold.
-- [MCP clients](runtime/mcp.md): `mcp add`, which mints a role-bound service account and prints the configuration for an MCP client (`claude-code`, `bob`, `langflow`, or `generic`).
+- [MCP clients](runtime/mcp.md): `mcp add`, which mints a role-bound service account and prints the configuration for an MCP client (`claude-code`, `bob`, `langflow`, or `generic`); `mcp tools` (`add`, `list`, `update`, `remove`, `builtin`), which publishes agents and teams as named tools.
 - [Audit trail](runtime/audit.md): `audit` (`changes`, `decisions`, admin), who changed which role and what each request was allowed or denied.
 - [Connections](runtime/connections.md): `connections` (`add`, `list`, `get`, `check`, `update`, `remove`), the stored database connections (IBM i, Postgres, MySQL, SQLite, and other Toolbox types) that agents' sources run on.
 - [Toolkits](runtime/toolkits.md): `toolkits` (`add`, `list`, `get`, `update`, `remove`, `test`), the external MCP servers agents call, in personal or instance scope; header values are kept in the instance's vault.

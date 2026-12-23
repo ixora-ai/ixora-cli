@@ -61,6 +61,7 @@ ixora agents apply agents/order-holds --connection main=devuser@acmedev
 | `roles list\|show\|create\|edit\|delete\|reset\|scopes` | Define roles, the named scope sets users and service accounts hold; `list`, `show` and `scopes` are open to everyone, the rest need admin |
 | `service-accounts` (`sa`) `create\|role\|list\|revoke\|rotate` | Manage service accounts: `agno_pat_` tokens that hold a role, for scripts, CI, and products |
 | `mcp add <client>` | Connect an MCP client (`claude-code`, `bob`, `langflow`, `generic`): mint a service account that holds a role and print the client's configuration |
+| `mcp tools add\|list\|update\|remove\|builtin` | Publish agents and teams as named tools for MCP clients, and turn the built-in tools on or off (admin) |
 | `connections add\|list\|get\|check\|update\|remove` | Stored database connections (IBM i, Postgres, MySQL, SQLite, …), personal or instance-wide; secrets kept in the instance vault, an IBM i certificate pinned |
 | `toolkits add\|list\|get\|update\|remove\|test` | External MCP servers agents call (data leaves the instance), in personal or instance scope; header values kept in the instance vault |
 | `secrets set\|list\|remove` | Instance secrets such as integration API keys, stored in the vault (admin; applied at restart) |
