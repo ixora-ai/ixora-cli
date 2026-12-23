@@ -49,7 +49,7 @@ const PLACEMENT: Record<Client, string> = {
   "claude-code": "Run the command to add the server to Claude Code.",
   bob: "Merge this server into .bob/mcp.json under mcpServers. Do not replace the file: other servers live there.",
   langflow:
-    "Langflow times a tool call out after 30 s: use run_agent_async, then get_run_status and get_run_result.",
+    "Langflow times a tool call out after 30 s: leave background on in run_agent and run_team, and read a longer run with get_run.",
   generic: "Enter these values in your client's MCP server settings.",
 };
 

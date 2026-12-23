@@ -353,7 +353,7 @@ describe("mcp add", () => {
       await run("mcp", "add", "langflow", "--role", "ops");
 
       expect(stderr()).toContain(
-        "Langflow times a tool call out after 30 s: use run_agent_async, then get_run_status and get_run_result.\n",
+        "Langflow times a tool call out after 30 s: leave background on in run_agent and run_team, and read a longer run with get_run.\n",
       );
     });
 
