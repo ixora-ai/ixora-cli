@@ -77,7 +77,7 @@ claude mcp add --transport http ixora https://ixora-api.example.com/mcp --header
 }
 ```
 
-`langflow`. Import it as an MCP server. Langflow times a tool call out after 30 seconds, so a client flow runs agents with `run_agent_async`, then `get_run_status` and `get_run_result`.
+`langflow`. Import it as an MCP server. Langflow times a tool call out after 30 seconds, so a client flow leaves `background` on in `run_agent` and `run_team`, and reads a run that takes longer with `get_run`.
 
 ```json
 {
@@ -122,12 +122,12 @@ Each tool checks the account's scopes:
 | Tool | Scopes it needs |
 |---|---|
 | `get_agentos_config` | `config:read` |
-| `run_agent`, `run_agent_async` | `agents:run` |
-| `run_team`, `run_team_async` | `teams:run` |
+| `run_agent` | `agents:run` |
+| `run_team` | `teams:run` |
 | `run_workflow` | `workflows:run` |
 | `continue_run`, `cancel_run` | the `:run` scope of the run's kind |
 | `get_sessions`, `get_session_runs` | `sessions:read` |
-| `get_run_status`, `get_run_result` | the `:read` and `:run` scopes of the run's kind |
+| `get_run` | the `:read` and `:run` scopes of the run's kind |
 
 - A role scoped to one agent needs `config:read`, `agents:order-holds:read`, and `agents:order-holds:run`. The client can then run only that agent, and `get_agentos_config` lists only that agent.
 - `agents:read`, `teams:read`, and `workflows:read` let `get_agentos_config` list agents, teams, and workflows. `agents:read` and `teams:read` also let the client poll background runs.
@@ -137,9 +137,11 @@ Each tool checks the account's scopes:
 
 ## What the client sees
 
-- **Twelve tools.** `get_agentos_config` lists the agents, teams, and workflows the account can read, with their ids. `run_agent`, `run_team`, and `run_workflow` run one and return the reply. `continue_run` and `cancel_run` resume a paused run or cancel one. `get_sessions` and `get_session_runs` read the account's sessions. `run_agent_async`, `run_team_async`, `get_run_status`, and `get_run_result` start a run, return its id at once, and poll for the result; use them when the client's call timeout is shorter than a run.
-- **Instructions.** The server sends the client a short instruction text: call `get_agentos_config` first, use the async tools when a call times out, resolve a `PAUSED` run's requirements and call `continue_run`, and where IBM i tools run.
-- **A paused run.** A run that reaches free-form SQL, a CL command, or a write tool returns status `PAUSED` with the pending call. The client resumes it with `continue_run`, and decides whether to ask you first.
+- **Nine tools.** `get_agentos_config` lists the agents, teams, and workflows the account can read, with their ids. `run_agent`, `run_team`, and `run_workflow` run one. `get_run` returns the result of a run. `continue_run` and `cancel_run` resume a paused run or cancel one. `get_sessions` and `get_session_runs` read the account's sessions.
+- **The `background` parameter.** `run_agent` and `run_team` run in the background by default. The call returns the result when the run ends within about 20 seconds. A longer run returns status `RUNNING` with its ids, and `get_run` waits for the result. With `background=false`, the call waits until the run ends.
+- **MCP Tasks.** A client that supports them gets a background run of an agent as a task.
+- **Instructions.** The server sends the client a short instruction text: call `get_agentos_config` first, call `get_run` while a run is `RUNNING`, resolve a `PAUSED` run's requirements and call `continue_run`, and where database tools run.
+- **A paused run.** A run that reaches free-form SQL, a CL command, or a write tool pauses. When an agent's run pauses during the call, a client that supports elicitation asks you. The question holds the whole call, and a client can fold a long one on screen. In any other case the call returns status `PAUSED` with the pending call. The client resumes it with `continue_run`, and decides whether to ask you first.
 - **The agents' database tools are not exposed.** An agent calls them for you.
 - **The server card.** `curl <api-url>/mcp/server-card` lists the tools without a token.
 - **Authentication.** Every request needs `Authorization: Bearer <token>`. Without it, the endpoint answers `401`. On an instance with authentication off (`IXORA_AUTH=none`, local development only), `mcp add` fails with `409 auth_disabled`.
