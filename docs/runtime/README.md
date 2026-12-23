@@ -38,7 +38,7 @@ Groups marked *gated* are hidden until you run `ixora features enable <group>`. 
 - [Access](access.md): `login`, `logout`, `whoami`, `ui`; `users` (admin); `service-accounts` (`sa`).
 - [`control-plane`](control-plane.md): connect os.agno.com so people signed in there use the instance as their own Ixora user (admin).
 - [`roles`](roles.md): the named scope sets users and service accounts hold; `create`, `edit`, `delete`, and `reset` are admin-only.
-- [`mcp`](mcp.md): `mcp add` connects an MCP client with a role-bound service account.
+- [`mcp`](mcp.md): `mcp add` connects an MCP client with a role-bound service account; `mcp tools` publishes agents and teams as named tools for MCP clients.
 - [`audit`](audit.md): role and assignment changes, and what each request was allowed or denied (admin).
 - [`secrets`](secrets.md): instance secrets such as integration API keys (admin; applied at restart). Model provider keys go to `models providers`.
 - [`interfaces`](interfaces.md): Slack bots, one for each agent or team (admin; applied at restart).

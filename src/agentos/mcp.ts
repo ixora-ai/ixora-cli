@@ -5,6 +5,7 @@ import { ConfigError, handleError } from "../lib/agentos-errors.js";
 import { printJson, writeError, writeSuccess } from "../lib/agentos-output.js";
 import { canPick } from "../lib/agentos-pick.js";
 import { CLI_NAME } from "../lib/constants.js";
+import { mcpToolsCommand } from "./mcp-tools.js";
 import { ADMIN_SCOPE, isPrivileged, listRoles, pickRole, plural, type Role } from "./roles.js";
 import {
   allowPrivilegedHelp,
@@ -136,7 +137,11 @@ function printNameRefusal(err: unknown, name: string): boolean {
   return true;
 }
 
-export const mcpCommand = new Command("mcp").description("Connect an MCP client to this instance's /mcp endpoint");
+export const mcpCommand = new Command("mcp").description(
+  "Connect an MCP client to this instance's /mcp endpoint and publish agents and teams as its tools",
+);
+
+mcpCommand.addCommand(mcpToolsCommand);
 
 mcpCommand
   .command("add")
