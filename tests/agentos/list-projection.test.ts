@@ -33,9 +33,10 @@ vi.mock("@ibm/agentos-sdk", () => {
     workflows = {
       list: vi.fn().mockResolvedValue(BARE_ARRAY),
     };
-    // `models list` reads GET /models through client.request.
+    // `models`, `agents` and `teams list` read through client.request.
     request = vi.fn(async (_method: string, path: string) => {
       if (path === "/models") return BARE_ARRAY;
+      if (/^\/(agents|teams)\?page=1&limit=20$/.test(path)) return ARRAY_PAYLOAD;
       throw new Error(`unmocked request ${path}`);
     });
     components = {

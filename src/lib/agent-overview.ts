@@ -8,6 +8,7 @@ import type { AgentOSClient } from "@ibm/agentos-sdk";
 import chalk from "chalk";
 import { isNotFoundError } from "./agentos-errors.js";
 import type { AgentRuntime } from "./agent-runtime.js";
+import { fetchPage } from "./catalog-page.js";
 import type { ConnectionView } from "./connection-document.js";
 import { parseModelId } from "./models.js";
 
@@ -52,15 +53,33 @@ export interface AgentWithRuntime {
  */
 export async function fetchAgentsWithRuntime(client: AgentOSClient): Promise<AgentWithRuntime[]> {
   try {
-    const views = await client.request<AgentRuntime[]>("GET", "/agents:runtime");
-    return views.map((runtime) => ({
-      agent: { id: runtime.id, name: runtime.name, description: runtime.description ?? null },
-      runtime,
-    }));
+    return (await client.request<AgentRuntime[]>("GET", "/agents:runtime")).map(withRuntime);
   } catch (err) {
     if (!isNotFoundError(err)) throw err;
     return (await client.agents.list()).map((agent) => ({ agent, runtime: null }));
   }
+}
+
+/** One page of {@link fetchAgentsWithRuntime}. */
+export async function fetchAgentsPage(
+  client: AgentOSClient,
+  page: number,
+  limit: number,
+): Promise<AgentWithRuntime[]> {
+  try {
+    return (await fetchPage<AgentRuntime>(client, "/agents:runtime", page, limit)).items.map(withRuntime);
+  } catch (err) {
+    if (!isNotFoundError(err)) throw err;
+    const { items } = await fetchPage<ListedAgent>(client, "/agents", page, limit);
+    return items.map((agent) => ({ agent, runtime: null }));
+  }
+}
+
+function withRuntime(runtime: AgentRuntime): AgentWithRuntime {
+  return {
+    agent: { id: runtime.id, name: runtime.name, description: runtime.description ?? null },
+    runtime,
+  };
 }
 
 /** The connection each source runs on: its name alone for one source, `source: name` for several. */
