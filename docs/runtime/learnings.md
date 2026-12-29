@@ -40,10 +40,10 @@ The namespace matters for `entity_memory` and `learned_knowledge`, and the other
 
 | `learning` | Saves to | Reads |
 |---|---|---|
-| `true` | its own namespace | its own namespace and `shared` |
+| `true` (default) | its own namespace | its own namespace and `shared` |
 | `shared` | `shared` | `shared` |
 | `isolated` | its own namespace | its own namespace |
-| `false` (default) | nothing | nothing |
+| `false` | nothing | nothing |
 
 A record in any other namespace, including `global`, reaches no agent. `create` requires `--namespace` for every type; use `shared` for a fact every agent should find. To move what one agent learned into the base, use [`promote`](#promote-id).
 

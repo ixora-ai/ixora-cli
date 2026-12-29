@@ -658,11 +658,13 @@ prebuilt:
 # toolkits: [web]                    # external MCP servers: ixora toolkits list
 skills: [ibmi]                       # a name, {name, scope, version}, or {path: skills/mine}
 # knowledge: "User Documents"        # ixora knowledge bases
-# learning: true
-# company: false                   # leave the Company tools off
+# learning: false                    # on by default
+# company: false                     # leave the Company tools off
+# allow_override: true               # let a person name another connection for one run
 # filesystem:                        # files kept across runs: ixora filesystems
 #   company: read                    # the shared Company files: none, read, read_write
 #   store: { scope: agent }          # agent, user, or shared (with name:); access: read or read_write
+# offload: true                      # store large tool results, give the model a preview
 # options: { num_history_runs: 3 }   # raw agno Agent fields, agno's names
 ```
 
@@ -681,9 +683,11 @@ skills: [ibmi]                       # a name, {name, scope, version}, or {path:
 | `toolkits` | External MCP servers stored on the instance. See [toolkits](#toolkits-in-a-manifest). |
 | `skills` | Platform skills: a name (its latest version, resolved as in [Scopes](#scopes)), `{name, scope, version}` to pick a scope or pin a version, `owner/name` or `{name, owner}` for another member's personal skill, or `{path}` for a local folder `apply` pushes to your personal scope first. See [skills](#skills-push-dir--skills-list--skills-get-name--skills-delete-name). |
 | `knowledge` | A knowledge base by its ID or name, for example `field-notes` or `"User Documents"`. List them with [`ixora knowledge bases`](knowledge.md#bases). |
-| `learning` | `true` wires the shared learning machine. |
-| `company` | Company tools, on by default: the agent reads Goals, Projects and Tasks and proposes a Project or a Task, and changes nothing else in Company. `false` leaves them off. See [Agents in Company](company.md#agents-in-company). |
-| `filesystem` | Files the agent keeps across runs. `company` (`none`, `read`, or `read_write`) gives it the shared Company files. `store` gives it one store of its own: `scope: agent` (the agent's files), `scope: user` (each user's files), or `scope: shared` with a `name` (the files of every agent that names the store), and `access` (`read` or `read_write`, the default). See [File systems in a manifest](#file-systems-in-a-manifest). |
+| `learning` | `true` (default), `shared`, `isolated`, or `false`. Where the agent saves and reads its learnings. See [What a learning is](learnings.md#what-a-learning-is). |
+| `company` | Company tools, on by default: the agent reads Goals, Projects, Tasks and Findings, proposes a Project or a Task, reports a Finding, and changes nothing else in Company. `false` leaves them off. See [Agents in Company](company.md#agents-in-company). |
+| `allow_override` | `true` lets a person who runs the agent name another connection of a source's type for one run. Default `false`. See [Running a source on another connection](#running-a-source-on-another-connection). |
+| `filesystem` | Files the agent keeps across runs. Left out, the agent reads and writes the Company files and the instance's shared store `notes`. `company` (`none`, `read`, or `read_write`) gives it the shared Company files. `store` gives it one store of its own: `scope: agent` (the agent's files), `scope: user` (each user's files), or `scope: shared` with a `name` (the files of every agent that names the store), and `access` (`read` or `read_write`, the default). See [File systems in a manifest](#file-systems-in-a-manifest). |
+| `offload` | Stores a large tool result and gives the model a preview: `true`, `{threshold_chars, ttl}`, or `false`. Off by default. See [Result offloading](#result-offloading). |
 | `options` | Raw agno `Agent` fields under agno's names. A key that has its own top-level field is refused, as are `filesystem`, `offload_tool_results`, and `save_response_to_file`, which no stored agent can set under agno's names (400). |
 | `metadata` | Free-form mapping. |
 
@@ -691,7 +695,7 @@ The CLI rejects an unknown key, including one in a skills entry, before it
 pushes or sends anything:
 
 ```text
-Error: Unknown field(s) in manifest: stage. Valid keys: apiVersion, kind, id, name, description, instructions, model, reasoning_model, followup_model, sources, tools, tool_files, prebuilt, toolkits, skills, knowledge, learning, company, filesystem, options, metadata.
+Error: Unknown field(s) in manifest: stage. Valid keys: apiVersion, kind, id, name, description, instructions, model, reasoning_model, followup_model, sources, tools, tool_files, prebuilt, toolkits, skills, knowledge, learning, company, allow_override, filesystem, offload, options, metadata.
 ```
 
 The instance checks the rest (sources, tool definitions, an unknown knowledge
@@ -719,6 +723,27 @@ filesystem:
 - A change to `filesystem` is a `surface` change.
 
 Browse the files with [`ixora filesystems`](filesystems.md). `ixora agents get <id> --json` shows the setting under `runtime.filesystem`.
+
+### Result offloading
+
+```yaml
+offload:                   # every tool; `offload: true` uses the defaults
+  threshold_chars: 4000    # default 16000
+  ttl: 12h                 # s, m, h, or d; default: until the session is deleted
+```
+
+With offloading on for a tool, a result longer than the threshold is stored, and the model gets a preview with the result's size and id. The agent also gets the tools `read_result` and `search_result`, which read the stored result a page at a time or search it.
+
+| `offload` | Which tools offload |
+|---|---|
+| Left out (the default) | Only the tools that set `offload: true`, and the prebuilt tools that an entry's `offload` list names, at the default threshold |
+| `true`, or a mapping with `threshold_chars` and `ttl` | Every tool. A tool under `tools` opts out with `offload: false`. A prebuilt tool cannot opt out |
+| `false` | No tool. `apply` warns about each tool that sets `offload: true` |
+
+- A prebuilt entry names its tools in a list: `{ source: shop, toolsets: [data], offload: [execute_sql] }`.
+- A stored result belongs to its session, and deleting the session deletes it.
+- The instance refuses `offload` beside `options.compress_tool_results`, a `ttl` without a unit, and a prebuilt `offload` name that the entry does not attach.
+- A change to any `offload` key is a `content` change.
 
 ### Toolkits in a manifest
 

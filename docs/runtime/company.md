@@ -1,17 +1,18 @@
 # `ixora company`
 
-Company OS organizes an instance's work. A **Goal** is an objective the company works toward. Each Goal has **Sources** it reads (git repositories, GitHub issues and pull requests, markdown files, websites, Slack channels) and **Routines** (runs of an agent, team, or workflow, on a cron schedule or on demand, that work on that one Goal). **Projects** are outcomes, and **Tasks** are units of work in a Project, each carried out by a run. A Project or a Task serves a Goal or stands on its own. `ixora company` reads and changes all of them, shows what waits on a person, and sets up a first Goal from a file.
+Company OS organizes an instance's work. A **Goal** is an objective the company works toward. Each Goal has **Sources** it reads (git repositories, GitHub issues and pull requests, markdown files, websites, Slack channels) and **Routines** (runs of an agent, team, or workflow, on a cron schedule or on demand, that work on that one Goal). **Projects** are outcomes, and **Tasks** are units of work in a Project, each carried out by a run. A Project or a Task serves a Goal or stands on its own. `ixora company` reads and changes all of them, shows what waits on a person and the **Findings** agents reported, and sets up a first Goal from a file.
 
 ```bash
 ixora company show
 ixora company set [--name <name>] [--description <text>]
 ixora company goals list | get [id] | create | update <id> | delete <id> | restore <id>
 ixora company sources list | add | update <id> | remove <id> | restore <id>
-ixora company routines list | get [id] | create | update <id> | trigger <id> | pause <id> | resume <id> | runs <id> | archive <id> | restore <id>
+ixora company routines list | get [id] | create | update <id> | trigger <id> | pause <id> | resume <id> | cancel <id> | runs <id> | archive <id> | restore <id>
 ixora company projects list | get [id] | create | update <id> | approve <id> | complete <id> | cancel <id> | delete <id> | restore <id>
 ixora company tasks list | get [id] | create | update <id> | accept <id> | answer <id> | start <id> | revise <id> | review <id> | complete <id> | cancel <id> | backlog <id> | cancel-run <id> | runs <id> | files [id] | file [id] [path] | delete <id> | restore <id>
 ixora company tasks context list <id> | add <id> | remove <id> <entry_id>
 ixora company attention list | counts
+ixora company findings list | get <id> | ack [id]
 ixora company apply <file> [--dry-run]
 ```
 
@@ -21,7 +22,7 @@ ixora company apply <file> [--dry-run]
 
 - **The instance must run with a company configured.** Otherwise every command exits `1` with `<instance> does not serve Company OS: its AgentOS runs without a company configured.`
 - **Routines need the scheduler.** A scheduled Routine fires only when the instance's scheduler is on, and `trigger` fails with `Server unavailable: Scheduler is not running` without it. See [Before you schedule](schedules.md#before-you-schedule).
-- **The instance must run agno 3.3.3 or later.**
+- **The instance must run agno 3.3.3 or later.** `findings` and the `report-finding` skill need agno 3.3.4 or later, which Ixora 1.1.2 runs.
 - **Times** in tables are UTC (`2026-11-12 14:03`). In JSON they are epoch seconds, as the server sends them.
 
 ## Who can do what
@@ -38,6 +39,7 @@ Each route checks a scope; `ixora roles show <role>` lists what a role holds.
 | `sources list` / `add`, `update` / `remove` | `sources:read` / `sources:write` / `sources:delete`. A `github` or `slack` Source, and a Source read from the server's disk, also need the admin role |
 | `routines list`, `get` | `routines:read` (`runs` also needs `schedules:read`) |
 | `routines create`, `update`, `trigger`, `pause`, `resume` | `routines:write` and `schedules:write`, plus permission to run the Routine's executor |
+| `routines cancel` | `routines:write` and `schedules:write`, plus permission to run the Routine's executor |
 | `routines archive` | `routines:delete` and `schedules:delete` |
 | `projects list`, `get` | `projects:read` |
 | `projects create`, `update`, `approve`, `complete`, `cancel` | `projects:write` |
@@ -55,7 +57,9 @@ Each route checks a scope; `ixora roles show <role>` lists what a role holds.
 | `tasks context list` | `tasks:read` |
 | `tasks context add` | `tasks:read`, `tasks:write` and `wiki:read` |
 | `tasks context remove` | `tasks:write` |
-| `attention list`, `counts` | `tasks:read` |
+| `attention list`, `counts` | `tasks:read`. `finding` items also need `findings:read` |
+| `findings list`, `get` | `findings:read` |
+| `findings ack` | `findings:read` and `findings:write` |
 | `apply` | `goals:write`; `sources:write` when the file has Sources, and the admin role when one is read from the server's disk; `routines:write` and `schedules:write` when it has Routines. In a table, `apply` also reads `company-setup` first to report what it added; without `goals:read` it still applies and prints a shorter summary. |
 
 Company records are shared to read: every user with the read scope sees every Goal, Source, Routine, Project, and Task.
@@ -69,6 +73,7 @@ A record belongs to the user who created it (`Created by`, `Owner`). The member 
 | Archive a Goal or Project | They own it and every live Project and Task in it (archiving takes those too) |
 | `apply` | No Goal exists yet, or they own the `company-setup` Goal |
 | Edit, pause, resume, trigger, or archive a Routine | They own the Routine |
+| Acknowledge a Finding; create or edit a Routine that has the `report-finding` skill | Never with the shipped member role, which lacks `findings:write` |
 | Edit, approve, complete, cancel, archive, or restore a Project (restore: also every Task its archive took) | They own the Project |
 | Edit, accept, answer, start, review, cancel, archive, or restore a Task; attach or remove its context | They own the Task |
 | Write the company wiki; delete a Routine for good | Never (admin) |
@@ -83,13 +88,14 @@ A record belongs to the user who created it (`Created by`, `Owner`). The member 
 
 ### Agents in Company
 
-Every manifest agent has the Company tools, unless its manifest says `company: false` ([manifest keys](agents.md#the-manifest)). With them an agent lists Goals, Projects, and Tasks and proposes a Project or a Task. It cannot accept, approve, edit, or delete a record.
+Every manifest agent has the Company tools, unless its manifest says `company: false` ([manifest keys](agents.md#the-manifest)). With them an agent lists Goals, Projects, Tasks, and Findings, proposes a Project or a Task, and reports a Finding. It cannot accept, approve, edit, or delete a record.
 
 Team leaders do not have them. Ixora Assistant works with Company records through its own tools.
 
 - In a chat, the agent asks before it proposes.
 - In a Routine or Task run, the agent proposes without asking, and only in that run's Goal.
-- A Routine run proposes Projects. A Task proposal is refused there.
+- A Routine run proposes Projects and Tasks, and reports Findings when the Routine has the `report-finding` skill. A Task or a Finding cites the tools the agent called in that run as its evidence.
+- A Task proposed in a Routine run needs a proposal key. The same key in the same Goal returns the Task proposed before, also a finished one.
 - The agent's final reply in a Task run is saved as the Task's result.
 
 ---
@@ -136,7 +142,7 @@ Error: Cannot archive with active Tasks. Finish or cancel them first:
 The server also refuses while one of the Goal's Routines is running:
 
 ```text
-Error: Routine <id> is running. Wait for its run to finish, then archive the Goal again. `ixora company routines runs <id>` shows the run.
+Error: Routine <id> is running. Wait for its run to finish, or stop it with `ixora company routines cancel <id>`, then archive the Goal again.
 ```
 
 Archiving the Goal archives each of its Routines, whoever owns the Routine; the Goal owner's permission is the only one checked. The Routines keep their run history. They leave `routines list` and show with `--include-deleted`, and the archived Goal shows no Routines. A Routine that a person archived before keeps its own archive. The Goal's Sources stop appearing in `sources list`. `routines restore` on one of the Routines exits `1` with ``The Routine's Goal is archived. Restore it with `ixora company goals restore <goal_id>`, or pause or archive the Routine.``
@@ -200,7 +206,7 @@ ixora company routines create --goal <id> --name evidence --skill scan-sources -
 | Flag | Effect |
 |---|---|
 | `--template refresh\|intake\|summary` | Start from built-in instructions. `summary` posts a summary of the Goal through the instance's Slack bot. It delivers only when the instance has a Slack bot (`ixora interfaces add slack`) and the Goal's metadata names `slack` and a destination, for example `--metadata '{"summary": {"interface": "slack", "destination": "#ops"}}'`. Otherwise each run fails with `Goal summary requires an interface and destination` or `Summary interface is not configured on AgentOS`. |
-| `--skill scan-sources\|propose-task` | Apply a built-in skill. Repeat the flag for both; the Routine applies them in the order you give, before its own instructions. `scan-sources` reads each readable Source of the Goal and collects evidence. `propose-task` proposes a Backlog Task from that evidence when the instructions call for one, and leaves acceptance to the auto-accept policy. A skill cannot be added or removed later: create a new Routine for that. |
+| `--skill scan-sources\|propose-task\|report-finding` | Apply a built-in skill. Repeat the flag for more than one; the Routine applies them in the order you give, before its own instructions. `scan-sources` reads each readable Source of the Goal and collects evidence. `propose-task` proposes a Backlog Task from that evidence when the instructions call for one, and leaves acceptance to the auto-accept policy. `report-finding` reports up to three Findings a run; without it, a Routine run cannot report a Finding. A skill cannot be added or removed later: create a new Routine for that. |
 | `--instructions <text>` | What the Routine does. Required without `--template` or `--skill`. |
 | `--executor-type agent\|team\|workflow`, `--executor-id <id>` | What runs it. Give both, or neither to use Mini Agent. |
 | `--cron <expr>` | Run on this schedule. Without it the Routine runs only when triggered. |
@@ -215,9 +221,9 @@ ixora company routines update <id> --cron '0 6 * * 1-5' --timezone America/Chica
 ixora company routines update <id> --on-demand --no-auto-accept
 ```
 
-Takes `--name`, `--instructions`, `--executor-type`/`--executor-id`, `--cron` or `--on-demand` (clears the schedule), `--timezone`, and `--auto-accept [policy]` or `--no-auto-accept`. On a Routine with skills, `--instructions ''` removes its own instructions and keeps the skills. The skills themselves do not change. Use `pause` and `resume` to change whether it is enabled. Changing the executor while a run is live exits `1` with `A run of this Routine is in progress. Wait for it to finish, then try again.`
+Takes `--name`, `--instructions`, `--executor-type`/`--executor-id`, `--cron` or `--on-demand` (clears the schedule), `--timezone`, and `--auto-accept [policy]` or `--no-auto-accept`. On a Routine with skills, `--instructions ''` removes its own instructions and keeps the skills. The skills themselves do not change. Use `pause` and `resume` to change whether it is enabled. Changing the executor while a run is live exits `1` with ``A run of this Routine is in progress. Wait for it to finish, or stop it with `ixora company routines cancel <id>`, then try again.``
 
-### `trigger`, `pause`, `resume`
+### `trigger`, `cancel`, `pause`, `resume`
 
 - `trigger` runs the Routine now and waits for the run to finish, up to the Routine's own timeout. `--timeout <seconds>` waits less; the run keeps going on the server. `--dry-run` checks the Routine exists without running it.
 - A run that ends `failed` or `cancelled` prints the run, then `Error: Routine <name> run <status>: <error>`, and exits `1`. Under JSON output the run row is still printed.
@@ -227,6 +233,7 @@ Takes `--name`, `--instructions`, `--executor-type`/`--executor-id`, `--cron` or
   - workflow: `ixora workflows continue <workflow_id> <run_id> --session-id <session_id> '<step_requirements JSON>'`.
 
   The executor run is added to the background-run cache, so `ixora <agents|teams|workflows> runs <run_id>` polls it, and `-o json` shows the `requirements[]` or `step_requirements[]` to resolve. The Routine's run row stays `paused`; continuing the executor run finishes the work, and the same `runs <run_id>` shows its result. See [Instances with a durable job queue](agents.md#instances-with-a-durable-job-queue).
+- `cancel` stops the Routine's running run. A live run stops at its next checkpoint, and `routines runs` shows the result. A Routine with no running run exits `1` with `Routine has no running run`.
 - `pause` stops a scheduled Routine from firing. An on-demand Routine cannot be paused.
 - `resume` re-enables it.
 
@@ -444,7 +451,7 @@ Agents write files while they work, and each Task has its own folder. `tasks fil
 
 ## Attention
 
-`attention` shows the Projects and Tasks that wait on a person: a proposed Project, a proposed Task in Backlog, a Task whose run asked a question, a Task in review, and a Task whose run failed.
+`attention` shows what waits on a person: a proposed Project, a proposed Task in Backlog, a Task whose run asked a question, a Task in review, a Task whose run failed, and a Finding nobody has acknowledged.
 
 ```bash
 ixora company attention list [--view me|shared|team|all] [--kind <kind>] [--goal <id>] [--creator-type <type>] [--creator-id <id>] [--limit <n>] [--page <n>]
@@ -457,12 +464,30 @@ ixora company attention counts [--view me|shared|team|all] [--kind <kind>] [--go
 | `--view shared` | Items waiting on no one person |
 | `--view all` | Every item you can read |
 | `--view team` | The server's default: the shared items, plus everyone's outcomes when the caller has no user identity |
-| `--kind` | `project_proposed`, `proposed`, `needs_input`, `in_review` or `failed` |
+| `--kind` | `project_proposed`, `proposed`, `needs_input`, `in_review`, `failed` or `finding` |
 | `--creator-type`, `--creator-id` | Who created the item: `user`, `routine`, `schedule`, `service_account` or `unknown`, and its id |
 
 - `list` columns: `KIND`, `ID`, `TITLE`, `GOAL`, `CREATED BY` (`<type>:<id>`), `WAITING ON`, `SINCE`, `QUESTION OR REASON`. The oldest item comes first. `-o json` also has the item's Sources and the actions it allows.
 - `counts` shows the total and the count of each kind, with the same filters.
-- Answer a `needs_input` item with `tasks answer <id>`, accept a `proposed` one with `tasks accept <id>`, and approve a `project_proposed` one with `projects approve <id>`.
+- Answer a `needs_input` item with `tasks answer <id>`, accept a `proposed` one with `tasks accept <id>`, and approve a `project_proposed` one with `projects approve <id>`. Acknowledge a `finding` one with `findings ack <id>`.
+
+---
+
+## Findings
+
+A **Finding** is what a Routine or an agent learned about a Goal: a conclusion, why it matters, and the evidence behind it. Each new Finding waits until someone acknowledges it.
+
+```bash
+ixora company findings list [--goal <id>] [--routine <id>] [--pending] [--limit <n>] [--page <n>]
+ixora company findings get <id>
+ixora company findings ack <id> | --goal <id> | --all
+```
+
+- `list` shows a Goal's Findings, or the company-wide ones without `--goal`, newest first. `--routine` keeps those one Routine reported, and `--pending` those nobody has acknowledged.
+- `list` columns: `ID`, `TITLE`, `GOAL`, `REPORTED BY` (`agent:<id>`, `team:<id>` or `routine:<id>`), `REPORTED`, `ACKNOWLEDGED`.
+- `get` shows what was found, why it matters, the uncertainty, the recommendation, and the evidence. Each evidence line names the Source or the agent tool it came from.
+- `ack` takes exactly one of a Finding id, `--goal <id>` (every pending Finding of that Goal) and `--all` (every pending company-wide Finding). Anything else exits `1` with `Pass a Finding ID, --goal <id> or --all.`
+- Acknowledging clears a Finding for everyone. The shipped member role reads Findings and cannot acknowledge them.
 
 ---
 
@@ -498,7 +523,7 @@ JSON files work too. The file holds:
 | `name` | Required. |
 | `objective`, `metadata` | Optional. |
 | `sources` | A list of `{type, reference, credential_ref?, config?, id?}`, as for `sources add`. |
-| `routines` | A list of `{name, template?, skills?, instructions?, executor_type?, executor_id?, cron?, timezone?, enabled?}`, as for `routines create`. `skills` is a list such as `[scan-sources, propose-task]`. `auto_accept` is not accepted here. A Routine from `apply` has auto accept off; turn it on with `routines update <id> --auto-accept` after applying. |
+| `routines` | A list of `{name, template?, skills?, instructions?, executor_type?, executor_id?, cron?, timezone?, enabled?}`, as for `routines create`. `skills` is a list of the names `routines create --skill` takes, such as `[scan-sources, propose-task]`. `auto_accept` is not accepted here. A Routine from `apply` has auto accept off; turn it on with `routines update <id> --auto-accept` after applying. |
 
 The CLI checks the file before sending it: unknown keys, a missing name, a bad Source type, a Routine without a template, skills or instructions, an unknown or repeated skill, a lone executor field, and duplicate Routine names each exit `1`.
 
