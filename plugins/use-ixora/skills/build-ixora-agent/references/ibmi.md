@@ -100,7 +100,7 @@ Optional. The agent already runs on the connection you built with. What you prod
 - [ ] Write `profiles/<source>.sql` per IBM i source and show each one to the user
 - [ ] The user creates the user profiles (they run the scripts; you never do)
 - [ ] Rehearse: add the connections, diff with `--connection`, compare each tool's rows
-- [ ] Offer to commit agent.yaml, the tools, and profiles/ together, after the password check in SKILL.md
+- [ ] Offer to commit agent.md and profiles/ together, after the password check in SKILL.md
 ```
 
 Fit the shop's conventions:
@@ -148,7 +148,7 @@ Start every script with this header:
 
 ```sql
 -- profiles/<source>.sql: an IBM i user profile for source '<source>' of agent <agent-id>.
--- Written from agent.yaml's requires and ixora agents diff. Update it when requires or a tool changes.
+-- Written from agent.md's requires and ixora agents diff. Update it when requires or a tool changes.
 -- A least-privilege starting point, not a policy: adapt it to your shop's conventions (an existing
 -- user profile or group profile, authorization lists, naming standard, change control) before you run it.
 -- Run it in ACS Run SQL Scripts (SQL naming) as a user profile with *SECADM, the special authorities

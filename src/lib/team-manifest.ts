@@ -1,6 +1,6 @@
 /**
  * Team manifest (`ixora/v3`, `kind: Team`): read a manifest (a file, or a
- * folder's `team.yaml`), build the bundle the server applies, and send it to
+ * folder's `team.md` or `team.yaml`), build the bundle the server applies, and send it to
  * `POST /teams:apply` or `POST /teams:diff`.
  *
  * The CLI keeps no copy of the team schema: the server validates the manifest
@@ -13,11 +13,12 @@ import {
   API_VERSION,
   bundlePath,
   ManifestError,
-  parseManifestYaml,
+  parseManifestText,
   readGitSource,
   readText,
   resolveManifestPath,
   sourceLabel,
+  withBody,
   type ManifestChange,
   type ManifestSource,
 } from "./agent-manifest.js";
@@ -25,8 +26,8 @@ import { jsonBody } from "./agentos-admin.js";
 import { isNotFoundError } from "./agentos-errors.js";
 import { columns } from "./agent-runtime.js";
 
-/** The manifest a folder argument stands for. */
-export const TEAM_MANIFEST_FILE = "team.yaml";
+/** The manifest a folder argument stands for: one of these, Markdown or YAML. */
+export const TEAM_MANIFEST_FILES = ["team.md", "team.yaml"] as const;
 
 export const TEAM_MODES = ["coordinate", "route", "broadcast"] as const;
 export type TeamMode = (typeof TEAM_MODES)[number];
@@ -85,6 +86,8 @@ export interface LoadedTeamManifest {
   baseDir: string;
   manifest: TeamManifest;
   files: Record<string, string>;
+  /** Files read into `manifest` itself, so the bundle does not carry them. */
+  inlined: string[];
 }
 
 function isMapping(value: unknown): value is Record<string, unknown> {
@@ -118,10 +121,11 @@ export function validateTeamManifest(spec: TeamManifest): void {
 
 /** Read and check a team manifest, and read its instructions file into `files`. */
 export function loadTeamManifest(pathArg: string): LoadedTeamManifest {
-  const file = resolveManifestPath(pathArg, TEAM_MANIFEST_FILE);
+  const file = resolveManifestPath(pathArg, TEAM_MANIFEST_FILES);
   const baseDir = dirname(file);
-  const manifest = parseManifestYaml(readText(file, "Manifest"), pathArg) as TeamManifest;
-  validateTeamManifest(manifest);
+  const parsed = parseManifestText(readText(file, "Manifest"), file);
+  validateTeamManifest(parsed.manifest as TeamManifest);
+  const { manifest, inlined } = withBody(parsed.manifest as TeamManifest, parsed.body, baseDir);
   const files: Record<string, string> = {};
   const out: TeamManifest = { ...manifest };
   if (isMapping(manifest.instructions)) {
@@ -129,12 +133,12 @@ export function loadTeamManifest(pathArg: string): LoadedTeamManifest {
     files[key] = readText(join(baseDir, key), "instructions.file");
     out.instructions = { file: key };
   }
-  return { file, baseDir, manifest: out, files };
+  return { file, baseDir, manifest: out, files, inlined };
 }
 
 /** The bundle for a loaded manifest, with where it came from in git. */
 export function teamBundle(loaded: LoadedTeamManifest, expectedVersion?: number): TeamBundle {
-  const paths = [loaded.file.slice(loaded.baseDir.length + 1), ...Object.keys(loaded.files)];
+  const paths = [loaded.file.slice(loaded.baseDir.length + 1), ...Object.keys(loaded.files), ...loaded.inlined];
   return {
     manifest: loaded.manifest,
     files: loaded.files,

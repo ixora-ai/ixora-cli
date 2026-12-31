@@ -287,10 +287,21 @@ describe("teams apply/diff/create/delete", () => {
     expect(calls).toEqual([]);
   });
 
-  it("a folder without team.yaml is a user error", async () => {
+  it("apply <dir> sends team.md's body as the leader's instructions, then its instructions file", async () => {
+    const calls = routeRequests();
+    write("shared.md", "Be brief.\n");
+    write("team.md", `---\n${TEAM}instructions: { file: shared.md }\n---\n\nDelegate.\n`);
+    await run("apply", tmpDir);
+    expect(calls[0]?.body).toMatchObject({
+      manifest: { kind: "Team", id: "shop-team", instructions: "Delegate.\n\nBe brief.\n" },
+      files: {},
+    });
+  });
+
+  it("a folder without a manifest is a user error", async () => {
     routeRequests();
     await run("apply", tmpDir);
-    expect(stderr()).toContain(`Error: No team.yaml in ${tmpDir}.`);
+    expect(stderr()).toContain(`Error: No team.md or team.yaml in ${tmpDir}.`);
     expect(process.exitCode).toBe(1);
   });
 

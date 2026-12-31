@@ -29,7 +29,7 @@ ixora instances add --id local --agentos-url http://127.0.0.1:18000 --invite   #
 ixora models providers add anthropic                         # store a model provider key (admin)
 ixora models default anthropic:claude-sonnet-4-6             # the model agents run on
 ixora connections add shop --type postgres --host db.example.com --port 5432 --database shop --user devuser   # store a database login; prompts for the password
-ixora agents init agents/order-status --source-type postgres  # a starter agent.yaml with one source, main
+ixora agents init agents/order-status --source-type postgres  # a starter agent.md with one source, main
 ixora agents apply agents/order-status --connection main=shop  # run its source on the stored connection
 ixora agents run order-status 'Which tables hold orders?'
 ```

@@ -32,22 +32,28 @@ For connections, see [`connections`](connections.md). For scheduled runs, see [`
 
 ## Team manifests
 
-A team manifest is a YAML file (`apiVersion: ixora/v3`, `kind: Team`) that names agents already applied from `ixora/v3` manifests and gives the team's leader its instructions. The leader has no tools of its own, so it only delegates: each member runs on its own sources and connections and pauses for approval as it does when you run it alone. A folder argument stands for the `team.yaml` inside it.
+A team manifest is a Markdown file, `team.md`. Its YAML front matter (`apiVersion: ixora/v3`, `kind: Team`) names agents already applied from `ixora/v3` manifests, and its body is the instructions of the team's leader. The leader has no tools of its own, so it only delegates: each member runs on its own sources and connections and pauses for approval as it does when you run it alone. A folder argument stands for the `team.md` or `team.yaml` inside it.
 
-```yaml
-# shop-team/team.yaml
+```markdown
+---
 apiVersion: ixora/v3
 kind: Team
 id: shop-team
 name: Shop Team
 description: Answers questions that span the sales database and the support database.
-instructions: { file: instructions.md }   # or an inline string
 model: anthropic:claude-sonnet-4-6        # used while the instance catalog holds it; otherwise the instance default runs
 mode: coordinate                          # coordinate (default), route or broadcast
 members:                                  # ids of applied ixora/v3 agents
   - sales-analyst
   - support-desk
+---
+
+Send questions about customers and orders to the Sales Analyst, and questions
+about tickets to the Support Desk. When a question needs both, ask each one and
+combine the answers.
 ```
+
+`instructions` in the front matter works as it does [in an agent](agents.md#the-manifest): it is added after the body. A `team.yaml` with the same keys and the instructions under `instructions` works too.
 
 The instance validates the manifest and refuses any key it does not know, such as `sources` or `tools`. A member must be an agent applied from an `ixora/v3` manifest that you may see. A code-defined agent, an agent built in Studio, and another team are refused. The instance's schema for editors is `docs/schemas/team-manifest.v3.schema.json` in the Ixora repository.
 

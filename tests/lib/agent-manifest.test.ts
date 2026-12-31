@@ -10,6 +10,7 @@ import {
   bundlePath,
   bundlePaths,
   loadManifest,
+  parseManifestText,
   parseManifestYaml,
   readGitSource,
   scaffoldAgent,
@@ -167,6 +168,59 @@ describe("loadManifest", () => {
     expect(bundlePaths(loaded)).toEqual(["agent.yaml", "instructions.md", "tools/holds.yaml"]);
   });
 
+  const md = (front: string, body: string) => `---\n${MINIMAL}${front}---\n${body}`;
+
+  it("reads a folder's agent.md as the same bundle as agent.yaml with that text as instructions", () => {
+    const text = "Report holds.\n\n---\n\n## Rules\n\n- Never guess.\n";
+    const yaml = loadManifest(write("a.yaml", `${MINIMAL}instructions: ${JSON.stringify(text)}\n`));
+    write("agent.md", md("", `\n${text}`));
+    const loaded = loadManifest(dir);
+    expect(loaded.file).toBe(join(dir, "agent.md"));
+    expect(loaded.manifest).toEqual(yaml.manifest);
+    expect(loaded.files).toEqual({});
+  });
+
+  it("puts the front matter's instructions after the body, inline or from a file", () => {
+    write("shared.md", "Be brief.\r\n");
+    const inline = loadManifest(write("inline.md", md("instructions: Be brief.\n", "\nReport holds.\n\n")));
+    expect(inline.manifest.instructions).toBe("Report holds.\n\nBe brief.");
+    const file = loadManifest(write("file.md", md("instructions: { file: ./shared.md }\n", "\nReport holds.\n")));
+    expect(file.manifest.instructions).toBe("Report holds.\n\nBe brief.\n");
+    expect(file.files).toEqual({});
+    // Still part of what the version was built from, so an edit to it reads as dirty.
+    expect(bundlePaths(file)).toEqual(["file.md", "shared.md"]);
+  });
+
+  it("leaves instructions as the front matter has them when there is no body", () => {
+    write("shared.md", "Be brief.\n");
+    expect(loadManifest(write("none.md", md("", "\n\n"))).manifest.instructions).toBeUndefined();
+    const file = loadManifest(write("file.md", md("instructions: { file: shared.md }\n", "")));
+    expect(file.manifest.instructions).toEqual({ file: "shared.md" });
+    expect(file.files).toEqual({ "shared.md": "Be brief.\n" });
+  });
+
+  it("reads a Windows file (CRLF, byte order mark) the same", () => {
+    const text = md("", "\nReport holds.\nNever guess.\n");
+    const unix = loadManifest(write("unix.md", text));
+    const windows = loadManifest(write("windows.md", `\uFEFF${text.replaceAll("\n", "\r\n")}`));
+    expect(windows.manifest).toEqual(unix.manifest);
+  });
+
+  it.each([
+    ["no front matter", "Report holds.\n"],
+    ["text before the front matter", `Hi\n---\n${MINIMAL}---\n`],
+    ["front matter that never closes", `---\n${MINIMAL}\nReport holds.\n`],
+  ])("refuses a Markdown file with %s", (_what, text) => {
+    expect(() => loadManifest(write("agent.md", text))).toThrow(/must start with YAML front matter/);
+  });
+
+  it("refuses a folder that holds both agent.md and agent.yaml, and takes either by name", () => {
+    write("agent.yaml", MINIMAL);
+    const file = write("agent.md", md("", "\nReport holds.\n"));
+    expect(() => loadManifest(dir)).toThrow(/holds both agent\.md and agent\.yaml/);
+    expect(loadManifest(file).manifest.instructions).toBe("Report holds.\n");
+  });
+
   it("accepts a single-file agent and sends no files", () => {
     const file = write("order-holds.yaml", `${MINIMAL}instructions: Report holds.\n`);
     const loaded = loadManifest(file);
@@ -197,7 +251,7 @@ describe("loadManifest", () => {
 
   it.each([
     ["missing manifest", () => loadManifest(join(dir, "nope.yaml")), /Manifest not found/],
-    ["folder without agent.yaml", () => loadManifest(dir), /No agent\.yaml in/],
+    ["folder without a manifest", () => loadManifest(dir), /No agent\.md or agent\.yaml in/],
     [
       "escaping reference",
       () => loadManifest(write("agent.yaml", `${MINIMAL}instructions: { file: ../secret.md }\n`)),
@@ -275,23 +329,17 @@ describe("sourceLabel", () => {
 
 describe("scaffoldAgent", () => {
   it("writes an ixora/v3 IBM i starter by default: one source, one tool, the built-in toolsets", () => {
-    const files = scaffoldAgent({ id: "order-holds", type: "ibmi" });
-    expect(Object.keys(files)).toEqual(["agent.yaml", "instructions.md"]);
-    for (const [rel, text] of Object.entries(files)) write(rel, text);
-
-    const manifest = files["agent.yaml"] ?? "";
-    expect(manifest.startsWith("# yaml-language-server: $schema=")).toBe(true);
-    expect(manifest).toContain("agent-manifest.v3.schema.json");
-    expect(manifest).not.toContain("security");
+    write("agent.md", scaffoldAgent({ id: "order-holds", type: "ibmi" }));
     const loaded = loadManifest(dir);
     expect(loaded.manifest).toMatchObject({
       apiVersion: "ixora/v3",
       kind: "Agent",
       id: "order-holds",
       name: "Order Holds",
-      instructions: { file: "instructions.md" },
       prebuilt: [{ source: "main", toolsets: ["sql", "discovery", "cl"] }],
     });
+    expect(loaded.manifest.instructions).toMatch(/^You answer questions about one IBM i system\./);
+    expect(loaded.files).toEqual({});
     expect(loaded.manifest.sources?.main?.type).toBe("ibmi");
     const tool = loaded.manifest.tools?.system_status;
     expect(tool).toMatchObject({ type: "ibmi-sql", source: "main" });
@@ -299,8 +347,8 @@ describe("scaffoldAgent", () => {
   });
 
   it("takes a display name, quoting it when YAML needs that", () => {
-    const text = scaffoldAgent({ id: "jobs", name: "Jobs: the monitor", type: "postgres" })["agent.yaml"] ?? "";
-    expect(parseManifestYaml(text, "scaffold").name).toBe("Jobs: the monitor");
+    const text = scaffoldAgent({ id: "jobs", name: "Jobs: the monitor", type: "postgres" });
+    expect(parseManifestText(text, "agent.md").manifest.name).toBe("Jobs: the monitor");
   });
 });
 

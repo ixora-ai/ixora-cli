@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { AgentOSClient } from "@ibm/agentos-sdk";
 import {
   loadManifest,
@@ -344,13 +344,11 @@ describe("agents init --source-type starters", () => {
 
   it.each(SOURCE_TYPES)("the %s starter loads as a valid v3 manifest", (type) => {
     const root = join(dir, type);
-    for (const [rel, text] of Object.entries(scaffoldAgent({ id: "order-desk", type }))) {
-      mkdirSync(dirname(join(root, rel)), { recursive: true });
-      writeFileSync(join(root, rel), text);
-    }
+    mkdirSync(root);
+    writeFileSync(join(root, "agent.md"), scaffoldAgent({ id: "order-desk", type }));
     const loaded = loadManifest(root);
     expect(loaded.manifest.apiVersion).toBe("ixora/v3");
-    expect(Object.keys(loaded.files)).toEqual(["instructions.md"]);
+    expect(loaded.manifest.instructions).toMatch(/^You answer questions about one /);
     const source = loaded.manifest.sources?.main;
     expect(source?.type).toBe(type);
     const tools = loaded.manifest.tools as unknown as Record<string, Record<string, unknown>>;

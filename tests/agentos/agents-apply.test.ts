@@ -379,27 +379,26 @@ describe("agents apply/diff", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it("errors on a folder without agent.yaml", async () => {
+  it("errors on a folder without a manifest", async () => {
     const calls = routeRequests();
     await run("apply", tmpDir);
     expect(calls).toHaveLength(0);
-    expect(stderr()).toContain("No agent.yaml in");
+    expect(stderr()).toContain("No agent.md or agent.yaml in");
     expect(process.exitCode).toBe(1);
   });
 
   it("init <dir> writes a starter folder whose id is the folder name, without a request", async () => {
     const dir = join(tmpDir, "agents", "jobs-monitor");
     await run("init", dir, "--source-type", "ibmi");
-    expect(readFileSync(join(dir, "agent.yaml"), "utf8")).toContain("id: jobs-monitor\nname: Jobs Monitor\n");
-    const manifest = readFileSync(join(dir, "agent.yaml"), "utf8");
+    expect(readFileSync(join(dir, "agent.md"), "utf8")).toContain("id: jobs-monitor\nname: Jobs Monitor\n");
+    const manifest = readFileSync(join(dir, "agent.md"), "utf8");
     expect(manifest).toContain("apiVersion: ixora/v3\n");
     expect(manifest).toContain("type: ibmi\n");
     expect(manifest).toContain("toolsets: [sql, discovery, cl]");
-    expect(existsSync(join(dir, "instructions.md"))).toBe(true);
     expect(stdout()).toBe(
       [
-        `Created ${dir}/agent.yaml, ${dir}/instructions.md`,
-        `Next: edit the source in ${dir}/agent.yaml, or name a stored connection in it (connection: <name>), then ixora agents apply ${dir}`,
+        `Created ${dir}/agent.md`,
+        `Next: edit the source in ${dir}/agent.md, or name a stored connection in it (connection: <name>), then ixora agents apply ${dir}`,
         "",
       ].join("\n"),
     );
@@ -431,10 +430,10 @@ describe("agents apply/diff", () => {
   it("init --name sets the display name; -o json names the files", async () => {
     const dir = join(tmpDir, "holds");
     await run("init", dir, "--source-type", "ibmi", "--name", "Order Holds", "-o", "json");
-    expect(readFileSync(join(dir, "agent.yaml"), "utf8")).toContain("id: holds\nname: Order Holds\n");
+    expect(readFileSync(join(dir, "agent.md"), "utf8")).toContain("id: holds\nname: Order Holds\n");
     expect(JSON.parse(stdout())).toEqual({
       agent_id: "holds",
-      files: [join(dir, "agent.yaml"), join(dir, "instructions.md")],
+      files: [join(dir, "agent.md")],
     });
   });
 
@@ -453,13 +452,13 @@ describe("agents apply/diff", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it("init stops at an existing file before writing anything", async () => {
+  it("init stops at a folder that already has a manifest, Markdown or YAML", async () => {
     const dir = join(tmpDir, "order-holds");
-    write("order-holds/instructions.md", "Mine.\n");
+    write("order-holds/agent.yaml", "Mine.\n");
     await run("init", dir, "--source-type", "ibmi");
-    expect(stderr()).toContain(`${join(dir, "instructions.md")} already exists; nothing was written.`);
-    expect(existsSync(join(dir, "agent.yaml"))).toBe(false);
-    expect(readFileSync(join(dir, "instructions.md"), "utf8")).toBe("Mine.\n");
+    expect(stderr()).toContain(`${join(dir, "agent.yaml")} already exists; nothing was written.`);
+    expect(existsSync(join(dir, "agent.md"))).toBe(false);
+    expect(readFileSync(join(dir, "agent.yaml"), "utf8")).toBe("Mine.\n");
     expect(process.exitCode).toBe(1);
   });
 

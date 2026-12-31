@@ -685,7 +685,7 @@ teamsCommand
 
 teamsCommand
   .command("apply")
-  .argument("<manifest>", "Team manifest file, or a folder holding team.yaml")
+  .argument("<manifest>", "Team manifest file, or a folder holding team.md or team.yaml")
   .description(
     "Apply a team manifest: a new team version when the definition changed or a member has a newer version",
   )
@@ -701,7 +701,7 @@ teamsCommand
 
 teamsCommand
   .command("diff")
-  .argument("<manifest>", "Team manifest file, or a folder holding team.yaml")
+  .argument("<manifest>", "Team manifest file, or a folder holding team.md or team.yaml")
   .description("Show what `teams apply` would change on the instance, and each member's pin (writes nothing)")
   .action(async (manifest: string, _options, cmd) => {
     await teamManifestAction(cmd, manifest, "diff");
