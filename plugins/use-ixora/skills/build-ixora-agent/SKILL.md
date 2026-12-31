@@ -35,6 +35,7 @@ curl -sG https://ixora-docs.mintlify.app/.well-known/search --data-urlencode 'q=
 
 | To write or check | Page |
 |---|---|
+| Other file layouts: instructions or tools in their own files, rules agents share, plain YAML | `guides/build/organize` |
 | `agent.md`: every key, sources, prebuilt, toolkits, skills, knowledge, learning, files, offload, options, the errors and their fixes | `guides/manifests/agent` |
 | `team.md`: the leader, members and their pins | `guides/manifests/team` |
 | SQL tools of every source type, inline or in a tool file, and the mistakes only a run finds | `guides/build/sql-tools`, and `guides/build/write-tools` for a tool that changes data |

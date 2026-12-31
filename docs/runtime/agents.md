@@ -682,7 +682,8 @@ You report orders that are stuck on hold.
 **The body.** Everything below the front matter is the agent's instructions,
 starting at the first line that is not blank. When the front matter also has
 `instructions`, that text goes after the body, with a blank line between them.
-Use it to add a file that several agents share: `instructions: { file: house-rules.md }`.
+Use it to add a file that agents in the same folder share: `instructions: { file: house-rules.md }`.
+With no body, `instructions` is all of the instructions.
 
 **Other files.** Keep the SQL tools in the front matter, so that one file
 defines the whole agent, and link skills as folders (`skills: [{path: skills/mine}]`).
