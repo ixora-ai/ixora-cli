@@ -615,8 +615,9 @@ a tool call already in flight may still complete.
 
 ## `init` / `apply` / `diff` — the agent definition
 
-An agent you build is a **manifest**: one YAML file, or a folder whose
-`agent.yaml` references other files. `apply` sends it to the instance. The
+An agent you build is a **manifest**: one Markdown file, `agent.md`. Its YAML
+front matter holds the agent's settings, databases and SQL tools, and its body
+is the agent's instructions. `apply` sends it to the instance. The
 instance validates it, stores a new **version** when the definition changed,
 and reports what changed.
 
@@ -639,20 +640,24 @@ The usual loop:
 
 ### The manifest
 
-```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/ixora-ai/ixora/main/docs/schemas/agent-manifest.v3.schema.json
+```markdown
+---
 apiVersion: ixora/v3                 # required
 kind: Agent                          # required
 id: order-holds                      # required
 name: Order Holds                    # required
 description: Reports orders stuck on hold and releases credit holds that qualify.
-instructions: { file: instructions.md }   # or an inline string
 model: anthropic:claude-sonnet-4-6   # a preference, used only if the instance catalog has it
 # reasoning_model: openai:o3         # plans before answering; off unless the catalog has it
 # followup_model: anthropic:claude-haiku-4-5   # suggests follow-up prompts; off unless the catalog has it
 sources:
   system: { type: ibmi, connection: ordersvc@acmedev }   # a stored connection, or an inline document
-tool_files: [tools/holds.yaml, tools/release.yaml]
+tools:
+  list_holds:
+    type: ibmi-sql
+    source: system
+    description: Orders on hold, oldest first.
+    statement: SELECT ORDER_ID, HOLD_CODE, HELD_SINCE FROM ORDLIB.ORDER_HOLDS ORDER BY HELD_SINCE
 prebuilt:
   - { source: system, toolsets: [sql, discovery] }       # ixora agents prebuilt ibmi
 # toolkits: [web]                    # external MCP servers: ixora toolkits list
@@ -666,7 +671,29 @@ skills: [ibmi]                       # a name, {name, scope, version}, or {path:
 #   store: { scope: agent }          # agent, user, or shared (with name:); access: read or read_write
 # offload: true                      # store large tool results, give the model a preview
 # options: { num_history_runs: 3 }   # raw agno Agent fields, agno's names
+---
+
+You report orders that are stuck on hold.
+
+- Use `list_holds` for any question about holds.
+- Report what the tools return, and never guess numbers.
 ```
+
+**The body.** Everything below the front matter is the agent's instructions,
+starting at the first line that is not blank. When the front matter also has
+`instructions`, that text goes after the body, with a blank line between them.
+Use it to add a file that agents in the same folder share: `instructions: { file: house-rules.md }`.
+With no body, `instructions` is all of the instructions.
+
+**Other files.** Keep the SQL tools in the front matter, so that one file
+defines the whole agent, and link skills as folders (`skills: [{path: skills/mine}]`).
+When an agent has more tools than you want in one file, `tool_files` lists YAML
+files that hold more of them.
+
+**YAML.** A manifest can also be a YAML file, `agent.yaml`, with the same keys
+and the instructions under `instructions`. Both forms make the same agent, so
+applying one after the other reports `unchanged`. A folder holds one of the two,
+and `apply` refuses a folder that holds both.
 
 | Key | Purpose |
 |---|---|
@@ -675,7 +702,7 @@ skills: [ibmi]                       # a name, {name, scope, version}, or {path:
 | `id` | Stable agent id. Required. No whitespace, and none of `/ \ ? # %`. |
 | `name` | Display name. Required. |
 | `description` | Description. |
-| `instructions` | System instructions: an inline string, or `{file: <path>}` relative to the manifest. |
+| `instructions` | System instructions added after the Markdown body: an inline string, or `{file: <path>}` relative to the manifest. In a YAML manifest, all of the instructions. |
 | `model` | Preferred `provider:model-id`. Used only when the instance catalog has it; otherwise the instance default runs. |
 | `reasoning_model` | `provider:model-id` that plans before each answer. Used only when the instance catalog has it; otherwise the agent runs with no reasoning step. |
 | `followup_model` | `provider:model-id` that suggests follow-up prompts after each answer. Used only when the instance catalog has it; otherwise the agent suggests none. |
@@ -700,8 +727,7 @@ Error: Unknown field(s) in manifest: stage. Valid keys: apiVersion, kind, id, na
 
 The instance checks the rest (sources, tool definitions, an unknown knowledge
 base) and names the exact path on error. Any instance serves
-the JSON Schema at `GET /manifests/schema`. The `$schema` line gives your
-editor completion.
+the JSON Schema of the keys at `GET /manifests/schema`.
 
 ### File systems in a manifest
 
@@ -807,8 +833,8 @@ ixora agents init agents/sales --source-type postgres --name 'Sales'
 ```
 
 ```text
-Created agents/order-holds/agent.yaml, agents/order-holds/instructions.md
-Next: edit the source in agents/order-holds/agent.yaml, or name a stored connection in it (connection: <name>), then ixora agents apply agents/order-holds
+Created agents/order-holds/agent.md
+Next: edit the source in agents/order-holds/agent.md, or name a stored connection in it (connection: <name>), then ixora agents apply agents/order-holds
 ```
 
 - The folder name is the agent id, so it must already be one: `order-holds`,
@@ -819,15 +845,15 @@ Next: edit the source in agents/order-holds/agent.yaml, or name a stored connect
   exits `1`. For another Toolbox type, start from any starter, write the
   source by hand, and pick its tools from
   [`ixora agents prebuilt <type>`](#prebuilt-type).
-- `agent.yaml` has the `$schema` line, the source, one SQL tool that reads
+- The front matter of `agent.md` has the source, one SQL tool that reads
   only the catalog (`system_status` for IBM i), and the type's prebuilt tools
-  (for IBM i, the `sql`, `discovery` and `cl` toolsets). `instructions.md` tells
+  (for IBM i, the `sql`, `discovery` and `cl` toolsets). Its body tells
   the agent to prefer its named SQL tools.
 - The source's password is a reference such as `${ORDER_HOLDS_PASSWORD}`, which
   `apply` reads from your environment. A SQLite source has no password, so its
   starter names a file path instead and leaves the prebuilt `execute_sql` off,
   because that tool can write any file the instance can write.
-- If either file exists, nothing is written and the command exits `1`.
+- If the folder already has an `agent.md` or an `agent.yaml`, nothing is written and the command exits `1`.
 - `-o json` prints `{agent_id, files}`.
 
 ### `apply <manifest|dir>` and `diff <manifest|dir>`
@@ -845,8 +871,10 @@ ixora agents apply agents/order-holds --expect-version 4
 | `apply --expect-version <n>` | Stops with exit `1` if the current version is not `n` (another apply landed first). |
 | `diff` | Sends the same bundle to `POST /manifests:diff`: what `apply` would change. Writes nothing. |
 
-**The bundle.** A folder argument means its `agent.yaml`. The CLI sends the
-manifest plus the files it references (`instructions: {file}`, and
+**The bundle.** A folder argument means its `agent.md` or `agent.yaml`. A file
+argument may have any name: a `.md` file is read as front matter and a body,
+and any other file as YAML. The CLI sends the manifest, with the Markdown body
+as its `instructions`, plus the files it references (`instructions: {file}`, and
 `tool_files`), keyed by path relative to the manifest. No other file in
 the folder is sent. A reference must stay inside the manifest's folder: no
 `..`, no absolute path. Each file may hold 256 KiB, and the bundle's files
@@ -877,8 +905,7 @@ personal scope, and says so on stderr.
 - an agent you do not own (`403 not_agent_owner`).
 
 **The IBM i example agents.** The `ixora-ai/ibmi-examples` repository keeps four IBM i agents
-as manifests in `ibmi-agents/`, one folder per agent with its
-`agent.yaml` and `instructions.md`. You apply one from a checkout of that
+as manifests in `ibmi-agents/`, one folder per agent with its `agent.md`. You apply one from a checkout of that
 repository like any other manifest, and `--connection` names the stored IBM i
 connection that its `system` source runs on (the knowledge agent has no source
 and needs no `--connection`):
@@ -907,12 +934,12 @@ needs no `connections add`. A `type: ibmi` source runs on the instance's own
 IBM i tools over Mapepire. Every other type runs through Toolbox. Every user
 and every schedule runs the agent on its sources' connections.
 
-```yaml
+```markdown
+---
 apiVersion: ixora/v3
 kind: Agent
 id: sales
 name: Sales
-instructions: { file: instructions.md }
 sources:
   shop:
     type: postgres
@@ -936,6 +963,9 @@ prebuilt:
   - shop                           # the type's default toolset
   - { source: shop, toolsets: [monitor, health], exclude: [execute_sql], confirm: [] }
 toolkits: [web]                    # external MCP servers
+---
+
+You answer questions about the shop's customers and revenue.
 ```
 
 A source can instead name a connection stored on the instance
@@ -1121,7 +1151,7 @@ Applied order-holds version 4 (v1.1.0@3f9c2e1) on prod
 
 $ ixora agents diff ./order-holds
 order-holds on prod: version 4 (v1.1.0@3f9c2e1) → main@9a1b2c3, dirty
-  content    instructions.md ~2 lines
+  content    instructions ~2 lines
 ```
 
 - `diff` of a folder outside git ends its first line with `files outside git`.

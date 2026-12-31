@@ -14,7 +14,7 @@ description: >
   with something kept in Ixora: its knowledge base, a Company Goal,
   Project, Routine or Task, or an Ixora agent, team, run, trace, session,
   connection or schedule, even in passing. Creating or changing an agent or
-  team manifest (agent.yaml, team.yaml, SQL tools for an agent) belongs to
+  team manifest (agent.md, team.md, SQL tools for an agent) belongs to
   build-ixora-agent.
 allowed-tools: Bash(ixora:*), Bash(docker:*), Bash(podman:*), Bash(jq:*), Bash(cat:*), Bash(ls:*), Bash(grep:*), Bash(head:*), Bash(tail:*), Bash(which:*), Bash(command:*), Bash(curl:*), Bash(sed:*), WebFetch
 ---

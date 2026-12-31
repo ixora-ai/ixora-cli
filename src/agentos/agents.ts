@@ -9,7 +9,7 @@ import type { AgentOSClient } from "@ibm/agentos-sdk";
 import chalk from "chalk";
 import { Command, InvalidArgumentError, Option } from "commander";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import {
   getClient,
   getRunClient,
@@ -26,6 +26,7 @@ import {
 } from "../lib/agentos-errors.js";
 import { IXORA_DIR_DISPLAY } from "../lib/constants.js";
 import {
+  MANIFEST_FILES,
   ManifestError,
   SOURCE_TYPES,
   bundlePaths,
@@ -955,7 +956,7 @@ agentsCommand
   .command("init")
   .argument("<dir>", "Folder to create; its name is the agent id (e.g. agents/order-holds)")
   .description(
-    "Create a starter agent folder: an ixora/v3 agent.yaml with one database source and a SQL tool, and instructions.md",
+    "Create a starter agent folder: an agent.md with one database source and a SQL tool in its front matter, and the instructions below it",
   )
   .option("--name <name>", "Display name (default: the id's words, capitalized)")
   .addOption(
@@ -978,34 +979,28 @@ agentsCommand
       process.exitCode = 1;
       return;
     }
-    const scaffold = scaffoldAgent({ id, name: options.name, type: options.sourceType });
-    const files = Object.entries(scaffold).map(
-      ([rel, text]) => [join(dir, rel), text] as const,
-    );
-    const existing = files.find(([path]) => existsSync(path));
+    const path = join(dir, "agent.md");
+    const existing = MANIFEST_FILES.map((name) => join(dir, name)).find((file) => existsSync(file));
     if (existing) {
-      writeError(`${existing[0]} already exists; nothing was written.`);
+      writeError(`${existing} already exists; nothing was written.`);
       process.exitCode = 1;
       return;
     }
     try {
-      for (const [path, text] of files) {
-        mkdirSync(dirname(path), { recursive: true });
-        writeFileSync(path, text, { flag: "wx" });
-      }
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(path, scaffoldAgent({ id, name: options.name, type: options.sourceType }), { flag: "wx" });
     } catch (err) {
       writeError(`Could not create ${dir}: ${(err as Error).message}`);
       process.exitCode = 1;
       return;
     }
-    const paths = files.map(([path]) => path);
     if (getOutputFormat(cmd) !== "table") {
-      printJson({ agent_id: id, files: paths });
+      printJson({ agent_id: id, files: [path] });
       return;
     }
     printLines([
-      `Created ${paths.join(", ")}`,
-      `Next: edit the source in ${join(dir, "agent.yaml")}, or name a stored connection in it (connection: <name>), then ixora agents apply ${dir}`,
+      `Created ${path}`,
+      `Next: edit the source in ${path}, or name a stored connection in it (connection: <name>), then ixora agents apply ${dir}`,
     ]);
   });
 
@@ -1021,7 +1016,7 @@ const CONNECTION_HELP = "Run a source on this stored connection instead (repeata
 
 agentsCommand
   .command("apply")
-  .argument("<manifest>", "Manifest file, or a folder holding agent.yaml")
+  .argument("<manifest>", "Manifest file, or a folder holding agent.md or agent.yaml")
   .description("Apply a manifest: a new agent version when the definition changed")
   .option("--dry-run", "Show what apply would change without writing (same as `agents diff`)")
   .option(
@@ -1045,7 +1040,7 @@ agentsCommand
 
 agentsCommand
   .command("diff")
-  .argument("<manifest>", "Manifest file, or a folder holding agent.yaml")
+  .argument("<manifest>", "Manifest file, or a folder holding agent.md or agent.yaml")
   .description("Show what `agents apply` would change on the instance (writes nothing)")
   .option(CONNECTION_FLAG, CONNECTION_HELP, collectConnectionMap)
   .option("--yes", "Accepted for symmetry with apply; diff lends nothing and checks no certificate")

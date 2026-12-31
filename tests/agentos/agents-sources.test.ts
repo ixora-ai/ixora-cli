@@ -886,12 +886,12 @@ describe("agents with ixora/v3 sources", () => {
 
   it("init --source-type writes a v3 starter of that type", async () => {
     await run("init", join(tmpDir, "order-desk"), "--source-type", "postgres");
-    const v3 = readFileSync(join(tmpDir, "order-desk", "agent.yaml"), "utf8");
+    const v3 = readFileSync(join(tmpDir, "order-desk", "agent.md"), "utf8");
     expect(v3).toContain("apiVersion: ixora/v3");
     expect(v3).toContain("password: ${ORDER_DESK_PASSWORD}");
-    expect(stdout()).toContain(`Next: edit the source in ${join(tmpDir, "order-desk", "agent.yaml")}`);
+    expect(stdout()).toContain(`Next: edit the source in ${join(tmpDir, "order-desk", "agent.md")}`);
     await run("init", join(tmpDir, "plain"), "--source-type", "ibmi");
-    const plain = readFileSync(join(tmpDir, "plain", "agent.yaml"), "utf8");
+    const plain = readFileSync(join(tmpDir, "plain", "agent.md"), "utf8");
     expect(plain).toContain("apiVersion: ixora/v3");
     expect(plain).toMatch(/sources:\n {2}main:\n {4}type: ibmi\n/);
   });

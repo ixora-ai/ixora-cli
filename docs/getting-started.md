@@ -111,7 +111,7 @@ See [runtime/connections.md](runtime/connections.md).
 
 ## 5. Apply and run an agent
 
-An agent is an `ixora/v3` manifest: an `agent.yaml` file with a `sources:` block that names the databases the agent works on, and the tools it has on each. `ixora agents init` writes a starter with one source, `main`:
+An agent is an `ixora/v3` manifest: a Markdown file, `agent.md`, whose YAML front matter names the databases the agent works on and the tools it has on each, and whose body is the agent's instructions. `ixora agents init` writes a starter with one source, `main`:
 
 ```bash
 ixora agents init agents/order-status --source-type postgres
