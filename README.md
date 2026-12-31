@@ -176,7 +176,7 @@ npm install
 npm run build
 npm link                    # puts `ixora` on your PATH
 
-npx vitest run --dir tests  # tests
+npm test                    # tests
 npm run dev -- <command>    # run without building
 ```
 

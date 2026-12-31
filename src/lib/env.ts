@@ -23,11 +23,10 @@ export function envGet(key: string, envFile: string = ENV_FILE): string {
   for (const line of content.split("\n")) {
     if (line.startsWith(`${key}=`)) {
       let val = line.slice(key.length + 1);
-      // Strip surrounding quotes (matched pairs only)
-      if (
-        (val.startsWith("'") && val.endsWith("'")) ||
-        (val.startsWith('"') && val.endsWith('"'))
-      ) {
+      // Strip surrounding quotes (matched pairs only), and undo sqEscape
+      if (val.startsWith("'") && val.endsWith("'")) {
+        val = val.slice(1, -1).replaceAll("'\\''", "'");
+      } else if (val.startsWith('"') && val.endsWith('"')) {
         val = val.slice(1, -1);
       }
       return val;

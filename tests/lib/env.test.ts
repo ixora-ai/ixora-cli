@@ -103,12 +103,21 @@ describe("env", () => {
       expect(envGet("SYSTEM_PROD_AGENTOS_KEY", envFile)).toBe("agno_pat_prodtokenexample0123456789");
     });
 
-    it("escapes single quotes in values", () => {
-      writeFileSync(envFile, "KEY='old'\n");
-      updateEnvKey("KEY", "new'val", envFile);
-
-      const content = readFileSync(envFile, "utf-8");
-      expect(content).toContain("new'\\''val");
+    it.each([
+      "ref+cmd://op read 'op://vault/item/key'",
+      "'quoted'",
+      '"double"',
+      "'",
+      "'\\''",
+      "back\\slash\\",
+      "a=b # c $HOME `id`",
+      " spaces ",
+      "",
+    ])("reads back the value %j as it was written", (value) => {
+      updateEnvKey("KEY", value, envFile);
+      expect(envGet("KEY", envFile)).toBe(value);
+      updateEnvKey("KEY", value, envFile);
+      expect(envGet("KEY", envFile)).toBe(value);
     });
 
     it.each(["a\nb", "a\rb", "a\r\nb"])("refuses the value %j, which would span lines, and writes nothing", (value) => {

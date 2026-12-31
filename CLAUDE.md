@@ -18,7 +18,7 @@ Node ≥22, ESM, TypeScript; build with tsup, tests with vitest. This file owns 
 npm run dev -- <command>       # tsx, no build
 npm run build                  # tsup → dist/index.js (the `ixora` bin)
 npm run lint                   # tsc --noEmit
-npx vitest run --dir tests     # NOT bare `npm test`: stray test copies under gitignored .claude/worktrees/ otherwise get picked up
+npm test                       # vitest, the files under tests/
 npm install && npm run build && npm link   # global `ixora` for dev
 ```
 
