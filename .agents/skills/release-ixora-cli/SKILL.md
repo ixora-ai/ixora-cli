@@ -21,6 +21,7 @@ Run from the repo root. Stop and report on the first failure.
 
 - [ ] `node -p "require('./package.json').name"` prints `@ibm/ixora`.
 - [ ] `git status --short` is empty and `git branch --show-current` is `main`.
+- [ ] The version is the next patch, new features included, unless the user named another.
 - [ ] The version is valid semver, greater than or equal to `package.json`'s (equal only when the bump is already on `main`), and unused: `git tag -l v<version>` and `git ls-remote --tags origin v<version>` both print nothing.
 - [ ] `npm run lint`, `npx vitest run --dir tests` and `npm run build` pass.
 - [ ] `git log --oneline origin/main..main` lists only commits meant to ship: `git push origin main` sends all of them.
