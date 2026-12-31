@@ -32,7 +32,7 @@ The instance ships three roles. Nothing else is predefined.
 |---|---|---|
 | `admin` | `agent_os:admin` | Locked: it cannot be edited or deleted. It covers every scope. |
 | `member` | The shipped member set: what a person needs to build and run agents on their own connections. `ixora roles show member` lists it | The default role for `users invite`. You can edit it. It cannot be deleted while it is the default. |
-| `scheduler` | agno's scheduler scopes (read and run on agents, teams, workflows and Mini Agent, `schedules:read` and `:run`, read on Goals and the wiki, and read and write on Projects and Tasks), plus read and run on Ixora Assistant | Locked: it cannot be edited or deleted. Only the instance's system service account `scheduler-worker` holds it, which fires schedules and Routines. Nobody can give it to a person or a minted account (`409 role_reserved`). |
+| `scheduler` | agno's scheduler scopes (read and run on agents, teams, workflows and Mini Agent, `schedules:read` and `:run`, read on Goals and the wiki, and read and write on Projects, Tasks and Findings), plus read and run on Ixora Assistant | Locked: it cannot be edited or deleted. Only the instance's system service account `scheduler-worker` holds it, which fires schedules and Routines. Nobody can give it to a person or a minted account (`409 role_reserved`). |
 
 - A release that adds scopes to the shipped `member` set adds only the new scopes to your instance's `member` role at the next start. A scope you removed stays removed.
 - `ixora roles reset member` puts the shipped scopes back. It also brings back a deleted `member`.
