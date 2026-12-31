@@ -121,8 +121,16 @@ describe("background runs on a durable-queue AgentOS", () => {
   let stdout: string[];
   let stderr: string[];
   let originalExitCode: number | string | undefined;
+  /** The waits between polls, in ms. Each one passes at once. */
+  let waits: number[];
 
   beforeEach(() => {
+    waits = [];
+    const realSetTimeout = globalThis.setTimeout;
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms = 0) => {
+      waits.push(ms);
+      return realSetTimeout(fn, 0);
+    }) as never);
     resetClient();
     clearAgentOSContext();
     requestFn.mockReset();
@@ -470,6 +478,7 @@ describe("background runs on a durable-queue AgentOS", () => {
 
     await run("agents", "runs", "run-1", "--watch", "--interval", "1");
 
+    expect(waits.filter((ms) => ms >= 1000)).toEqual([1000, 1000]);
     expect(agentContinueFn).toHaveBeenCalledTimes(2);
     const continues = requestFn.mock.calls.filter((c) =>
       String(c[1]).endsWith("/continue"),
@@ -484,15 +493,10 @@ describe("background runs on a durable-queue AgentOS", () => {
     agentContinueFn.mockRejectedValueOnce(WORKER_409).mockRejectedValueOnce(QUEUE_409);
     const polls = [PAUSED, PAUSED, PAUSED, { ...PAUSED, status: "COMPLETED", tools: [] }];
     serve((method) => (method === "GET" ? polls.shift() : QUEUED));
-    const timer = vi.spyOn(globalThis, "setTimeout");
 
-    try {
-      await run("agents", "runs", "run-1", "--watch", "--interval", "1");
-      expect(timer).toHaveBeenCalledWith(expect.any(Function), 2000);
-    } finally {
-      timer.mockRestore();
-    }
+    await run("agents", "runs", "run-1", "--watch", "--interval", "1");
 
+    expect(waits.filter((ms) => ms >= 1000)).toEqual([2000, 1000]);
     expect(agentContinueFn).toHaveBeenCalledTimes(2);
     expect(stderr.join("")).toContain("[poll] run is settling; retrying in 2s");
     expect(process.exitCode).toBe(0);

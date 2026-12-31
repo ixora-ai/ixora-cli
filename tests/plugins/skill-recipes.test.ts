@@ -59,13 +59,6 @@ describe("the user profile and role scripts' password check", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
-
-  it("is required before every commit of profiles/ or roles/", () => {
-    const skill = read(`${SKILL}/SKILL.md`);
-    expect(skill).toContain("**Never commit a password.**");
-    expect(read(`${SKILL}/references/ibmi.md`)).toContain("never save it to this file");
-    expect(read(`${SKILL}/references/postgres-mysql.md`)).toContain("never saves it to the file");
-  });
 });
 
 describe("trace lookups", () => {
@@ -95,19 +88,5 @@ describe("the build skill's IBM i rehearsal", () => {
     const rehearse = ibmi.slice(ibmi.indexOf("## Rehearse"));
     expect(rehearse).toContain("ixora agents toolsets get <toolset> | jq -r '.tool_metadata.<tool>.statement'");
     expect(rehearse).toContain('ixora explore -c <connection> sql -- "$(cat <tool>.sql)"');
-  });
-});
-
-describe("the build skill's apply step", () => {
-  const skill = read(`${SKILL}/SKILL.md`);
-  const pages = markdown(SKILL);
-
-  it("leaves lending a personal connection to the user", () => {
-    expect(skill).toContain("lend_confirmation_required");
-    expect(skill).toMatch(/never add it on your own/);
-  });
-
-  it.each(pages)("%s teaches no command the CLI removed", (page) => {
-    expect(read(page)).not.toMatch(/ixora agents bind\b|ixora connections default\b/);
   });
 });

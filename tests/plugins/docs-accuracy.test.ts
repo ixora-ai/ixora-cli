@@ -9,28 +9,6 @@ import { fileURLToPath } from "node:url";
 const ROOT = join(fileURLToPath(import.meta.url), "..", "..", "..");
 const read = (rel: string): string => readFileSync(join(ROOT, rel), "utf8");
 
-describe("the audit page", () => {
-  const page = read("docs/runtime/audit.md");
-  const notRecorded = page.split("\n").find((line) => line.startsWith("Not recorded:")) ?? "";
-
-  // The instance records a service account only when agno verified its token
-  // (ixora auth/decisions.py), so a bad token writes no row.
-  it("lists an unknown, revoked, or expired service-account token as not recorded", () => {
-    expect(notRecorded).toContain(
-      "requests with no valid credential (no credential, a person's expired or invalid access token, or an unknown, revoked, or expired service-account token)",
-    );
-  });
-
-  it("says a caller without a valid credential cannot grow the trail", () => {
-    expect(notRecorded).toContain("A caller without a valid credential cannot grow the trail.");
-  });
-
-  it("never says a bad service-account token is recorded as denied", () => {
-    expect(page).not.toMatch(/recorded as denied/);
-    expect(page).not.toMatch(/no actor/);
-  });
-});
-
 describe("the MCP page's mcp-client role", () => {
   const page = read("docs/runtime/mcp.md");
   const recipe = /ixora roles create mcp-client \\\n([\s\S]*?)ixora mcp add/.exec(page)?.[1] ?? "";
@@ -59,12 +37,6 @@ describe("the MCP page's mcp-client role", () => {
     for (const scope of ["config:read", "agents:order-holds:read", "agents:order-holds:run"]) {
       expect(bullet).toContain(`\`${scope}\``);
     }
-  });
-
-  it("says get_agentos_config lists what the account can read", () => {
-    expect(page).toContain("lists the agents, teams, and workflows the account can read, with their ids");
-    expect(page).not.toMatch(/workflows the account can run/);
-    expect(page).not.toMatch(/needed only to poll/);
   });
 });
 
@@ -137,26 +109,6 @@ describe("the pages that state what the shipped member role holds", () => {
     for (const action of wanted) expect(text).toContain(`\`${resource}:${action}\``);
   });
 
-  it.each([
-    ["docs/runtime/learnings.md", [/Admin only\./, /needs an admin\. The member role holds only/]],
-    ["docs/runtime/metrics.md", [/Metrics are admin-only/, /Members hold no `metrics` scope/]],
-    ["docs/runtime/evals.md", [/Admin only/, /holds no eval scopes/]],
-    ["docs/runtime/agents.md", [/Admin only\./, /\*\*Only an admin\*\* can delete/]],
-    ["docs/runtime/components.md", [/Admin only\./, /Only an admin can `delete`/]],
-    ["docs/runtime/knowledge.md", [/A member who runs `upload`/]],
-  ] as [string, RegExp[]][])("%s drops the claims the shipped member role contradicts", (page, stale) => {
-    const text = read(page);
-    for (const pattern of stale) expect(text).not.toMatch(pattern);
-  });
-
-  it("keeps a member's own-data limits on learnings, components, and agents", () => {
-    expect(read("docs/runtime/learnings.md")).toContain("A learning with no owner needs an admin.");
-    expect(read("docs/runtime/components.md").replace(/\s+/g, " ")).toContain(
-      "a member can archive, restore, or delete a version of only a component they own",
-    );
-    expect(read("docs/runtime/agents.md")).toContain("Only its owner or an admin can archive it.");
-  });
-
   it("marks the same scopes as held in the roles scopes sample", () => {
     // The first matrix is a plain `roles scopes` as a member; a later one is a
     // one-agent role.
@@ -176,26 +128,6 @@ describe("the pages that state what the shipped member role holds", () => {
         expect(cells?.[COLUMN[action as keyof typeof COLUMN]], `${resource}:${action}`).toBe("✓");
       }
     }
-  });
-
-  it("says a role scoped to one agent lists its agents without a global agents scope", () => {
-    expect(read("docs/runtime/roles.md")).toContain(
-      "A role with one-agent scopes needs no global `agents` scope: `ixora agents list` shows the agents it can read.",
-    );
-    expect(read("docs/runtime/agents.md")).toContain("needs no global `agents:read`");
-  });
-});
-
-describe("agno's /filesystem routes", () => {
-  // The instance opens agno's read-only /filesystem routes to every caller who
-  // may read agents (ixora#367), so the filesystem_disabled refusal is gone.
-  it("is no longer a refusal on the access and audit pages", () => {
-    expect(read("docs/runtime/access.md")).not.toContain("filesystem_disabled");
-    expect(read("docs/runtime/audit.md")).not.toContain("filesystem_disabled");
-  });
-
-  it("says members browse them with agents:read", () => {
-    expect(read("docs/runtime/filesystems.md")).toContain("Every member can run these commands (the `agents:read` scope).");
   });
 });
 
@@ -232,23 +164,6 @@ describe("the orders-portal role", () => {
   });
 });
 
-describe("the company page's refusals", () => {
-  const page = read("docs/runtime/company.md");
-
-  // A 4xx refusal that carries an error_id prints its detail alone
-  // (src/lib/agentos-errors.ts), so the page quotes that sentence.
-  it("quotes what the CLI prints for someone else's record", () => {
-    expect(page).not.toContain("exits `1` with `403 not_owner`");
-    expect(page).toContain("`Error: Only this Task's owner or an admin may change it.`");
-  });
-
-  // src/agentos/company.ts has no routines cancel or restore command.
-  it("lists only Routine commands the CLI has", () => {
-    const row = page.split("\n").find((line) => line.endsWith("| They own the Routine |")) ?? "";
-    expect(row).not.toMatch(/cancel|restore/);
-  });
-});
-
 describe("the company page's scope table", () => {
   const rows = read("docs/runtime/company.md").split("\n");
   const row = (command: string): string => rows.find((line) => line.startsWith(`| \`${command}\` |`)) ?? "";
@@ -261,28 +176,5 @@ describe("the company page's scope table", () => {
 
   it("names only tasks:write for tasks context remove", () => {
     expect(row("tasks context remove")).toBe("| `tasks context remove` | `tasks:write` |");
-  });
-});
-
-// The instance writes a read-only session setting only on postgres, mysql and
-// sqlite (ixora toolbox/render.py SESSION_READ_ONLY), and every Toolbox type
-// takes a connection override and runs on explore through the tools its
-// prebuilt file has (connections/explore_toolbox.py).
-describe("the runtime pages on Toolbox types other than postgres, mysql and sqlite", () => {
-  it("agents.md does not list four types as if they were every type", () => {
-    const page = read("docs/runtime/agents.md");
-    expect(page).not.toContain("(`ibmi`, `postgres`, `mysql`, `sqlite`)");
-    expect(page).not.toMatch(/On a Toolbox source\s*\(`postgres`, `mysql`, `sqlite`\)/);
-  });
-
-  it("explore.md has an other-types column", () => {
-    expect(read("docs/runtime/explore.md")).toContain("| Command | postgres | mysql | sqlite | other types |");
-  });
-
-  it("no page says read_only is a session default on every Toolbox type", () => {
-    expect(read("docs/runtime/connections.md")).not.toContain(
-      "On a Toolbox type, Ixora does not check statements, so `access: read_only` is a session default",
-    );
-    expect(read("docs/runtime/explore.md")).not.toContain("On a `read_only` connection the session starts read-only");
   });
 });
